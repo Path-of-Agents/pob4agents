@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
-import { makeAffinityKey, parsePoe2DbAffinityPage } from "../src/assets/affinity_catalog.js";
+import {
+  makeAffinityKey,
+  type PipelineAffinityCatalog,
+  parsePoe2DbAffinityPage,
+} from "../src/assets/affinity_catalog.js";
+import {
+  crossCheckAffinityCatalogWithLua,
+  parseAffinitiesLua,
+  reconcileAffinityCatalogWithLua,
+} from "../src/assets/affinity_lua.js";
 
 describe("poe2db Pale Sovereign Affinity HTML parser resilience", () => {
   it("decodes decimal, hex, and named entities while leaving out-of-range numeric entities intact", () => {
@@ -86,5 +98,83 @@ describe("poe2db Pale Sovereign Affinity HTML parser resilience", () => {
     assert.equal(eff.includes(">"), false);
     assert.equal(eff.toLowerCase().includes("<script>"), false);
     assert.equal(eff.includes("Fire Damage"), true);
+  });
+
+  it("parses Data/Affinities.lua, preserves non-empty effects on blank Lua slots, and detects/reconciles text drift", () => {
+    const sampleLua = `return {
+  ["lesser impact affinity"] = {
+    "12% increased Global Physical Damage",
+    "+15% to Fire Resistance",
+    "",
+    ["tag"] = "physical",
+  },
+}`;
+    const parsed = parseAffinitiesLua(sampleLua);
+    const ent = parsed.get("lesser impact affinity");
+    assert.ok(ent !== undefined);
+    assert.equal(ent.tag, "Physical");
+    assert.deepEqual(ent.effects, [
+      "12% increased Global Physical Damage",
+      "+15% to Fire Resistance",
+      "",
+    ]);
+
+    const catalog: PipelineAffinityCatalog = {
+      version: "1.0.0",
+      source: "test",
+      equippedRuleEn: "rule",
+      equippedRuleCn: "规则",
+      entries: [
+        {
+          statId: "explicit.stat_1867001943|1",
+          tier: "lesser",
+          key: "lesser_impact",
+          nameEn: "Lesser Impact Affinity",
+          nameCn: "次级冲击亲和",
+          nameTw: "次級衝擊親和",
+          grantTextEn: "Grants Lesser Impact Affinity",
+          grantTextCn: "获得 次级冲击亲和",
+          grantTextTw: "賦予次級衝擊親和",
+          requiredTags: ["Physical"],
+          thresholds: [
+            {
+              minItems: 1,
+              effectEn: "12% increased Physical Damage",
+              effectCn: "物理伤害提高 12%",
+            },
+            { minItems: 2, effectEn: "+15% to Fire Resistance", effectCn: "火焰抗性 +15%" },
+            { minItems: 3, effectEn: "Preserved non-empty effect", effectCn: "保留效果" },
+          ],
+          conflictFlags: [],
+        },
+      ],
+    };
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-aff-lua-"));
+    try {
+      const luaPath = path.join(tmp, "Affinities.lua");
+      fs.writeFileSync(luaPath, sampleLua, "utf8");
+      const before = crossCheckAffinityCatalogWithLua(catalog, luaPath);
+      assert.equal(before.ok, false);
+      assert.equal(before.blankLuaSlotCount, 1);
+      assert.equal(before.drifts.length, 1);
+      assert.equal(before.drifts[0]?.kind, "effect_text_mismatch");
+
+      const rec = reconcileAffinityCatalogWithLua(catalog, sampleLua);
+      assert.equal(rec.updatedEffectsCount, 1);
+      assert.equal(rec.skippedBlankLuaCount, 1);
+      assert.equal(
+        rec.catalog.entries[0]?.thresholds[0]?.effectEn,
+        "12% increased Global Physical Damage",
+      );
+      assert.equal(rec.catalog.entries[0]?.thresholds[2]?.effectEn, "Preserved non-empty effect");
+
+      const after = crossCheckAffinityCatalogWithLua(rec.catalog, luaPath);
+      assert.equal(after.ok, true);
+      assert.equal(after.blankLuaSlotCount, 1);
+      assert.equal(after.drifts.length, 0);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

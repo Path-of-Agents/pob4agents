@@ -1,177 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, ownValue, readOptionalNumber } from "@pob4agents/core";
 import { matchQuestRewardsFromStats, type QuestRewardSpecInput } from "./quest_config.js";
+import {
+  matchChoiceQuestEffectId,
+  WEGAME_QUEST_PASSIVE_MAP,
+  type WeGameChoiceQuestPassive,
+  type WeGameFixedQuestPassive,
+  type WeGameQuestChoiceOption,
+  type WeGameQuestPassiveSpec,
+  type WeGameTreeQuestNodeInput,
+} from "./quest_passive_table.js";
 import { isProgressCounterStat, type WeGameTranslator } from "./translate.js";
 
-export interface WeGameFixedQuestPassive {
-  readonly kind: "fixed";
-  readonly hash: number;
-  readonly passiveId: string;
-  readonly name: string;
-  readonly configKey: string;
-  readonly statText: string;
+export type {
+  WeGameChoiceQuestPassive,
+  WeGameFixedQuestPassive,
+  WeGameQuestChoiceOption,
+  WeGameQuestPassiveSpec,
+  WeGameTreeQuestNodeInput,
+};
+export { WEGAME_QUEST_PASSIVE_MAP };
+
+export type WeGameQuestAbi = "quest_rewards_lua" | "tree_nodes";
+
+export interface WeGameVariantOverride {
+  readonly nodeId: number;
+  readonly effectId: number;
 }
 
-export interface WeGameChoiceQuestPassive {
-  readonly kind: "choice";
-  readonly hash: number;
-  readonly passiveId: string;
-  readonly name: string;
-  readonly configKey: string;
-  readonly optionsHint: string;
-}
-
-export type WeGameQuestPassiveSpec = WeGameFixedQuestPassive | WeGameChoiceQuestPassive;
-
-/**
- * PoE2 1.0 permanent campaign quest rewards moved from `quest_stats[]` into hidden
- * `QuestFlagRewardPassive*` passive hashes inside `GetTalentTree.hashes` (with choice
- * rewards keyed in `skill_overrides`, which WeGame CN currently serializes as `null`).
- * Verified against PoE2 1.0 `PassiveSkillsHash` and PoB2 `Data/QuestRewards.lua`.
- */
-const WEGAME_QUEST_PASSIVE_ENTRIES: readonly WeGameQuestPassiveSpec[] = [
-  {
-    kind: "fixed",
-    hash: 34570,
-    passiveId: "QuestFlagRewardPassiveCroneDropUsed",
-    name: "Head of the Winter Wolf",
-    configKey: "questAct 1ClearfellBeira",
-    statText: "+10% to Cold Resistance",
-  },
-  {
-    kind: "fixed",
-    hash: 46213,
-    passiveId: "QuestFlagRewardPassiveSpiritDraught1Used",
-    name: "Gembloom Skull",
-    configKey: "questAct 1FreythornKing In The Mists",
-    statText: "+30 to Spirit",
-  },
-  {
-    kind: "fixed",
-    hash: 17386,
-    passiveId: "QuestFlagRewardPassiveManorGargoyleUsed",
-    name: "Candlemass' Essence",
-    configKey: "questAct 1Ogham ManorCandlemass",
-    statText: "+20 to maximum Life",
-  },
-  {
-    kind: "fixed",
-    hash: 49308,
-    passiveId: "QuestFlagRewardPassiveKinarhaShrineActivated",
-    name: "Sisters of Garukhan",
-    configKey: "questAct 2Spires of DesharSisters of Garukhan Shrine",
-    statText: "+10% to Lightning Resistance",
-  },
-  {
-    kind: "fixed",
-    hash: 14354,
-    passiveId: "QuestFlagRewardPassiveSpiritDraught2Used",
-    name: "Gemrot Skull",
-    configKey: "questAct 3Azak BogIgnagduk",
-    statText: "+30 to Spirit",
-  },
-  {
-    kind: "fixed",
-    hash: 49123,
-    passiveId: "QuestFlagRewardPassiveSoulCoreConsumableUsed",
-    name: "The Flame Core",
-    configKey: "questAct 3Jiquani's MachinariumBlackjaw",
-    statText: "+10% to Fire Resistance",
-  },
-  {
-    kind: "fixed",
-    hash: 9654,
-    passiveId: "QuestFlagRewardPassiveNavaliCorpseActivated",
-    name: "Eye of Hinekora",
-    configKey: "questAct 4Eye of HinekoraSilent Hall",
-    statText: "5% increased Maximum Mana",
-  },
-  {
-    kind: "fixed",
-    hash: 48343,
-    passiveId: "QuestFlagRewardPassiveWaterWheelVial-TitansHeadUsed",
-    name: "Mysterious Vial",
-    configKey: "questInterlude 2Khari CrossingMolten Shrine",
-    statText: "5% increased maximum Life",
-  },
-  {
-    kind: "fixed",
-    hash: 55625,
-    passiveId: "QuestFlagRewardPassiveGemcrustSkullUsed",
-    name: "Gemcrust Skull",
-    configKey: "questInterlude 3Kriar VillageLythara",
-    statText: "+40 to Spirit",
-  },
-  {
-    kind: "choice",
-    hash: 22820,
-    passiveId: "QuestFlagRewardPassiveMedallion",
-    name: "Clan Relics",
-    configKey: "questAct 2Valley of the TitansMedallion",
-    optionsHint: "+1 Charm Slot + 30% Charm Charges / Duration",
-  },
-  {
-    kind: "choice",
-    hash: 52660,
-    passiveId: "QuestFlagRewardPassiveSnakeLadyPotion_",
-    name: "Venom Draught",
-    configKey: "questAct 3Venom CryptsVenom Draught",
-    optionsHint: "25% Stun Threshold / 30% Ailment Threshold / 25% Mana Regen",
-  },
-  {
-    kind: "choice",
-    hash: 61963,
-    passiveId: "QuestFlagRewardPassiveAct4Totem",
-    name: "Karui Lesson",
-    configKey: "questAct 4Eye of HinekoraTribal Medicine",
-    optionsHint: "30% Global Defences / Armour-to-Ele + Deflection + ES Recharge",
-  },
-  {
-    kind: "choice",
-    hash: 30762,
-    passiveId: "QuestFlagRewardPassiveTattoo1_",
-    name: "Tattoo of Tawhoa",
-    configKey: "questAct 4Halls Of The DeadTawhoa's Test",
-    optionsHint: "+5 Dex / +5% Lightning Res",
-  },
-  {
-    kind: "choice",
-    hash: 61559,
-    passiveId: "QuestFlagRewardPassiveTattoo2",
-    name: "Tattoo of Tasalio",
-    configKey: "questAct 4Halls Of The DeadTasalio's Test",
-    optionsHint: "+5 Int / +5% Cold Res",
-  },
-  {
-    kind: "choice",
-    hash: 7855,
-    passiveId: "QuestFlagRewardPassiveTattoo3",
-    name: "Tattoo of Ngamahu",
-    configKey: "questAct 4Halls Of The DeadNgamahu's Test",
-    optionsHint: "+5 Str / +5% Fire Res",
-  },
-  {
-    kind: "choice",
-    hash: 64768,
-    passiveId: "QuestFlagRewardPassiveJusticeScaleActive",
-    name: "Goddess of Justice",
-    configKey: "questAct 4Abandoned PrisonGoddess of Justice",
-    optionsHint: "30% Life / Mana Flask Recovery",
-  },
-];
-
-export const WEGAME_QUEST_PASSIVE_MAP: ReadonlyMap<number, WeGameQuestPassiveSpec> = new Map(
-  WEGAME_QUEST_PASSIVE_ENTRIES.map((entry) => [entry.hash, entry] as const),
-);
-
-export function isWeGameQuestPassiveHash(nodeId: number): boolean {
-  return WEGAME_QUEST_PASSIVE_MAP.has(nodeId);
+export function isWeGameQuestPassiveHash(
+  nodeId: number,
+  extraTreeQuestNodes?: ReadonlyMap<number, WeGameTreeQuestNodeInput>,
+): boolean {
+  return WEGAME_QUEST_PASSIVE_MAP.has(nodeId) || extraTreeQuestNodes?.has(nodeId) === true;
 }
 
 export interface ExtractedWeGameQuestPassives {
   readonly treeHashes: readonly number[];
   readonly confirmedBooleanKeys: ReadonlySet<string>;
   readonly overrideQuestMods: readonly string[];
+  readonly variantOverrides: readonly WeGameVariantOverride[];
+  readonly allocatedTreeQuestSpecs: readonly QuestRewardSpecInput[];
   readonly questPassiveCount: number;
   readonly unresolvedChoiceQuests: readonly WeGameChoiceQuestPassive[];
 }
@@ -222,15 +91,49 @@ function extractOverrideStatLines(
   return out;
 }
 
+function readExplicitOverrideEffectId(
+  overrideObj: Readonly<Record<string, unknown>>,
+  validOptions: readonly WeGameQuestChoiceOption[],
+): number | null {
+  for (const field of ["effectId", "variantEffectId", "selectedEffectId", "effect_id"] as const) {
+    const val = readOptionalNumber(overrideObj, field);
+    if (val !== undefined && Number.isInteger(val) && val > 0) {
+      if (validOptions.length === 0 || validOptions.some((o) => o.effectId === val)) {
+        return val;
+      }
+    }
+  }
+  return null;
+}
+
+function buildTreeQuestMap(
+  nodes?: readonly WeGameTreeQuestNodeInput[],
+): ReadonlyMap<number, WeGameTreeQuestNodeInput> | undefined {
+  if (nodes === undefined || nodes.length === 0) {
+    return undefined;
+  }
+  return new Map(nodes.map((n) => [n.nodeId, n] as const));
+}
+
+export interface ExtractWeGameQuestPassivesOptions {
+  readonly questAbi?: WeGameQuestAbi | undefined;
+  readonly treeQuestNodes?: readonly WeGameTreeQuestNodeInput[] | undefined;
+}
+
 export function extractWeGameQuestPassives(
   rawHashes: unknown,
   rawOverrides: unknown,
   translator: WeGameTranslator,
   warnings: Set<string>,
+  options: ExtractWeGameQuestPassivesOptions = {},
 ): ExtractedWeGameQuestPassives {
+  const questAbi: WeGameQuestAbi = options.questAbi ?? "quest_rewards_lua";
+  const treeQuestMap = buildTreeQuestMap(options.treeQuestNodes);
   const treeHashes: number[] = [];
   const confirmedBooleanKeys = new Set<string>();
   const overrideQuestMods: string[] = [];
+  const variantOverrides: WeGameVariantOverride[] = [];
+  const allocatedTreeQuestSpecs: QuestRewardSpecInput[] = [];
   const unresolvedChoiceQuests: WeGameChoiceQuestPassive[] = [];
   const seenQuestHashes = new Set<number>();
   const overridesRec = isRecord(rawOverrides) ? rawOverrides : null;
@@ -240,8 +143,9 @@ export function extractWeGameQuestPassives(
       if (typeof n !== "number" || !Number.isInteger(n)) {
         continue;
       }
-      const spec = WEGAME_QUEST_PASSIVE_MAP.get(n);
-      if (spec === undefined) {
+      const staticSpec = WEGAME_QUEST_PASSIVE_MAP.get(n);
+      const dynTreeNode = treeQuestMap?.get(n);
+      if (staticSpec === undefined && dynTreeNode === undefined) {
         treeHashes.push(n);
         continue;
       }
@@ -249,33 +153,122 @@ export function extractWeGameQuestPassives(
         continue;
       }
       seenQuestHashes.add(n);
-      if (spec.kind === "fixed") {
-        confirmedBooleanKeys.add(spec.configKey);
+
+      const isChoice =
+        dynTreeNode !== undefined ? dynTreeNode.isChoice : staticSpec?.kind === "choice";
+      const questName = dynTreeNode?.name ?? staticSpec?.name ?? `Quest Node #${n}`;
+
+      if (questAbi === "tree_nodes") {
+        // PoB2 v0.27.0+ models all 19 quest/logbook rewards directly as isQuestReward tree nodes.
+        treeHashes.push(n);
+        if (!isChoice) {
+          const statLines =
+            dynTreeNode !== undefined && dynTreeNode.stats.length > 0
+              ? dynTreeNode.stats
+              : staticSpec?.kind === "fixed"
+                ? staticSpec.statText.split(/\r?\n/)
+                : [];
+          if (statLines.length > 0) {
+            allocatedTreeQuestSpecs.push({
+              configKey: `tree_quest_${n}`,
+              useConfig: true,
+              isPermanent: true,
+              stat: statLines.join("\n"),
+            });
+          }
+          continue;
+        }
+        const effectiveOptions: readonly WeGameQuestChoiceOption[] =
+          dynTreeNode !== undefined && dynTreeNode.options.length > 0
+            ? dynTreeNode.options
+            : staticSpec?.kind === "choice"
+              ? staticSpec.options
+              : [];
+        const ovVal = overridesRec !== null ? ownValue(overridesRec, String(n)) : undefined;
+        let resolvedEffectId: number | null = null;
+        if (isRecord(ovVal)) {
+          resolvedEffectId = readExplicitOverrideEffectId(ovVal, effectiveOptions);
+          const extracted = extractOverrideStatLines(ovVal, translator, questName, warnings);
+          if (resolvedEffectId === null && extracted.length > 0) {
+            resolvedEffectId = matchChoiceQuestEffectId(extracted, effectiveOptions);
+          }
+          if (resolvedEffectId === null && extracted.length > 0) {
+            overrideQuestMods.push(...extracted);
+          }
+        }
+        if (resolvedEffectId !== null) {
+          variantOverrides.push({ nodeId: n, effectId: resolvedEffectId });
+          const matchedOpt = effectiveOptions.find((o) => o.effectId === resolvedEffectId);
+          if (matchedOpt !== undefined && matchedOpt.stats.length > 0) {
+            allocatedTreeQuestSpecs.push({
+              configKey: `tree_quest_${n}`,
+              useConfig: true,
+              isPermanent: true,
+              stat: matchedOpt.stats.join("\n"),
+            });
+          }
+        } else if (staticSpec?.kind === "choice") {
+          unresolvedChoiceQuests.push(staticSpec);
+        } else {
+          unresolvedChoiceQuests.push({
+            kind: "choice",
+            hash: n,
+            passiveId: dynTreeNode?.stringId ?? `QuestNode_${n}`,
+            name: questName,
+            configKey: `tree_quest_${n}`,
+            optionsHint: effectiveOptions.map((o) => o.name).join(" / "),
+            options: effectiveOptions,
+          });
+        }
+        continue;
+      }
+
+      // Legacy v0.26.0 (quest_rewards_lua) ABI: strip quest passive hashes into Config inputs.
+      if (staticSpec === undefined) {
+        continue;
+      }
+      if (staticSpec.kind === "fixed") {
+        if (staticSpec.configKey !== null) {
+          confirmedBooleanKeys.add(staticSpec.configKey);
+        } else {
+          for (const part of staticSpec.statText.split(/\r?\n/)) {
+            const trimmed = part.trim();
+            if (trimmed.length > 0) {
+              overrideQuestMods.push(trimmed);
+            }
+          }
+        }
         continue;
       }
       const ovVal = overridesRec !== null ? ownValue(overridesRec, String(n)) : undefined;
       const extracted = isRecord(ovVal)
-        ? extractOverrideStatLines(ovVal, translator, spec.name, warnings)
+        ? extractOverrideStatLines(ovVal, translator, staticSpec.name, warnings)
         : [];
       if (extracted.length > 0) {
         overrideQuestMods.push(...extracted);
       } else {
-        unresolvedChoiceQuests.push(spec);
+        unresolvedChoiceQuests.push(staticSpec);
       }
     }
   }
 
   if (unresolvedChoiceQuests.length > 0) {
     const labels = unresolvedChoiceQuests.map((q) => `${q.name} (${q.optionsHint})`).join("; ");
+    const targetHint =
+      questAbi === "tree_nodes" ? "Passive Tree (<VariantOverride>)" : "Config tab";
     warnings.add(
-      `WeGame GetTalentTree returned null skill_overrides for ${unresolvedChoiceQuests.length} campaign choice quest reward(s); verify choices on the Config tab: ${labels}.`,
+      `WeGame GetTalentTree returned null skill_overrides for ${unresolvedChoiceQuests.length} campaign choice quest reward(s); verify choices on the ${targetHint}: ${labels}.`,
     );
   }
+
+  variantOverrides.sort((a, b) => a.nodeId - b.nodeId || a.effectId - b.effectId);
 
   return {
     treeHashes,
     confirmedBooleanKeys,
     overrideQuestMods,
+    variantOverrides,
+    allocatedTreeQuestSpecs,
     questPassiveCount: seenQuestHashes.size,
     unresolvedChoiceQuests,
   };
@@ -287,6 +280,8 @@ export interface ParsedWeGameTree {
   readonly ws2: number[];
   readonly ws3: number[];
   readonly attrNodes: { readonly str: number[]; readonly dex: number[]; readonly int: number[] };
+  readonly variantOverrides: readonly WeGameVariantOverride[];
+  readonly allocatedTreeQuestSpecs: readonly QuestRewardSpecInput[];
   readonly questMods: string[];
   readonly confirmedQuestBooleanKeys: ReadonlySet<string>;
   readonly questPassiveCount: number;
@@ -296,12 +291,15 @@ export function parseWeGameTreeSection(
   tree: Readonly<Record<string, unknown>>,
   translator: WeGameTranslator,
   warnings: Set<string>,
+  options: ExtractWeGameQuestPassivesOptions = {},
 ): ParsedWeGameTree {
+  const treeQuestMap = buildTreeQuestMap(options.treeQuestNodes);
   const questPassives = extractWeGameQuestPassives(
     tree.hashes,
     tree.skill_overrides,
     translator,
     warnings,
+    options,
   );
   const baseNodes = new Set<number>(questPassives.treeHashes);
   let ws1: number[] = [];
@@ -312,7 +310,9 @@ export function parseWeGameTreeSection(
       const nums = Array.isArray(ids)
         ? ids.filter(
             (n): n is number =>
-              typeof n === "number" && Number.isInteger(n) && !isWeGameQuestPassiveHash(n),
+              typeof n === "number" &&
+              Number.isInteger(n) &&
+              !isWeGameQuestPassiveHash(n, treeQuestMap),
           )
         : [];
       if (setName === "set1") {
@@ -337,7 +337,7 @@ export function parseWeGameTreeSection(
     for (const [k, v] of Object.entries(tree.skill_overrides)) {
       if (!isRecord(v) || !/^\d+$/.test(k)) continue;
       const nid = Number.parseInt(k, 10);
-      if (isWeGameQuestPassiveHash(nid)) continue;
+      if (isWeGameQuestPassiveHash(nid, treeQuestMap)) continue;
       if ((readOptionalNumber(v, "grantedStrength") ?? 0) > 0) strSet.add(nid);
       else if ((readOptionalNumber(v, "grantedDexterity") ?? 0) > 0) dexSet.add(nid);
       else if ((readOptionalNumber(v, "grantedIntelligence") ?? 0) > 0) intSet.add(nid);
@@ -370,6 +370,8 @@ export function parseWeGameTreeSection(
       dex: [...dexSet].sort((a, b) => a - b),
       int: [...intSet].sort((a, b) => a - b),
     },
+    variantOverrides: questPassives.variantOverrides,
+    allocatedTreeQuestSpecs: questPassives.allocatedTreeQuestSpecs,
     questMods,
     confirmedQuestBooleanKeys: questPassives.confirmedBooleanKeys,
     questPassiveCount: questPassives.questPassiveCount,
@@ -405,12 +407,40 @@ function mergeConfirmedBooleanQuestKeys(
 export function resolveWeGameQuestConfig(
   questMods: readonly string[],
   options: {
+    readonly questAbi?: WeGameQuestAbi | undefined;
+    readonly allocatedTreeQuestSpecs?: readonly QuestRewardSpecInput[] | undefined;
     readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
     readonly fallbackBoolKeys: readonly string[];
     readonly fallbackOptKeys: readonly string[];
     readonly confirmedBooleanKeys?: ReadonlySet<string> | undefined;
   },
 ): ResolvedWeGameQuestConfig {
+  if (options.questAbi === "tree_nodes") {
+    // PoB2 v0.27.0+ tree_nodes ABI: do NOT emit deprecated Config quest keys.
+    // Deduct stats already granted by allocated tree quest nodes so hybrid payloads never double-count.
+    const allocatedSpecs = options.allocatedTreeQuestSpecs ?? [];
+    if (questMods.length > 0 && allocatedSpecs.length > 0) {
+      const confirmedTreeKeys = new Set(
+        allocatedSpecs
+          .map((s) => s.configKey)
+          .filter((k): k is string => k !== null && k.length > 0),
+      );
+      const matched = matchQuestRewardsFromStats(questMods, allocatedSpecs, {
+        confirmedBooleanKeys: confirmedTreeKeys,
+      });
+      return {
+        questBoolEntries: [],
+        questOptEntries: [],
+        customMods: matched.remainingCustomMods,
+      };
+    }
+    return {
+      questBoolEntries: [],
+      questOptEntries: [],
+      customMods: questMods,
+    };
+  }
+
   const rewards = options.questRewards;
   const hasMetadata =
     rewards?.some(

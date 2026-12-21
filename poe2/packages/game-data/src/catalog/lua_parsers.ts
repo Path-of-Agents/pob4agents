@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { matchingBraceEnd } from "../lua/lua_table.js";
+import { parseUniqueItemBlock } from "./unique_block_parser.js";
 
 export interface CompanionRecord {
   readonly id: string;
@@ -32,6 +33,8 @@ export interface QuestRewardRecord {
   readonly options: readonly string[];
   readonly hasOptions: boolean;
   readonly isPermanent: boolean;
+  readonly nodeId?: number | undefined;
+  readonly sourceAbi?: "quest_rewards_lua" | "tree_nodes" | undefined;
 }
 
 export interface UniqueItemRecord {
@@ -267,6 +270,7 @@ export function parseQuestRewardsLuaText(source: string): QuestRewardRecord[] {
         options,
         hasOptions,
         isPermanent,
+        sourceAbi: "quest_rewards_lua",
       });
       idx += 1;
     }
@@ -276,25 +280,10 @@ export function parseQuestRewardsLuaText(source: string): QuestRewardRecord[] {
   return out;
 }
 
-const UNIQUE_LUA_METADATA_PREFIXES: readonly string[] = [
-  "Variant:",
-  "Has Variants:",
-  "Selected Variant:",
-  "Selected Variants:",
-  "Has Alt Variant",
-  "Selected Alt Variant",
-  "Allow Duplicate Variants:",
-  "Limited to:",
-  "Radius:",
-  "Requires ",
-  "LevelReq:",
-  "Sockets:",
-  "Unreleased:",
-  "Upgrade:",
-];
-
 /**
  * Pure parser for PoB2 `Data/Uniques/*.lua` (`return { [[ ... ]], [[ ... ]] }`).
+ * Filters historical `Version:` / `{version:N}` and historical `Variant:` / `{variant:N}` lines
+ * while preserving selectable multi-variant options and accurate `Implicits:` slicing.
  */
 export function parseUniquesLuaText(source: string, itemClassHint = "Unknown"): UniqueItemRecord[] {
   const out: UniqueItemRecord[] = [];
@@ -308,44 +297,16 @@ export function parseUniquesLuaText(source: string, itemClassHint = "Unknown"): 
     if (close === -1) {
       break;
     }
-    const raw = source.slice(open + 2, close);
-    const lines = raw
-      .split(/\r?\n/)
-      .map((ln) => ln.trim())
-      .filter((ln) => ln.length > 0 && !/^Rarity:/i.test(ln));
-    const name = lines[0] ?? "";
-    const baseType = lines[1] ?? "";
-    if (name.length > 0 && baseType.length > 0) {
-      let league: string | undefined;
-      let sourceRef: string | undefined;
-      let expectedImplicits = 0;
-      const implicits: string[] = [];
-      const mods: string[] = [];
-      for (const ln of lines.slice(2)) {
-        if (ln.startsWith("League:")) {
-          league = ln.slice("League:".length).trim();
-        } else if (ln.startsWith("Source:")) {
-          sourceRef = ln.slice("Source:".length).trim();
-        } else if (ln.startsWith("Implicits:")) {
-          const parsedImp = Number.parseInt(ln.slice("Implicits:".length).trim(), 10);
-          if (Number.isFinite(parsedImp) && parsedImp > 0) {
-            expectedImplicits = parsedImp;
-          }
-        } else if (!UNIQUE_LUA_METADATA_PREFIXES.some((prefix) => ln.startsWith(prefix))) {
-          if (implicits.length < expectedImplicits) {
-            implicits.push(ln);
-          }
-          mods.push(ln);
-        }
-      }
+    const parsed = parseUniqueItemBlock(source.slice(open + 2, close));
+    if (parsed.name.length > 0 && parsed.baseType.length > 0) {
       out.push({
-        name,
-        baseType,
+        name: parsed.name,
+        baseType: parsed.baseType,
         itemClass: itemClassHint,
-        ...(league !== undefined && league.length > 0 ? { league } : {}),
-        ...(sourceRef !== undefined && sourceRef.length > 0 ? { source: sourceRef } : {}),
-        ...(implicits.length > 0 ? { implicits } : {}),
-        mods,
+        ...(parsed.league !== undefined ? { league: parsed.league } : {}),
+        ...(parsed.source !== undefined ? { source: parsed.source } : {}),
+        ...(parsed.implicits.length > 0 ? { implicits: parsed.implicits } : {}),
+        mods: parsed.mods,
       });
     }
     pos = close + 2;

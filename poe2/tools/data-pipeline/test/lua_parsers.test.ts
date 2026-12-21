@@ -539,6 +539,7 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
         ["Fox Idol"] = {
           ["body armour"] = {
             type = "Idol",
+            limit = 1,
             "Other Idols socketed in this item gain the benefits of their Bonded modifiers",
             bonded = {
               "+5% to Quality of all Skills",
@@ -547,13 +548,59 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
             levelReq = 50,
           },
         },
+        ["Iron Rune"] = {
+          ["weapon"] = {
+            type = "Rune",
+            "20% increased Physical Damage",
+            levelReq = 1,
+          },
+        },
       }
     `);
-    assert.equal(runes10.length, 1);
-    assert.equal(runes10[0]?.name, "Fox Idol");
-    assert.equal(runes10[0]?.kind, "Idol");
-    assert.equal(runes10[0]?.reqLevel, 50);
-    assert.deepEqual(runes10[0]?.bondedSlots?.["body armour"], ["+5% to Quality of all Skills"]);
+    assert.equal(runes10.length, 2);
+    const fox = runes10.find((r) => r.name === "Fox Idol");
+    assert.ok(fox !== undefined);
+    assert.equal(fox.kind, "Idol");
+    assert.equal(fox.reqLevel, 50);
+    assert.equal(fox.limit, 1);
+    assert.deepEqual(fox.bondedSlots?.["body armour"], ["+5% to Quality of all Skills"]);
+    const iron = runes10.find((r) => r.name === "Iron Rune");
+    assert.equal(iron?.limit, undefined);
+
+    // Historical version / variant unique mod filtering parity with @pob4agents/game-data
+    const versionedUniques = parseUniquesLua(
+      `return {
+[[
+Death's Harp
+Dualstring Bow
+Version: Pre 0.5.0
+Version: Current
+Version: Pre 0.4.0
+Selected Version: 2
+Implicits: 2
+{version:1,3}{tags:attack}Bow Attacks fire an additional Arrow
+{version:2}{tags:attack}Bow Attacks have +50% Surpassing chance to fire an additional Projectile
+{version:1}Bow Attacks fire 3 additional Arrows
+{version:2}Projectile Attacks with this weapon advance Death's Chords
+]],
+[[
+Splinterheart
+Recurve Bow
+Variant: Pre 0.1.1
+Variant: Current
+{variant:1}(60-80)% increased Physical Damage
+{variant:2}(120-160)% increased Physical Damage
+]],
+}`,
+      "Bow",
+    );
+    const harp = versionedUniques.find((u) => u.name === "Death's Harp");
+    assert.deepEqual(harp?.mods, [
+      "{tags:attack}Bow Attacks have +50% Surpassing chance to fire an additional Projectile",
+      "Projectile Attacks with this weapon advance Death's Chords",
+    ]);
+    const splinter = versionedUniques.find((u) => u.name === "Splinterheart");
+    assert.deepEqual(splinter?.mods, ["(120-160)% increased Physical Damage"]);
   });
 
   it("extracts a full PoB2 Data/ directory and emits gzipped pipeline bundle in tmpdir", () => {

@@ -6,6 +6,7 @@ export interface CatalogRuneEntry {
   readonly kind: string;
   readonly isSocketBound: boolean;
   readonly reqLevel: number;
+  readonly limit?: number | undefined;
   readonly slots: Readonly<Record<string, readonly string[]>>;
 }
 

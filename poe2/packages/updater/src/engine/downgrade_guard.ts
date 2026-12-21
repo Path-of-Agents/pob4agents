@@ -9,7 +9,7 @@ import {
 } from "@pob4agents/core";
 import { parseTreeVersionTuple, selectLatestTreeVersion } from "@pob4agents/game-data";
 import { readJsonRecord } from "@pob4agents/platform";
-import { UPSTREAM_PIN_FILENAME } from "../constants.js";
+import { POB2_MAX_SUPPORTED_ENGINE_MINOR, UPSTREAM_PIN_FILENAME } from "../constants.js";
 import type { PobManifest } from "./manifest.js";
 
 const MANIFEST_TREE_LUA_RE = /^TreeData\/(\d+_\d+(?:_[a-z0-9]+)?)\/tree\.lua$/i;
@@ -147,11 +147,14 @@ function compareNormalizedSemver(a: string, b: string): number | null {
 }
 
 /**
- * Three-way downgrade guard for direct GitHub `manifest.xml` updates:
+ * Four-way version guard for direct GitHub `manifest.xml` updates:
  * 1. Tree era guard: blocks if local native `TreeData/<ver>/tree.lua` is newer than remote.
  * 2. Archive pin guard: blocks if local `.pob2_upstream_pin.json` (`pob4agents-archive`) has
  *    `remoteManifest.version <= pin.baseManifestVersion`.
  * 3. Strict SemVer guard: blocks if `compareSemver(remote, local) < 0`.
+ * 4. Upstream ABI ceiling guard: blocks blind automatic upgrades from `master/manifest.xml`
+ *    whose `(major, minor)` exceeds `POB2_MAX_SUPPORTED_ENGINE_MINOR` (e.g. `0.28.0+`), preventing
+ *    older clients from pulling unadapted breaking engine ABI changes.
  * Bypassed when `force` or `explicitEngineRef` is explicitly requested by the user.
  */
 export function evaluateEngineDowngradeGuard(params: {
@@ -208,6 +211,23 @@ export function evaluateEngineDowngradeGuard(params: {
         pin,
       };
     }
+  }
+
+  const remoteTuple = parseSemverTuple(stripBuildMetadata(params.remoteManifest.version));
+  const maxTuple = parseSemverTuple(`${POB2_MAX_SUPPORTED_ENGINE_MINOR}.0`);
+  if (
+    remoteTuple !== null &&
+    maxTuple !== null &&
+    (remoteTuple[0] > maxTuple[0] ||
+      (remoteTuple[0] === maxTuple[0] && remoteTuple[1] > maxTuple[1]))
+  ) {
+    return {
+      blocked: true,
+      reason: `Blocked unadapted engine upgrade: remote ${params.remoteManifest.branch} (${params.remoteManifest.version}) exceeds max supported PoB2 ABI ${POB2_MAX_SUPPORTED_ENGINE_MINOR}.x. Update pob2 CLI first, or pass --force / --engine-ref <ref> to override.`,
+      localTreeVersion,
+      remoteTreeVersion,
+      pin,
+    };
   }
 
   return { blocked: false, reason: null, localTreeVersion, remoteTreeVersion, pin };

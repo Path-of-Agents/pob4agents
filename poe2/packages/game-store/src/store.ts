@@ -10,7 +10,9 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import type {
+  BloodmarkedModRecord,
   CatalogGemEntry,
+  CharmEmpowermentRecord,
   CraftL10nCatalog,
   ModPoolSummaryEntry,
   RuneInstillData,
@@ -53,6 +55,12 @@ import {
   Poe2ReferenceBundleSchema,
   type Trade2Realm,
 } from "@pob4agents/schema";
+import {
+  loadEngineBloodmarkedMods,
+  loadEngineCharmEmpowerments,
+  loadEngineRenamedBases,
+  loadTreeQuestRewardRecords,
+} from "./engine_data_loaders.js";
 import { loadEngineUniques } from "./generated_uniques_loader.js";
 
 export interface MissingTranslationEntry {
@@ -69,6 +77,9 @@ export interface GameDataStoreOptions {
   readonly l10nDir?: string | undefined;
   readonly spectresLuaPath?: string | undefined;
   readonly questRewardsLuaPath?: string | undefined;
+  readonly modBloodmarkedLuaPath?: string | undefined;
+  readonly renamedBasesLuaPath?: string | undefined;
+  readonly charmEmpowermentsLuaPath?: string | undefined;
   readonly gemsLuaPath?: string | undefined;
   readonly skillsDir?: string | undefined;
 }
@@ -79,7 +90,10 @@ export const SKIPPED_SKILLS_LUA_FILES: ReadonlySet<string> = new Set([
   "spectre.lua",
 ]);
 
-function applyBaseRenameAliases(baseToSlug: Record<string, string>): void {
+function applyBaseRenameAliases(
+  baseToSlug: Record<string, string>,
+  renamedBases?: Readonly<Record<string, string>>,
+): void {
   for (const [legacy, current] of POE2_BASE_RENAME_PAIRS) {
     const legacySlug = ownValue(baseToSlug, legacy);
     const currentSlug = ownValue(baseToSlug, current);
@@ -87,6 +101,14 @@ function applyBaseRenameAliases(baseToSlug: Record<string, string>): void {
       baseToSlug[current] = legacySlug;
     } else if (currentSlug !== undefined && legacySlug === undefined) {
       baseToSlug[legacy] = currentSlug;
+    }
+  }
+  if (renamedBases !== undefined) {
+    for (const [legacy, current] of Object.entries(renamedBases)) {
+      const currentSlug = ownValue(baseToSlug, current);
+      if (currentSlug !== undefined && ownValue(baseToSlug, legacy) === undefined) {
+        baseToSlug[legacy] = currentSlug;
+      }
     }
   }
 }
@@ -110,6 +132,9 @@ export class GameDataStore {
   readonly l10nDir: string | undefined;
   private readonly spectresLuaPath: string | undefined;
   private readonly questRewardsLuaPath: string | undefined;
+  private readonly modBloodmarkedLuaPath: string | undefined;
+  private readonly renamedBasesLuaPath: string | undefined;
+  private readonly charmEmpowermentsLuaPath: string | undefined;
   readonly gemsLuaPath: string | undefined;
   readonly skillsDir: string | undefined;
 
@@ -124,6 +149,10 @@ export class GameDataStore {
   private modSummaryCache: readonly ModPoolSummaryEntry[] | null = null;
   private companionsCache: readonly CompanionRecord[] | null = null;
   private questRewardsCache: readonly QuestRewardRecord[] | null = null;
+  private bloodmarkedModsCache: readonly BloodmarkedModRecord[] | null = null;
+  private renamedBasesCache: Readonly<Record<string, string>> | null = null;
+  private charmEmpowermentsCache: readonly CharmEmpowermentRecord[] | null = null;
+  private charmEmpowermentsByKeyCache: ReadonlyMap<string, CharmEmpowermentRecord> | null = null;
   private gemQualitySourceCache: {
     readonly gems: readonly ParsedGemLuaEntry[];
     readonly skills: readonly ParsedSkillQualityEntry[];
@@ -143,6 +172,9 @@ export class GameDataStore {
     this.l10nDir = options.l10nDir;
     this.spectresLuaPath = options.spectresLuaPath;
     this.questRewardsLuaPath = options.questRewardsLuaPath;
+    this.modBloodmarkedLuaPath = options.modBloodmarkedLuaPath;
+    this.renamedBasesLuaPath = options.renamedBasesLuaPath;
+    this.charmEmpowermentsLuaPath = options.charmEmpowermentsLuaPath;
     this.gemsLuaPath = options.gemsLuaPath;
     this.skillsDir = options.skillsDir;
   }
@@ -202,8 +234,8 @@ export class GameDataStore {
         }
       }
     }
-    // Bidirectional 0.5.5 <-> 1.0 base rename aliases (e.g. Sword Spear <-> Bladed Spear).
-    applyBaseRenameAliases(out);
+    // Bidirectional 0.5.5 <-> 1.0 base rename aliases + Data/RenamedBases_1_0.lua legacy aliases.
+    applyBaseRenameAliases(out, this.getRenamedBases());
     // #34-B6: Always include all 8 Tablet bases & 7 Relic bases.
     for (const t of TABLET_BASES) {
       out[t.canonicalEn] = t.slug;
@@ -247,7 +279,7 @@ export class GameDataStore {
       }
     }
     // Also synthesize base rename aliases when base_to_slug comes solely from poe2_craft_l10n.json.gz.
-    applyBaseRenameAliases(baseToSlug);
+    applyBaseRenameAliases(baseToSlug, this.getRenamedBases());
     // #34-B6 overlay: ensure all 8 Tablet bases & 7 Relic bases tri-realm names resolve.
     for (const [zh, en] of Object.entries(buildTabletRelicZhToEnMap())) {
       zhToBase[zh] = en;
@@ -345,8 +377,61 @@ export class GameDataStore {
         }
       }
     }
-    this.questRewardsCache = [];
+    // Dual-ABI v0.27.0+ fallback: extract 19 isQuestReward=true passive nodes from TreeData/1_0/tree.lua
+    // (or bundled tree_1_0.lua.gz when no explicit QuestRewards.lua override was requested).
+    const fromTree = loadTreeQuestRewardRecords({
+      engineDir: this.engineDir,
+      dataDir: this.dataDir,
+      assetsDir: this.assets?.assetsRoot,
+      allowBundledFallback: this.questRewardsLuaPath === undefined,
+    });
+    this.questRewardsCache = fromTree;
     return this.questRewardsCache;
+  }
+
+  getBloodmarkedMods(): readonly BloodmarkedModRecord[] {
+    if (this.bloodmarkedModsCache !== null) {
+      return this.bloodmarkedModsCache;
+    }
+    this.bloodmarkedModsCache = loadEngineBloodmarkedMods(
+      this.engineDir,
+      this.modBloodmarkedLuaPath,
+    );
+    return this.bloodmarkedModsCache;
+  }
+
+  getRenamedBases(): Readonly<Record<string, string>> {
+    if (this.renamedBasesCache !== null) {
+      return this.renamedBasesCache;
+    }
+    this.renamedBasesCache = loadEngineRenamedBases(this.engineDir, this.renamedBasesLuaPath);
+    return this.renamedBasesCache;
+  }
+
+  getCharmEmpowerments(): readonly CharmEmpowermentRecord[] {
+    if (this.charmEmpowermentsCache !== null) {
+      return this.charmEmpowermentsCache;
+    }
+    this.charmEmpowermentsCache = loadEngineCharmEmpowerments(
+      this.engineDir,
+      this.charmEmpowermentsLuaPath,
+    );
+    return this.charmEmpowermentsCache;
+  }
+
+  lookupCharmEmpowerment(nameOrBase: string): CharmEmpowermentRecord | null {
+    const key = nameOrBase.trim().toLowerCase();
+    if (key.length === 0) {
+      return null;
+    }
+    if (this.charmEmpowermentsByKeyCache === null) {
+      const map = new Map<string, CharmEmpowermentRecord>();
+      for (const entry of this.getCharmEmpowerments()) {
+        map.set(entry.charmKey, entry);
+      }
+      this.charmEmpowermentsByKeyCache = map;
+    }
+    return this.charmEmpowermentsByKeyCache.get(key) ?? null;
   }
 
   private ensureGemQualitySource(): {
@@ -517,6 +602,9 @@ export function getGameDataStore(options: GameDataStoreOptions = {}): GameDataSt
     options.l10nDir ?? "",
     options.spectresLuaPath ?? "",
     options.questRewardsLuaPath ?? "",
+    options.modBloodmarkedLuaPath ?? "",
+    options.renamedBasesLuaPath ?? "",
+    options.charmEmpowermentsLuaPath ?? "",
     options.gemsLuaPath ?? "",
     options.skillsDir ?? "",
   ]);
