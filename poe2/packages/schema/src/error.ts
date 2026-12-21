@@ -52,6 +52,7 @@ export const ERROR_CODES = [
   "POE2-MEMORY-INVALID",
   "POE2-EXPECT-MISMATCH",
   "POE2-ABLATE-INCOMPLETE",
+  "RED_TEXT_GATE_REQUIRED",
 ] as const;
 
 export const ErrorCodeSchema = z.enum(ERROR_CODES);
@@ -87,6 +88,7 @@ export const ERROR_CATEGORIES = [
   "SecurityBlock",
   "SchemaValidationError",
   "ProtocolError",
+  "RedTextGateRequired",
 ] as const;
 
 export const ErrorCategorySchema = z.enum(ERROR_CATEGORIES);

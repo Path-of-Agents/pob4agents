@@ -68,6 +68,7 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
   let section: string | undefined;
   let outPath: string | undefined;
   let redTextAck: string | undefined;
+  let autonomous = false;
   let offline = false;
   let quiet = false;
   let help = false;
@@ -118,6 +119,10 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
     }
     if (token === "--offline") {
       offline = true;
+      continue;
+    }
+    if (token === "--autonomous") {
+      autonomous = true;
       continue;
     }
     if (
@@ -201,6 +206,7 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
       section,
       outPath,
       redTextAck,
+      autonomous,
       offline,
       quiet,
       help,
@@ -216,6 +222,7 @@ export interface FlagSchemaSpec {
   readonly strings?: readonly string[];
   readonly multiples?: readonly string[];
   readonly aliases?: Readonly<Record<string, string>>;
+  readonly flagSuggestions?: Readonly<Record<string, string>>;
   /**
    * How many positional arguments the command reads (`Infinity` for a free-text query).
    * Extras fail instead of being silently ignored; the default is none.
@@ -304,13 +311,16 @@ export function parseSubFlags(
       continue;
     }
 
+    const suggestion = spec.flagSuggestions ? ownValue(spec.flagSuggestions, rawKey) : undefined;
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      `Unknown option '${echoArg(rawKey)}' for '${commandLabel}'.`,
+      suggestion !== undefined
+        ? `Unknown option '${echoArg(rawKey)}' for '${commandLabel}'. ${suggestion}`
+        : `Unknown option '${echoArg(rawKey)}' for '${commandLabel}'.`,
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
-        hint: `Run 'pob2 help ${commandLabel}' to see supported flags.`,
+        hint: suggestion ?? `Run 'pob2 help ${commandLabel}' to see supported flags.`,
       },
     );
   }

@@ -594,6 +594,7 @@ export async function handleTreeRoute(
         ...(explicitEngineDir !== undefined ? { useEngineTree: true } : {}),
         ...(parsed.booleans.get("--force") === true ? { force: true } : {}),
         ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+        ...(ctx.flags.autonomous ? { autonomous: true } : {}),
         apply: true,
       },
       {

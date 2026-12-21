@@ -21,6 +21,15 @@ export function formatRedTextBanner(rawGate: unknown): string | null {
   if (coreCount <= 0 || gateKey.length === 0) {
     return null;
   }
+  const state = readStringOr(rawGate, "state", "").toUpperCase();
+  const acknowledged = state === "ACKNOWLEDGED" || readBooleanOr(rawGate, "acknowledged", false);
+  if (acknowledged) {
+    return `> **[RED-TEXT-GATE: ACKNOWLEDGED]** 已确认 ${coreCount} 条核心红字/未模拟机制（gateKey=\`${gateKey}\`）；下游寻优已放行，但 PoB2 面板仍不含以下未模拟机制，相关改动请以游戏内实测为准。`;
+  }
+  const autonomous = state === "AUTONOMOUS" || readBooleanOr(rawGate, "autonomous", false);
+  if (autonomous) {
+    return `> **[RED-TEXT-GATE: AUTONOMOUS]** 无人值守模式已显式授权放行 ${coreCount} 条核心红字/未模拟机制（gateKey=\`${gateKey}\`）；严禁静默注入 \`--custom-mods\`，所有受影响结论均附 \`NEEDS-IN-GAME-CHECK\` 边界提示。`;
+  }
   return `> **[RED-TEXT-GATE]** 检测到 ${coreCount} 条核心红字/未模拟机制未计入 PoB2 面板（gateKey=\`${gateKey}\`）；优化/换装/改天赋/市集推荐前请先向用户确认保护范围（详见下方红字清单）；未获用户明确回复前严禁跑下游优化或自填 \`--red-text-ack\`。`;
 }
 

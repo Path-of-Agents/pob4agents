@@ -331,6 +331,50 @@ local function collect_passives_summary(build, active_ws)
 	return charms, hl
 end
 
+local function scan_missing_base_flags(build, env)
+	local list = (type(env) == "table" and type(env.player) == "table" and env.player.activeSkillList) or {}
+	local sgs, idx, main_g, hits, seen = (build and build.skillsTab and build.skillsTab.socketGroupList) or {}, {}, (build and build.mainSocketGroup) or 1, {}, {}
+	for gi, g in ipairs(sgs) do idx[g] = gi end
+	if type(SkillType) ~= "table" then return hits end
+	for _, sk in ipairs(list) do
+		local ae = type(sk) == "table" and sk.activeEffect or nil
+		local ge, grp = type(ae) == "table" and ae.grantedEffect or nil, type(sk) == "table" and sk.socketGroup or nil
+		if type(ge) == "table" and not ge.support and not (sk.skillFlags and sk.skillFlags.disable) and (not grp or grp.enabled ~= false) then
+			local st = (type(sk.skillTypes) == "table" and sk.skillTypes) or ge.skillTypes or {}
+			local ss = (type(ae.statSet) == "table" and (ae.statSet.statSet or ae.statSet)) or (type(ge.statSets) == "table" and ge.statSets[1]) or nil
+			if type(ss) == "table" then
+				local bf, sp_dmg, ar_dmg = type(ss.baseFlags) == "table" and ss.baseFlags or {}, false, false
+				for _, sn in ipairs(type(ss.stats) == "table" and ss.stats or {}) do
+					if type(sn) == "string" then
+						if sn:match("^spell_minimum_base_.*_damage$") or sn:match("^spell_base_.*_damage") then sp_dmg = true end
+						if sn == "is_area_damage" then ar_dmg = true end
+					end
+				end
+				local lr = type(ge.levels) == "table" and (ge.levels[ae.level or 1] or ge.levels[1]) or nil
+				local ml_dmg = (type(lr) == "table" and lr.baseMultiplier ~= nil) or (type(ge.weaponTypes) == "table" and next(ge.weaponTypes) ~= nil and st[SkillType.Hit] == true)
+				local miss = {}
+				if st[SkillType.Spell] and not st[SkillType.Minion] and sp_dmg and bf.spell ~= true then miss[#miss + 1] = "spell" end
+				if st[SkillType.Melee] and st[SkillType.Attack] and ml_dmg and bf.melee ~= true then miss[#miss + 1] = "melee" end
+				if st[SkillType.Area] and ar_dmg and bf.area ~= true and not (sk.skillFlags and sk.skillFlags.area) then miss[#miss + 1] = "area" end
+				if #miss > 0 then
+					local nm, mstr = tostring(ge.name or (ae.srcInstance and ae.srcInstance.nameSpec) or ge.id or "Skill"), table.concat(miss, ", ")
+					local k = nm .. "|" .. tostring(ss.label or "") .. "|" .. mstr
+					if not seen[k] then
+						seen[k] = true
+						local gi, lbl = grp and idx[grp] or nil, (type(ss.label) == "string" and ss.label ~= "" and ss.label ~= nm) and (nm .. " [" .. ss.label .. "]") or nm
+						hits[#hits + 1] = {
+							tag = "[PoB2未模拟]", severity = "core", issue = "missing_base_flags", skillName = nm, skillNameZh = tr_zh(nm),
+							groupIndex = gi, isMainGroup = (gi ~= nil and gi == main_g), label = lbl, missingBaseFlags = miss,
+							reason = lbl .. " statSet.baseFlags missing: " .. mstr .. " (PoB2 drops matching modifiers; self-retiring probe).",
+						}
+					end
+				end
+			end
+		end
+	end
+	return hits
+end
+
 local function handle_red_text_probe(_params)
 	local build, t0 = get_build(), now_ms()
 	local env = build.calcsTab and build.calcsTab.mainEnv
@@ -340,12 +384,14 @@ local function handle_red_text_probe(_params)
 	local asc_name, tree_ver = tostring((build.spec and build.spec.curAscendClassName) or ""), tostring((build.spec and build.spec.treeVersion) or "")
 	local item_hits, active_items = scan_items_and_jewels(build, mod_db, output, active_ws)
 	local charm_core, passive_hl = collect_passives_summary(build, active_ws)
+	local unsim = USP.scan_unsimulated_skills(build, env, active_ws)
+	for _, bf_hit in ipairs(scan_missing_base_flags(build, env)) do unsim[#unsim + 1] = bf_hit end
 	return {
 		game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws,
 		ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = charm_core,
 		canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = passive_hl,
 		items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build),
-		unsimulatedSkills = USP.scan_unsimulated_skills(build, env, active_ws),
+		unsimulatedSkills = unsim,
 		foxIdolUnsimulated = scan_fox_idol_unsimulated(build, can_use_bonded), elapsedMs = now_ms() - t0,
 	}
 end

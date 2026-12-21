@@ -331,6 +331,10 @@ export {
 export {
   type RedTextAffectedDimension,
   type RedTextDirectionHint,
+  type RedTextGateCoreItem,
+  RedTextGateCoreItemSchema,
+  type RedTextGateState,
+  RedTextGateStateSchema,
   type RedTextGateSummary,
   RedTextGateSummarySchema,
   type RedTextModEntry,

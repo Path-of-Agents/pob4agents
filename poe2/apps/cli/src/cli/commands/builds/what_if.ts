@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { makeNoOpError, parseConfigValue } from "@pob4agents/analyzer";
+import {
+  makeNoOpError,
+  parseConfigValue,
+  parseKeyValueConfigOverrides,
+} from "@pob4agents/analyzer";
 import {
   AppError,
   EXIT_CODES,
@@ -145,6 +149,7 @@ async function dispatchWhatIf(
       target: resolveTargetSlot(target, ctx.env),
       apply,
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       ...params,
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
@@ -378,6 +383,7 @@ async function handleWhatIfConfig(
     args,
     {
       booleans: ["--apply"],
+      multiples: ["--set"],
       strings: ["--target", "--level", "--config-key", "--config-value", "--custom-mods"],
     },
     "what-if config",
@@ -391,16 +397,27 @@ async function handleWhatIfConfig(
   const configKey = parsed.strings.get("--config-key");
   const configValueRaw = parsed.strings.get("--config-value");
   const customMods = parsed.strings.get("--custom-mods");
+  const setEntries = parsed.multiples.get("--set") ?? [];
+  const configVars =
+    setEntries.length > 0
+      ? parseKeyValueConfigOverrides(setEntries, "--set", { allowCustomMods: true })
+      : undefined;
 
-  if (level === undefined && configKey === undefined && customMods === undefined) {
+  if (
+    level === undefined &&
+    configKey === undefined &&
+    customMods === undefined &&
+    configVars === undefined
+  ) {
     throw makeNoOpError(
-      "what-if config requires at least one of --level, --config-key, or --custom-mods (POE2-NO-OP).",
+      "what-if config requires at least one of --level, --set key=val, --config-key, or --custom-mods (POE2-NO-OP).",
     );
   }
   return dispatchWhatIf(ctx, target, apply, {
     ...(level !== undefined ? { level } : {}),
     ...(configKey !== undefined ? { config_key: configKey } : {}),
     ...(configValueRaw !== undefined ? { config_value: parseConfigValue(configValueRaw) } : {}),
+    ...(configVars !== undefined ? { config_vars: configVars } : {}),
     ...(customMods !== undefined ? { custom_mods: customMods } : {}),
   });
 }
@@ -573,9 +590,9 @@ export function registerWhatIfCommands(registry: CliCommandRegistry): void {
       {
         name: "config",
         usage:
-          "[--level <n>] [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply]",
+          "[--level <n>] [--set key=val]... [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply]",
         summary:
-          "Test character level, Configuration toggles, or custom mods (zero Tribute drift).",
+          "Test character level, Configuration toggles (--set key=val), or custom mods (zero Tribute drift).",
       },
       {
         name: "set",
@@ -589,6 +606,12 @@ export function registerWhatIfCommands(registry: CliCommandRegistry): void {
         usage:
           "(--spec <json|@file> | --spec-file <path> | --ops <json|@file> | --variants <json|@file>) [--apply|--commit]",
         summary: "Execute atomic multi-domain CoW mutation or variant batch.",
+        examples: [
+          `pob2 what-if apply --ops '[{"config":{"enemyDistance":1,"enemyLightningResist":0}}]'`,
+          `pob2 what-if apply --ops '[{"tree":{"addNodes":[12345]}},{"skill":{"gemGroup":1,"gemIndex":2,"gemLevel":21}}]' --apply`,
+          `pob2 what-if apply --ops '[{"equip":{"slot":"Ring 1","unequip":true}}]'`,
+          "Supported --ops keys: config ({level, customMods, <configVar>}), equip ({slot, itemText, unequip, weaponSwap, modEdits}), tree ({treeNode, addNodes, removeNodes, treeAction, allocMode, attributeNode, attribute, replace}), skill ({gemGroup, gemIndex, gemLevel, gemQuality, gemEnabled, set1, set2, set3, mainSocketGroup, mainActiveSkill}).",
+        ],
       },
     ],
     handler: handleWhatIfGroup,

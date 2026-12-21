@@ -2,15 +2,17 @@
 import {
   type AllocatedTreeResult,
   type AnalyzerWorker,
-  appendRedTextGateWarningIfNeeded,
   detectSocketOccupancyFromItems,
   type discoverRuntimeTreeTopology,
   type EquippedItemsResult,
+  enforceSlotRedTextGate,
   ensureSlotRedTextGate,
   evaluatePruneBranchesLive,
   inspectEquippedItems,
   preparePruneBranchInventory,
+  type RedTextGateDecision,
   resolveNodePowerStatsForMetric,
+  stampRedTextGateDecision,
 } from "@pob4agents/analyzer";
 import {
   GAME_ID,
@@ -131,6 +133,7 @@ export interface LivePruneContext {
   readonly independentRootIds: ReadonlySet<number>;
   readonly itemsRes?: EquippedItemsResult | null | undefined;
   readonly pruneLossMap: Map<number, number>;
+  readonly gateDecision?: RedTextGateDecision | undefined;
 }
 
 export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record<string, unknown>> {
@@ -148,8 +151,15 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     independentRootIds,
   } = ctx;
   const clampedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
-  const rec = host.requireLoadedSlot(target);
-  const gate = await ensureSlotRedTextGate(rec, worker);
+  let decision = ctx.gateDecision;
+  if (decision === undefined) {
+    const rec = host.requireLoadedSlot(target);
+    const gate = await ensureSlotRedTextGate(rec, worker);
+    decision = enforceSlotRedTextGate(rec, gate, {
+      ack: readNonBlankString(params, "red_text_ack"),
+      autonomous: readOptionalBoolean(params, "autonomous") === true,
+    });
+  }
   const rawProtectedIds = readNumList(params, "protectedNodeIds");
   const validatedProtect = validateProtectedNodeIds(rawProtectedIds, graph, allocatedIds);
   const protectedIds = new Set(validatedProtect.validIds);
@@ -210,36 +220,39 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     const baseDps =
       ownValue(evalRes.baseStats, ranked.dpsKey) ?? ownValue(evalRes.baseStats, "CombinedDPS") ?? 0;
     const baseEhp = ownValue(evalRes.baseStats, "TotalEHP") ?? 0;
-    return appendRedTextGateWarningIfNeeded(rec, gate, readNonBlankString(params, "red_text_ack"), {
-      ok: true,
-      game: GAME_ID,
-      mode: "prune",
-      topologySource: topology.source,
-      characterLevel: charLevel,
-      metric,
-      dpsKey: ranked.dpsKey,
-      baseDps,
-      baseEhp,
-      maxClusterSize,
-      totalBranchesFound: enumerated.length,
-      evaluatedCount: evalRes.evaluatedCount,
-      evaluatedBranches: evalRes.evaluatedCount,
-      totalEnumeratedBranches: enumerated.length,
-      safeCount: ranked.safe.length,
-      safeTotalCount: ranked.safeTotalCount,
-      protectedCount: ranked.protected.length,
-      protectedTotalCount: ranked.protectedTotalCount,
-      socketSummary: {
-        allocatedTotal: socketOcc.allocatedTotal,
-        allocatedOccupied: socketOcc.allocatedOccupied,
-        allocatedEmptyIds: socketOcc.allocatedEmptyIds,
+    return stampRedTextGateDecision(
+      {
+        ok: true,
+        game: GAME_ID,
+        mode: "prune",
+        topologySource: topology.source,
+        characterLevel: charLevel,
+        metric,
+        dpsKey: ranked.dpsKey,
+        baseDps,
+        baseEhp,
+        maxClusterSize,
+        totalBranchesFound: enumerated.length,
+        evaluatedCount: evalRes.evaluatedCount,
+        evaluatedBranches: evalRes.evaluatedCount,
+        totalEnumeratedBranches: enumerated.length,
+        safeCount: ranked.safe.length,
+        safeTotalCount: ranked.safeTotalCount,
+        protectedCount: ranked.protected.length,
+        protectedTotalCount: ranked.protectedTotalCount,
+        socketSummary: {
+          allocatedTotal: socketOcc.allocatedTotal,
+          allocatedOccupied: socketOcc.allocatedOccupied,
+          allocatedEmptyIds: socketOcc.allocatedEmptyIds,
+        },
+        safeCandidates: safeRows,
+        protectedCandidates: protectedRows,
+        candidates: includeUnsafe ? [...safeRows, ...protectedRows] : safeRows,
+        ...(redTextProtectionDegraded ? { redTextProtectionDegraded: true } : {}),
+        ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       },
-      safeCandidates: safeRows,
-      protectedCandidates: protectedRows,
-      candidates: includeUnsafe ? [...safeRows, ...protectedRows] : safeRows,
-      ...(redTextProtectionDegraded ? { redTextProtectionDegraded: true } : {}),
-      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-    });
+      decision,
+    );
   }
 
   const npStat = resolveNodePowerStatsForMetric(metric)[0] ?? "CombinedDPS";
@@ -270,15 +283,18 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     maxClusterSize,
     limit: clampedLimit,
   });
-  return appendRedTextGateWarningIfNeeded(rec, gate, readNonBlankString(params, "red_text_ack"), {
-    ok: true,
-    game: GAME_ID,
-    mode: "prune",
-    topologySource: topology.source,
-    characterLevel: charLevel,
-    metric,
-    maxClusterSize,
-    candidates,
-    ...(protectWarnings.length > 0 ? { warnings: [...protectWarnings] } : {}),
-  });
+  return stampRedTextGateDecision(
+    {
+      ok: true,
+      game: GAME_ID,
+      mode: "prune",
+      topologySource: topology.source,
+      characterLevel: charLevel,
+      metric,
+      maxClusterSize,
+      candidates,
+      ...(protectWarnings.length > 0 ? { warnings: [...protectWarnings] } : {}),
+    },
+    decision,
+  );
 }

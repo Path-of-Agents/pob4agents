@@ -88,6 +88,7 @@ export async function runCli(
         section: undefined,
         outPath: undefined,
         redTextAck: undefined,
+        autonomous: false,
         offline: false,
         quiet: false,
         help: false,

@@ -121,6 +121,7 @@ describe("Output valve bypass for lossless XML and share-code export", () => {
         section: undefined,
         outPath: undefined,
         redTextAck: undefined,
+        autonomous: false,
         quiet: false,
         offline: false,
         help: false,

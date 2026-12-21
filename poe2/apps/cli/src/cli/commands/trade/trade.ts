@@ -202,6 +202,12 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
         "--target",
         "--meta-dir",
       ],
+      aliases: {
+        "--top": "--fetch",
+      },
+      flagSuggestions: {
+        "--limit": "Use '--top <n>' (alias for '--fetch <n>') instead of '--limit'.",
+      },
     },
     "trade search",
   );
@@ -503,7 +509,7 @@ export function registerTradeCommands(registry: CliCommandRegistry): void {
       {
         name: "search",
         usage:
-          "(--query <json|@file> | --type <B> | --name <U> | --slot <S> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--fetch 10]",
+          "(--query <json|@file> | --type <B> | --name <U> | --slot <S> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--top 10|--fetch 10]",
         summary: "Dual-mode Auth/Guest L1 securable Trade2 search with graceful L0 degradation.",
       },
       {

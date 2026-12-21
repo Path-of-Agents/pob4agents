@@ -81,7 +81,14 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
   const allRed = parsed.booleans.get("--all-red") === true;
   const res = await callDaemon(
     "audit",
-    { target, overcap, chaos_floor: chaosFloor, ...(allRed ? { all_red: true } : {}) },
+    {
+      target,
+      overcap,
+      chaos_floor: chaosFloor,
+      ...(allRed ? { all_red: true } : {}),
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
+    },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
   return emitCommandOutput(
@@ -131,6 +138,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     ...(full ? { full: true } : {}),
     ...(isOffline ? { offline: true } : {}),
     ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+    ...(ctx.flags.autonomous ? { autonomous: true } : {}),
   };
 
   if (useClipboard || fileFlag !== undefined || inlinePos !== undefined) {
@@ -464,7 +472,7 @@ export function registerInspectCommands(registry: CliCommandRegistry): void {
       {
         name: "supports",
         usage:
-          "[--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--include-rage] [--replace <gemIdx>] [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]",
+          "[--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--include-rage] [--replace <gemIdx>] [--config key=val]... [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]",
         summary:
           "Zero-residue CoW batch ranking of compatible support gems for a build skill group.",
       },

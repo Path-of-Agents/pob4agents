@@ -222,15 +222,15 @@ function mockRpcReply(method: string): Record<string, unknown> {
   }
 }
 
-describe("CLI/daemon slim inspection (--full), >16KB JSON stderr hint, load dedup & async prewarm", () => {
-  it("emits a 1-line stderr hint for >16KB unprojected --json without altering stdout and suppresses it on --fields/--section/--quiet/--out", async () => {
+describe("CLI/daemon slim inspection (--full), clean --json stderr, load dedup & async prewarm", () => {
+  it("keeps stderr strictly silent on >16KB --json (no [pob2-hint] pollution for PowerShell 2>&1 pipelines)", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-json-hint-"));
     try {
       const registry = createDefaultCommandRegistry();
       const bigBlob = "x".repeat(20_000);
       registry.register({
         name: "_test-big-json",
-        summary: "Test >16KB JSON hint",
+        summary: "Test >16KB JSON silence",
         usage: "",
         hidden: true,
         handler: (ctx) => emitCommandOutput(ctx, { bigBlob, small: "ok" }, "short md"),
@@ -260,13 +260,8 @@ describe("CLI/daemon slim inspection (--full), >16KB JSON stderr hint, load dedu
       assert.equal(unproj.code, 0);
       const parsed: unknown = JSON.parse(unproj.stdout);
       assert.ok(isRecord(parsed) && parsed.bigBlob === bigBlob);
-      const stderrLines = unproj.stderr.trim().split(/\r?\n/).filter(Boolean);
-      assert.equal(stderrLines.length, 1);
-      assert.match(
-        stderrLines[0] ?? "",
-        /^\[pob2-hint\] Unprojected JSON output is \d+KB; use --fields <paths> or --section <names> to reduce tokens\.$/,
-      );
-      assert.equal((stderrLines[0] ?? "").includes("--compact"), false);
+      assert.equal(unproj.stderr, "");
+      assert.equal(unproj.stdout.includes("[pob2-hint]"), false);
 
       const projected = await run(["_test-big-json", "--json", "--fields", "bigBlob"]);
       assert.equal(projected.code, 0);

@@ -543,25 +543,35 @@ describe("handleTreeWeaponSetClearRpc real daemon handler contract", () => {
       });
       assert.equal(loadRes.code, 0, loadRes.stderr);
 
-      // 1. Dry-run emits pre-clear [RED-TEXT-GATE] warning and leaves build untouched.
-      const dryRes = await captureCli(["tree", "weapon-set", "clear", "3", "--json"], {
+      // 1a. Unacked dry-run fails closed with exit 2 and RED_TEXT_GATE_REQUIRED.
+      const blockedDry = await captureCli(["tree", "weapon-set", "clear", "3", "--json"], {
         runtimeDir,
         env,
       });
+      assert.equal(blockedDry.code, 2, blockedDry.stderr);
+      assert.equal(parseJsonObj(blockedDry.stdout).code, "RED_TEXT_GATE_REQUIRED");
+
+      // 1b. Autonomous dry-run emits pre-clear AUTONOMOUS warning and leaves build untouched.
+      const dryRes = await captureCli(
+        ["tree", "weapon-set", "clear", "3", "--autonomous", "--json"],
+        { runtimeDir, env },
+      );
       assert.equal(dryRes.code, 0, dryRes.stderr);
       const dryObj = parseJsonObj(dryRes.stdout);
       assert.equal(dryObj.applied, false);
       assert.equal(dryObj.removedNodeCount, 2);
       assert.ok(
-        readWarnings(dryObj).some((w) => w.includes("[RED-TEXT-GATE]")),
-        `Expected pre-clear RED-TEXT-GATE warning on dry-run, got: ${JSON.stringify(dryObj.warnings)}`,
+        readWarnings(dryObj).some(
+          (w) => w.includes("[RED-TEXT-GATE: AUTONOMOUS]") && w.includes("NEEDS-IN-GAME-CHECK"),
+        ),
+        `Expected pre-clear AUTONOMOUS warning on dry-run, got: ${JSON.stringify(dryObj.warnings)}`,
       );
       assert.ok(ctrl.xml.includes("<WeaponSet3"));
 
       // 2. Engine-first rollback: when import_code fails on --apply, slot state stays intact.
       ctrl.failNextImport = true;
       const failApply = await captureCli(
-        ["tree", "weapon-set", "clear", "3", "--apply", "--json"],
+        ["tree", "weapon-set", "clear", "3", "--apply", "--autonomous", "--json"],
         {
           runtimeDir,
           env,
@@ -571,17 +581,20 @@ describe("handleTreeWeaponSetClearRpc real daemon handler contract", () => {
       assert.ok(ctrl.xml.includes("<WeaponSet3"));
 
       // 3. Successful --apply clears WS3 (which also clears the red-text source) -> no stale RED-TEXT-GATE warning!
-      const applyRes = await captureCli(["tree", "weapon-set", "clear", "3", "--apply", "--json"], {
-        runtimeDir,
-        env,
-      });
+      const applyRes = await captureCli(
+        ["tree", "weapon-set", "clear", "3", "--apply", "--autonomous", "--json"],
+        {
+          runtimeDir,
+          env,
+        },
+      );
       assert.equal(applyRes.code, 0, applyRes.stderr);
       const applyObj = parseJsonObj(applyRes.stdout);
       assert.equal(applyObj.applied, true);
       assert.equal(applyObj.undoDepth, 1);
       assert.ok(!ctrl.xml.includes("<WeaponSet3"));
       assert.ok(
-        !readWarnings(applyObj).some((w) => w.includes("[RED-TEXT-GATE]")),
+        !readWarnings(applyObj).some((w) => w.includes("[RED-TEXT-GATE")),
         `Stale pre-clear RED-TEXT-GATE warning leaked after WS3 removal: ${JSON.stringify(applyObj.warnings)}`,
       );
       assert.ok(isRecord(applyObj.points));

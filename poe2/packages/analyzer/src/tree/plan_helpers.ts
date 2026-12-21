@@ -187,6 +187,14 @@ export function inferSkillProfileHints(
   if (group === undefined) {
     return undefined;
   }
+  const mainDetail =
+    skillsRes.activeSkillDetails?.find((d) => d.groupIndex === mainIdx || d.isMainGroup) ??
+    skillsRes.activeSkillDetails?.[0];
+  const skillTypes = mainDetail?.skillTypes;
+  const typeSet = new Set(
+    (skillTypes ?? []).map((t) => t.trim().toLowerCase()).filter((t) => t.length > 0),
+  );
+
   const textParts: string[] = [readStringOr(group, "label"), readStringOr(group, "displayLabel")];
   const rawGems = Array.isArray(group.gems) ? group.gems : [];
   for (const g of rawGems) {
@@ -194,25 +202,42 @@ export function inferSkillProfileHints(
       textParts.push(readStringOr(g, "nameSpec"), readStringOr(g, "name"));
     }
   }
+  if (mainDetail?.name) {
+    textParts.push(mainDetail.name);
+  }
   const combined = textParts.join(" ").toLowerCase();
   const isMinion =
+    typeSet.has("minion") ||
     /minion|skeleton|zombie|spectre|sniper|arsonist|reaver|golem|wolf|companion/.test(combined);
+  const hasSpellType = typeSet.has("spell") || typeSet.has("areaspell");
+  const hasAttackType = typeSet.has("attack") || typeSet.has("melee");
   const isSpell =
     !isMinion &&
-    /spark|arc|fireball|comet|frost|ice nova|eye of winter|essence drain|contagion|detonate|hexblast|bonestorm|ball lightning|flame|orb|curse|cast on/.test(
-      combined,
-    );
+    (hasSpellType ||
+      (!hasAttackType &&
+        /spark|arc|fireball|comet|frost|ice nova|eye of winter|essence drain|contagion|detonate|hexblast|bonestorm|ball lightning|flame|orb|curse|cast on|storm caster|tornado|conduit|nova|tempest/.test(
+          combined,
+        )));
   const isAttack =
     !isMinion &&
-    (!isSpell ||
-      /arrow|shot|strike|slam|cleave|sunder|tempest|flurry|bolt|spear|lance|whirl|bow|crossbow|mace|quarterstaff/.test(
-        combined,
-      ));
-  const isDot = /poison|bleed|ignite|essence drain|contagion|burning|decompose|caustic/.test(
-    combined,
-  );
+    (hasAttackType ||
+      (!isSpell &&
+        /arrow|shot|strike|slam|cleave|sunder|tempest|flurry|bolt|spear|lance|whirl|bow|crossbow|mace|quarterstaff|slash|blade/.test(
+          combined,
+        )));
+  const isDot =
+    typeSet.has("damageovertime") ||
+    /poison|bleed|ignite|essence drain|contagion|burning|decompose|caustic/.test(combined);
   let primaryDamageType: PrimaryDamageType = "physical";
-  if (/lightning|spark|arc|shock|galvanic|volt|storm/.test(combined)) {
+  if (typeSet.has("cold")) {
+    primaryDamageType = "cold";
+  } else if (typeSet.has("lightning")) {
+    primaryDamageType = "lightning";
+  } else if (typeSet.has("fire")) {
+    primaryDamageType = "fire";
+  } else if (typeSet.has("chaos")) {
+    primaryDamageType = "chaos";
+  } else if (/lightning|spark|arc|shock|galvanic|volt|storm/.test(combined)) {
     primaryDamageType = "lightning";
   } else if (/cold|frost|ice|freeze|glacial|comet/.test(combined)) {
     primaryDamageType = "cold";
@@ -222,9 +247,10 @@ export function inferSkillProfileHints(
     primaryDamageType = "chaos";
   }
   return {
+    ...(skillTypes !== undefined && skillTypes.length > 0 ? { skillTypes } : {}),
     isMinion,
     isSpell,
-    isAttack,
+    isAttack: !isMinion && !isSpell && (isAttack || (!hasSpellType && !hasAttackType)),
     isDot,
     isCrit: !isDot,
     primaryDamageType,

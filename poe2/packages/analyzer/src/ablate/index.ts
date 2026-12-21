@@ -15,6 +15,11 @@ import { probeAndTriageRedText } from "../audit/red_text.js";
 import { discoverRuntimeTreeTopology } from "../jewel/topology.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
+  type ShadowConfigOverrides,
+  validateConfigOverridesRecord,
+  withShadowConfigOverrides,
+} from "../what_if/config_overrides.js";
+import {
   type AnalyzerWorker,
   ensureAnalyzerWorker,
   fetchBuildInfoOrEmpty,
@@ -63,6 +68,7 @@ export interface AblateOptions {
   readonly maxSingles?: number | undefined;
   readonly pairPool?: number | undefined;
   readonly dryRun?: boolean | undefined;
+  readonly configOverrides?: ShadowConfigOverrides | undefined;
   /** Optional pre-computed red-text/unsimulated audit used to annotate 0-delta rows with `blindspotNote`. */
   readonly unsupportedMods?: UnsupportedModsAudit | undefined;
 }
@@ -96,6 +102,7 @@ export interface AblateReport extends VersionStampMeta {
     readonly maxSingles: number | null;
     readonly pairPool: number;
   };
+  readonly shadowConfig?: ShadowConfigOverrides | undefined;
   readonly limitations: readonly string[];
 }
 
@@ -248,26 +255,86 @@ function countMetricSuccesses(
   return count;
 }
 
-export async function runAblate(
-  workerOrTransport: AnalyzerWorker | BridgeTransport,
-  options: AblateOptions = {},
-): Promise<AblateReport> {
-  const worker = ensureAnalyzerWorker(workerOrTransport);
-  const resolved = optionsWithDefaults(options);
+function groupRankedByKind(
+  rows: readonly AblateRow[],
+): Readonly<Record<string, readonly AblateRow[]>> {
+  const map = new Map<string, AblateRow[]>();
+  for (const row of rows) {
+    const bucket = map.get(row.kind) ?? [];
+    bucket.push(row);
+    map.set(row.kind, bucket);
+  }
+  return Object.fromEntries(map);
+}
 
-  const info = await fetchBuildInfoOrEmpty(worker);
-  const treeVersion = readStringOr(info, "treeVersion").trim() || undefined;
-  const className = readStringOr(info, "className").trim() || undefined;
-  const ascendClassName = readStringOr(info, "ascendClassName").trim() || undefined;
-  const state = await readState(worker, resolved.kind, treeVersion, className, ascendClassName);
+function buildAblateLimitations(params: {
+  readonly usedBatchNodes: boolean;
+  readonly appliedDefaultCowNodeCap: boolean;
+  readonly evaluatedCount: number;
+  readonly totalCandidates: number;
+  readonly rows: readonly AblateRow[];
+}): readonly string[] {
+  const limitations: string[] = [
+    params.usedBatchNodes
+      ? "Passive node removals used eval_node_paths batch mode (isolated self contribution without dropping downstream path nodes)."
+      : "A node removal is a path contribution: the engine also drops nodes that become unreachable.",
+    "A gem result measures disabling the gem inside its group, not deleting the group.",
+    "complete=false means some candidates could not be measured; qualityComplete=false also counts skipped pairs.",
+  ];
+  if (params.appliedDefaultCowNodeCap) {
+    limitations.push(
+      `Serial CoW fallback capped node evaluation to the top ${DEFAULT_COW_NODE_MAX_SINGLES} prioritized passive nodes (evaluated ${params.evaluatedCount} of ${params.totalCandidates}); pass --max-singles to override.`,
+    );
+  }
+  const ehpJumpCount = params.rows.filter((r) => r.ehpMonotonicityWarning !== undefined).length;
+  if (ehpJumpCount > 0) {
+    limitations.push(
+      `Detected ISS #2656 non-monotonic TotalEHP jump on ${ehpJumpCount} candidate(s); inspect row.ehpMonotonicityWarning before judging defensive impact.`,
+    );
+  }
+  return limitations;
+}
+
+async function executeAblateOnWorker(
+  activeWorker: AnalyzerWorker,
+  params: {
+    readonly resolved: ResolvedAblateOptions;
+    readonly info: Readonly<Record<string, unknown>>;
+    readonly treeVersion: string | undefined;
+    readonly className: string | undefined;
+    readonly ascendClassName: string | undefined;
+    readonly shadowConfig: ShadowConfigOverrides | undefined;
+    readonly excludedConfigKeys: ReadonlySet<string> | undefined;
+    readonly precomputedUnsupportedMods: UnsupportedModsAudit | undefined;
+  },
+): Promise<AblateReport> {
+  const {
+    resolved,
+    info,
+    treeVersion,
+    className,
+    ascendClassName,
+    shadowConfig,
+    excludedConfigKeys,
+    precomputedUnsupportedMods,
+  } = params;
+  const rawState = await readState(
+    activeWorker,
+    resolved.kind,
+    treeVersion,
+    className,
+    ascendClassName,
+  );
+  const state: AblateState =
+    excludedConfigKeys !== undefined ? { ...rawState, excludedConfigKeys } : rawState;
   const allCandidates = collectCandidates(resolved.kind, state);
   let candidates = capCandidates(allCandidates, resolved.maxSingles);
 
   if (resolved.dryRun) {
-    return buildDryRunReport(worker, info, resolved, allCandidates, candidates);
+    return buildDryRunReport(activeWorker, info, resolved, allCandidates, candidates);
   }
 
-  const baselineStats = await worker.call("get_stats", {});
+  const baselineStats = await activeWorker.call("get_stats", {});
   const baselineRaw = isRecord(baselineStats.stats) ? baselineStats.stats : {};
   const baseline = readBaselineContext(baselineRaw);
 
@@ -276,8 +343,13 @@ export async function runAblate(
   let usedBatchNodes = false;
   let appliedDefaultCowNodeCap = false;
 
-  if (nodeSlice.length > 0 && canUseEvalNodePaths(worker, resolved.metric, baseline)) {
-    usedBatchNodes = await evaluateNodeCandidatesBatch(worker, nodeSlice, baseline, measurements);
+  if (nodeSlice.length > 0 && canUseEvalNodePaths(activeWorker, resolved.metric, baseline)) {
+    usedBatchNodes = await evaluateNodeCandidatesBatch(
+      activeWorker,
+      nodeSlice,
+      baseline,
+      measurements,
+    );
   }
 
   let cowCandidates: readonly AblateCandidate[];
@@ -296,7 +368,7 @@ export async function runAblate(
     ? countMetricSuccesses(measurements, resolved.metric)
     : 0;
   await evaluateCowCandidates(
-    worker,
+    activeWorker,
     cowCandidates,
     resolved.metric,
     baseline,
@@ -311,10 +383,10 @@ export async function runAblate(
     beforeDps: baseline.dps.value,
     beforeEhp: baseline.ehp.value,
   });
-  let unsupportedMods = options.unsupportedMods;
+  let unsupportedMods = precomputedUnsupportedMods;
   if (unsupportedMods === undefined && rawRows.some((row) => Math.abs(row.loss) < 1e-4)) {
     try {
-      const probeRes = await probeAndTriageRedText(worker);
+      const probeRes = await probeAndTriageRedText(activeWorker);
       if (probeRes.probeOk) {
         unsupportedMods = probeRes.audit;
       }
@@ -356,7 +428,7 @@ export async function runAblate(
     .map((row) => candidates.find((candidate) => candidate.id === row.id))
     .filter((candidate): candidate is AblateCandidate => candidate !== undefined);
   const { pairMeasurements, skippedPairs } = await evaluatePairInteractions(
-    worker,
+    activeWorker,
     poolCandidates,
     resolved.pairs,
     resolved.metric,
@@ -371,35 +443,16 @@ export async function runAblate(
     resolved.pairs,
   );
 
-  const rankedByKindMap = new Map<string, AblateRow[]>();
-  for (const row of rows) {
-    const bucket = rankedByKindMap.get(row.kind) ?? [];
-    bucket.push(row);
-    rankedByKindMap.set(row.kind, bucket);
-  }
-  const rankedByKind: Readonly<Record<string, readonly AblateRow[]>> =
-    Object.fromEntries(rankedByKindMap);
+  const rankedByKind = groupRankedByKind(rows);
   const coverage = coverageOf(allCandidates, measurements, allSkipped);
   const finalFlags = honestyFlags(allCandidates, measurements, allSkipped, skippedPairs);
-
-  const limitations: string[] = [
-    usedBatchNodes
-      ? "Passive node removals used eval_node_paths batch mode (isolated self contribution without dropping downstream path nodes)."
-      : "A node removal is a path contribution: the engine also drops nodes that become unreachable.",
-    "A gem result measures disabling the gem inside its group, not deleting the group.",
-    "complete=false means some candidates could not be measured; qualityComplete=false also counts skipped pairs.",
-  ];
-  if (appliedDefaultCowNodeCap) {
-    limitations.push(
-      `Serial CoW fallback capped node evaluation to the top ${DEFAULT_COW_NODE_MAX_SINGLES} prioritized passive nodes (evaluated ${measurements.size} of ${allCandidates.length}); pass --max-singles to override.`,
-    );
-  }
-  const ehpJumpCount = rows.filter((r) => r.ehpMonotonicityWarning !== undefined).length;
-  if (ehpJumpCount > 0) {
-    limitations.push(
-      `Detected ISS #2656 non-monotonic TotalEHP jump on ${ehpJumpCount} candidate(s); inspect row.ehpMonotonicityWarning before judging defensive impact.`,
-    );
-  }
+  const limitations = buildAblateLimitations({
+    usedBatchNodes,
+    appliedDefaultCowNodeCap,
+    evaluatedCount: measurements.size,
+    totalCandidates: allCandidates.length,
+    rows,
+  });
 
   return attachVersionStamp(
     {
@@ -436,10 +489,47 @@ export async function runAblate(
               : null,
         pairPool: resolved.pairPool,
       },
+      ...(shadowConfig !== undefined ? { shadowConfig } : {}),
       limitations,
     },
-    workerStampOptions(worker, info),
+    workerStampOptions(activeWorker, info),
   );
+}
+
+export async function runAblate(
+  workerOrTransport: AnalyzerWorker | BridgeTransport,
+  options: AblateOptions = {},
+): Promise<AblateReport> {
+  const worker = ensureAnalyzerWorker(workerOrTransport);
+  const resolved = optionsWithDefaults(options);
+  const shadowConfig = validateConfigOverridesRecord(options.configOverrides, "--config", {
+    allowCustomMods: false,
+  });
+  const excludedConfigKeys =
+    shadowConfig !== undefined ? new Set<string>(Object.keys(shadowConfig)) : undefined;
+
+  const info = await fetchBuildInfoOrEmpty(worker);
+  const treeVersion = readStringOr(info, "treeVersion").trim() || undefined;
+  const className = readStringOr(info, "className").trim() || undefined;
+  const ascendClassName = readStringOr(info, "ascendClassName").trim() || undefined;
+  const runParams = {
+    resolved,
+    info,
+    treeVersion,
+    className,
+    ascendClassName,
+    shadowConfig,
+    excludedConfigKeys,
+    precomputedUnsupportedMods: options.unsupportedMods,
+  };
+
+  if (shadowConfig !== undefined && !resolved.dryRun) {
+    const shadowRun = await withShadowConfigOverrides(worker, shadowConfig, (w) =>
+      executeAblateOnWorker(w, runParams),
+    );
+    return shadowRun.result;
+  }
+  return executeAblateOnWorker(worker, runParams);
 }
 
 export type { AblateCandidate, AblateKind, AblateMetric };

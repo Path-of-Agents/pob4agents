@@ -2,6 +2,7 @@
 import type { GameDataStore } from "@pob4agents/game-store";
 import type { EmotionSupportConflictKind, Trade2Realm } from "@pob4agents/schema";
 import type { VersionStampMeta } from "../version_stamp.js";
+import type { ShadowConfigOverrides } from "../what_if/config_overrides.js";
 
 export type RankSupportsMetric = "dps" | "ehp";
 
@@ -36,6 +37,7 @@ export interface RankBuildSupportsOptions {
   readonly gemLevel?: number | undefined;
   readonly gemQuality?: number | undefined;
   readonly realm?: Trade2Realm | undefined;
+  readonly configOverrides?: ShadowConfigOverrides | undefined;
   readonly engineDir?: string | undefined;
   readonly assetsDir?: string | undefined;
   readonly runtimeDir?: string | undefined;
@@ -135,6 +137,7 @@ export interface RankBuildSupportsResult extends VersionStampMeta {
   readonly ranked: readonly RankedSupportCandidateRow[];
   readonly skippedConflicts: readonly SkippedSupportConflict[];
   readonly skippedEval: readonly SkippedSupportEval[];
+  readonly shadowConfig?: ShadowConfigOverrides | undefined;
   readonly warnings: readonly string[];
   readonly elapsedMs: number;
 }

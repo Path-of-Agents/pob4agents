@@ -253,6 +253,7 @@ async function handleFixGapsCommand(ctx: CliCommandContext): Promise<number> {
       chaos_target: chaosTarget,
       apply: applyFlag,
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );

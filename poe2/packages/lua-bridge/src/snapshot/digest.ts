@@ -66,12 +66,20 @@ export function digestFromStats(
 }
 
 export function headlineFromDigest(digest: BuildDigest): HeadlineDigest {
+  const stats = digest.stats;
   return {
     primaryDpsKey: digest.primaryDpsKey,
     primaryDps: digest.primaryDps,
     totalEhp: digest.totalEhp,
     life: digest.life,
+    mana: jsonSafeStat(stats.Mana),
     spirit: digest.spirit,
+    spiritUnreserved: jsonSafeStat(stats.SpiritUnreserved),
+    offence: {
+      averageDamage: jsonSafeStat(stats.AverageDamage),
+      speed: jsonSafeStat(stats.Speed),
+      manaCost: jsonSafeStat(stats.ManaCost),
+    },
     points: cleanPointsRecord(digest.buildInfo.points),
   };
 }
