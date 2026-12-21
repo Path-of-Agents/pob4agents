@@ -20,12 +20,8 @@ import {
   TABLET_BASES,
   TABLET_UNIQUES,
 } from "@pob4agents/game-data";
-import {
-  GameDataStore,
-  groundQuery,
-  type MissingTranslationEntry,
-  queryGameData,
-} from "@pob4agents/importers";
+import { GameDataStore, groundQuery, queryGameData } from "@pob4agents/game-store";
+import type { MissingTranslationEntry } from "../src/store.js";
 
 const SAMPLE_SPECTRES_LUA = `
 return {
@@ -75,7 +71,7 @@ Variant: Current
 }
 `;
 
-describe("@pob4agents/importers game_data, ground (<15ms), #40 data, #20 companion, #34-B6", () => {
+describe("@pob4agents/game-store game_data, ground (<15ms), #40 data, #20 companion, #34-B6", () => {
   it("finds the Witchhunter barrier cap in English and Chinese with 1.0.0 verified status", () => {
     const store = new GameDataStore();
     for (const [query, patch] of [

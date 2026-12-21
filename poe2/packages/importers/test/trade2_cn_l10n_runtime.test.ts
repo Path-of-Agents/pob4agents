@@ -5,11 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
-import {
-  buildBasicSecurableQuery,
-  GameDataStore,
-  localizeTrade2QueryForRealm,
-} from "@pob4agents/importers";
+import { GameDataStore } from "@pob4agents/game-store";
+import { buildBasicSecurableQuery, localizeTrade2QueryForRealm } from "@pob4agents/importers";
 import { alignTrade2MetaItems } from "@pob4agents/importers/pure";
 import { pickCurrentSoftcoreLeague } from "../src/trade/meta_store.js";
 

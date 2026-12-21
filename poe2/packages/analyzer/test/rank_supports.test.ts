@@ -12,7 +12,7 @@ import {
   ok,
   type Result,
 } from "@pob4agents/core";
-import { clearGameDataStoreCache, GameDataStore } from "@pob4agents/importers";
+import { clearGameDataStoreCache, GameDataStore } from "@pob4agents/game-store";
 import { rankBuildSupports } from "../src/supports/rank_supports.js";
 import { type AnalyzerWorker, createTransportWorkerAdapter } from "../src/worker_adapter.js";
 

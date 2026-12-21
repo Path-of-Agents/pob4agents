@@ -6,6 +6,5 @@ export {
   shareBuildToPoe2Db,
 } from "./build_export/poe2db_share.js";
 export * from "./build_import/index.js";
-export * from "./game_data/index.js";
 export * from "./prices/index.js";
 export * from "./trade/index.js";

@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { AFFINITY_TAGS } from "@pob4agents/schema";
-import { clearAffinityCatalogCache, loadAffinityCatalogFromDir } from "../src/index.js";
+import { clearAffinityCatalogCache, loadAffinityCatalogFromDir } from "../src/affinity_catalog.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const POE2_ROOT = path.resolve(THIS_DIR, "..", "..", "..", "..");

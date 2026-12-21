@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ok } from "@pob4agents/core";
 import { looksLikeAffinityGrantLine, normalizeAffinityLookupText } from "@pob4agents/game-data";
-import { loadAffinityCatalogFromDir } from "@pob4agents/importers";
+import { loadAffinityCatalogFromDir } from "@pob4agents/game-store";
 import { buildAffinityAuditFindings } from "../src/audit/affinity_audit.js";
 import {
   auditBuildAffinities,

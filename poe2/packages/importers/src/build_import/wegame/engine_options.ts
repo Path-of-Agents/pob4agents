@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { type GameDataStore, getGameDataStore } from "@pob4agents/game-store";
 import {
   discoverLatestTreeVersion,
   findTreeLua,
@@ -10,7 +11,6 @@ import {
   parseJewelSlotsFromLua,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
-import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
 import type { WeGameConvertOptions } from "./convert.js";
 import { createWeGameTranslatorFromStore } from "./fetch.js";
 import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { extractExpressionSkillTypes } from "@pob4agents/game-data";
-import type { SupportsForwardQueryResult } from "@pob4agents/importers";
+import type { SupportsForwardQueryResult } from "@pob4agents/game-store";
 
 const NORMAL_SUPPORT_QUOTA_RATIO = 0.75;
 const UNLOCKED_PRIORITY_BONUS = 1_000;

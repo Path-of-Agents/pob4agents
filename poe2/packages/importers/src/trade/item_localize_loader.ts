@@ -2,9 +2,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isRecord, POB2_ENV_KEYS, stripUtf8Bom } from "@pob4agents/core";
+import { getGameDataStore } from "@pob4agents/game-store";
 import { isOfflineEnv, type NetHttpClient, resolveCacheDir } from "@pob4agents/platform";
 import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
-import { getGameDataStore } from "../game_data/store.js";
 import {
   createTrade2ItemLocalizer,
   type LocalizedTrade2QueryResult,

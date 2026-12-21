@@ -5,11 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
+import {
+  enrichCatalogGemsFromEngineLua,
+  GameDataStore,
+  queryGameData,
+} from "@pob4agents/game-store";
 import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
-import { queryGameData } from "../src/game_data/data_query.js";
-import { enrichCatalogGemsFromEngineLua } from "../src/game_data/engine_triggered_skills.js";
-import { GameDataStore } from "../src/game_data/store.js";
 
 const SYNTHETIC_GEMS_LUA = `
 return {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { GameDataStore } from "@pob4agents/importers";
+import type { GameDataStore } from "@pob4agents/game-store";
 import type { EmotionSupportConflictKind, Trade2Realm } from "@pob4agents/schema";
 import type { VersionStampMeta } from "../version_stamp.js";
 

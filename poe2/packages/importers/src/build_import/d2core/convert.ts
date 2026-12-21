@@ -10,8 +10,8 @@ import {
   xmlToShareCode,
 } from "@pob4agents/core";
 import { validateBuildXml } from "@pob4agents/game-data";
+import type { GameDataStore } from "@pob4agents/game-store";
 import { MAX_CHARACTER_LEVEL, type SquireEquipmentSlotName } from "@pob4agents/schema";
-import type { GameDataStore } from "../../game_data/store.js";
 import { CLASS_SPECS, type ClassSpec } from "../wegame/tables.js";
 import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
 import {

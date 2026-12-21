@@ -30,7 +30,7 @@ import {
   queryCookbookEntries,
   selectMemoryForTopic,
 } from "@pob4agents/game-data";
-import { detectInstalledEnginePatch, getGameDataStore } from "@pob4agents/importers";
+import { detectInstalledEnginePatch, getGameDataStore } from "@pob4agents/game-store";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import {

@@ -16,7 +16,7 @@ import {
   parseSkillQualityStatsLuaText,
   UNOBTAINABLE_1_0_LABEL,
 } from "@pob4agents/game-data";
-import { GameDataStore, queryGameData } from "@pob4agents/importers";
+import { GameDataStore, queryGameData } from "@pob4agents/game-store";
 import { resolveEngineRoot, resolveGameDir } from "@pob4agents/lua-bridge";
 
 function makeLuaGem(overrides: Partial<ParsedGemLuaEntry> & { name: string }): ParsedGemLuaEntry {
@@ -57,7 +57,7 @@ function assertUnobtainable(
   );
 }
 
-describe("@pob4agents/importers PoE2 1.0 gem obtainability classification and filtering", () => {
+describe("@pob4agents/game-store PoE2 1.0 gem obtainability classification and filtering", () => {
   it("parses Tier from Data/Gems.lua and isLineage/hidden from Data/Skills/*.lua", () => {
     const gems = parseGemsLuaText(`return {
       ["Metadata/Items/Gems/SkillGemElementalPenetrationSupport"] = {

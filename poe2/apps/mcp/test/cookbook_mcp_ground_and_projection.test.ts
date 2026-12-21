@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildVersionStamp } from "@pob4agents/analyzer";
-import { groundQuery } from "@pob4agents/importers";
+import { groundQuery } from "@pob4agents/game-store";
 import type { DiagnoseCookbookNote } from "@pob4agents/schema";
 import {
   type DiagnoseBuildOutput,

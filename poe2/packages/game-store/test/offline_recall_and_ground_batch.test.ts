@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { CrossGameError } from "@pob4agents/core";
 import { checkInput } from "@pob4agents/game-data";
-import { GameDataStore, groundBatchQuery, queryGameData } from "@pob4agents/importers";
+import { GameDataStore, groundBatchQuery, queryGameData } from "@pob4agents/game-store";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { loadAffinityCatalogFromDir } from "@pob4agents/game-store";
 import {
   indexTrade2StatCatalog,
-  loadAffinityCatalogFromDir,
   parseStatFilterSpec,
   readTrade2RealmDocs,
   searchTrade2StatCatalog,

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
+import { GameDataStore } from "@pob4agents/game-store";
 import {
   D2CORE_COMMENT_QUERY_FN,
   D2CORE_PLAN_DETAIL_FN,
@@ -36,7 +37,6 @@ import {
   parseStatDescriptionsLua,
 } from "../src/build_import/d2core/stat_describer.js";
 import { resolvePoe2BuildSource } from "../src/build_import/resolver.js";
-import { GameDataStore } from "../src/game_data/store.js";
 
 function buildFixtureTables(): D2CoreEngineTables {
   const baseByMetadata = new Map<string, { readonly name: string; readonly type: string }>();

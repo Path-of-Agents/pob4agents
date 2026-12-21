@@ -5,7 +5,7 @@ import type {
   EnrichedFactCard,
   GroundBatchLookupResult,
   GroundLookupResult,
-} from "@pob4agents/importers";
+} from "@pob4agents/game-store";
 import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schema";
 import { DEFAULT_COOKBOOK_BASE_URL } from "./cookbook.js";
 

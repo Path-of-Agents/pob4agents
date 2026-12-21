@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { isRecord } from "@pob4agents/core";
-import { GameDataStore, queryGameData } from "@pob4agents/importers";
+import { GameDataStore, queryGameData } from "@pob4agents/game-store";
 import { findTreeLua, resolveEngineRoot } from "@pob4agents/lua-bridge";
 
 function extractNodeIds(items: readonly Record<string, unknown>[]): number[] {

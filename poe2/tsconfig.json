@@ -13,6 +13,7 @@
     { "path": "./packages/solvers/tsconfig.test.json" },
     { "path": "./packages/platform" },
     { "path": "./packages/lua-bridge" },
+    { "path": "./packages/game-store" },
     { "path": "./packages/updater" },
     { "path": "./packages/importers" },
     { "path": "./packages/analyzer" },

@@ -16,7 +16,7 @@ import {
   encodeCookbookPrefill,
   validateCookbookSubmissionV2,
 } from "@pob4agents/game-data";
-import { getGameDataStore } from "@pob4agents/importers";
+import { getGameDataStore } from "@pob4agents/game-store";
 import type { CookbookSubmissionV2 } from "@pob4agents/schema";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import { parseSubFlags } from "../args.js";

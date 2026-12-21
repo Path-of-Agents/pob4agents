@@ -6,7 +6,7 @@ import {
   matchCookbookForBuild,
   resolveLocalizedPoe2ClassName,
 } from "@pob4agents/game-data";
-import { detectInstalledEnginePatch, getGameDataStore } from "@pob4agents/importers";
+import { detectInstalledEnginePatch, getGameDataStore } from "@pob4agents/game-store";
 import type {
   CookbookCategory,
   CookbookRuntimeBundle,

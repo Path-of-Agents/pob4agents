@@ -13,7 +13,7 @@ import {
   getGameDataStore,
   querySupportsForward,
   type SupportMetaLookupEntry,
-} from "@pob4agents/importers";
+} from "@pob4agents/game-store";
 import { MAX_GEM_LEVEL, MAX_GEM_QUALITY } from "@pob4agents/schema";
 import { stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
 import { attachVersionStamp } from "../version_stamp.js";

@@ -17,7 +17,7 @@ import {
   groundQuery,
   queryGameData,
   verifyGroundFactCards,
-} from "@pob4agents/importers";
+} from "@pob4agents/game-store";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { detectLocalVersions } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";

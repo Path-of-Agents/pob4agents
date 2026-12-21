@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readStringOr } from "@pob4agents/core";
 import type { GemQualityRuleRecord } from "@pob4agents/game-data";
-import { getGameDataStore } from "@pob4agents/importers";
+import { getGameDataStore } from "@pob4agents/game-store";
 import { BridgeListSkillsGemMetaSchema } from "@pob4agents/schema";
 import { readFiniteNumber, readInteger, readRecordArray } from "../worker_adapter.js";
 import { isExposureQualityStat } from "./enemy_resist_audit.js";

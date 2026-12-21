@@ -12,6 +12,11 @@ import {
 } from "@pob4agents/core";
 import { validateUrl } from "@pob4agents/game-data";
 import {
+  enrichCatalogGemsFromEngineLua,
+  type GameDataStore,
+  getGameDataStore,
+} from "@pob4agents/game-store";
+import {
   detectLatestTreeVersion,
   loadPassiveNamesByStringIdFromTree,
   parsePassiveNamesByStringIdFromLua,
@@ -23,8 +28,6 @@ import {
   type NetHttpClient,
   type RetrySleepFn,
 } from "@pob4agents/platform";
-import { enrichCatalogGemsFromEngineLua } from "../../game_data/engine_triggered_skills.js";
-import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
 import { callWeGameEndpointWithRetry, createWeGameAbortError } from "./retry.js";
 import {
   type SanitizedWeGameBundle,
