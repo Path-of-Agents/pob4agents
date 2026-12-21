@@ -577,18 +577,75 @@ describe("@pob4agents/updater orphan deletion and GitHub bootstrap downgrade gua
       });
       assert.deepEqual(collected, []);
 
-      // Case 2: Even if a caller passes junction/traversal paths directly to applyStagedFilesWithGate,
-      // the execution boundary refuses to delete them.
-      const applyRes = await withEngineUpdateLock(engDir, () =>
-        applyStagedFilesWithGate(engDir, new Map<string, string>(), {
-          deletedRelPaths: ["PoE2/Data/precious.lua", "../escaped.lua"],
-          probeFn: () => ({ ok: true }),
-        }),
+      // Case 2: Passing junction/traversal paths in deletedRelPaths directly to applyStagedFilesWithGate
+      // aborts immediately with UpdateAppError and leaves external files untouched.
+      await assert.rejects(
+        () =>
+          withEngineUpdateLock(engDir, () =>
+            applyStagedFilesWithGate(engDir, new Map<string, string>(), {
+              deletedRelPaths: ["PoE2/Data/precious.lua", "../escaped.lua"],
+              probeFn: () => ({ ok: true }),
+            }),
+          ),
+        (err: unknown) =>
+          err instanceof UpdateAppError && err.message.includes("outside managed boundary"),
       );
-      assert.equal(applyRes.ok, true);
       assert.equal(fs.existsSync(outsideFile), true);
       assert.equal(fs.readFileSync(outsideFile, "utf8"), "-- must never be deleted\n");
       assert.equal(fs.existsSync(topEscapeFile), true);
+
+      // Case 2b: Non-empty stagedFiles targeting an external junction directory (both overwriting an
+      // existing external file AND creating a brand-new file/subdir) aborts before any disk write.
+      const stagingDir = path.join(engDir, ".staging");
+      fs.mkdirSync(stagingDir, { recursive: true });
+      const stagedOverwrite = path.join(stagingDir, "overwrite.lua");
+      const stagedNew = path.join(stagingDir, "created.lua");
+      const stagedSafe = path.join(stagingDir, "Launch.lua");
+      fs.writeFileSync(stagedOverwrite, "-- OVERWRITTEN BY UPGRADE\n", "utf8");
+      fs.writeFileSync(stagedNew, "-- NEW FILE IN EXTERNAL DIR\n", "utf8");
+      fs.writeFileSync(stagedSafe, "-- safe sibling launch\n", "utf8");
+
+      await assert.rejects(
+        () =>
+          withEngineUpdateLock(engDir, () =>
+            applyStagedFilesWithGate(
+              engDir,
+              new Map<string, string>([
+                ["PoE2/Launch.lua", stagedSafe],
+                ["PoE2/Data/precious.lua", stagedOverwrite],
+                ["PoE2/Data/SubNew/created.lua", stagedNew],
+              ]),
+              { probeFn: () => ({ ok: true }) },
+            ),
+          ),
+        (err: unknown) =>
+          err instanceof UpdateAppError && err.message.includes("outside managed boundary"),
+      );
+      // Zero side effects: external existing file unchanged, no new file/subdir created in outsideDir,
+      // and even the earlier safe sibling PoE2/Launch.lua was never written.
+      assert.equal(fs.readFileSync(outsideFile, "utf8"), "-- must never be deleted\n");
+      assert.equal(fs.existsSync(path.join(outsideDir, "SubNew")), false);
+      assert.equal(fs.existsSync(path.join(outsideDir, "SubNew", "created.lua")), false);
+      assert.deepEqual(fs.readdirSync(outsideDir), ["precious.lua"]);
+      assert.equal(fs.existsSync(path.join(poe2Dir, "Launch.lua")), false);
+
+      // Case 2c: Non-empty stagedFiles creating only a brand-new file inside the external junction dir.
+      fs.mkdirSync(stagingDir, { recursive: true });
+      const stagedBrandNew = path.join(stagingDir, "brand_new.lua");
+      fs.writeFileSync(stagedBrandNew, "-- BRAND NEW\n", "utf8");
+      await assert.rejects(
+        () =>
+          withEngineUpdateLock(engDir, () =>
+            applyStagedFilesWithGate(
+              engDir,
+              new Map<string, string>([["PoE2/Data/brand_new.lua", stagedBrandNew]]),
+              { probeFn: () => ({ ok: true }) },
+            ),
+          ),
+        (err: unknown) =>
+          err instanceof UpdateAppError && err.message.includes("outside managed boundary"),
+      );
+      assert.deepEqual(fs.readdirSync(outsideDir), ["precious.lua"]);
 
       // Case 3: Real PoE2/Data with a nested junction PoE2/Data/ExternalLink -> outsideDir:
       // real sibling orphan inside PoE2/Data is cleaned, while ExternalLink target is untouched.

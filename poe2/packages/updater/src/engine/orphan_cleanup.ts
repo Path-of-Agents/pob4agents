@@ -10,6 +10,14 @@ export interface SafeManagedPathCheck {
   readonly lstat: fs.Stats | null;
 }
 
+export interface ManagedBoundaryPreflightCheck {
+  readonly safe: boolean;
+  readonly fullPath: string;
+  readonly exists: boolean;
+  readonly lstat: fs.Stats | null;
+  readonly reason?: string | undefined;
+}
+
 export function safeRealpath(targetPath: string): string | null {
   try {
     return fs.realpathSync(targetPath);
@@ -18,17 +26,34 @@ export function safeRealpath(targetPath: string): string | null {
   }
 }
 
+function normalizeForRootCompare(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 /**
  * Returns true iff `targetReal` lies strictly inside `rootReal` (not equal to `rootReal`,
  * not escaping via `..`, and case-insensitive on Windows).
  */
 export function isStrictlyInsideRealRoot(rootReal: string, targetReal: string): boolean {
-  const normRoot = path.resolve(rootReal);
-  const normTarget = path.resolve(targetReal);
-  const cmpRoot = process.platform === "win32" ? normRoot.toLowerCase() : normRoot;
-  const cmpTarget = process.platform === "win32" ? normTarget.toLowerCase() : normTarget;
+  const cmpRoot = normalizeForRootCompare(rootReal);
+  const cmpTarget = normalizeForRootCompare(targetReal);
   const rel = path.relative(cmpRoot, cmpTarget);
   return rel.length > 0 && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function isInsideOrEqualRealRoot(rootReal: string, targetReal: string): boolean {
+  const cmpRoot = normalizeForRootCompare(rootReal);
+  const cmpTarget = normalizeForRootCompare(targetReal);
+  if (cmpRoot === cmpTarget) {
+    return true;
+  }
+  const rel = path.relative(cmpRoot, cmpTarget);
+  return rel.length > 0 && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function isEnoentError(err: unknown): boolean {
+  return typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
 }
 
 function isUnsafeRelativeDeletePath(relPosix: string): boolean {
@@ -43,48 +68,140 @@ function isUnsafeRelativeDeletePath(relPosix: string): boolean {
 }
 
 /**
- * Verifies that `relPath` resolves strictly inside `rootReal` without crossing any symlink
- * or Windows NTFS directory junction along any path component.
+ * Segment-by-segment boundary preflight for write (`allowMissing: true`) or delete
+ * (`allowMissing: true` when already absent is a no-op) targets under `rootReal`.
+ * Rejects unsafe paths, symlinks/junctions on any existing ancestor or target,
+ * non-directory existing ancestors, and any realpath escaping `rootReal`.
+ */
+export function verifyTargetWithinManagedRoot(
+  rootDir: string,
+  rootReal: string,
+  relPath: string,
+  options: { readonly forbidDirectoryTarget?: boolean | undefined } = {},
+): ManagedBoundaryPreflightCheck {
+  const resolvedRoot = path.resolve(rootDir);
+  const relPosix = relPath.replaceAll("\\", "/");
+  if (isUnsafeRelativeDeletePath(relPosix)) {
+    return {
+      safe: false,
+      fullPath: resolvedRoot,
+      exists: false,
+      lstat: null,
+      reason: `unsafe relative path '${relPath}'`,
+    };
+  }
+  const segments = relPosix.split("/");
+  const expectedFullPath = path.join(resolvedRoot, ...segments);
+  if (!isStrictlyInsideRealRoot(resolvedRoot, expectedFullPath)) {
+    return {
+      safe: false,
+      fullPath: expectedFullPath,
+      exists: false,
+      lstat: null,
+      reason: `target escapes managed root '${relPath}'`,
+    };
+  }
+
+  let cur = resolvedRoot;
+  let deepestExisting = resolvedRoot;
+  let finalStat: fs.Stats | null = null;
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    if (seg === undefined) {
+      return {
+        safe: false,
+        fullPath: cur,
+        exists: false,
+        lstat: null,
+        reason: `invalid path segment in '${relPath}'`,
+      };
+    }
+    cur = path.join(cur, seg);
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(cur);
+    } catch (err) {
+      if (isEnoentError(err)) {
+        const deepestReal = safeRealpath(deepestExisting);
+        if (deepestReal === null || !isInsideOrEqualRealRoot(rootReal, deepestReal)) {
+          return {
+            safe: false,
+            fullPath: expectedFullPath,
+            exists: false,
+            lstat: null,
+            reason: `ancestor realpath escapes managed root for '${relPath}'`,
+          };
+        }
+        return { safe: true, fullPath: expectedFullPath, exists: false, lstat: null };
+      }
+      return {
+        safe: false,
+        fullPath: cur,
+        exists: false,
+        lstat: null,
+        reason: `cannot inspect managed path '${relPath}'`,
+      };
+    }
+    if (st.isSymbolicLink()) {
+      return {
+        safe: false,
+        fullPath: cur,
+        exists: true,
+        lstat: st,
+        reason: `path traverses symlink or junction at '${relPath}'`,
+      };
+    }
+    const isLast = i === segments.length - 1;
+    if (!isLast && !st.isDirectory()) {
+      return {
+        safe: false,
+        fullPath: cur,
+        exists: true,
+        lstat: st,
+        reason: `non-directory ancestor along '${relPath}'`,
+      };
+    }
+    if (isLast && options.forbidDirectoryTarget === true && st.isDirectory()) {
+      return {
+        safe: false,
+        fullPath: cur,
+        exists: true,
+        lstat: st,
+        reason: `destination '${relPath}' is a directory`,
+      };
+    }
+    deepestExisting = cur;
+    finalStat = st;
+  }
+
+  const targetReal = safeRealpath(cur);
+  if (targetReal === null || !isStrictlyInsideRealRoot(rootReal, targetReal)) {
+    return {
+      safe: false,
+      fullPath: cur,
+      exists: true,
+      lstat: finalStat,
+      reason: `resolved realpath escapes managed root for '${relPath}'`,
+    };
+  }
+  return { safe: true, fullPath: cur, exists: true, lstat: finalStat };
+}
+
+/**
+ * Verifies that an existing `relPath` resolves strictly inside `rootReal` without crossing
+ * any symlink or Windows NTFS directory junction along any path component.
  */
 export function verifyPathWithinManagedRoot(
   rootDir: string,
   rootReal: string,
   relPath: string,
 ): SafeManagedPathCheck {
-  const resolvedRoot = path.resolve(rootDir);
-  const relPosix = relPath.replaceAll("\\", "/");
-  if (isUnsafeRelativeDeletePath(relPosix)) {
-    return { safe: false, fullPath: resolvedRoot, lstat: null };
-  }
-  const segments = relPosix.split("/");
-  let cur = resolvedRoot;
-  let finalStat: fs.Stats | null = null;
-  for (let i = 0; i < segments.length; i += 1) {
-    const seg = segments[i];
-    if (seg === undefined) {
-      return { safe: false, fullPath: cur, lstat: null };
-    }
-    cur = path.join(cur, seg);
-    let st: fs.Stats;
-    try {
-      st = fs.lstatSync(cur);
-    } catch {
-      return { safe: false, fullPath: cur, lstat: null };
-    }
-    if (st.isSymbolicLink()) {
-      return { safe: false, fullPath: cur, lstat: st };
-    }
-    const isLast = i === segments.length - 1;
-    if (!isLast && !st.isDirectory()) {
-      return { safe: false, fullPath: cur, lstat: st };
-    }
-    finalStat = st;
-  }
-  const targetReal = safeRealpath(cur);
-  if (targetReal === null || !isStrictlyInsideRealRoot(rootReal, targetReal)) {
-    return { safe: false, fullPath: cur, lstat: finalStat };
-  }
-  return { safe: true, fullPath: cur, lstat: finalStat };
+  const checked = verifyTargetWithinManagedRoot(rootDir, rootReal, relPath);
+  return {
+    safe: checked.safe && checked.exists,
+    fullPath: checked.fullPath,
+    lstat: checked.lstat,
+  };
 }
 
 /**
