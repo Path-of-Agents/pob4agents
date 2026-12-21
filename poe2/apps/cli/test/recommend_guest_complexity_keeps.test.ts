@@ -14,8 +14,10 @@ import {
   BridgeClient,
   type BridgeClientFactory,
 } from "@pob4agents/lua-bridge";
+import { lockSecurableQuery } from "@pob4agents/market/pure";
 import type { HttpTransport } from "@pob4agents/platform";
 import { startDaemonServer } from "@pob4agents/pob2-cli";
+import { reconcileWeightedPlanWithExecutedQuery } from "../src/cli/commands/trade/recommend_keeps.js";
 import { captureCli } from "./support/cli.js";
 
 const SAMPLE_BUILD_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -436,6 +438,147 @@ describe("CLI trade recommend Guest complexity retry protection and keeps reconc
       assert.ok(
         warningsB.some((w) => w.includes("[keeps-downgrade]") && w.includes(LIGHT_RES_ID)),
         `expected explicit [keeps-downgrade] warning naming ${LIGHT_RES_ID}, got: ${warningsB.join(" | ")}`,
+      );
+    } finally {
+      await daemon.stop();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("drops split-bound keep when Guest truncation leaves only max on the same stat ID, and weakens min when lowered", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-rec-split-bounds-"));
+    const sampleCode = xmlToShareCode(SAMPLE_BUILD_XML);
+    // Same Fire Res stat ID split into upper bound (max=60) first, Cold Res (min=20) second,
+    // and Fire Res lower bound (raised to min=30 by Lua keeps) third.
+    const splitBoundsQuery = {
+      query: {
+        status: { option: "securable" },
+        filters: { type_filters: { filters: { category: { option: "accessory.ring" } } } },
+        stats: [
+          {
+            type: "weight",
+            value: { min: 15 },
+            filters: [{ id: SOFT_STAT_IDS[0], value: { weight: 10 } }],
+          },
+          {
+            type: "and",
+            filters: [
+              { id: FIRE_RES_ID, value: { max: 60 } },
+              { id: COLD_RES_ID, value: { min: 20 } },
+              { id: FIRE_RES_ID, value: { min: 30 } },
+            ],
+          },
+        ],
+      },
+      sort: { "statgroup.0": "desc" },
+    };
+    const splitPlan = {
+      branch: "endgame_secant",
+      branchReason: "cap_saturation",
+      minWeight: 15,
+      keeps: [
+        { id: FIRE_RES_ID, min: 30, label: "Fire Resistance", reason: "resist_cap" },
+        { id: COLD_RES_ID, min: 20, label: "Cold Resistance", reason: "resist_cap" },
+      ],
+      otherBases: [],
+    };
+    const daemon = await startDaemonServer({
+      runtimeDir: tmp,
+      engineDir: tmp,
+      disableGlobalIdle: true,
+      offline: false,
+      announceStderr: () => {},
+      bridgeClientFactory: makeMockBridgeFactory(tmp, sampleCode, splitBoundsQuery, splitPlan),
+    });
+
+    try {
+      const env: NodeJS.ProcessEnv = {
+        POB2_RUNTIME_DIR: tmp,
+        POB2_ENGINE_DIR: tmp,
+        POB2_NO_CHANGELOG_NOTICE: "1",
+      };
+      const loadRes = await captureCli(["load", sampleCode, "--json"], { runtimeDir: tmp, env });
+      assert.equal(loadRes.code, 0, `${loadRes.stdout}\n${loadRes.stderr}`);
+
+      // Server rejects >2 filters -> Guest truncates hard `and` to [Fire max=60, Cold min=20],
+      // dropping Fire min=30 while Fire ID still exists with max=60!
+      const postedJson: Record<string, unknown>[] = [];
+      const jsonRun = await captureCli(
+        ["trade", "recommend", "--slot", "Ring 1", "--league", "Standard", "--json"],
+        {
+          runtimeDir: tmp,
+          env,
+          httpTransport: makeGuestRetryTransport("force_hard_truncate", postedJson),
+        },
+      );
+      assert.equal(jsonRun.code, 0, `${jsonRun.stdout}\n${jsonRun.stderr}`);
+      const finalPost = postedJson[postedJson.length - 1] ?? {};
+      const finalQueryObj = isRecord(finalPost.query) ? finalPost.query : {};
+      const finalStats = Array.isArray(finalQueryObj.stats)
+        ? finalQueryObj.stats.filter(isRecord)
+        : [];
+      const finalAnd = finalStats.find((g) => g.type === "and");
+      assert.deepEqual(finalAnd?.filters, [
+        { id: FIRE_RES_ID, value: { max: 60 } },
+        { id: COLD_RES_ID, value: { min: 20 } },
+      ]);
+
+      const out: unknown = JSON.parse(jsonRun.stdout);
+      assert.ok(isRecord(out));
+      assert.deepEqual(out.queryPayload, finalPost);
+      const wp = isRecord(out.weightedPlan) ? out.weightedPlan : {};
+      const keeps = isUnknownArray(wp.keeps) ? wp.keeps.filter(isRecord) : [];
+      assert.deepEqual(
+        keeps.map((k) => ({ id: k.id, min: k.min })),
+        [{ id: COLD_RES_ID, min: 20 }],
+        "Fire Res keep (min=30) must be dropped when only max=60 survived truncation",
+      );
+      const warns = isUnknownArray(out.warnings) ? out.warnings.map(String) : [];
+      assert.ok(
+        warns.some((w) => w.includes("[keeps-downgrade]") && w.includes(FIRE_RES_ID)),
+        `expected [keeps-downgrade] warning for ${FIRE_RES_ID}, got: ${warns.join(" | ")}`,
+      );
+
+      // Markdown output must also report keeps=1 (not keeps=2) and include [keeps-downgrade].
+      const postedMd: Record<string, unknown>[] = [];
+      const mdRun = await captureCli(
+        ["trade", "recommend", "--slot", "Ring 1", "--league", "Standard"],
+        {
+          runtimeDir: tmp,
+          env,
+          httpTransport: makeGuestRetryTransport("force_hard_truncate", postedMd),
+        },
+      );
+      assert.equal(mdRun.code, 0, `${mdRun.stdout}\n${mdRun.stderr}`);
+      assert.ok(mdRun.stdout.includes("keeps=1"), `expected keeps=1 in MD:\n${mdRun.stdout}`);
+      assert.ok(
+        mdRun.stdout.includes("[keeps-downgrade]") && mdRun.stdout.includes(FIRE_RES_ID),
+        `expected [keeps-downgrade] warning in MD:\n${mdRun.stdout}`,
+      );
+
+      // Direct unit check: weakened lower bound (executedMin < k.min) updates min & emits [keeps-downgrade].
+      const weakenedQuery = lockSecurableQuery({
+        query: {
+          status: { option: "securable" },
+          stats: [{ type: "and", filters: [{ id: FIRE_RES_ID, value: { min: 15, max: 60 } }] }],
+        },
+      });
+      const weakened = reconcileWeightedPlanWithExecutedQuery(
+        {
+          branch: "endgame_secant",
+          branchReason: "cap_saturation",
+          minWeight: 15,
+          keeps: [{ id: FIRE_RES_ID, min: 30 }],
+          otherBases: [],
+        },
+        weakenedQuery,
+        "L1",
+      );
+      assert.deepEqual(weakened.weightedPlan?.keeps, [{ id: FIRE_RES_ID, min: 15 }]);
+      assert.ok(
+        weakened.warnings.some(
+          (w) => w.includes("[keeps-downgrade]") && w.includes("min>=30") && w.includes("min>=15"),
+        ),
       );
     } finally {
       await daemon.stop();

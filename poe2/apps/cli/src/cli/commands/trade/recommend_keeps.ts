@@ -442,15 +442,31 @@ export function reconcileWeightedPlanWithExecutedQuery(
     if (id.length === 0) {
       continue;
     }
+    const needMin = readOptionalNumber(k, "min");
+    const hasNumericFloor = needMin !== undefined && Number.isFinite(needMin);
     if (!activeAndFilters.has(id)) {
-      const needMin = readOptionalNumber(k, "min");
-      const floorText = needMin !== undefined ? ` (min>=${needMin})` : "";
+      const floorText = hasNumericFloor ? ` (min>=${needMin})` : "";
       warnings.push(
         `[keeps-downgrade] Mandatory keep '${id}'${floorText} was omitted from the executed Trade2 query due to complexity limits; returned listings are not constrained by it.`,
       );
       continue;
     }
     const executedMin = activeAndFilters.get(id);
+    if (hasNumericFloor) {
+      if (executedMin === undefined) {
+        warnings.push(
+          `[keeps-downgrade] Mandatory keep '${id}' (min>=${needMin}) lost its lower bound in the executed Trade2 query due to complexity limits; returned listings are not constrained by min>=${needMin}.`,
+        );
+        continue;
+      }
+      if (executedMin < needMin) {
+        warnings.push(
+          `[keeps-downgrade] Mandatory keep '${id}' lower bound was weakened from min>=${needMin} to min>=${executedMin} in the executed Trade2 query due to complexity limits.`,
+        );
+        keptKeeps.push({ ...k, min: executedMin });
+        continue;
+      }
+    }
     keptKeeps.push(executedMin !== undefined ? { ...k, min: executedMin } : k);
   }
 
