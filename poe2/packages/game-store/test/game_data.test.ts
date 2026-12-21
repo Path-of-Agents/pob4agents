@@ -223,6 +223,55 @@ describe("@pob4agents/game-store game_data, ground (<15ms), #40 data, #20 compan
     const staleRes = queryGameData("base", "Expert Hexer's Robe", { store });
     assert.ok(staleRes.staleBaseWarning !== undefined);
 
+    // PoE2 1.0 Mageblood is not a PoE1 trap.
+    assert.equal(auditBaseItemTraps("Mageblood").poe1TrapReason, null);
+    assert.equal(auditBaseItemTraps("魔血").poe1TrapReason, null);
+    assert.doesNotThrow(() => queryGameData("base", "Mageblood", { store }));
+    assert.doesNotThrow(() => queryGameData("base", "魔血", { store }));
+
+    // Stacked EN/TW/CN quality & slot prefixes strip cleanly without over-stripping exact bases.
+    for (const [input, expectedEn, expectedSlug] of [
+      ["Superior Vile Robe", "Vile Robe", "Body_Armours_int"],
+      ["Exceptional Vile Robe", "Vile Robe", "Body_Armours_int"],
+      ["Superior Exceptional Vile Robe", "Vile Robe", "Body_Armours_int"],
+      ["Exceptional Superior Vile Robe", "Vile Robe", "Body_Armours_int"],
+      ["卓越 惡毒長袍", "Vile Robe", "Body_Armours_int"],
+      ["卓越的邪恶束衣", "Vile Robe", "Body_Armours_int"],
+      ["精良的卓越的邪恶束衣", "Vile Robe", "Body_Armours_int"],
+      ["頭部 先祖頭冠", "Ancestral Tiara", "Helmets_int"],
+      ["頭部 卓越 先祖頭冠", "Ancestral Tiara", "Helmets_int"],
+      ["卓越 頭部 先祖頭冠", "Ancestral Tiara", "Helmets_int"],
+      ["卓越生命藥劑", "Transcendent Life Flask", "Life_Flasks"],
+      ["精良的 卓越生命藥劑", "Transcendent Life Flask", "Life_Flasks"],
+      ["高階生命藥劑", "Colossal Life Flask", "Life_Flasks"],
+    ] as const) {
+      assert.deepEqual(
+        store.resolveBaseName(input),
+        { canonicalEn: expectedEn, slug: expectedSlug },
+        input,
+      );
+      const qRes = queryGameData("base", input, { store, limit: 20 });
+      assert.equal(
+        qRes.items[0]?.name,
+        expectedEn,
+        `queryGameData base '${input}' should rank '${expectedEn}' first`,
+      );
+    }
+    // Exact canonical base names whose leading chars overlap an active prefix must NOT be
+    // stripped into a broader substring query that pulls in unrelated sibling flasks.
+    for (const [flaskQuery, expectedFlask] of [
+      ["卓越生命藥劑", "Transcendent Life Flask"],
+      ["精良的 卓越生命藥劑", "Transcendent Life Flask"],
+      ["高階生命藥劑", "Colossal Life Flask"],
+    ] as const) {
+      const qRes = queryGameData("base", flaskQuery, { store, limit: 20 });
+      assert.deepEqual(
+        qRes.items.map((item) => item.name),
+        [expectedFlask],
+        `queryGameData base '${flaskQuery}' must not leak unrelated flasks`,
+      );
+    }
+
     // An Object.prototype name is no base, not a match with an empty slug.
     for (const name of ["constructor", "hasOwnProperty"]) {
       const res = queryGameData("base", name, { store });

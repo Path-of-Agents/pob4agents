@@ -136,8 +136,10 @@ export {
   checkPoe1BaseHallucination,
   detectStaleBase,
   detectStaleBaseInItemText,
+  expandActiveBasePrefixCandidates,
   findPoe1OnlyBase,
   POE1_ONLY_BASES,
+  stripActiveBasePrefixes,
 } from "./guardrails/stale_base.js";
 export {
   evaluateFactCardAssertionValue,

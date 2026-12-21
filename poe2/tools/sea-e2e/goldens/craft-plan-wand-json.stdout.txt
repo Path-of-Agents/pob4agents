@@ -8,12 +8,12 @@
   "targets": [
     "(105-119)% increased Spell Damage (<=T2)"
   ],
-  "expectedCostEx": 110.6543333333333,
-  "expectedCostDiv": 0.24589851851851843,
-  "p50CostEx": 81.09999999999997,
-  "p80CostEx": 183.74000000000012,
-  "p95CostEx": 310.33500000000015,
-  "restartRate": 0.9566666666666667,
+  "expectedCostEx": 117.04783333333329,
+  "expectedCostDiv": 0.26010629629629617,
+  "p50CostEx": 87.99999999999997,
+  "p80CostEx": 192.7000000000001,
+  "p95CostEx": 323.8100000000005,
+  "restartRate": 0.965,
   "mdpStatesSolved": 62,
   "mdpIterations": 4,
   "recommendation": "craft",
@@ -26,7 +26,7 @@
       "omens": [],
       "goal": "(105-119)% increased Spell Damage (<=T2)",
       "stepCostEx": 0.3,
-      "hitProbability": 0.005494505494505495,
+      "hitProbability": 0.0036496350364963502,
       "onMiss": "止损重开（换白底重新起手）",
       "weightConfidence": "verified_community",
       "notes": ""
@@ -59,11 +59,11 @@
       "lever": "Greater Orb of Transmutation",
       "omens": [],
       "stepCostEx": 0.3,
-      "hitProbability": 0.005494505494505495,
-      "expectedCostPerHitEx": 54.599999999999994,
+      "hitProbability": 0.0036496350364963502,
+      "expectedCostPerHitEx": 82.2,
       "collateralRisk": 0,
       "weightConfidence": "verified_community",
-      "notes": "floor=55",
+      "notes": "floor=44",
       "whittling": null
     },
     {

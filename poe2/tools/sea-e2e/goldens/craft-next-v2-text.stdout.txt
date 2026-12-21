@@ -10,26 +10,26 @@
 ### PoE2 Next-Step Hypergraph Evaluation (v2) [PoE2 1.0.0 · engine=`ssp_v2`] — Kamasan Tiara (`Helmets_int`, ilvl 82)
 - 刚需目标 (mustHave): +(150-174) to maximum Life (<=T1)
 - 最终裁定: `stop_loss_restart` | 推荐方案: `safe_steady` | 体感约束: 最佳 <=30重开/<=150点击 · 次佳 <=100重开/<=1000点击 (双档拉格朗日寻优) | 风险预警线: 单步 <10%
-- 双向剪枝图统计: 正向 186 ∩ 反向 186 -> 有效交集 186 (剪除死胡同 0, Pareto 劣势剪枝 112, 止盈白名单=关)
+- 双向剪枝图统计: 正向 186 ∩ 反向 186 -> 有效交集 186 (剪除死胡同 0, Pareto 劣势剪枝 106, 止盈白名单=关)
 
 | 备选路线 | 模型期望 (Ex) | P50 / P80 / P95 | 预计点击 | 预计重开 | 体感门控 | 风险提示 |
 | --- | ---: | --- | ---: | ---: | --- | --- |
-| safe_steady ★ | 32.2 | 22 / 53 / 96 | 30.4 | 12.1 | 最佳通过 | [LOW_PROB_STEP] |
-| min_cost | 32.2 | 22 / 53 / 96 | 30.4 | 12.1 | 最佳通过 | [LOW_PROB_STEP] |
+| safe_steady ★ | 37.9 | 25 / 60 / 103 | 24.4 | 10.1 | 最佳通过 | [LOW_PROB_STEP] |
+| min_cost | 37.9 | 25 / 60 / 103 | 24.4 | 10.1 | 最佳通过 | [LOW_PROB_STEP] |
 | min_clicks | 643.1 | 429 / 1085 / 1905 | 7.6 | 0.0 | 最佳通过 | 无显著低概率/黑盒风险 |
-- [性价比提示] `min_clicks` 期望造价 (643.1 Ex) 约为 `min_cost` (32.2 Ex) 的 **20.0x**（以高价通货换取更少点击）；常规预算优先参考 `safe_steady` 或 `min_cost`。
+- [性价比提示] `min_clicks` 期望造价 (643.1 Ex) 约为 `min_cost` (37.9 Ex) 的 **17.0x**（以高价通货换取更少点击）；常规预算优先参考 `safe_steady` 或 `min_cost`。
 
 #### 体感约束推荐线（拉格朗日门控采样中满足重开/点击上限的最低成本方案） (`safe_steady`, confidence=`verified_community`)
-- [概率循环策略摘要 · 非完整线性脚本] 下方仅展示最佳命中分支示例（首步命中 p=100.00%）；期望流程需重复操作约 **30.4 次点击** / 命中前按 `onMiss` 抢救或重开约 **12.1 次**。
+- [概率循环策略摘要 · 非完整线性脚本] 下方仅展示最佳命中分支示例（首步命中 p=100.00%）；期望流程需重复操作约 **24.4 次点击** / 命中前按 `onMiss` 抢救或重开约 **10.1 次**。
   1. [RARE (1P/2S)] Restart (Fresh Base) (2.00 Ex, 100.00%) — 推进稀有度/锁词检查点 | 失手: 确定性推进（无失手分支）
-  2. [NORMAL (0P/0S)] Greater Orb of Transmutation (0.30 Ex, 3.08%) — +(150-174) to maximum Life (<=T1) | 失手: 抢救(MAGIC 0P/1S): Greater Orb of Augmentation；其他失手分支见下方决策树 ⚠️ [LOW_PROB_STEP: 单步推进概率偏低 (3.08% < 10% 风险预警线，注意波动与权重误差)]
-     ↳ 失手分支决策树: MAGIC 0P/1S (58.7%) -> Greater Orb of Augmentation | MAGIC 1P/0S (38.2%) -> Regal Orb
+  2. [NORMAL (0P/0S)] Greater Orb of Transmutation (0.30 Ex, 2.01%) — +(150-174) to maximum Life (<=T1) | 失手: 抢救(MAGIC 0P/1S): Perfect Orb of Augmentation；其他失手分支见下方决策树 ⚠️ [LOW_PROB_STEP: 单步推进概率偏低 (2.01% < 10% 风险预警线，注意波动与权重误差)]
+     ↳ 失手分支决策树: MAGIC 0P/1S (51.4%) -> Perfect Orb of Augmentation | MAGIC 1P/0S (46.6%) -> Regal Orb
 
 #### 极致省钱线（纯市场期望成本最低） (`min_cost`, confidence=`verified_community`)
-- [概率循环策略摘要 · 非完整线性脚本] 下方仅展示最佳命中分支示例（首步命中 p=100.00%）；期望流程需重复操作约 **30.4 次点击** / 命中前按 `onMiss` 抢救或重开约 **12.1 次**。
+- [概率循环策略摘要 · 非完整线性脚本] 下方仅展示最佳命中分支示例（首步命中 p=100.00%）；期望流程需重复操作约 **24.4 次点击** / 命中前按 `onMiss` 抢救或重开约 **10.1 次**。
   1. [RARE (1P/2S)] Restart (Fresh Base) (2.00 Ex, 100.00%) — 推进稀有度/锁词检查点 | 失手: 确定性推进（无失手分支）
-  2. [NORMAL (0P/0S)] Greater Orb of Transmutation (0.30 Ex, 3.08%) — +(150-174) to maximum Life (<=T1) | 失手: 抢救(MAGIC 0P/1S): Greater Orb of Augmentation；其他失手分支见下方决策树 ⚠️ [LOW_PROB_STEP: 单步推进概率偏低 (3.08% < 10% 风险预警线，注意波动与权重误差)]
-     ↳ 失手分支决策树: MAGIC 0P/1S (58.7%) -> Greater Orb of Augmentation | MAGIC 1P/0S (38.2%) -> Regal Orb
+  2. [NORMAL (0P/0S)] Greater Orb of Transmutation (0.30 Ex, 2.01%) — +(150-174) to maximum Life (<=T1) | 失手: 抢救(MAGIC 0P/1S): Perfect Orb of Augmentation；其他失手分支见下方决策树 ⚠️ [LOW_PROB_STEP: 单步推进概率偏低 (2.01% < 10% 风险预警线，注意波动与权重误差)]
+     ↳ 失手分支决策树: MAGIC 0P/1S (51.4%) -> Perfect Orb of Augmentation | MAGIC 1P/0S (46.6%) -> Regal Orb
 
 #### 最少步数线（平均点击通货次数最少） (`min_clicks`, confidence=`verified_community`)
 - [概率循环策略摘要 · 非完整线性脚本] 下方仅展示最佳命中分支示例（首步命中 p=23.23%）；期望流程需重复操作约 **7.6 次点击** / 命中前按 `onMiss` 抢救或重开约 **0.0 次**。

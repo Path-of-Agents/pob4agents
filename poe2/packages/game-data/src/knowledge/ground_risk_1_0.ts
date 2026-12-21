@@ -60,7 +60,7 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
   crafting_tiered_basic_orbs_floors: [
     "HIGH",
     ["S3"],
-    "Greater/Perfect orb ilvl floors (35/50 and 55/70) are direct crafting balance levers across patches.",
+    "Greater/Perfect orb ilvl floors (35/50 and 44/70) are direct crafting balance levers across patches.",
     "pob2 craft odds --base <B> --ilvl 82 --lever 'Perfect Exalted Orb'",
   ],
   crafting_essences_vs_perfect_corrupted_essences: [

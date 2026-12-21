@@ -24,6 +24,7 @@ import {
   type CompanionRecord,
   EMPTY_COOKBOOK_RUNTIME_BUNDLE,
   EMPTY_POE2_REFERENCE_INDEX,
+  expandActiveBasePrefixCandidates,
   type FactCardIndex,
   type GemQualityRuleRecord,
   type GemQualityRulesFilterOptions,
@@ -489,22 +490,35 @@ export class GameDataStore {
       return null;
     }
     const l10n = this.getCraftL10n();
-    const directSlug = ownValue(l10n.baseToSlug, trimmed);
-    if (directSlug !== undefined) {
-      return { canonicalEn: trimmed, slug: directSlug };
-    }
-    const zhEn = ownValue(l10n.zhToBase, trimmed) ?? ownValue(l10n.zhToBase, foldHan(trimmed));
-    if (zhEn !== undefined) {
-      return { canonicalEn: zhEn, slug: ownValue(l10n.baseToSlug, zhEn) ?? "" };
-    }
-    const norm = normalizeLookupKey(trimmed);
-    for (const [enName, slug] of Object.entries(l10n.baseToSlug)) {
-      if (normalizeLookupKey(enName) === norm) {
-        return { canonicalEn: enName, slug };
+    for (const candidate of expandActiveBasePrefixCandidates(trimmed)) {
+      const hit = resolveBaseNameInCatalog(candidate, l10n);
+      if (hit !== null) {
+        return hit;
       }
     }
     return null;
   }
+}
+
+export function resolveBaseNameInCatalog(
+  candidate: string,
+  l10n: CraftL10nCatalog,
+): { readonly canonicalEn: string; readonly slug: string } | null {
+  const directSlug = ownValue(l10n.baseToSlug, candidate);
+  if (directSlug !== undefined) {
+    return { canonicalEn: candidate, slug: directSlug };
+  }
+  const zhEn = ownValue(l10n.zhToBase, candidate) ?? ownValue(l10n.zhToBase, foldHan(candidate));
+  if (zhEn !== undefined) {
+    return { canonicalEn: zhEn, slug: ownValue(l10n.baseToSlug, zhEn) ?? "" };
+  }
+  const norm = normalizeLookupKey(candidate);
+  for (const [enName, slug] of Object.entries(l10n.baseToSlug)) {
+    if (normalizeLookupKey(enName) === norm) {
+      return { canonicalEn: enName, slug };
+    }
+  }
+  return null;
 }
 
 const STORE_CACHE = new Map<string, GameDataStore>();

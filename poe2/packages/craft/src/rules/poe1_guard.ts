@@ -147,30 +147,12 @@ function buildOmenAndBoneLevers(): LeverEntry[] {
       true,
       "omen",
     ),
-    makeLever(
-      "omen_of_sinistral_coronation",
-      "Omen of Sinistral Coronation",
-      "omen",
-      true,
-      "omen",
-      { omenSideConstraint: "prefix" },
-    ),
-    makeLever("omen_of_dextral_coronation", "Omen of Dextral Coronation", "omen", true, "omen", {
-      omenSideConstraint: "suffix",
-    }),
-    makeLever("omen_of_sinistral_alchemy", "Omen of Sinistral Alchemy", "omen", true, "omen", {
-      omenSideConstraint: "prefix",
-    }),
-    makeLever("omen_of_dextral_alchemy", "Omen of Dextral Alchemy", "omen", true, "omen", {
-      omenSideConstraint: "suffix",
-    }),
     makeLever("omen_of_sinistral_annulment", "Omen of Sinistral Annulment", "omen", true, "omen", {
       omenSideConstraint: "prefix",
     }),
     makeLever("omen_of_dextral_annulment", "Omen of Dextral Annulment", "omen", true, "omen", {
       omenSideConstraint: "suffix",
     }),
-    makeLever("omen_of_greater_annulment", "Omen of Greater Annulment", "omen", true, "omen"),
     makeLever("omen_of_sinistral_erasure", "Omen of Sinistral Erasure", "omen", true, "omen", {
       omenSideConstraint: "prefix",
     }),
@@ -217,7 +199,6 @@ function buildOmenAndBoneLevers(): LeverEntry[] {
       omenBossConstraint: "ulaman",
     }),
     makeLever("omen_of_sanctification", "Omen of Sanctification", "omen", true, "omen"),
-    makeLever("omen_of_corruption", "Omen of Corruption", "omen", true, "omen"),
     makeLever("gnawed_jawbone", "Gnawed Jawbone", "bone", true, "rare->desecrated", {
       maxItemLevel: CRAFT_VERSION_RULES.boneMaxItemLevels.gnawed,
       minModLevelFloor: CRAFT_VERSION_RULES.currencyMinModLevelFloors.bone.gnawed,

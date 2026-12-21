@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /**
  * Live-season currency whitelist structural gate for PoE2 1.0 (`live_currency_catalog.json`).
- * Tracks the 6 retired 0.3/0.5 omens in `known_retired_pending_cleanup` pending post-#618 C1 cleanup.
+ * Strictly enforces that every active crafting lever is `"live"` (zero retired-omen exemptions),
+ * every retired currency is inactive and excluded from baseline pricing, and retired omens fail
+ * closed with `RemovedLeverError`.
  */
 
 import assert from "node:assert/strict";
@@ -12,9 +14,10 @@ import { fileURLToPath } from "node:url";
 import { isRecord } from "@pob4agents/core";
 import { DEFAULT_CRAFTING_PRICES_EX, PriceBook } from "../src/price_book.js";
 import { DEFAULT_CATALYST_REFILL_COST_EX } from "../src/rules/catalyst_rules.js";
-import { loadRealStore } from "./ssot_fixture_loader.js";
+import { RemovedLeverError } from "../src/rules/errors.js";
+import { loadRealEngine, loadRealStore } from "./ssot_fixture_loader.js";
 
-const EXPECTED_RETIRED_PENDING = [
+const RETIRED_OMEN_IDS = [
   "omen_of_corruption",
   "omen_of_dextral_alchemy",
   "omen_of_dextral_coronation",
@@ -133,40 +136,51 @@ describe("live season currency whitelist gate", () => {
         assert.equal(e.catalyst_tag, undefined, `non-catalyst '${e.id}' has catalyst_tag`);
       }
     }
-    assert.deepEqual([...doc.known_retired_pending_cleanup].sort(), [...EXPECTED_RETIRED_PENDING]);
+    for (const id of RETIRED_OMEN_IDS) {
+      assert.equal(byId.get(id)?.status, "retired", `retired omen '${id}' must be retired`);
+    }
     for (const id of doc.known_retired_pending_cleanup) {
-      assert.equal(byId.get(id)?.status, "retired", `pending cleanup '${id}' must be retired`);
+      assert.equal(byId.get(id)?.status, "retired", `catalog retired '${id}' must be retired`);
     }
   });
 
-  it("aligns active craft levers, pricing quotes, and PoE1/removed exclusions", () => {
+  it("strictly aligns active craft levers, pricing quotes, and retired-omen exclusions with zero exemptions", () => {
     const dataDir = resolveAssetsDataDir();
     const doc = loadCatalog(dataDir);
     const store = loadRealStore();
+    const engine = loadRealEngine();
     const priceBook = PriceBook.build();
-    const pendingSet = new Set(doc.known_retired_pending_cleanup);
     const byId = new Map(doc.entries.map((e) => [e.id, e]));
     const byName = new Map(doc.entries.map((e) => [e.name, e]));
     const leverByName = new Map(store.levers.map((l) => [l.name, l]));
-    const activeIds = new Set<string>();
+    const leverById = new Map(store.levers.map((l) => [l.leverId, l]));
 
     for (const lever of store.levers) {
       const e = byId.get(lever.leverId);
       assert.ok(e !== undefined, `lever '${lever.leverId}' missing from catalog`);
       assert.equal(e.name, lever.name, `name mismatch for '${lever.leverId}'`);
       if (lever.isActiveDropInPatch) {
-        activeIds.add(lever.leverId);
-        const ok = e.status === "live" || pendingSet.has(lever.leverId);
-        assert.ok(ok, `active lever '${lever.leverId}' is retired and outside transition list`);
+        assert.equal(e.status, "live", `active lever '${lever.leverId}' must be live (retired!)`);
       } else {
         assert.equal(e.status, "retired", `inactive lever '${lever.leverId}' must be retired`);
       }
     }
-    for (const id of pendingSet) {
-      assert.ok(activeIds.has(id), `pending '${id}' already removed — drop from transition list`);
+    for (const id of RETIRED_OMEN_IDS) {
+      const lever = leverById.get(id);
+      assert.ok(lever !== undefined, `retired omen '${id}' should remain registered as inactive`);
+      assert.equal(lever.isActiveDropInPatch, false, `retired omen '${id}' must be inactive`);
+      assert.throws(() => engine.resolveLever(lever.name), RemovedLeverError);
+      assert.throws(() => engine.resolveLever(id), RemovedLeverError);
     }
     for (const e of doc.entries) {
-      if (e.status !== "live") continue;
+      if (e.status === "retired") {
+        assert.equal(
+          Object.hasOwn(DEFAULT_CRAFTING_PRICES_EX, e.name),
+          false,
+          `retired currency '${e.name}' must not remain in DEFAULT_CRAFTING_PRICES_EX`,
+        );
+        continue;
+      }
       if (e.pricing_mode === "direct") {
         assert.ok(Object.hasOwn(DEFAULT_CRAFTING_PRICES_EX, e.name), `missing price: ${e.name}`);
         const price = DEFAULT_CRAFTING_PRICES_EX[e.name];

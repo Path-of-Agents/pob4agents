@@ -1,2 +1,2 @@
 ### PoE2 Craft For-Slot M3 (#18) — Helmet (Budget=10 Ex | Gradient=false | WithinBudget=0/1)
-- #1 [OVER] Kamasan Tiara (Life): expected=32.17 Ex (P80=53.14 Ex), verdict=`craft_from_normal`, optIlvl=65
+- #1 [OVER] Kamasan Tiara (Life): expected=37.88 Ex (P80=59.84 Ex), verdict=`craft_from_normal`, optIlvl=65

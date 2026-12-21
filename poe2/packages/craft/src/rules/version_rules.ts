@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /**
  * Centralized versioned crafting rules table for PoE2 (Owner Ruling 3-4).
- * Consolidates currency minimum mod-level floors (`35/50/55/70`), bone ilvl floors/caps,
+ * Consolidates currency minimum mod-level floors (`35/44/50/70`), bone ilvl floors/caps,
  * single-item `Crafted` / `Desecrated` mod caps, PoE2 1.0 quality / Fracturing Orb / alloy /
  * flux / spell-gear / gloves rules, and disabled legacy currencies into one Pure Isomorphic
  * config module (`0 node:*`, `0 any`).
@@ -169,8 +169,8 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
   patch: "1.0.0",
   rulesPatch: "1.0.0",
   currencyMinModLevelFloors: {
-    transmutation: { base: 1, greater: 55, perfect: 70 },
-    augmentation: { base: 1, greater: 55, perfect: 70 },
+    transmutation: { base: 1, greater: 44, perfect: 70 },
+    augmentation: { base: 1, greater: 44, perfect: 70 },
     regal: { base: 1, greater: 35, perfect: 50 },
     exalted: { base: 1, greater: 35, perfect: 50 },
     chaos: { base: 1, greater: 35, perfect: 50 },
@@ -235,7 +235,7 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
       removedInPatch: "0.1",
       reason: "PoE2 中不存在改造石（Orb of Alteration）。",
       alternative:
-        "使用高阶/完美蜕变石（floor 55/70）+ 增幅石批量洗魔法底，或在至少含 4 条可分裂词缀（不含渎灵词缀）的稀有装上用破溃宝珠锁定核心词缀。",
+        "使用高阶/完美蜕变石（floor 44/70）+ 增幅石批量洗魔法底，或在至少含 4 条可分裂词缀（不含渎灵词缀）的稀有装上用破溃宝珠锁定核心词缀。",
     },
     omen_of_homogenising_exaltation: {
       leverId: "omen_of_homogenising_exaltation",
@@ -253,7 +253,61 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
       removedInPatch: "removed_0.4",
       reason: "同质化富豪预兆（Omen of Homogenising Coronation）已于 PoE2 0.4.0 从掉落池移除。",
       alternative:
-        "改用高阶/完美富豪石 + 左/右富豪预兆（Sinistral/Dextral Coronation）或高阶精华升级魔法装。",
+        "改用高阶/完美富豪石或精华升级魔法装，再在稀有装阶段配合左/右崇高预兆（Sinistral/Dextral Exaltation）与深渊渎灵定向补词。",
+    },
+    omen_of_sinistral_coronation: {
+      leverId: "omen_of_sinistral_coronation",
+      name: "Omen of Sinistral Coronation",
+      category: "omen",
+      removedInPatch: "removed_0.3",
+      reason: "左旋富豪预兆（Omen of Sinistral Coronation）已于 PoE2 0.3.0 从掉落池移除。",
+      alternative:
+        "改用高阶/完美富豪石直接升级魔法装，或用左旋崇高预兆（Omen of Sinistral Exaltation）在稀有装阶段定向补前缀。",
+    },
+    omen_of_dextral_coronation: {
+      leverId: "omen_of_dextral_coronation",
+      name: "Omen of Dextral Coronation",
+      category: "omen",
+      removedInPatch: "removed_0.3",
+      reason: "右旋富豪预兆（Omen of Dextral Coronation）已于 PoE2 0.3.0 从掉落池移除。",
+      alternative:
+        "改用高阶/完美富豪石直接升级魔法装，或用右旋崇高预兆（Omen of Dextral Exaltation）在稀有装阶段定向补后缀。",
+    },
+    omen_of_sinistral_alchemy: {
+      leverId: "omen_of_sinistral_alchemy",
+      name: "Omen of Sinistral Alchemy",
+      category: "omen",
+      removedInPatch: "removed_0.3",
+      reason: "左旋点金预兆（Omen of Sinistral Alchemy）已于 PoE2 0.3.0 从掉落池移除。",
+      alternative:
+        "改用高阶/完美蜕变石（floor 44/70）+ 增幅石起手，或在稀有装阶段使用左旋崇高预兆（Omen of Sinistral Exaltation）。",
+    },
+    omen_of_dextral_alchemy: {
+      leverId: "omen_of_dextral_alchemy",
+      name: "Omen of Dextral Alchemy",
+      category: "omen",
+      removedInPatch: "removed_0.3",
+      reason: "右旋点金预兆（Omen of Dextral Alchemy）已于 PoE2 0.3.0 从掉落池移除。",
+      alternative:
+        "改用高阶/完美蜕变石（floor 44/70）+ 增幅石起手，或在稀有装阶段使用右旋崇高预兆（Omen of Dextral Exaltation）。",
+    },
+    omen_of_greater_annulment: {
+      leverId: "omen_of_greater_annulment",
+      name: "Omen of Greater Annulment",
+      category: "omen",
+      removedInPatch: "removed_0.3",
+      reason: "高阶剥离预兆（Omen of Greater Annulment）已于 PoE2 0.3.0 从掉落池移除。",
+      alternative:
+        "改用剥离石配合左/右剥离预兆（Sinistral/Dextral Annulment）、光明预兆（Omen of Light）或消减预兆（Omen of Whittling）。",
+    },
+    omen_of_corruption: {
+      leverId: "omen_of_corruption",
+      name: "Omen of Corruption",
+      category: "omen",
+      removedInPatch: "removed_0.5",
+      reason: "腐化预兆（Omen of Corruption）已于 PoE2 0.5.0/1.0 退场移除，不再可获得。",
+      alternative:
+        "改用常规瓦尔宝珠、神殿双重腐化通货（Architect's Orb）或神圣化预兆（Omen of Sanctification）收尾。",
     },
     omen_of_recombination: {
       leverId: "omen_of_recombination",

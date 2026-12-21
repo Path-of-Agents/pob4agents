@@ -33,6 +33,104 @@ function splitStaleBasePrefix(trimmed: string): readonly [StaleBasePrefix, strin
   return [prefix, rest];
 }
 
+const EN_ACTIVE_BASE_PREFIXES: readonly string[] = [
+  "Superior ",
+  "Exceptional ",
+  "Runeforged ",
+  "Runemastered ",
+  "Synthesised ",
+] as const;
+
+/**
+ * Active CJK quality/base prefixes in folded Simplified form, ordered longest-first
+ * so suffixed variants (`卓越的`, `精良的`) match before bare forms (`卓越`, `精良`).
+ * Includes TW/CN item quality (`精良`, `卓越`, `非凡`, `高品质`, `优越`), runecrafting
+ * (`符文师匠`, `符文锻造`, `符文`, `高阶`), and TW slot header prefix (`頭部` -> `头部`).
+ */
+const ZH_ACTIVE_BASE_PREFIXES: readonly string[] = [
+  "精良的",
+  "卓越的",
+  "非凡的",
+  "高品质的",
+  "优越的",
+  "符文师匠",
+  "符文锻造",
+  "精良",
+  "卓越",
+  "非凡",
+  "高品质",
+  "优越",
+  "符文",
+  "高阶",
+  "头部",
+] as const;
+
+const EN_ACTIVE_PREFIX_WORDS: readonly string[] = EN_ACTIVE_BASE_PREFIXES.map((p) =>
+  p.trim().toLowerCase(),
+);
+
+const MAX_ACTIVE_PREFIX_LAYERS = 8;
+
+function peelOneActiveBasePrefix(trimmed: string): string | null {
+  const low = trimmed.toLowerCase();
+  for (const word of EN_ACTIVE_PREFIX_WORDS) {
+    if (trimmed.length > word.length && low.startsWith(word)) {
+      const after = trimmed.slice(word.length);
+      const rest = after.trimStart();
+      if (rest.length < after.length && rest.length > 0) {
+        return rest;
+      }
+    }
+  }
+  const folded = foldHan(trimmed);
+  for (const pref of ZH_ACTIVE_BASE_PREFIXES) {
+    if (folded.length > pref.length && folded.startsWith(pref)) {
+      const rest =
+        folded.length === trimmed.length
+          ? trimmed.slice(pref.length).trimStart()
+          : folded.slice(pref.length).trimStart();
+      if (rest.length > 0) {
+        return rest;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Yield the original trimmed base name followed by each iteratively peeled layer of active
+ * EN/TW/CN quality/base prefixes (e.g. `Superior Exceptional Vile Robe`, `頭部 卓越 先祖頭冠`,
+ * `精良的 卓越生命藥劑`), preserving exact intermediate matches like `卓越生命藥劑`.
+ */
+export function expandActiveBasePrefixCandidates(rawBase: string): readonly string[] {
+  const start = rawBase.trim();
+  if (start.length === 0) {
+    return [];
+  }
+  const out: string[] = [start];
+  const seen = new Set<string>([start]);
+  let cur = start;
+  for (let depth = 0; depth < MAX_ACTIVE_PREFIX_LAYERS; depth += 1) {
+    const next = peelOneActiveBasePrefix(cur);
+    if (next === null || seen.has(next)) {
+      break;
+    }
+    seen.add(next);
+    out.push(next);
+    cur = next;
+  }
+  return out;
+}
+
+/**
+ * Strip all stacked active EN/TW/CN quality/base prefixes from a base name,
+ * never stripping a prefix if the remainder would be empty.
+ */
+export function stripActiveBasePrefixes(rawBase: string): string {
+  const candidates = expandActiveBasePrefixCandidates(rawBase);
+  return candidates[candidates.length - 1] ?? "";
+}
+
 /**
  * `#34-B3`: Detect legacy PoE2 `0.1` `Expert` / `Advanced` item base prefixes.
  * MUST emit a structured `stale-base` warning rather than silently collapsing to `baseSlug`.
@@ -114,7 +212,6 @@ export const POE1_ONLY_BASES: Readonly<Record<string, string>> = {
     "PoE1 Armour Body base; PoE2 uses Conquered Plate / Ornate Plate (`Body_Armours_str`).",
   "stygian vise":
     "PoE1 Abyssal Socket belt; PoE2 belts have Charm slots (`Utility Belt`, `Heavy Belt`).",
-  mageblood: "PoE1 unique Utility Flask belt; PoE2 has no Utility Flasks.",
   "hubris circlet":
     "PoE1 ES Helmet base; PoE2 uses Kamasan Tiara / Ancestral Tiara (`Helmets_int`).",
   "sorcerer boots":
@@ -160,7 +257,6 @@ export const POE1_ONLY_BASES: Readonly<Record<string, string>> = {
   瓦尔法衣: "PoE1 ES 胸甲底材（Vaal Regalia），PoE2 对应先祖长袍 / 邪恶长袍（Vile Robe）。",
   星芒战铠: "PoE1 护甲胸甲底材（Astral Plate），PoE2 不存在。",
   冥河腰带: "PoE1 深渊插槽腰带（Stygian Vise），PoE2 不存在。",
-  魔血: "PoE1 传奇功能药剂腰带（Mageblood），PoE2 无功能药剂。",
   星团珠宝: "PoE1 星团珠宝（Cluster Jewel），PoE2 不存在。",
   水银药剂: "PoE1 功能药剂（Quicksilver Flask），PoE2 仅保留血/蓝药与腰带咒符。",
   坚岩药剂: "PoE1 功能药剂（Granite Flask），PoE2 仅保留血/蓝药与腰带咒符。",

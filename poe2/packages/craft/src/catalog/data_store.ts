@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, hasCjk, ownValue } from "@pob4agents/core";
-import { checkPoe1BaseHallucination } from "@pob4agents/game-data";
+import {
+  checkPoe1BaseHallucination,
+  expandActiveBasePrefixCandidates,
+  stripActiveBasePrefixes,
+} from "@pob4agents/game-data";
 
 /**
  * Pure isomorphic CraftDataStore: lazy per-slug ModsView compilation, lever registry,
@@ -21,7 +25,6 @@ import {
   buildStaticLevers,
   classifyItemCategory,
   detectStaleBasePrefix,
-  EN_ACTIVE_BASE_PREFIXES,
   makeStaleBaseWarning,
   SPECIAL_BASE_SPECS,
   ZH_BASE_ALIASES,
@@ -273,13 +276,15 @@ export class CraftDataStore {
   }
 
   private resolveAsciiFallback(rawEn: string): BaseResolutionResult | null {
-    const stale = detectStaleBasePrefix(rawEn);
-    let stripped = stale !== null ? stale.strippedBase : rawEn.trim();
-    for (const pref of EN_ACTIVE_BASE_PREFIXES) {
-      if (stripped.toLowerCase().startsWith(pref.toLowerCase())) {
-        stripped = stripped.slice(pref.length).trim();
+    let stale: ReturnType<typeof detectStaleBasePrefix> = null;
+    for (const candidate of expandActiveBasePrefixCandidates(rawEn)) {
+      const hit = detectStaleBasePrefix(candidate);
+      if (hit !== null) {
+        stale = hit;
+        break;
       }
     }
+    const stripped = stripActiveBasePrefixes(stale !== null ? stale.strippedBase : rawEn.trim());
     const low = stripped.toLowerCase();
     const spec = ownValue(SPECIAL_BASE_SPECS, low);
     if (spec !== undefined) {

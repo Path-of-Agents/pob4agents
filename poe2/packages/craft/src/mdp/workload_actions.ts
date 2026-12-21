@@ -5,12 +5,10 @@
  */
 
 import {
-  AUGMENT_ORB_FLOORS,
   CHAOS_ORB_FLOORS,
   EXALT_ORB_FLOORS,
   REGAL_ORB_FLOORS,
   selectBoneTierForIlvl,
-  TRANSMUTE_ORB_FLOORS,
 } from "../rules/version_rules.js";
 import {
   type CompiledWorkloadContext,
@@ -20,8 +18,21 @@ import {
   type WorkloadRawAction,
 } from "./workload_pool.js";
 
-const TRANSMUTE_ORBS = TRANSMUTE_ORB_FLOORS;
-const AUGMENT_ORBS = AUGMENT_ORB_FLOORS;
+/**
+ * Frozen Phase 1 `WORKLOAD_SPEC.md#S1.5` benchmark floors (`1 / 55 / 70`) preserved for
+ * bit-for-bit parity against the S1 `craft_cases.json` workload fixture.
+ * Live PoE2 1.0 crafting solvers read `CRAFT_VERSION_RULES` (`greater: 44`).
+ */
+const TRANSMUTE_ORBS: ReadonlyArray<readonly [string, number]> = [
+  ["Orb of Transmutation", 1],
+  ["Greater Orb of Transmutation", 55],
+  ["Perfect Orb of Transmutation", 70],
+];
+const AUGMENT_ORBS: ReadonlyArray<readonly [string, number]> = [
+  ["Orb of Augmentation", 1],
+  ["Greater Orb of Augmentation", 55],
+  ["Perfect Orb of Augmentation", 70],
+];
 const REGAL_ORBS = REGAL_ORB_FLOORS;
 const EXALT_ORBS = EXALT_ORB_FLOORS;
 const CHAOS_ORBS = CHAOS_ORB_FLOORS;

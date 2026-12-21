@@ -65,23 +65,17 @@ function appendMagicItemActions(
   }
   const rareOpenP = st.nPref < cache.base.maxPrefixes;
   const rareOpenS = st.nSuff < cache.base.maxSuffixes;
-  const regalVariants: ReadonlyArray<readonly [readonly string[], boolean, boolean]> = [
-    [[], rareOpenP, rareOpenS],
-    [["Omen of Sinistral Coronation"], rareOpenP, false],
-    [["Omen of Dextral Coronation"], false, rareOpenS],
-  ];
-  for (const [lname, floor] of REGAL_ORB_FLOORS) {
-    for (const [omens, op, os] of regalVariants) {
-      if (!op && !os) continue;
+  if (rareOpenP || rareOpenS) {
+    for (const [lname, floor] of REGAL_ORB_FLOORS) {
       pushNormalAddWithOptionalLiquidation(
         st,
         freshState,
         cache,
         pushLever,
         lname,
-        omens,
-        op,
-        os,
+        [],
+        rareOpenP,
+        rareOpenS,
         floor,
         "RARE",
         "RARE",

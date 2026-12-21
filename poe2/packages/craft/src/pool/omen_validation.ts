@@ -8,16 +8,7 @@ import { AppError, EXIT_CODES } from "@pob4agents/core";
 import type { LeverEntry } from "../types.js";
 import { type ParsedOmens, parseOmens } from "./math.js";
 
-type CompatibleLeverFamily =
-  | "exalt"
-  | "regal"
-  | "alchemy"
-  | "annul"
-  | "chaos"
-  | "crystallisation"
-  | "bone"
-  | "divine"
-  | "vaal";
+type CompatibleLeverFamily = "exalt" | "annul" | "chaos" | "crystallisation" | "bone" | "divine";
 
 interface OmenRule {
   readonly family: CompatibleLeverFamily;
@@ -29,13 +20,8 @@ const OMEN_COMPATIBILITY: Readonly<Record<string, OmenRule>> = {
   omen_of_dextral_exaltation: { family: "exalt", expectedLabel: "Exalted Orb" },
   omen_of_greater_exaltation: { family: "exalt", expectedLabel: "Exalted Orb" },
   omen_of_catalysing_exaltation: { family: "exalt", expectedLabel: "Exalted Orb" },
-  omen_of_sinistral_coronation: { family: "regal", expectedLabel: "Regal Orb" },
-  omen_of_dextral_coronation: { family: "regal", expectedLabel: "Regal Orb" },
-  omen_of_sinistral_alchemy: { family: "alchemy", expectedLabel: "Orb of Alchemy" },
-  omen_of_dextral_alchemy: { family: "alchemy", expectedLabel: "Orb of Alchemy" },
   omen_of_sinistral_annulment: { family: "annul", expectedLabel: "Orb of Annulment" },
   omen_of_dextral_annulment: { family: "annul", expectedLabel: "Orb of Annulment" },
-  omen_of_greater_annulment: { family: "annul", expectedLabel: "Orb of Annulment" },
   omen_of_light: { family: "annul", expectedLabel: "Orb of Annulment" },
   omen_of_sinistral_erasure: { family: "chaos", expectedLabel: "Chaos Orb" },
   omen_of_dextral_erasure: { family: "chaos", expectedLabel: "Chaos Orb" },
@@ -55,7 +41,6 @@ const OMEN_COMPATIBILITY: Readonly<Record<string, OmenRule>> = {
   omen_of_the_blackblooded: { family: "bone", expectedLabel: "Desecration Bone" },
   omen_of_the_sovereign: { family: "bone", expectedLabel: "Desecration Bone" },
   omen_of_sanctification: { family: "divine", expectedLabel: "Divine Orb" },
-  omen_of_corruption: { family: "vaal", expectedLabel: "Vaal Orb" },
 };
 
 /**
@@ -106,10 +91,6 @@ function matchesLeverFamily(lever: LeverEntry, family: CompatibleLeverFamily): b
   switch (family) {
     case "exalt":
       return lever.name.includes("Exalted");
-    case "regal":
-      return lever.name.includes("Regal");
-    case "alchemy":
-      return lever.name === "Orb of Alchemy";
     case "annul":
       return lever.name === "Orb of Annulment";
     case "chaos":
@@ -124,8 +105,6 @@ function matchesLeverFamily(lever: LeverEntry, family: CompatibleLeverFamily): b
       return lever.category === "bone";
     case "divine":
       return lever.name === "Divine Orb";
-    case "vaal":
-      return lever.name === "Vaal Orb";
   }
 }
 

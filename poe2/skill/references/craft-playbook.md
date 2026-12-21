@@ -34,7 +34,7 @@
 
 | 引擎 | 行为 | 关键参数 |
 |---|---|---|
-| 崇高系 | 加 1 条 | 普通/高级/完美地板 `1/35/50`（蜕变增幅 `1/55/70`）；`Greater Exaltation` 最多加 2 条（仅剩 1 空位时退化为 1 条） |
+| 崇高系 | 加 1 条 | 普通/高级/完美地板 `1/35/50`（蜕变增幅 `1/44/70`）；`Greater Exaltation` 最多加 2 条（仅剩 1 空位时退化为 1 条） |
 | 混沌系 | 删 1 加 1 | 同上；`Omen of Whittling`（删最低等级）与 `Sinistral/Dextral Erasure`（仅删指定侧）**可叠加**：同颗混沌石先按该侧过滤非分裂词缀、再删该侧最低需求等级词缀（平级等概率），solver 已建模为分侧削切超边 |
 | 亵渎（骨头） | 3 选 1 揭晓，可回响重揭一次 | 无 Boss 预兆 = **普通词 + 深渊词合池**；`Ancient` 地板 40；`Liege/Blackblooded/Sovereign` **保底 1 格**为该 Boss 深渊词，其余 2 格仍从常规+深渊合池抽取；可与 `Necromancy` + `Abyssal Echoes` 叠加；锁骨=首饰、颅骨(`Preserved Cranium`)=珠宝、椎骨(`Preserved Vertebrae`)=换界石 |
 | 精華 | Magic→Rare 保底加 1；完美/腐化精華 = Rare 删 1 加 1 | 删词侧由 `Sinistral/Dextral Crystallisation` 控制；与工藝位互斥；`Essence of the Abyss` 的印记继承被删词所在侧 |

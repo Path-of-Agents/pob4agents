@@ -425,7 +425,7 @@ export function getLocalizedBaseName(canonicalEn: string, realm: CraftRealm): st
 }
 
 const EQUIPMENT_ITEM_CLASS_RE =
-  /\b(?:swords?|daggers?|traps?|claws?|axes?|maces?|sceptres?|spears?|flails?|bows?|staves|staff|quarterstaves|quarterstaff|crossbows?|wands?|talismans?|quivers?|foci|focus|shields?|targes?|bucklers?|helmets?|body\s+armours?|gloves?|boots?|rings?|amulets?|belts?)\b|塔盾|纹章盾|紋章盾|圆盾|圓盾|轻盾|輕盾|盾牌|单手剑|單手劍|双手剑|雙手劍|剑|劍|匕首|陷阱|詭雷|法杖|长杖|長杖|细杖|細杖|节杖|節杖|权杖|權杖|弓|弩|战弩|戰弩|长矛|長矛|战矛|戰矛|锤|錘|斧|爪|箭袋|法器|聚能器|魔符|胸甲|头盔|頭盔|手套|护手|護手|鞋子|战靴|戰靴|戒指|项链|項鍊|护身符|護身符|腰带|腰帶/i;
+  /\b(?:swords?|daggers?|traps?|claws?|axes?|maces?|sceptres?|spears?|flails?|bows?|staves|staff|quarterstaves|quarterstaff|crossbows?|wands?|talismans?|quivers?|foci|focus|shields?|targes?|bucklers?|helmets?|body\s+armours?|gloves?|boots?|rings?|amulets?|belts?)\b|塔盾|纹章盾|紋章盾|圆盾|圓盾|轻盾|輕盾|盾牌|单手剑|單手劍|双手剑|雙手劍|剑|劍|匕首|陷阱|詭雷|法杖|长杖|長杖|细杖|細杖|节杖|節杖|权杖|權杖|弓|弩|战弩|戰弩|长矛|長矛|战矛|戰矛|锤|錘|斧|爪|箭袋|法器|聚能器|魔符|胸甲|头盔|頭盔|头部|頭部|手套|护手|護手|鞋子|战靴|戰靴|戒指|项链|項鍊|护身符|護身符|腰带|腰帶/i;
 
 export function classifyItemCategory(slug: string, itemClass?: string): ItemCategory {
   if (slug.includes("Tablet")) return "tablet";
@@ -496,25 +496,7 @@ export function buildBoundaryDisclosure(category: ItemCategory): CraftBoundaryDi
 // #34-B3: Stale 0.1 Base Prefixes (`Expert ` / `Advanced `)
 // ============================================================================
 
-export const EN_ACTIVE_BASE_PREFIXES: readonly string[] = [
-  "Superior ",
-  "Exceptional ",
-  "Runeforged ",
-  "Runemastered ",
-  "Synthesised ",
-] as const;
-
 export const EN_STALE_BASE_PREFIXES: readonly string[] = ["Expert ", "Advanced "] as const;
-
-export const ZH_ACTIVE_BASE_PREFIXES: readonly string[] = [
-  "精良的",
-  "卓越的",
-  "非凡的",
-  "符文师匠",
-  "符文锻造",
-  "符文",
-  "高阶",
-] as const;
 
 export const ZH_STALE_BASE_PREFIXES: readonly string[] = ["专家", "进阶"] as const;
 
@@ -586,6 +568,7 @@ export const ZH_BASE_ALIASES: Readonly<Record<string, string>> = {
   法器: "Foci",
   聚能器: "Foci",
   头盔: "Helmets_int",
+  头部: "Helmets_int",
   手套: "Gloves_int",
   鞋子: "Boots_int",
   盾牌: "Shields_str",

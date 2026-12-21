@@ -12,6 +12,7 @@ import {
   checkPoe1BaseHallucination,
   detectStaleBase,
   detectStaleBaseInItemText,
+  expandActiveBasePrefixCandidates,
   findPoe1OnlyBase,
   getValidPoe2ClassNames,
   POE2_BASE_RENAME_PAIRS,
@@ -27,6 +28,7 @@ import {
   resolvePoe2ClassOrAscendancyEn,
   searchPoe2ClassOrAscendancyI18n,
   selectLatestTreeVersion,
+  stripActiveBasePrefixes,
   translatePoe2ClassOrAscendancy,
   validateBuildXml,
   validateUrl,
@@ -189,6 +191,38 @@ return {
       assert.equal(findPoe1OnlyBase(name), null, name);
     }
     assert.equal(findPoe1OnlyBase("瓦爾法衣 加强")?.detail.includes("Vaal Regalia"), true);
+    // PoE2 1.0 ships reworked Mageblood; it must not be blocked as a PoE1 hallucination,
+    // while genuine PoE1-only uniques/bases remain hard-blocked.
+    for (const mb of ["Mageblood", "mageblood", "魔血", "Mageblood, Heavy Belt"]) {
+      assert.equal(findPoe1OnlyBase(mb), null, mb);
+      assert.doesNotThrow(() => checkPoe1BaseHallucination(mb), mb);
+    }
+    for (const poe1Only of ["Progenesis", "Stygian Vise", "冥河腰带", "Quicksilver Flask"]) {
+      assert.throws(
+        () => checkPoe1BaseHallucination(poe1Only),
+        (caught: unknown) =>
+          caught instanceof AppError &&
+          caught.code === "POE2-CROSS-GAME-BLOCK" &&
+          caught.ruleId === "CRAFT_POE1_BASE",
+        poe1Only,
+      );
+    }
+    // Active EN/TW/CN base prefix stripping (including stacked layers and non-empty guard).
+    assert.deepEqual(expandActiveBasePrefixCandidates("Superior Exceptional Vile Robe"), [
+      "Superior Exceptional Vile Robe",
+      "Exceptional Vile Robe",
+      "Vile Robe",
+    ]);
+    assert.equal(stripActiveBasePrefixes("Exceptional Superior Vile Robe"), "Vile Robe");
+    assert.equal(stripActiveBasePrefixes("頭部 卓越 先祖頭冠"), "先祖頭冠");
+    assert.equal(stripActiveBasePrefixes("卓越 惡毒長袍"), "惡毒長袍");
+    assert.equal(stripActiveBasePrefixes("精良的卓越的邪恶束衣"), "邪恶束衣");
+    assert.equal(stripActiveBasePrefixes("頭部"), "頭部");
+    assert.deepEqual(expandActiveBasePrefixCandidates("精良的 卓越生命藥劑"), [
+      "精良的 卓越生命藥劑",
+      "卓越生命藥劑",
+      "生命藥劑",
+    ]);
 
     // #34-B3 stale-base detector
     const stale = detectStaleBase("Expert Hexer's Robe");
