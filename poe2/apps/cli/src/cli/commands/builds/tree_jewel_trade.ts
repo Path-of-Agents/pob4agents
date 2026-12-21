@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, readOptionalNumber } from "@pob4agents/core";
-import {
-  type SearchSpecialJewelsResult,
-  type SpecialJewelTradeDescriptor,
-  type SpecialJewelTradeFilterInput,
-  searchSpecialJewelsLive,
-} from "@pob4agents/importers";
+import { type SearchSpecialJewelsResult, searchSpecialJewelsLive } from "@pob4agents/market";
+import type {
+  SpecialJewelTradeDescriptor,
+  SpecialJewelTradeFilterInput,
+} from "@pob4agents/market/pure";
 import { TRADE2_LOCKED_STATUS, type Trade2Currency, type Trade2Realm } from "@pob4agents/schema";
 import { loadTrade2MetaBundle } from "../../../assets/data_loader.js";
 import type { CliCommandContext } from "../../types.js";

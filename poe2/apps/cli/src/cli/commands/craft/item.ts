@@ -13,7 +13,8 @@ import {
 import { type CraftDataStore, inspectBasePool, inspectItemText } from "@pob4agents/craft";
 import { type AffinityCatalogIndex, normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import { queryGameData } from "@pob4agents/game-store";
-import { lockSecurableQuery, priceSingleItem } from "@pob4agents/importers";
+import { priceSingleItem } from "@pob4agents/market";
+import { lockSecurableQuery } from "@pob4agents/market/pure";
 import type { AffinityAuditResult } from "@pob4agents/schema";
 import { parseRealm } from "@pob4agents/solvers";
 import {

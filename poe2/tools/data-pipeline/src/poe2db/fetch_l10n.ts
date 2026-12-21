@@ -58,7 +58,7 @@ import {
 export const POE2DB_BASE_URL = "https://poe2db.tw";
 const MAX_SINGLE_PAGE_FALLBACKS = 20;
 // Pinned verbatim in offline SEA E2E `ground-*` goldens (`kw_spirit-influenced`,
-// `kw_spirit_of_the_owl`) and locked `importers` reference tests (`kw_crimson_assault`,
+// `kw_spirit_of_the_owl`) and locked `game-store` reference tests (`kw_crimson_assault`,
 // `kw_hollow_palm_technique`); remove once goldens and locked tests are refreshed together.
 const GOLDEN_LOCKED_REFERENCE_SLUGS: ReadonlySet<string> = new Set([
   "kw_spirit-influenced",

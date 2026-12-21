@@ -10,13 +10,13 @@ import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { isRecord, xmlToShareCode } from "@pob4agents/core";
-import { computeClosedHourTs } from "@pob4agents/importers";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,
   BridgeClient,
   type BridgeClientFactory,
 } from "@pob4agents/lua-bridge";
+import { computeClosedHourTs } from "@pob4agents/market";
 import { startDaemonServer } from "@pob4agents/pob2-cli";
 import { TabletPlanOutputSchema } from "@pob4agents/schema";
 import { captureCli } from "./support/cli.js";

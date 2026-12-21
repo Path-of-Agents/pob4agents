@@ -11,7 +11,7 @@ import {
   buildQueryFromSpecialJewelDescriptor,
   computeClosedHourTs,
   isKnownTrade2StatId,
-} from "@pob4agents/importers";
+} from "@pob4agents/market";
 import { type CliCommandContext, DefaultCommandRegistry } from "@pob4agents/pob2-cli";
 import {
   collectKnownTrade2StatIds,

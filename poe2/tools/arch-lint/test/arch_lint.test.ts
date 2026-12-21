@@ -297,40 +297,39 @@ describe("arch-lint rules", () => {
   it("folder-cycles: top-level src folders import each other one way only", () => {
     withTempWorkspace(
       {
-        "packages/importers/package.json": makeManifest("@pob4agents/importers"),
-        "packages/importers/src/index.ts": 'export * from "./trade/a.js";\n',
-        "packages/importers/src/trade/a.ts": [
+        "packages/market/package.json": makeManifest("@pob4agents/market"),
+        "packages/market/src/index.ts": 'export * from "./trade/a.js";\n',
+        "packages/market/src/trade/a.ts": [
           'import { b } from "../tablet/b.js";',
           'import { n } from "../http/n.js";',
           'import { root } from "../index.js";',
           "export const a = b + n + String(root);",
           "",
         ].join("\n"),
-        "packages/importers/src/tablet/b.ts": [
+        "packages/market/src/tablet/b.ts": [
           "// tablet reads one helper back from trade",
           'export { c as b } from "../trade/c.js";',
           "",
         ].join("\n"),
-        "packages/importers/src/trade/c.ts": "export const c = 1;\n",
-        "packages/importers/src/http/n.ts": "export const n = 2;\n",
-        "packages/importers/src/http/n.test.ts":
-          'import { a } from "../trade/a.js";\nexport { a };\n',
-        "packages/importers/src/http/m.ts": 'export * from "../market";\n',
-        "packages/importers/src/market/index.ts": 'export { n } from "../http/n.js";\n',
+        "packages/market/src/trade/c.ts": "export const c = 1;\n",
+        "packages/market/src/http/n.ts": "export const n = 2;\n",
+        "packages/market/src/http/n.test.ts": 'import { a } from "../trade/a.js";\nexport { a };\n',
+        "packages/market/src/http/m.ts": 'export * from "../prices";\n',
+        "packages/market/src/prices/index.ts": 'export { n } from "../http/n.js";\n',
       },
       (rootDir) => {
         const hits = runArchLint(rootDir).violations.filter((v) => v.rule === "folder-cycles");
         assert.deepEqual(
           hits.map((v) => `${v.file}:${v.line}`),
           [
-            "packages/importers/src/http/m.ts:1",
-            "packages/importers/src/market/index.ts:1",
-            "packages/importers/src/tablet/b.ts:2",
-            "packages/importers/src/trade/a.ts:1",
+            "packages/market/src/http/m.ts:1",
+            "packages/market/src/prices/index.ts:1",
+            "packages/market/src/tablet/b.ts:2",
+            "packages/market/src/trade/a.ts:1",
           ],
           JSON.stringify(hits, null, 2),
         );
-        assert.match(hits[0]?.message ?? "", /http, market/);
+        assert.match(hits[0]?.message ?? "", /http, prices/);
         assert.match(hits[2]?.message ?? "", /tablet, trade/);
       },
     );

@@ -34,7 +34,7 @@ function fixtureRefLines(relPosixPath: string, text: string): number[] {
 describe("arch-lint asset-ssot rule: no runtime reference to tool fixtures", () => {
   it("scopes shipped code to package and app sources, app scripts and the SEA asset list", () => {
     for (const shipped of [
-      "packages/importers/src/trade/meta_store.ts",
+      "packages/market/src/trade/meta_store.ts",
       "apps/cli/src/assets/data_loader.ts",
       "apps/mcp/src/tools/types.ts",
       "apps/cli/scripts/build-sea.mjs",
@@ -44,8 +44,8 @@ describe("arch-lint asset-ssot rule: no runtime reference to tool fixtures", () 
       assert.equal(isShippedCodePath(shipped), true, shipped);
     }
     for (const notShipped of [
-      "packages/importers/test/trade2.test.ts",
-      "packages/importers/src/trade/meta_store.test.ts",
+      "packages/market/test/trade2.test.ts",
+      "packages/market/src/trade/meta_store.test.ts",
       "apps/cli/test/support/cli.ts",
       "apps/cli/package.json",
       "apps/mcp/README.md",
@@ -57,7 +57,7 @@ describe("arch-lint asset-ssot rule: no runtime reference to tool fixtures", () 
   });
 
   it("flags both fixture trees written as a path, with either separator", () => {
-    const file = "packages/importers/src/trade/meta_store.ts";
+    const file = "packages/market/src/trade/meta_store.ts";
     assert.deepEqual(
       fixtureRefLines(
         file,

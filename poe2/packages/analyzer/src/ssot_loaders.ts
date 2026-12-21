@@ -12,7 +12,8 @@ import {
   parseCraftingDataCatalog,
   parseJackpotWhitelistDoc,
 } from "@pob4agents/craft";
-import { type CxPriceBook, readTrade2RealmDocs } from "@pob4agents/importers";
+import { readTrade2RealmDocs } from "@pob4agents/market";
+import type { CxPriceBook } from "@pob4agents/market/pure";
 import {
   parseRelicPoolDoc,
   parseRuneInstillCatalog,
@@ -312,7 +313,7 @@ export function loadRelicPoolFromFile(filePath: string): RelicPoolDoc {
 }
 
 /**
- * Convert an importers `CxPriceBook` into `@pob4agents/craft`'s anti-poisoning `PriceBook`.
+ * Convert a market `CxPriceBook` into `@pob4agents/craft`'s anti-poisoning `PriceBook`.
  */
 export function cxToCraftPriceBook(
   cxBook: CxPriceBook,

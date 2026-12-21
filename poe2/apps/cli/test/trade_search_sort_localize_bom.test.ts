@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
-import { decodeTrade2Shortlink } from "@pob4agents/importers";
+import { decodeTrade2Shortlink } from "@pob4agents/market";
 import { type CliRunOptions, parseJsonOrFile } from "@pob4agents/pob2-cli";
 import { type CliCapture, captureCli as captureCliWith } from "./support/cli.js";
 

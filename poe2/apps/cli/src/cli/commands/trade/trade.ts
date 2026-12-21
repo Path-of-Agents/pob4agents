@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, echoArg, GAME_ID } from "@pob4agents/core";
 import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
+import { priceSingleItem } from "@pob4agents/market";
 import {
   applyTradeFilters,
   buildBasicSecurableQuery,
   buildTrade2Shortlink,
   lockSecurableQuery,
   parseItemTextToSecurableQuery,
-  priceSingleItem,
-} from "@pob4agents/importers";
+} from "@pob4agents/market/pure";
 import { TRADE2_LOCKED_STATUS, type Trade2QueryBody } from "@pob4agents/schema";
 import { inspectTablet, parseRealm } from "@pob4agents/solvers";
 import { loadTrade2MetaBundle, parseJsonOrFile } from "../../../assets/data_loader.js";

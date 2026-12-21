@@ -3,7 +3,7 @@
 `pob2 trade` searches and prices the official Path of Exile 2 trade site (Trade2) for the TypeScript `pob2`, read-only.
 
 - **Read-only.** It never whispers, buys or sends game input.
-- **Instant Buyout only.** Every query, link and price is locked to `query.status.option = "securable"` (`lockSecurableQuery`, `packages/importers/src/trade/securable.ts`, checked against `z.literal("securable")` in `packages/schema`). A `--query` body with any other status is rewritten to `securable`. `--status` is refused with exit `1`.
+- **Instant Buyout only.** Every query, link and price is locked to `query.status.option = "securable"` (`lockSecurableQuery`, `packages/market/src/trade/securable.ts`, checked against `z.literal("securable")` in `packages/schema`). A `--query` body with any other status is rewritten to `securable`. `--status` is refused with exit `1`.
 - **Cookies only from the environment.** `--cookie`, `--poesessid`, `--cn-poesessid` and `--session-cookie` are refused with `POE2-COOKIE-LEAK-BLOCK`.
 - **Degrades, never crashes.** Without a session, on an expired session, a rate limit or `--offline`, a command falls back to a guest search or to a link that makes no request (L0), and says why in `degradedReason`.
 
@@ -33,11 +33,11 @@ pob2 trade shopping-list                          # links for every equipped ite
 | `cn` | `https://poe.game.qq.com` | `POB2_CN_POESESSID` |
 
 - `--league` defaults to the current challenge league in the bundled Trade2 metadata for that realm (permanent, HC and SSF leagues are skipped), or `Standard` when the metadata cannot be read. `--meta-dir` reads the metadata from another directory.
-- `--currency any|exalted|chaos|divine`: on `trade link`, `trade search`, and `trade recommend`, omitting `--currency` leaves `price.option` unset (and preserves any `price.option` in `--query`); `--currency any` clears `price.option` (cannot be combined with `--budget`); `--budget <N>` without `--currency` preserves an existing query `price.option` or defaults to `exalted`. On `trade shopping-list`, `trade appraise`, and `trade price`, `--currency exalted|chaos|divine` defaults to `exalted`. Listing and craft currency valuations resolve in priority order: 1st GGG official CDN CX (`web.poecdn.com/api/currency-exchange/poe2/{hour_ts}`) -> 2nd `poe.ninja/poe2` -> 3rd `poe2scout.com` -> 4th `offline_baseline` (`packages/importers/src/prices/cx_valuation.ts`), cached hourly as `.json.gz` under `<cache>/cx/`. `--offline` or `POB2_OFFLINE=1` (and any network error) falls back cleanly to `offline_baseline` without throwing.
+- `--currency any|exalted|chaos|divine`: on `trade link`, `trade search`, and `trade recommend`, omitting `--currency` leaves `price.option` unset (and preserves any `price.option` in `--query`); `--currency any` clears `price.option` (cannot be combined with `--budget`); `--budget <N>` without `--currency` preserves an existing query `price.option` or defaults to `exalted`. On `trade shopping-list`, `trade appraise`, and `trade price`, `--currency exalted|chaos|divine` defaults to `exalted`. Listing and craft currency valuations resolve in priority order: 1st GGG official CDN CX (`web.poecdn.com/api/currency-exchange/poe2/{hour_ts}`) -> 2nd `poe.ninja/poe2` -> 3rd `poe2scout.com` -> 4th `offline_baseline` (`packages/market/src/prices/cx_valuation.ts`), cached hourly as `.json.gz` under `<cache>/cx/`. `--offline` or `POB2_OFFLINE=1` (and any network error) falls back cleanly to `offline_baseline` without throwing.
 
 ## Sessions and tiers
 
-All cookie handling is in one file, `packages/importers/src/trade/live/auth_guard.ts`; nothing else reads the variables.
+All cookie handling is in one file, `packages/market/src/trade/live/auth_guard.ts`; nothing else reads the variables.
 
 - **Sources.** The environment variables above, or `~/.config/pob4agents2/secrets.json` (`poesessid`, `intlPoesessid`, `twPoesessid`, `cnPoesessid`), which is ignored on macOS and Linux when its group or others can read it.
 - **Lifetime.** The variables are deleted from the process environment as soon as they are read, so the daemon and the engine never inherit them. A cookie is sent only over https to the realm's official host, and is redacted from every message, warning and JSON answer.
@@ -110,7 +110,7 @@ No Search request (`searchApiCalls: 0`). The build comes from the daemon (`items
 
 ## Rate limits
 
-- Limits are read from GGG's `X-Rate-Limit-*` and `Retry-After` headers, with defaults until the first answer, and shared between processes through `<cache>/trade2_ratelimit_<realm>.json` (`packages/importers/src/trade/live/rate_limiter.ts`; the cache is `POB2_CACHE_DIR` or `<runtime>/cache`).
+- Limits are read from GGG's `X-Rate-Limit-*` and `Retry-After` headers, with defaults until the first answer, and shared between processes through `<cache>/trade2_ratelimit_<realm>.json` (`packages/market/src/trade/live/rate_limiter.ts`; the cache is `POB2_CACHE_DIR` or `<runtime>/cache`).
 - A request waits up to 30 s for its window. A longer wait or an active penalty fails with `POE2-RATE-LIMITED`; for a Search, that and HTTP 429 fall back to an L0 link (`rate_limited`).
 - Each request times out after 20 s. Searches and fetches are never cached.
 

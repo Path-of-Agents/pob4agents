@@ -6,8 +6,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { AppError, EXIT_CODES } from "@pob4agents/core";
-import { buildCxPriceBook } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { buildCxPriceBook } from "@pob4agents/market";
 import {
   cxToCraftPriceBook,
   loadCraftEngineFromDir,

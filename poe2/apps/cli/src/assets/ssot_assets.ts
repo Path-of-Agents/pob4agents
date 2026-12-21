@@ -92,7 +92,7 @@ export function resolveExistingPackagedSsotDir(
 }
 
 /**
- * Resolve the effective `assetsDir` to pass into `@pob4agents/lua-bridge` & `@pob4agents/importers`.
+ * Resolve the effective `assetsDir` to pass into `@pob4agents/lua-bridge` & `@pob4agents/market`.
  * Precedence: explicit option -> `POB2_ASSETS_DIR`
  * -> packaged `<execDir>/assets/ssot` & `../assets/ssot` -> `undefined` (monorepo fallback).
  */

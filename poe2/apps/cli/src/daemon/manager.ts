@@ -174,7 +174,7 @@ export class DaemonManager implements DaemonRpcHost {
   }
 
   /**
-   * Extensibility hook for Stage 2B (`importers` / `analyzer` RPC handlers).
+   * Extensibility hook for Stage 2B (`market` / `analyzer` RPC handlers).
    */
   registerRpcHandler(action: DaemonRpcAction, handler: DaemonRpcHandler): void {
     this.customHandlers.set(action, handler);

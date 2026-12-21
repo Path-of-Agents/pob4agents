@@ -232,12 +232,12 @@ importers:
       '@pob4agents/game-store':
         specifier: workspace:*
         version: link:../../packages/game-store
-      '@pob4agents/importers':
-        specifier: workspace:*
-        version: link:../../packages/importers
       '@pob4agents/lua-bridge':
         specifier: workspace:*
         version: link:../../packages/lua-bridge
+      '@pob4agents/market':
+        specifier: workspace:*
+        version: link:../../packages/market
       '@pob4agents/platform':
         specifier: workspace:*
         version: link:../../packages/platform
@@ -312,12 +312,12 @@ importers:
       '@pob4agents/game-store':
         specifier: workspace:*
         version: link:../../packages/game-store
-      '@pob4agents/importers':
-        specifier: workspace:*
-        version: link:../../packages/importers
       '@pob4agents/lua-bridge':
         specifier: workspace:*
         version: link:../../packages/lua-bridge
+      '@pob4agents/market':
+        specifier: workspace:*
+        version: link:../../packages/market
       '@pob4agents/platform':
         specifier: workspace:*
         version: link:../../packages/platform
@@ -355,12 +355,12 @@ importers:
       '@pob4agents/game-store':
         specifier: workspace:*
         version: link:../game-store
-      '@pob4agents/importers':
-        specifier: workspace:*
-        version: link:../importers
       '@pob4agents/lua-bridge':
         specifier: workspace:*
         version: link:../lua-bridge
+      '@pob4agents/market':
+        specifier: workspace:*
+        version: link:../market
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../schema
@@ -458,7 +458,29 @@ importers:
         specifier: 'catalog:'
         version: 26.6.12
 
-  packages/importers:
+  packages/lua-bridge:
+    dependencies:
+      '@pob4agents/core':
+        specifier: workspace:*
+        version: link:../core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../game-data
+      '@pob4agents/platform':
+        specifier: workspace:*
+        version: link:../platform
+      '@pob4agents/schema':
+        specifier: workspace:*
+        version: link:../schema
+      koffi:
+        specifier: 'catalog:'
+        version: 3.5.0
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+
+  packages/market:
     dependencies:
       '@pob4agents/core':
         specifier: workspace:*
@@ -478,28 +500,6 @@ importers:
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../schema
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.12
-
-  packages/lua-bridge:
-    dependencies:
-      '@pob4agents/core':
-        specifier: workspace:*
-        version: link:../core
-      '@pob4agents/game-data':
-        specifier: workspace:*
-        version: link:../game-data
-      '@pob4agents/platform':
-        specifier: workspace:*
-        version: link:../platform
-      '@pob4agents/schema':
-        specifier: workspace:*
-        version: link:../schema
-      koffi:
-        specifier: 'catalog:'
-        version: 3.5.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

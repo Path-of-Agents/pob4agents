@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { OFFICIAL_TRADE2_STAT_ID_RE } from "@pob4agents/importers";
+import { OFFICIAL_TRADE2_STAT_ID_RE } from "@pob4agents/market/pure";
 import { TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
 
 export const SPECIAL_JEWEL_FAMILIES = [

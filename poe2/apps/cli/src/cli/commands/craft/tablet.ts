@@ -9,7 +9,8 @@ import {
   ownValue,
 } from "@pob4agents/core";
 import { inspectItemText } from "@pob4agents/craft";
-import { lockSecurableQuery, priceSingleItem } from "@pob4agents/importers";
+import { priceSingleItem } from "@pob4agents/market";
+import { lockSecurableQuery } from "@pob4agents/market/pure";
 import {
   type BuildStatsSnapshot,
   canonicalUniqueName,

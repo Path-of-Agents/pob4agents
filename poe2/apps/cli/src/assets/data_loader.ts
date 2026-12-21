@@ -25,8 +25,8 @@ import type {
 } from "@pob4agents/craft";
 import type { AffinityCatalogIndex } from "@pob4agents/game-data";
 import { loadAffinityCatalogFromDir } from "@pob4agents/game-store";
-import { findBundledTrade2MetaDir } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { findBundledTrade2MetaDir } from "@pob4agents/market";
 import type {
   Realm,
   RelicPoolDoc,

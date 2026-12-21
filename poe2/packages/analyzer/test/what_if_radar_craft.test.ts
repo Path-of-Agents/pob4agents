@@ -23,8 +23,8 @@ import {
 } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, xmlToShareCode } from "@pob4agents/core";
 import { CraftDataStore, ModPoolEngine, parseCraftingDataCatalog } from "@pob4agents/craft";
-import { buildQueryFromSpecialJewelDescriptor } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { buildQueryFromSpecialJewelDescriptor } from "@pob4agents/market";
 import { TRADE2_LOCKED_STATUS, WhatIfOutputSchema } from "@pob4agents/schema";
 import { createStatefulMockBridge, GOLDEN_MAIN_XML } from "./mock_bridge.js";
 

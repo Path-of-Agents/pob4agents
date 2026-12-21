@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, echoArg, GAME_ID } from "@pob4agents/core";
 import {
-  isExplicitStatFilterSpec,
   type LoadedTrade2MetaBundle,
   loadTrade2MetaBundle as loadLiveTrade2MetaBundle,
+} from "@pob4agents/market";
+import {
+  isExplicitStatFilterSpec,
   type MergeableStatGroupType,
   mergeStatFiltersIntoQuery,
   parseStatFilterSpec,
@@ -11,7 +13,7 @@ import {
   TRADE2_STAT_GROUP_TYPES,
   type Trade2StatCatalog,
   type Trade2StatCatalogEntry,
-} from "@pob4agents/importers";
+} from "@pob4agents/market/pure";
 import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
 import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
 import { parseIntFlag, parseSubFlags } from "../../args.js";

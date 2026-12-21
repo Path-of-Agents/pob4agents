@@ -9,20 +9,22 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import {
+  fetchPoeNinjaUniquePrices,
+  inferUniqueOverviewCategoryForSlot,
+  lookupUniquePriceEx,
+} from "@pob4agents/market";
+import {
   type AppraiseReportResult,
   buildAppraiseReport,
   buildShoppingList,
   extractCleanUniqueName,
-  fetchPoeNinjaUniquePrices,
   type GradDimEntry,
-  inferUniqueOverviewCategoryForSlot,
-  lookupUniquePriceEx,
   type ShoppingGemInput,
   type ShoppingItemInput,
   type ShoppingListInput,
   type ShoppingListResult,
   type TradeFocusMode,
-} from "@pob4agents/importers";
+} from "@pob4agents/market/pure";
 import { loadRuneInstillCatalog, parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";

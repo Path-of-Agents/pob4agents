@@ -8,13 +8,13 @@ import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
 import { isRecord, xmlToShareCode } from "@pob4agents/core";
-import { decodeTrade2Shortlink } from "@pob4agents/importers";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,
   BridgeClient,
   type BridgeClientFactory,
 } from "@pob4agents/lua-bridge";
+import { decodeTrade2Shortlink } from "@pob4agents/market";
 import { type CliRunOptions, startDaemonServer } from "@pob4agents/pob2-cli";
 import { type CliCapture, captureCli as captureCliWith } from "./support/cli.js";
 

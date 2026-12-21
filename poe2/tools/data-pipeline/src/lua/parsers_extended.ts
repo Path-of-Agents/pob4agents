@@ -284,7 +284,7 @@ export function enrichGemsWithSkills(
   const seenSkillIds = new Set<string>();
 
   for (const gem of gems) {
-    // Matches `getGemGrantedEffectIds` in `@pob4agents/importers` (tools/* has zero workspace deps).
+    // Matches `getGemGrantedEffectIds` in `@pob4agents/game-data` (tools/* has zero workspace deps).
     const effectIds = [
       ...new Set([
         gem.grantedEffectId,

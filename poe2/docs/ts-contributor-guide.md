@@ -67,7 +67,7 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     │   ├── game-store/             # L1 · Node-only
     │   ├── updater/                # L1 · Node-only
     │   ├── build-import/           # L2 · Node-only (含 /pure 纯子路径)
-    │   ├── importers/              # L2 · Node-only (含 /pure 纯子路径)
+    │   ├── market/                 # L2 · Node-only (含 /pure 纯子路径)
     │   └── analyzer/               # L2 · Engine-backed (0 koffi)
     ├── apps/
     │   └── cli/                    # L3+L4 · CLI、常驻 Daemon、SEA 与发版脚本
@@ -91,7 +91,7 @@ flowchart TD
   gamestore["L1: game-store (Node)"]
   updater["L1: updater (Node)"]
   buildimport["L2: build-import (Node + /pure)"]
-  importers["L2: importers (Node + /pure)"]
+  market["L2: market (Node + /pure)"]
   analyzer["L2: analyzer (Engine-backed)"]
   cli["L3+L4: poe2/apps/cli"]
 
@@ -124,12 +124,12 @@ flowchart TD
   buildimport --> gamestore
   buildimport --> platform
   buildimport --> bridge
-  importers --> schema
-  importers --> core
-  importers --> gamedata
-  importers --> gamestore
-  importers --> platform
-  importers --> bridge
+  market --> schema
+  market --> core
+  market --> gamedata
+  market --> gamestore
+  market --> platform
+  market --> bridge
   analyzer --> schema
   analyzer --> core
   analyzer --> gamedata
@@ -138,10 +138,10 @@ flowchart TD
   analyzer --> solvers
   analyzer --> bridge
   analyzer --> buildimport
-  analyzer --> importers
+  analyzer --> market
   cli --> analyzer
   cli --> buildimport
-  cli --> importers
+  cli --> market
   cli --> updater
   cli --> gamestore
   cli --> platform
@@ -169,8 +169,8 @@ flowchart TD
 | `@pob4agents/game-store` | L1 | `schema`, `core`, `game-data`, `lua-bridge` | Node-only（0 `koffi`） | 离线游戏数据仓储（`GameDataStore`）、资产与引擎加载器、亲和目录、`data`/`supports`/天赋树查询与 `ground` 事实卡检索核验 |
 | `@pob4agents/updater` | L1 | `core`, `game-data`, `platform`, `lua-bridge` | Node-only（0 `koffi`） | 引擎引导（`bootstrap`）、SHA-1 增量更新、Ed25519 签名校验与 5 平台 SEA 产物命名 |
 | `@pob4agents/build-import` | L2 | `schema`, `core`, `game-data`, `game-store`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 分享码/XML/pobb.in/poe2db/poe.ninja/Solved Exile/d2core/WeGame 免密导入、本地 `Builds/` 扫描、加载后修复与 PoE2DB 构建导出 |
-| `@pob4agents/importers` | L2 | `schema`, `core`, `game-data`, `game-store`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 通货/传奇价格估算与 Trade2 客户端（三服元数据、限流与一口价查询） |
-| `@pob4agents/analyzer` | L2 | `schema`, `core`, `game-data`, `game-store`, `craft`, `solvers`, `lua-bridge`, `build-import`, `importers` | Engine-backed（0 `koffi`） | 构筑摘要、4 维脱水审计、5 维对比、珠宝雷达与 CoW 事务试改编排 |
+| `@pob4agents/market` | L2 | `schema`, `core`, `game-data`, `game-store`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 通货/传奇价格估算与 Trade2 客户端（三服元数据、限流与一口价查询） |
+| `@pob4agents/analyzer` | L2 | `schema`, `core`, `game-data`, `game-store`, `craft`, `solvers`, `lua-bridge`, `build-import`, `market` | Engine-backed（0 `koffi`） | 构筑摘要、4 维脱水审计、5 维对比、珠宝雷达与 CoW 事务试改编排 |
 | `@pob4agents/pob2-cli` | L3+L4 | 任意 `@pob4agents/*`（禁止 `tools/*`） | Node-only（0 `koffi` 直引[^1]） | CLI 入口、常驻 Daemon、`setup`、SEA 打包与发版工具 |
 | `@pob4agents/arch-lint` | Tool | 无 | Node-only | Babel TS AST（`@babel/parser`）+ manifest 架构门禁 |
 | `@pob4agents/data-pipeline` | Tool | 无 | Node-only | Trade2 三服元数据快照抓取、`poe2/assets/data` 更新与 `1.0` 漂移检测 |
@@ -214,7 +214,7 @@ poe2/assets/manifest.json
    - `intl` / `tw`：`POB2_POESESSID`（兼容 `POB2_POE_COOKIE`），宿主白名单锁定 `www.pathofexile.com` / `pathofexile.tw`。
    - `cn`：`POB2_CN_POESESSID`，宿主白名单锁定 `poe.game.qq.com`（离线单测仅允许 `POB2_CN_TRADE_BASE_URL=http://127.0.0.1:<port>`）。
 3. **三层无感降级**：Authenticated L1（`weight <= 160`）-> Guest L1（国际/台服无 Cookie 或失效时 `count <= 45` + 本地 24 维重排）-> L0 短链（国服无 Cookie 或遇限流/离线时 0 请求）；配置了 Cookie 但返回 `401/403` 时输出单行过期提示且绝不回显明文。
-4. **单文件退场边界**：全部 Cookie 读取、宿主校验、`delete process.env.*` 清理与脱敏全部收口在 `packages/importers/src/trade/live/auth_guard.ts`，其他模块严禁直接读 Cookie 环境变量，CLI 严禁提供 `--cookie` / `--poesessid` 参数。
+4. **单文件退场边界**：全部 Cookie 读取、宿主校验、`delete process.env.*` 清理与脱敏全部收口在 `packages/market/src/trade/live/auth_guard.ts`，其他模块严禁直接读 Cookie 环境变量，CLI 严禁提供 `--cookie` / `--poesessid` 参数。
 
 ### 防 Agent 烧爆 Token 契约（`#TG-TS1 ~ #TG-TS10`）与三语避坑契约（`#34-B1 ~ #34-B6`）
 

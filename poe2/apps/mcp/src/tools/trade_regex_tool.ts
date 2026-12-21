@@ -13,7 +13,7 @@ import {
   buildTrade2Shortlink,
   lockSecurableQuery,
   parseItemTextToSecurableQuery,
-} from "@pob4agents/importers";
+} from "@pob4agents/market/pure";
 import { TabletStrategySchema, TRADE2_LOCKED_STATUS, Trade2RealmSchema } from "@pob4agents/schema";
 import {
   compileTabletRegex,

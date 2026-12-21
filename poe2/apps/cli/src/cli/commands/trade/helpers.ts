@@ -9,21 +9,23 @@ import {
 import { AppError, boundLongTokens, EXIT_CODES, echoArg, redactSecrets } from "@pob4agents/core";
 import {
   assertNoCookieCliArgs,
-  buildItemPricerQuery,
-  buildTrade2Shortlink,
-  type CxPriceBook,
   createTrade2AuthProvider,
   createTrade2Client,
   getGGGRateLimiter,
-  type LocalizedTrade2QueryResult,
   loadTrade2MetaBundle as loadLiveTrade2MetaBundle,
   localizeTrade2QueryForRealm,
-  lockSecurableQuery,
   priceSingleItem,
   resolveCxPriceBook,
   type Trade2AuthProvider,
   type Trade2Client,
-} from "@pob4agents/importers";
+} from "@pob4agents/market";
+import {
+  buildItemPricerQuery,
+  buildTrade2Shortlink,
+  type CxPriceBook,
+  type LocalizedTrade2QueryResult,
+  lockSecurableQuery,
+} from "@pob4agents/market/pure";
 import { createNetHttpClient, isOfflineEnv, type NetHttpClient } from "@pob4agents/platform";
 import {
   TRADE2_LOCKED_STATUS,
@@ -217,7 +219,7 @@ export function parseOptionalTrade2CurrencyFlag(
 }
 
 /**
- * Single CLI gateway into `@pob4agents/importers` `auth_guard.ts`.
+ * Single CLI gateway into `@pob4agents/market` `auth_guard.ts`.
  * `apps/cli` NEVER reads `POB2_POESESSID` / `POB2_POE_COOKIE` / `POB2_CN_POESESSID` directly
  * and only observes `authTier` through `Trade2AuthProvider`.
  */
@@ -321,7 +323,7 @@ export interface CliSecurableMarketPricer extends SecurableMarketPricer {
 }
 
 /**
- * Adapter wiring `@pob4agents/importers` `priceSingleItem` into `@pob4agents/analyzer`'s
+ * Adapter wiring `@pob4agents/market` `priceSingleItem` into `@pob4agents/analyzer`'s
  * `SecurableMarketPricer` for `#23` Buy-vs-Craft, `craft plan-v2`, and `#18` `craft for-slot`.
  */
 export function createCliSecurableMarketPricer(

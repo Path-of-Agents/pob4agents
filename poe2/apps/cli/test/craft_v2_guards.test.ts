@@ -8,7 +8,7 @@ import zlib from "node:zlib";
 import { orchestrateCraftV2 } from "@pob4agents/analyzer";
 import { isRecord } from "@pob4agents/core";
 import { createCraftingState } from "@pob4agents/craft";
-import { buildItemPricerQuery } from "@pob4agents/importers";
+import { buildItemPricerQuery } from "@pob4agents/market/pure";
 import { loadCraftEngine, loadCraftJackpotWhitelist } from "../src/assets/data_loader.js";
 import {
   buildCraftTargetStatGroups,
