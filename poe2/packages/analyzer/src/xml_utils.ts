@@ -4,6 +4,15 @@ import { decodeXmlEntities } from "@pob4agents/build-import";
 import { isPrototypePollutionKey, isRecord } from "@pob4agents/core";
 
 const INT_TOKEN_RE = /\d+/g;
+const BARE_AMP_RE = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g;
+
+interface XmlAttributeSpan {
+  readonly key: string;
+  readonly value: string;
+  readonly leadingWsStart: number;
+  readonly quoteStart: number;
+  readonly attrEnd: number;
+}
 
 function isXmlAttrNameStart(code: number): boolean {
   return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
@@ -36,53 +45,97 @@ export function parseIntCsvSet(raw: string | undefined): Set<number> {
   return out;
 }
 
-export function parseXmlAttributes(openTagHeader: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  Object.setPrototypeOf(attrs, null);
+function scanXmlAttributeSpans(text: string): XmlAttributeSpan[] {
+  const spans: XmlAttributeSpan[] = [];
+  const len = text.length;
   let i = 0;
-  const len = openTagHeader.length;
-  while (i < len) {
-    if (!isXmlAttrNameStart(openTagHeader.charCodeAt(i))) {
+  let endLimit = len;
+
+  if (text.startsWith("<")) {
+    i = 1;
+    while (
+      i < len &&
+      !/\s/.test(text.charAt(i)) &&
+      text.charAt(i) !== ">" &&
+      text.charAt(i) !== "/"
+    ) {
+      i += 1;
+    }
+    if (text.endsWith("/>")) {
+      endLimit = len - 2;
+    } else if (text.endsWith(">")) {
+      endLimit = len - 1;
+    }
+  }
+
+  while (i < endLimit) {
+    const wsStart = i;
+    while (i < endLimit && /\s/.test(text.charAt(i))) {
+      i += 1;
+    }
+    if (i >= endLimit) {
+      break;
+    }
+    if (!isXmlAttrNameStart(text.charCodeAt(i))) {
       i += 1;
       continue;
     }
     const keyStart = i;
     i += 1;
-    while (i < len && isXmlAttrNameCont(openTagHeader.charCodeAt(i))) {
+    while (i < endLimit && isXmlAttrNameCont(text.charCodeAt(i))) {
       i += 1;
     }
     const keyEnd = i;
     let j = i;
-    while (j < len && /\s/.test(openTagHeader.charAt(j))) {
+    while (j < endLimit && /\s/.test(text.charAt(j))) {
       j += 1;
     }
-    if (j >= len || openTagHeader.charCodeAt(j) !== 61) {
+    if (j >= endLimit || text.charCodeAt(j) !== 61) {
       i = j;
       continue;
     }
     j += 1;
-    while (j < len && /\s/.test(openTagHeader.charAt(j))) {
+    while (j < endLimit && /\s/.test(text.charAt(j))) {
       j += 1;
     }
-    if (j >= len || openTagHeader.charCodeAt(j) !== 34) {
+    if (j >= endLimit) {
       i = j;
       continue;
     }
-    const qEnd = openTagHeader.indexOf('"', j + 1);
-    if (qEnd < 0) {
+    const quoteCode = text.charCodeAt(j);
+    if (quoteCode !== 34 && quoteCode !== 39) {
+      i = j;
+      continue;
+    }
+    const quoteChar = quoteCode === 34 ? '"' : "'";
+    const qEnd = text.indexOf(quoteChar, j + 1);
+    if (qEnd < 0 || qEnd >= endLimit) {
       break;
     }
-    const key = openTagHeader.slice(keyStart, keyEnd);
-    const val = openTagHeader.slice(j + 1, qEnd);
-    if (!isPrototypePollutionKey(key)) {
-      attrs[key] = val;
-    }
+    spans.push({
+      key: text.slice(keyStart, keyEnd),
+      value: text.slice(j + 1, qEnd),
+      leadingWsStart: wsStart,
+      quoteStart: j,
+      attrEnd: qEnd + 1,
+    });
     i = qEnd + 1;
+  }
+  return spans;
+}
+
+export function parseXmlAttributes(openTagHeader: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  Object.setPrototypeOf(attrs, null);
+  for (const span of scanXmlAttributeSpans(openTagHeader)) {
+    if (!isPrototypePollutionKey(span.key)) {
+      attrs[span.key] = span.value;
+    }
   }
   return attrs;
 }
 
-interface TagBlock {
+export interface XmlTagBlock {
   readonly full: string;
   readonly header: string;
   readonly inner: string;
@@ -91,8 +144,8 @@ interface TagBlock {
   readonly selfClosing: boolean;
 }
 
-export function findXmlTagBlocks(xml: string, tagName: string): TagBlock[] {
-  const out: TagBlock[] = [];
+export function findXmlTagBlocks(xml: string, tagName: string): XmlTagBlock[] {
+  const out: XmlTagBlock[] = [];
   const openRe = new RegExp(`<${tagName}\\b([^>]*?)(\\/?)>`, "g");
   let pos = 0;
 
@@ -162,7 +215,7 @@ export function findXmlTagBlocks(xml: string, tagName: string): TagBlock[] {
   return out;
 }
 
-export function findFirstXmlTag(xml: string, tagName: string): TagBlock | null {
+export function findFirstXmlTag(xml: string, tagName: string): XmlTagBlock | null {
   return findXmlTagBlocks(xml, tagName)[0] ?? null;
 }
 
@@ -310,138 +363,30 @@ export function parseActiveTreeSpecFromXml(xmlText: string): ParsedXmlTreeSpec {
   return { level, treeVersion, nodes: allNodes, ws1, ws2, ws3 };
 }
 
-function replaceXmlSection(mainXml: string, refXml: string, tagName: string): string {
-  const refBlock = findFirstXmlTag(refXml, tagName);
-  if (refBlock === null) {
-    return mainXml;
-  }
-  const mainBlock = findFirstXmlTag(mainXml, tagName);
-  if (mainBlock !== null) {
-    return `${mainXml.slice(0, mainBlock.start)}${refBlock.full}${mainXml.slice(mainBlock.end)}`;
-  }
-  const rootCloseIdx = mainXml.lastIndexOf("</PathOfBuilding2>");
-  if (rootCloseIdx >= 0) {
-    return `${mainXml.slice(0, rootCloseIdx)}${refBlock.full}${mainXml.slice(rootCloseIdx)}`;
-  }
-  return mainXml;
+function escapeXmlAttrForDoubleQuotes(raw: string): string {
+  return raw
+    .replace(BARE_AMP_RE, "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }
 
 export function setTagAttribute(openTag: string, attrName: string, attrValue: string): string {
-  const re = new RegExp(`(\\b${attrName}\\s*=\\s*)"[^"]*"`);
-  if (re.test(openTag)) {
-    return openTag.replace(re, (_m, p1: string) => `${p1}"${attrValue}"`);
+  const encoded = escapeXmlAttrForDoubleQuotes(attrValue);
+  for (const span of scanXmlAttributeSpans(openTag)) {
+    if (span.key === attrName) {
+      return `${openTag.slice(0, span.quoteStart)}"${encoded}"${openTag.slice(span.attrEnd)}`;
+    }
   }
   const closePos = openTag.endsWith("/>") ? openTag.length - 2 : openTag.length - 1;
-  return `${openTag.slice(0, closePos)} ${attrName}="${attrValue}"${openTag.slice(closePos)}`;
+  return `${openTag.slice(0, closePos)} ${attrName}="${encoded}"${openTag.slice(closePos)}`;
 }
 
-function isSupportGemTag(header: string, index: number): boolean {
-  const attrs = parseXmlAttributes(header);
-  const nameSpec = (attrs.nameSpec ?? "").toLowerCase();
-  const skillId = (attrs.skillId ?? "").toLowerCase();
-  const gemId = (attrs.gemId ?? "").toLowerCase();
-  if (nameSpec.includes("support") || skillId.includes("support") || gemId.includes("support")) {
-    return true;
-  }
-  return index > 0;
-}
-
-function locateMainSkillBlock(xml: string): {
-  readonly block: TagBlock;
-  readonly offsetInRoot: number;
-} | null {
-  const buildBlock = findFirstXmlTag(xml, "Build");
-  const rawMain =
-    buildBlock !== null ? (parseXmlAttributes(buildBlock.header).mainSocketGroup ?? "1") : "1";
-  const mainIdx = /^\d+$/.test(rawMain) ? Number.parseInt(rawMain, 10) : 1;
-
-  const skillsBlock = findFirstXmlTag(xml, "Skills");
-  if (skillsBlock === null) {
-    return null;
-  }
-  const skillsOpenLen = skillsBlock.full.indexOf(">") + 1;
-  const skillsInnerStart = skillsBlock.start + skillsOpenLen;
-
-  const activeSetId = parseXmlAttributes(skillsBlock.header).activeSkillSet ?? "1";
-  const skillSets = findXmlTagBlocks(skillsBlock.inner, "SkillSet");
-  const chosenSet =
-    skillSets.find((s) => parseXmlAttributes(s.header).id === activeSetId) ?? skillSets[0];
-
-  const containerXml = chosenSet !== undefined ? chosenSet.inner : skillsBlock.inner;
-  const containerOffset =
-    chosenSet !== undefined
-      ? skillsInnerStart + chosenSet.start + chosenSet.full.indexOf(">") + 1
-      : skillsInnerStart;
-
-  const groups = findXmlTagBlocks(containerXml, "Skill");
-  if (groups.length === 0) {
-    return null;
-  }
-  const idx = Math.max(0, Math.min(mainIdx - 1, groups.length - 1));
-  const target = groups[idx];
-  return target !== undefined ? { block: target, offsetInRoot: containerOffset } : null;
-}
-
-export type CompareDimensionKey = "items" | "tree" | "main_skill" | "supports" | "config";
-
-export function spliceDimensionXml(
-  mainXml: string,
-  refXml: string,
-  dimension: CompareDimensionKey,
-): string {
-  if (dimension === "items") {
-    return replaceXmlSection(mainXml, refXml, "Items");
-  }
-  if (dimension === "config") {
-    return replaceXmlSection(mainXml, refXml, "Config");
-  }
-  if (dimension === "tree") {
-    let out = replaceXmlSection(mainXml, refXml, "Tree");
-    const mBuild = findFirstXmlTag(out, "Build");
-    const rBuild = findFirstXmlTag(refXml, "Build");
-    if (mBuild !== null && rBuild !== null) {
-      const rAttrs = parseXmlAttributes(rBuild.header);
-      const openEnd = mBuild.full.indexOf(">") + 1;
-      let newOpen = mBuild.full.slice(0, openEnd);
-      for (const attr of ["className", "ascendClassName", "level"] as const) {
-        const val = rAttrs[attr];
-        if (val !== undefined && val.length > 0) {
-          newOpen = setTagAttribute(newOpen, attr, val);
-        }
-      }
-      const rebuilt = `${newOpen}${mBuild.full.slice(openEnd)}`;
-      out = `${out.slice(0, mBuild.start)}${rebuilt}${out.slice(mBuild.end)}`;
-    }
-    return out;
-  }
-
-  const mLoc = locateMainSkillBlock(mainXml);
-  const rLoc = locateMainSkillBlock(refXml);
-  if (mLoc === null || rLoc === null) {
-    return mainXml;
-  }
-  const mGems = findXmlTagBlocks(mLoc.block.inner, "Gem");
-  const rGems = findXmlTagBlocks(rLoc.block.inner, "Gem");
-  const mActive = mGems.filter((g, i) => !isSupportGemTag(g.header, i));
-  const mSupps = mGems.filter((g, i) => isSupportGemTag(g.header, i));
-  const rActive = rGems.filter((g, i) => !isSupportGemTag(g.header, i));
-  const rSupps = rGems.filter((g, i) => isSupportGemTag(g.header, i));
-
-  const newGems =
-    dimension === "main_skill"
-      ? [...(rActive.length > 0 ? rActive : mActive), ...mSupps]
-      : [...mActive, ...rSupps];
-
-  const openEnd = mLoc.block.full.indexOf(">") + 1;
-  let newOpen = mLoc.block.full.slice(0, openEnd);
-  if (dimension === "main_skill") {
-    const rMainActive = parseXmlAttributes(rLoc.block.header).mainActiveSkill;
-    if (rMainActive !== undefined && rMainActive.length > 0) {
-      newOpen = setTagAttribute(newOpen, "mainActiveSkill", rMainActive);
+export function removeTagAttribute(openTag: string, attrName: string): string {
+  for (const span of scanXmlAttributeSpans(openTag)) {
+    if (span.key === attrName) {
+      return `${openTag.slice(0, span.leadingWsStart)}${openTag.slice(span.attrEnd)}`;
     }
   }
-  const newSkillXml = `${newOpen}\n${newGems.map((g) => g.full).join("\n")}\n</Skill>`;
-  const absStart = mLoc.offsetInRoot + mLoc.block.start;
-  const absEnd = mLoc.offsetInRoot + mLoc.block.end;
-  return `${mainXml.slice(0, absStart)}${newSkillXml}${mainXml.slice(absEnd)}`;
+  return openTag;
 }
