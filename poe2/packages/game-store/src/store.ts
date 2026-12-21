@@ -34,7 +34,6 @@ import {
   type ParsedSkillQualityEntry,
   POE2_BASE_RENAME_PAIRS,
   type Poe2ReferenceIndex,
-  parseFactCards,
   parseGemsFromWegamePayload,
   parseModsViewSummary,
   parseQuestRewardsLuaText,
@@ -53,12 +52,7 @@ import {
   type Poe2AssetLocations,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
-import {
-  type CookbookRuntimeBundle,
-  CookbookRuntimeBundleSchema,
-  Poe2ReferenceBundleSchema,
-  type Trade2Realm,
-} from "@pob4agents/schema";
+import type { CookbookRuntimeBundle, Trade2Realm } from "@pob4agents/schema";
 import {
   loadEngineBloodmarkedMods,
   loadEngineCharmEmpowerments,
@@ -68,6 +62,12 @@ import {
 } from "./engine_data_loaders.js";
 import { loadGemQualitySource, SKIPPED_SKILLS_LUA_FILES } from "./gem_quality_loader.js";
 import { loadEngineUniques } from "./generated_uniques_loader.js";
+import {
+  isBundledSsotDataDir,
+  parseCookbookRuntimeBundleFast,
+  parseFactCardsFast,
+  parsePoe2ReferenceBundleFast,
+} from "./ssot_fast_load.js";
 
 export { SKIPPED_SKILLS_LUA_FILES };
 
@@ -82,6 +82,8 @@ export interface GameDataStoreOptions {
   readonly assetsDir?: string | undefined;
   readonly dataDir?: string | undefined;
   readonly engineDir?: string | undefined;
+  readonly runtimeDir?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly l10nDir?: string | undefined;
   readonly spectresLuaPath?: string | undefined;
   readonly questRewardsLuaPath?: string | undefined;
@@ -130,7 +132,10 @@ function readJsonFileSync(filePath: string): unknown {
 export class GameDataStore {
   readonly dataDir: string;
   readonly assets: Poe2AssetLocations | null;
+  private readonly isBundledSsot: boolean;
   readonly engineDir: string | undefined;
+  readonly runtimeDir: string | undefined;
+  readonly env: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly l10nDir: string | undefined;
   private readonly spectresLuaPath: string | undefined;
   private readonly questRewardsLuaPath: string | undefined;
@@ -170,7 +175,10 @@ export class GameDataStore {
       this.assets = located;
       this.dataDir = located.dataDir;
     }
+    this.isBundledSsot = isBundledSsotDataDir(this.dataDir, this.assets);
     this.engineDir = options.engineDir;
+    this.runtimeDir = options.runtimeDir;
+    this.env = options.env;
     this.l10nDir = options.l10nDir;
     this.spectresLuaPath = options.spectresLuaPath;
     this.questRewardsLuaPath = options.questRewardsLuaPath;
@@ -186,7 +194,7 @@ export class GameDataStore {
       return this.factIndexCache;
     }
     const raw = fs.readFileSync(path.join(this.dataDir, "mechanics_facts.json"), "utf8");
-    const cards = parseFactCards(raw);
+    const cards = parseFactCardsFast(raw, this.isBundledSsot);
     this.factIndexCache = buildFactCardIndex(cards);
     return this.factIndexCache;
   }
@@ -201,7 +209,7 @@ export class GameDataStore {
       return this.cookbookCache;
     }
     const raw = readJsonFileSync(filePath);
-    this.cookbookCache = CookbookRuntimeBundleSchema.parse(raw);
+    this.cookbookCache = parseCookbookRuntimeBundleFast(raw, this.isBundledSsot);
     return this.cookbookCache;
   }
 
@@ -215,7 +223,7 @@ export class GameDataStore {
       return this.referenceIndexCache;
     }
     const raw = readJsonFileSync(filePath);
-    const bundle = Poe2ReferenceBundleSchema.parse(raw);
+    const bundle = parsePoe2ReferenceBundleFast(raw, this.isBundledSsot);
     this.referenceIndexCache = buildPoe2ReferenceIndex(bundle);
     return this.referenceIndexCache;
   }
@@ -577,6 +585,10 @@ export function getGameDataStore(options: GameDataStoreOptions = {}): GameDataSt
     options.assetsDir ?? "",
     options.dataDir ?? "",
     options.engineDir ?? "",
+    options.runtimeDir ?? "",
+    options.env?.POB2_CACHE_DIR ?? "",
+    options.env?.POB2_RUNTIME_DIR ?? "",
+    options.env?.POB2_HOME ?? "",
     options.l10nDir ?? "",
     options.spectresLuaPath ?? "",
     options.questRewardsLuaPath ?? "",

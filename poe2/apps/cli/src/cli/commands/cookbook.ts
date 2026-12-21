@@ -22,6 +22,7 @@ import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import { parseSubFlags } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
+import { registerCommandFromSpec } from "./command_specs.js";
 
 export const DEFAULT_COOKBOOK_BASE_URL = "https://cookbook.moulei.win" as const;
 const MAX_DRAFT_INPUT_BYTES = 64 * 1024;
@@ -443,19 +444,5 @@ function handleCookbook(ctx: CliCommandContext): number {
 }
 
 export function registerCookbookCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "cookbook",
-    summary: `Validate a PoE2 empirical mechanics submission (v2) locally and generate a pre-filled confirmation URL (default site: ${DEFAULT_COOKBOOK_BASE_URL}).`,
-    usage:
-      "draft (--draft @<file>|- | --input @<file>|- | --json @<file>|- | --category <c> ...) [--json]",
-    subcommands: [
-      {
-        name: "draft",
-        usage:
-          "(--draft @<file>|- | --input @<file>|- | --json @<file>|- | --category <c> --entity-kind <k> --entity-name-en <en> --entity-name-zh <zh> --trigger-skill <s> --trigger-item <i> --trigger-passive <p> --trigger-all-of <clause> --trigger-condition <c> --game-patch <ver> --severity <gate|advisory> [--gate-question-zh <q>] --pob-behavior <p> --actual-behavior <a> --summary-zh <zh> [--summary-en <en>] --evidence-type <t> --repro-steps <r> [--evidence-url <https>] [--contributor <name>])",
-        summary: `Validate a v2 Cookbook draft locally and emit a prefill confirmation link (default: ${DEFAULT_COOKBOOK_BASE_URL}).`,
-      },
-    ],
-    handler: handleCookbook,
-  });
+  registerCommandFromSpec(registry, "cookbook", handleCookbook);
 }

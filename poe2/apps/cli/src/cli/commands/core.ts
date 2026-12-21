@@ -22,6 +22,7 @@ import { executeChangelogCommand } from "../changelog.js";
 import { emitCommandOutput, emitPlainText } from "../output.js";
 import { handleSetupCommand } from "../setup.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
+import { registerCommandFromSpec } from "./command_specs.js";
 
 function handleVersionCommand(ctx: CliCommandContext): number {
   const payload = {
@@ -224,56 +225,11 @@ function handleAssetsCommand(ctx: CliCommandContext): number {
 }
 
 export function registerCoreCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "help",
-    summary: "Show compact 1-screen PoE2 CLI cheat-sheet (--brief) or command help.",
-    usage: "[--brief|-b] [command [subcommand]]",
-    handler: handleHelpCommand,
-  });
-
-  registry.register({
-    name: "version",
-    summary: "Show CLI version and runtime info.",
-    usage: "[--json]",
-    handler: handleVersionCommand,
-  });
-
-  registry.register({
-    name: "about",
-    summary:
-      "Show version, license (GPL-3.0-only), runtime profile, and poe2brain §7(b) attribution.",
-    usage: "[--json]",
-    handler: handleAboutCommand,
-  });
-
-  registry.register({
-    name: "lang",
-    summary: "Get or set display language (zh-CN, zh-TW, en).",
-    usage: "[zh-CN|zh-TW|en] [--json]",
-    handler: handleLangCommand,
-  });
-
-  registry.register({
-    name: "changelog",
-    summary: "Show bundled bilingual PoE2 release notes and manage seen watermark.",
-    usage:
-      "[--since <ver>] [--lang <zh-CN|zh-TW|en>] [--source <github|gitcode>] [--limit <n>] [--announced-only] [--mark-seen]",
-    handler: handleChangelogCommand,
-  });
-
-  registry.register({
-    name: "assets",
-    summary: "Locate PoE2 SSOT lua/ and data/ assets.",
-    usage: "[--json]",
-    handler: handleAssetsCommand,
-  });
-
-  registry.register({
-    name: "setup",
-    summary:
-      "Deploy bundled skill/ offline (workspace-only by default; --global/--all for home dirs; --refresh-existing to sync installed copies).",
-    usage:
-      "[--workspace <dir>] [--workspace-only | --global | --global-only | --all | --refresh-existing] [--json]",
-    handler: handleSetupCommand,
-  });
+  registerCommandFromSpec(registry, "help", handleHelpCommand);
+  registerCommandFromSpec(registry, "version", handleVersionCommand);
+  registerCommandFromSpec(registry, "about", handleAboutCommand);
+  registerCommandFromSpec(registry, "lang", handleLangCommand);
+  registerCommandFromSpec(registry, "changelog", handleChangelogCommand);
+  registerCommandFromSpec(registry, "assets", handleAssetsCommand);
+  registerCommandFromSpec(registry, "setup", handleSetupCommand);
 }

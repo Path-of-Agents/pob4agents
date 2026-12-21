@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, fileText, GOLDEN, JSON_SHAPE } from "./case_types.js";
+import { type E2eCase, fileText, GOLDEN, JSON_SHAPE, TREE_V8_CACHE } from "./case_types.js";
 import {
   BUILD_SUMMARY_JSON,
   POE2_BUILD_XML,
@@ -172,6 +172,7 @@ export const QUERY_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: JSON_SHAPE,
     json: { ok: true, kind: "tree", query: "Chaos", count: 2 },
+    writes: [TREE_V8_CACHE],
   },
   {
     id: "data-tree-text",
@@ -179,6 +180,7 @@ export const QUERY_CASES: readonly E2eCase[] = [
     argv: ["data", "tree", "Chaos", "--limit", "2"],
     exit: 0,
     stdout: GOLDEN,
+    writes: [TREE_V8_CACHE],
   },
   {
     id: "data-tree-id-json",

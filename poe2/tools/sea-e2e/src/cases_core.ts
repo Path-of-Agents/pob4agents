@@ -6,6 +6,7 @@ import {
   JSON_SHAPE,
   matching,
   ONLINE,
+  READY_STAMP,
   SEEN_WATERMARK,
   SKILL_SYNC_STAMP,
   stdoutOf,
@@ -463,7 +464,7 @@ export const CORE_CASES: readonly E2eCase[] = [
     stderr: matching(
       /^\[pob2\] 已从 0\.0\.1 更新到 \d+\.\d+\.\d+\S*；运行 `pob2 changelog --since 0\.0\.1` 查看更新说明。\n$/,
     ),
-    writes: [SEEN_WATERMARK, SKILL_SYNC_STAMP],
+    writes: [SEEN_WATERMARK, SKILL_SYNC_STAMP, READY_STAMP],
   },
   {
     id: "notice-text-silent-after",

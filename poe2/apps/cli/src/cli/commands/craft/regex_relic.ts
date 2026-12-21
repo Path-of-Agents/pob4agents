@@ -29,6 +29,7 @@ import { loadRelicPoolDoc, loadWaystoneBricks } from "../../../assets/data_loade
 import { parseFloatFlag, parseIntFlag, parseSubFlags } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import { parseTrade2CurrencyFlag, resolveDefaultLeagueForRealm } from "../trade/helpers.js";
 
 const WAYSTONE_BRICK_ALIAS_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
@@ -564,43 +565,6 @@ function handleRelicGroup(ctx: CliCommandContext): number {
 }
 
 export function registerRegexAndRelicCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "regex",
-    summary: "Tri-realm <=50-rune regex compressor for Waystone rolling and starter vendor checks.",
-    usage: "<waystone|starter> [options]",
-    subcommands: [
-      {
-        name: "waystone",
-        usage:
-          "[--list|--list-bricks] [--avoid <b1,b2,...>] [--min-quant N] [--min-pack N] [--realm intl|tw|cn] [--bench-iterations N]",
-        summary:
-          "List brick keys or compile <=50-rune decoy-safe Waystone filter with exact gteIntRegex(N).",
-      },
-      {
-        name: "starter",
-        usage:
-          "[--want <k1,k2,...>] [--max-level N] [--currency exalted|chaos|divine] [--realm intl|tw|cn]",
-        summary: "Compile <=50-rune campaign vendor regex.",
-      },
-    ],
-    handler: handleRegexGroup,
-  });
-
-  registry.register({
-    name: "relic",
-    summary:
-      "Tri-realm securable Trade2 links for Sekhema relics; with --pool, a 2D exact-cover board plan for your own relics.",
-    usage:
-      "plan [--pool <path> [--bench-iterations N]] [--realm intl|tw|cn] [--league <L>] [--shape <S>] [--stat <filter>]... [--budget <N>] [--currency exalted|chaos|divine]",
-    subcommands: [
-      {
-        name: "plan",
-        usage:
-          "[--pool <path> [--bench-iterations N]] [--realm intl|tw|cn] [--league <L>] [--shape <S>] [--stat <filter>]... [--budget <N>] [--currency exalted|chaos|divine]",
-        summary:
-          "Emit a tri-realm securable sanctum.relic Trade2 shortlink; with --pool, also solve the board packing for those relics.",
-      },
-    ],
-    handler: handleRelicGroup,
-  });
+  registerCommandFromSpec(registry, "regex", handleRegexGroup);
+  registerCommandFromSpec(registry, "relic", handleRelicGroup);
 }

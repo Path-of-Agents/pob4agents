@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
+    },
+    "./game_profile": {
+      "types": "./dist/src/game_profile.d.ts",
+      "default": "./dist/src/game_profile.js"
     }
   },
   "scripts": {

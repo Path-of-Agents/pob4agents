@@ -28,6 +28,7 @@ import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "
 import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import { fetchLiveSlotRedTextGateWarning } from "../live_build.js";
 import { formatParetoMarkdown, tryLiveRuneInstillRpc } from "./rune_instill_helpers.js";
 
@@ -563,56 +564,6 @@ async function handleInstillGroup(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerRuneInstillCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "rune",
-    summary: "Rank, list, and inspect PoE2 0.5.5+ runes, soul cores, and idols (live or offline).",
-    usage: "<rank|list|inspect> [options]",
-    subcommands: [
-      {
-        name: "rank",
-        usage:
-          "[--type <ItemType>] [--slot <S>] [--metric CombinedDPS|TotalEHP|Spirit] [--budget <ex>] [--offline-heuristic]",
-        summary: "Pareto-rank legal runes/soul cores/idols (live daemon CoW or offline heuristic).",
-      },
-      {
-        name: "list",
-        usage: "[--kind <kind>] [--search <q>] [--limit 50]",
-        summary: "List PoE2 runes, soul cores, and idols from offline catalog.",
-      },
-      {
-        name: "inspect",
-        usage: "<name>",
-        summary:
-          "Inspect a specific rune, soul core, or idol (slots, reqLevel, isSocketBound, price).",
-      },
-    ],
-    handler: handleRuneGroup,
-  });
-
-  registry.register({
-    name: "instill",
-    summary: "Pareto-rank, lookup, and bridge 875 ordered PoE2 0.5.5+ amulet instillations.",
-    usage: "<rank|lookup|bridge> [options]",
-    subcommands: [
-      {
-        name: "rank",
-        usage:
-          "[--metric CombinedDPS|TotalEHP|balanced] [--budget <ex>] [--limit 15] [--ignore-corrupted] [--offline-heuristic]",
-        summary:
-          "Pareto-rank all unlocked amulet instillations in one live Lua batch (use --ignore-corrupted for hypothetical corrupted-amulet ranking).",
-      },
-      {
-        name: "lookup",
-        usage: "[<query>] [--emotions E1,E2,E3] [--limit 10]",
-        summary:
-          "Lookup ordered [Slot 1 -> Slot 2 -> Slot 3] instillation recipe and emotion cost.",
-      },
-      {
-        name: "bridge",
-        usage: "<emotion>",
-        summary: "Bridge short/legacy Distilled/live 0.5.5 Liquid Emotion names.",
-      },
-    ],
-    handler: handleInstillGroup,
-  });
+  registerCommandFromSpec(registry, "rune", handleRuneGroup);
+  registerCommandFromSpec(registry, "instill", handleInstillGroup);
 }

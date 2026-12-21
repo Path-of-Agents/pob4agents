@@ -30,6 +30,7 @@ import { resolveCliInput } from "../../clipboard.js";
 import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import {
   collectRedactedTradeWarnings,
   createCliTrade2Session,
@@ -556,25 +557,5 @@ async function handleItemGroup(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerItemCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "item",
-    summary:
-      "Inspect PoE2 items (--slot/--text/--file/--clipboard, #37 --ablate, auto tablet delegation) & unique ranking/catalog (item db).",
-    usage: "<inspect|db> [options]",
-    subcommands: [
-      {
-        name: "inspect",
-        usage:
-          "[SLOT] [--slot <S> | --text <T> | --file <F> | --clipboard] [--ablate] [--price] [--target main]",
-        summary:
-          "Inspect item affixes/legality, run #37 marginal affix ablation, or auto-delegate Map Device Tablets.",
-      },
-      {
-        name: "db",
-        usage: "[--slot <S>] [--search <query>] [--sort <stat>] [--limit 15] [--offline-catalog]",
-        summary: "Rank PoE2 uniques against loaded build slot or search offline unique catalog.",
-      },
-    ],
-    handler: handleItemGroup,
-  });
+  registerCommandFromSpec(registry, "item", handleItemGroup);
 }

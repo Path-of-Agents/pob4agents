@@ -2,12 +2,13 @@
 import { cxToCraftPriceBook, orchestrateBuyVsCraft } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
 import { CraftMdpSolver, inspectItemText } from "@pob4agents/craft";
-import { MAX_ITEM_QUALITY, TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
+import { TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import {
   createCliSecurableMarketPricer,
   mergeDeduplicatedWarnings,
@@ -346,92 +347,5 @@ async function handleCraftGroup(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerCraftCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "craft",
-    summary:
-      "PoE2 0.5.5+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.",
-    usage:
-      "<inspect|odds|plan|plan-v2|next|next-v2|sweetspot|buy-vs-craft|for-slot|omens|base-price|verify-playbook|emulate> [options]",
-    subcommands: [
-      {
-        name: "inspect",
-        usage: "[--text <txt> | --file <path> | --clipboard | --base <Base> [--ilvl 82]]",
-        summary:
-          "Inspect trilingual item affixes, open slots, stale-base warnings, and 0.5.5+ legality.",
-      },
-      {
-        name: "odds",
-        usage: `--base <Base> [--ilvl 82] [--text <txt> | --file <path> | --clipboard] (--want <mod>... | --outcomes) [--exclude <mod>...] [--lever <L>] [--omen <O>...] [--quality 0..${MAX_ITEM_QUALITY}] [--catalyst <tag>] [--realm intl|tw|cn] [--league <L>]`,
-        summary:
-          "Compute single-step currency + omen hit probabilities or full ModFamily breakdown.",
-      },
-      {
-        name: "plan",
-        usage:
-          "--base <Base> [--ilvl 82] --want <mod>... [--base-cost 2] [--buy-price <P>] [--compare-market]",
-        summary: "Solve optimal Bellman MDP crafting route with P50/P80/P95 replay & Buy-vs-Craft.",
-      },
-      {
-        name: "plan-v2",
-        usage:
-          "--base <Base> [--ilvl 82] (--want <mod>... | --flex <a|b>...) [--base-cost <ex>] [--buy-price <ex>] [--fractured-buyout <ex> [--fractured-target <mod>]] [--compare-market [--base-rarity normal|magic|any]] [--jackpot [--jackpot-resale <id>=<ex>]] [--compare-v1]",
-        summary:
-          "Standalone Hypergraph SSP v2 planner: bidirectional pruning, flexible goals, 2D ergonomic gates & multi-routes.",
-      },
-      {
-        name: "next",
-        usage:
-          "(--text <txt> | --file <path> | --clipboard) --want <mod>... [--protect-existing] [--compare-market]",
-        summary: "Evaluate optimal next step and stop-loss verdict on an in-progress item.",
-      },
-      {
-        name: "next-v2",
-        usage:
-          "(--text <txt> | --file <path> | --clipboard) (--want <mod>... | --flex <a|b>...) [--base-cost <ex>] [--buy-price <ex>] [--fractured-buyout <ex> [--fractured-target <mod>]] [--compare-market [--base-rarity normal|magic|any]] [--jackpot [--jackpot-resale <id>=<ex>]] [--compare-v1]",
-        summary:
-          "Standalone Hypergraph SSP v2 next-step & multi-route stop-loss evaluator on an in-progress item.",
-      },
-      {
-        name: "sweetspot",
-        usage: "--base <Base> --want <mod>... [--lever <L>] [--omen <O>...] [--max-ilvl 84]",
-        summary: "Find optimal legal-low-ilvl window blocking high-ilvl dilution mods.",
-      },
-      {
-        name: "buy-vs-craft",
-        usage: "--base <Base> [--ilvl 82] --want <mod>... [--realm intl|tw|cn] [--base-cost <ex>]",
-        summary: "Deterministic Buy-vs-Craft comparison against securable Trade2 quotes (#23).",
-      },
-      {
-        name: "for-slot",
-        usage:
-          "--slot <S> --budget <ex> (--base <B> --want <mod>... | --candidates <json|@file>) [--target main]",
-        summary: "Rank candidate crafting bundles for an equipment slot under budget (#18 M3).",
-      },
-      {
-        name: "omens",
-        usage: "[--modelled-only]",
-        summary: "List every crafting omen with modelled/unsupported status, reason and price.",
-      },
-      {
-        name: "base-price",
-        usage: "--base <Base> [--realm intl|tw|cn] --league <L>",
-        summary:
-          "Live securable price of a normal base; a status instead of a guess when unreadable.",
-      },
-      {
-        name: "verify-playbook",
-        usage:
-          "(--file <playbook.json> | --text '<json>') [--sims 1000] [--seed 42] [--compare-v2]",
-        summary:
-          "Validate 0.5.5+ legality and Monte Carlo verify a custom JSON crafting flowchart with per-step cost attribution.",
-      },
-      {
-        name: "emulate",
-        usage: `<start|hover|apply|inspect> [--session <path>] [--base <B> [--ilvl 82] [--seed 42]] [--lever <L>] [--omen <O>...] [--want <mod>...] [--quality 0..${MAX_ITEM_QUALITY}] [--catalyst <tag>] [--realm intl|tw|cn] [--league <L>]`,
-        summary:
-          "Stateful offline crafting workbench: start, non-mutating hover (removal/whittling preview), apply, and inspect.",
-      },
-    ],
-    handler: handleCraftGroup,
-  });
+  registerCommandFromSpec(registry, "craft", handleCraftGroup);
 }

@@ -65,7 +65,11 @@ export {
   takeSnapshot,
   withCowSnapshot,
 } from "./snapshot/index.js";
-export { type LoadBundledTreeLuaOptions, loadBundledOrEngineTreeLua } from "./tree/bundled.js";
+export {
+  type LoadBundledTreeLuaOptions,
+  loadBundledOrEngineTreeLua,
+  loadParsedBundledOrEngineTree,
+} from "./tree/bundled.js";
 export {
   type AlternateClassStartBinding,
   findDisconnectedPassiveNodes,
@@ -109,6 +113,12 @@ export {
   type TreeNodeMeta,
   type TreeQuestRewardNode,
 } from "./tree/runtime.js";
+export {
+  clearTreeGraphMemoryCache,
+  type ParsedTreeBundle,
+  type ParsedTreeGroupCoord,
+  resolveTreeGraphCachePath,
+} from "./tree/tree_graph_cache.js";
 export { resolveKoffiAddonPath } from "./win/koffi_loader.js";
 export { runLuaHostCli } from "./win/lua_host.js";
 export {

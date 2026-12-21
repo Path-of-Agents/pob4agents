@@ -25,6 +25,7 @@ import { assertSafeSkillDeployTarget } from "../skill/skill_sync_guards.js";
 import { clearSkillSyncedVersion } from "../skill/skill_sync_stamp.js";
 import { parseSubFlags } from "./args.js";
 import { emitCommandOutput } from "./output.js";
+import { clearReadyStamp } from "./ready_stamp.js";
 import type { CliCommandContext } from "./types.js";
 
 export const SKILL_ASSET_PREFIX = "skill/";
@@ -184,6 +185,8 @@ export interface RefreshSkillsOptions {
   readonly platform?: NodeJS.Platform | undefined;
   /** Holds `backups/skills/`; resolved as `runCli` resolves it when absent. */
   readonly runtimeDir?: string | undefined;
+  /** Invoked once right before the first skill file write or cleanup mutation. */
+  readonly onBeforeMutate?: (() => void) | undefined;
 }
 
 function resolveSkillRuntimeDir(options: {
@@ -220,6 +223,15 @@ interface SetupTargetSpec {
   readonly relSegments: readonly string[];
   readonly dir: string;
   readonly folderId: string;
+}
+
+/**
+ * Drop both startup readiness stamps before the first skill write/cleanup so even a partial
+ * mutation or a run with changelog notices disabled forces the next startup to re-check (#359).
+ */
+export function clearSkillReadinessStamps(runtimeDir: string): void {
+  clearSkillSyncedVersion(runtimeDir);
+  clearReadyStamp(runtimeDir);
 }
 
 export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCommandPayload {
@@ -313,7 +325,7 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
   }
   // Dropped before the first write, so even a setup that stops part way makes the next start
   // check the copies again (#359).
-  clearSkillSyncedVersion(runtimeDir);
+  clearSkillReadinessStamps(runtimeDir);
   const targets: SetupTargetReport[] = [];
   const allBackedUp: string[] = [];
   for (const { spec, plan } of planned) {
@@ -388,6 +400,7 @@ export function refreshDeployedSkills(
     sourceDir: bundle.sourceDir,
     env: options.env,
     platform: options.platform,
+    ...(options.onBeforeMutate !== undefined ? { onBeforeMutate: options.onBeforeMutate } : {}),
   });
   return {
     ok: sync.ok,
@@ -484,6 +497,9 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
+    const invalidateStamps = (): void => {
+      clearSkillReadinessStamps(ctx.runtimeDir);
+    };
     const refreshPayload = refreshDeployedSkills({
       runtimeDir: ctx.runtimeDir,
       workspaceDir: parsed.strings.get("--workspace"),
@@ -492,10 +508,10 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
       cwd: ctx.cwd,
       env: ctx.env,
       platform: ctx.options.platform,
+      onBeforeMutate: invalidateStamps,
     });
     if (refreshChangedSkills(refreshPayload)) {
-      // The startup check runs again at the next start, whatever its version (#359).
-      clearSkillSyncedVersion(ctx.runtimeDir);
+      invalidateStamps();
     }
     return emitCommandOutput(
       ctx,

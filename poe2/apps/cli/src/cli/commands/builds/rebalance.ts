@@ -17,6 +17,7 @@ import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import {
   extractOfflineFixGapsFromXml,
   loadOfflineBuildInput,
@@ -518,21 +519,6 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerRebalanceCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "fix-gaps",
-    summary:
-      "5-stage zero-buy PoE2 attribute & resistance cap+overcap gap solver (never equalizes resists).",
-    usage:
-      "[--build <xml|json>] [--build-summary <path|json>] [--target <slot>] [--overcap 20] [--chaos-target 0] [--apply]",
-    handler: handleFixGapsCommand,
-  });
-
-  registry.register({
-    name: "spirit",
-    summary:
-      "PoE2 discrete Spirit knapsack solver (offline --budget packing, --build-summary, or daemon slot).",
-    usage:
-      "[--budget <N>] [--build-summary <path|json>] [--target <slot>] [--metric CombinedDPS|TotalEHP] [--full-repack] [--apply]",
-    handler: handleSpiritCommand,
-  });
+  registerCommandFromSpec(registry, "fix-gaps", handleFixGapsCommand);
+  registerCommandFromSpec(registry, "spirit", handleSpiritCommand);
 }

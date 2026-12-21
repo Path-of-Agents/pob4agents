@@ -20,6 +20,7 @@ import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 
 type AblateMetricFlag = "dps" | "ehp";
 
@@ -213,12 +214,5 @@ async function handleAblate(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerAblateCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "ablate",
-    summary:
-      "Rank what the build loses without each passive node, gem, item or config switch (self vs path contribution is labelled).",
-    usage:
-      "[--kind all|node|gem|item|config] [--metric dps|ehp] [--top N] [--pairs K] [--max-singles N] [--pair-pool K] [--config key=val]... [--dry-run] [--target <slot>] [--json]",
-    handler: handleAblate,
-  });
+  registerCommandFromSpec(registry, "ablate", handleAblate);
 }

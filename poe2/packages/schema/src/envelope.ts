@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
+import { GAME_ID, SCHEMA_VERSION } from "./constants.js";
 import { ErrorDetailSchema } from "./error.js";
 
-export const SCHEMA_VERSION = "1.0.0" as const;
-export const GAME_ID = "poe2" as const;
+export { GAME_ID, SCHEMA_VERSION };
 
 export const GameIdSchema = z.literal(GAME_ID);
 export type GameId = z.infer<typeof GameIdSchema>;

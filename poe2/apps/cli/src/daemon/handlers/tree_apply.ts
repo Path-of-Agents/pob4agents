@@ -275,6 +275,7 @@ export async function handleTreeApplyRpc(
       routingTree = loadOfflineRoutingTree({
         assetsDir: host.assetsDir,
         engineDir: host.engineDir,
+        runtimeDir: host.runtimeDir,
         env: host.getEnv(),
         preferBundled: !useEngineTree,
       });
@@ -284,6 +285,7 @@ export async function handleTreeApplyRpc(
         routingTree = loadOfflineRoutingTree({
           assetsDir: host.assetsDir,
           engineDir: host.engineDir,
+          runtimeDir: host.runtimeDir,
           env: host.getEnv(),
           preferBundled: !useEngineTree,
         });

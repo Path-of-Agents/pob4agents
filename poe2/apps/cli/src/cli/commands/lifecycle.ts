@@ -2,19 +2,6 @@
 import path from "node:path";
 import { AppError, EXIT_CODES, isTruthyEnv } from "@pob4agents/core";
 import { resolveProxy } from "@pob4agents/platform";
-import {
-  bootstrapEngine,
-  checkAndApplyUpdates,
-  detectLocalVersions,
-  loadUpdateState,
-  OK_STATES,
-  resolveEngineRef,
-  resolveMirror,
-  resolveReleaseSource,
-  STATE_BOOTSTRAP_MISSING,
-  STATE_UP_TO_DATE,
-  waitUntilGitCodeServes,
-} from "@pob4agents/updater";
 import { assertPackagedAssetsHealth } from "../../assets/ssot_assets.js";
 import {
   callDaemon,
@@ -25,17 +12,16 @@ import {
 } from "../../daemon/index.js";
 import { resolveSkillHomeDir, type SkillSyncResult } from "../../skill/skill_sync.js";
 import { formatSkillSyncError } from "../../skill/skill_sync_guards.js";
-import { clearSkillSyncedVersion } from "../../skill/skill_sync_stamp.js";
 import { parseIntFlag, parseSubFlags } from "../args.js";
-import { createCliGitCodeWaiter, retryWhileGitCodeNotReady } from "../gitcode_wait.js";
 import { emitCommandOutput } from "../output.js";
-import { checkCliRelease, formatCliReleaseCheck } from "../release_check.js";
 import {
+  clearSkillReadinessStamps,
   formatBackupFailureWarning,
   refreshChangedSkills,
   refreshDeployedSkills,
 } from "../setup.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
+import { registerCommandFromSpec } from "./command_specs.js";
 
 async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
@@ -47,6 +33,8 @@ async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
     "bootstrap",
   );
 
+  const [{ bootstrapEngine, OK_STATES, resolveEngineRef }, { createCliGitCodeWaiter }] =
+    await Promise.all([import("@pob4agents/updater"), import("../gitcode_wait.js")]);
   const engineRefRaw = parsed.strings.get("--engine-ref");
   if (engineRefRaw !== undefined) {
     resolveEngineRef(engineRefRaw);
@@ -106,6 +94,9 @@ const UPDATE_RPC_TIMEOUT_MS = 15 * 60_000;
 
 function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
   try {
+    const invalidateStamps = (): void => {
+      clearSkillReadinessStamps(ctx.runtimeDir);
+    };
     const res = refreshDeployedSkills({
       runtimeDir: ctx.runtimeDir,
       homeDir: ctx.options.homeDir,
@@ -113,10 +104,10 @@ function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
       cwd: ctx.cwd,
       env: ctx.env,
       platform: ctx.options.platform,
+      onBeforeMutate: invalidateStamps,
     });
     if (refreshChangedSkills(res)) {
-      // The startup check runs again at the next start, whatever its version (#359).
-      clearSkillSyncedVersion(ctx.runtimeDir);
+      invalidateStamps();
     }
     return {
       ok: res.ok,
@@ -177,6 +168,23 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
     "update",
   );
 
+  const [
+    {
+      checkAndApplyUpdates,
+      resolveEngineRef,
+      resolveMirror,
+      resolveReleaseSource,
+      STATE_BOOTSTRAP_MISSING,
+      STATE_UP_TO_DATE,
+      waitUntilGitCodeServes,
+    },
+    { createCliGitCodeWaiter, retryWhileGitCodeNotReady },
+    { checkCliRelease, formatCliReleaseCheck },
+  ] = await Promise.all([
+    import("@pob4agents/updater"),
+    import("../gitcode_wait.js"),
+    import("../release_check.js"),
+  ]);
   const engineDirRaw = parsed.strings.get("--engine-dir");
   const engineRefRaw = parsed.strings.get("--engine-ref");
   if (engineRefRaw !== undefined) {
@@ -368,6 +376,7 @@ async function handleStatusCommand(ctx: CliCommandContext): Promise<number> {
       : engOverride !== undefined
         ? path.resolve(ctx.cwd, engOverride)
         : undefined;
+  const { detectLocalVersions, loadUpdateState } = await import("@pob4agents/updater");
   const updateState = loadUpdateState(effectiveRtDir, ctx.env);
   const localVers = detectLocalVersions(effectiveEngDir, effectiveRtDir, { env: ctx.env });
   const upstreamCommit =
@@ -480,49 +489,10 @@ async function runDaemonCommand(
 }
 
 export function registerLifecycleCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "bootstrap",
-    summary: "Install or seed the headless PoB2 Slim LuaJIT engine.",
-    usage:
-      "[--from-dir <dir>] [--target-dir <dir>] [--proxy <url>] [--mirror <url>] [--source <src>] [--engine-ref <branch>] [--force]",
-    handler: handleBootstrapCommand,
-  });
-
-  registry.register({
-    name: "update",
-    summary:
-      "Check for or apply PoB2 engine updates, or with '--check --cli' the CLI's own release.",
-    usage:
-      "[--check [--cli]] [--force] [--proxy <url>] [--mirror <url>] [--source <src>] [--engine-ref <branch>]",
-    handler: handleUpdateCommand,
-  });
-
-  registry.register({
-    name: "status",
-    summary: "Show PoB2 daemon status, capabilities, and loaded build slots.",
-    usage: "[--no-start] [--json]",
-    handler: handleStatusCommand,
-  });
-
-  registry.register({
-    name: "stop",
-    summary: "Stop the running local PoB2 daemon cleanly.",
-    usage: "[--json]",
-    handler: handleStopCommand,
-  });
-
-  registry.register({
-    name: "serve",
-    summary: "Run the PoB2 headless HTTP daemon in the foreground.",
-    usage: "[--runtime-dir <dir>] [--engine-dir <dir>] [--lua-dir <dir>] [--port <n>]",
-    handler: (ctx) => runDaemonCommand(ctx, true),
-  });
-
-  registry.register({
-    name: "_daemon",
-    summary: "Internal hidden persistent daemon entrypoint.",
-    usage: "--runtime-dir <dir> [--engine-dir <dir>] [--lua-dir <dir>] [--port <n>]",
-    hidden: true,
-    handler: (ctx) => runDaemonCommand(ctx, false),
-  });
+  registerCommandFromSpec(registry, "bootstrap", handleBootstrapCommand);
+  registerCommandFromSpec(registry, "update", handleUpdateCommand);
+  registerCommandFromSpec(registry, "status", handleStatusCommand);
+  registerCommandFromSpec(registry, "stop", handleStopCommand);
+  registerCommandFromSpec(registry, "serve", (ctx) => runDaemonCommand(ctx, true));
+  registerCommandFromSpec(registry, "_daemon", (ctx) => runDaemonCommand(ctx, false));
 }

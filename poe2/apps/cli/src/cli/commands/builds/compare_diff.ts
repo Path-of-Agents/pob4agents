@@ -24,6 +24,7 @@ import {
 } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 
 export function formatCompareMarkdown(res: Readonly<Record<string, unknown>>, lang = "en"): string {
   const main = isRecord(res.main) ? res.main : {};
@@ -278,19 +279,6 @@ async function handleDiffCommand(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerCompareDiffCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "compare",
-    summary: "5-dimension Compare Power Report (Items/Tree/Main Skill/Supports/Config) + treeDiff.",
-    usage:
-      "[<slot|other-source>] [<ref-slot|other-source>] [--ref-target <slot>] [--target main|ref|compare] [--clipboard]",
-    handler: handleCompareCommand,
-  });
-
-  registry.register({
-    name: "diff",
-    summary:
-      "Diff the active PoE2 build slot against another build (stats + passive/WS1-WS3/gold respec).",
-    usage: "<other-source> [--target main|compare] [--clipboard]",
-    handler: handleDiffCommand,
-  });
+  registerCommandFromSpec(registry, "compare", handleCompareCommand);
+  registerCommandFromSpec(registry, "diff", handleDiffCommand);
 }

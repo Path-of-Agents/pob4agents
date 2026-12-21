@@ -425,7 +425,8 @@ describe("pob2 SEA binary, black box", () => {
 
       const text = await run(room, ["lang"], ONLINE);
       assert.equal(text.result.exitCode, 0, text.result.stderr);
-      const [backup = "", ...runtimeFiles] = addedFiles(text.diff);
+      const [readyStamp = "", backup = "", ...runtimeFiles] = addedFiles(text.diff);
+      assert.equal(readyStamp, "rt/.ready-version");
       assert.match(backup, skillBackupPattern("global-claude"));
       assert.deepEqual(runtimeFiles, ["rt/changelog_seen.txt", "rt/skill_synced_version.txt"]);
       assert.deepEqual([text.diff.changed, text.diff.removed], [[changed], []]);

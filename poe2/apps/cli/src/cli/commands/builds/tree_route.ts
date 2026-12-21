@@ -44,6 +44,7 @@ function loadTreeForOfflineCmd(
     ...(explicitEngineDir !== undefined
       ? { engineDir: path.resolve(ctx.cwd, explicitEngineDir), preferBundled: false }
       : { preferBundled: true }),
+    runtimeDir: ctx.runtimeDir,
     env: ctx.env,
   });
 }
