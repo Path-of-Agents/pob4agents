@@ -57,22 +57,7 @@ export {
   type SetSwitchResult,
   type SetSwitchTargetSpec,
 } from "./build_sets.js";
-export {
-  applyExportGemPlaceholders,
-  buildExtremeShadowConfigs,
-  type ExtremeMiningOptions,
-  type ExtremeMiningResult,
-  type ExtremeP0Result,
-  type ExtremeP1Result,
-  formatExtremeMarkdownReport,
-  mineExtremeCandidates,
-  type RunExtremePipelineOptions,
-  runExtremeP0Hygiene,
-  runExtremeP1Audit,
-  runExtremePipeline,
-  sha256Hex,
-  writeExtremeArtifacts,
-} from "./extreme/index.js";
+export { formatExtremeMarkdownReport, runExtremePipeline } from "./extreme/index.js";
 export {
   type BuildConfigResult,
   buildSummary,

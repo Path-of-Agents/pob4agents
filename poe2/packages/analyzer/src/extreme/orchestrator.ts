@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, GAME_ID, redactJsonValue } from "@pob4agents/core";
+import { AppError, EXIT_CODES, GAME_ID, redactJsonValue, xmlToShareCode } from "@pob4agents/core";
+import { DERIVED_CACHE_STAT_KEYS, withCowSnapshot } from "@pob4agents/lua-bridge";
 import {
   EXTREME_EXPERIMENTAL_WARNING_EN,
   EXTREME_EXPERIMENTAL_WARNING_ZH,
@@ -9,21 +10,29 @@ import {
   type ExtremeOutput,
   ExtremeOutputSchema,
   type ExtremeProfile,
+  type ExtremeShadowConfigSpec,
   type ExtremeUserOverrides,
 } from "@pob4agents/schema";
-import { type ExtremeCandidateInput, runJointStackingLoop } from "@pob4agents/solvers";
+import type { ExtremeCandidateInput } from "@pob4agents/solvers";
 import {
   enforceSlotRedTextGate,
+  type RedTextGateDecision,
   type RedTextGateSlotState,
   updateSlotRedTextGate,
 } from "../audit/red_text_gate.js";
 import { exportBuildFromWorker } from "../bridge_adapter.js";
 import { TARGET_GAME_PATCH } from "../version_stamp.js";
 import type { AnalyzerWorker } from "../worker_adapter.js";
-import { runExtremeP0Hygiene, sha256Hex } from "./p0_hygiene.js";
-import { runExtremeP1Audit } from "./p1_audit.js";
+import {
+  canonicalizePob2XmlForHash,
+  type ExtremeP0Result,
+  runExtremeP0Hygiene,
+  sha256Hex,
+} from "./p0_hygiene.js";
+import { type ExtremeP1Result, runExtremeP1Audit } from "./p1_audit.js";
 import { buildExtremeShadowConfigs } from "./p2_shadow.js";
 import { mineExtremeCandidates } from "./p3_mining.js";
+import { type CowStackingOutput, runLiveCowStackingLoop } from "./p5_cow_stacker.js";
 import { applyExportGemPlaceholders, writeExtremeArtifacts } from "./p6_report.js";
 
 export interface RunExtremePipelineOptions {
@@ -48,6 +57,110 @@ export interface RunExtremePipelineOptions {
   readonly nowMs?: (() => number) | undefined;
 }
 
+interface ShadowPipelineResult {
+  readonly p1: ExtremeP1Result;
+  readonly gateDecision: RedTextGateDecision;
+  readonly shadowConfigs: readonly ExtremeShadowConfigSpec[];
+  readonly stacked: CowStackingOutput;
+}
+
+async function runPhasesInsideShadowCow(params: {
+  readonly worker: AnalyzerWorker;
+  readonly p0: ExtremeP0Result;
+  readonly options: RunExtremePipelineOptions;
+  readonly profile: ExtremeProfile;
+  readonly overcap: number;
+  readonly chaosFloor: number;
+  readonly maxRounds: number;
+  readonly maxSeconds: number;
+  readonly elapsedSecondsFn: () => number;
+  readonly warnings: string[];
+}): Promise<ShadowPipelineResult> {
+  const { worker, p0, options, warnings } = params;
+  const needsShadowImport = p0.shadowXml !== p0.baseXml;
+  if (needsShadowImport) {
+    await worker.call(
+      "import_code",
+      { code: xmlToShareCode(p0.shadowXml), mode: "replace" },
+      30_000,
+    );
+  }
+
+  const p1 = await runExtremeP1Audit(worker, p0, {
+    targetSlot: options.targetSlot,
+    overcap: params.overcap,
+    chaosFloor: params.chaosFloor,
+    engineDir: options.engineDir,
+    assetsDir: options.assetsDir,
+  });
+  warnings.push(...p1.warnings);
+
+  const gateSlotState: RedTextGateSlotState = options.slotState ?? { rev: 1 };
+  updateSlotRedTextGate(
+    gateSlotState,
+    p1.diagnose.redTextGate,
+    p1.diagnose.audit.unsupportedMods.coreSuspects,
+  );
+  const gateDecision = enforceSlotRedTextGate(gateSlotState, p1.diagnose.redTextGate, {
+    ack: options.redTextAck,
+    autonomous: options.autonomous,
+  });
+  if (gateDecision.warning !== null && !warnings.includes(gateDecision.warning)) {
+    warnings.push(gateDecision.warning);
+  }
+
+  const plannedShadows = buildExtremeShadowConfigs(p1);
+  const mined = await mineExtremeCandidates(worker, p1, plannedShadows, {
+    engineDir: options.engineDir,
+    assetsDir: options.assetsDir,
+    maxSeconds: params.maxSeconds,
+    elapsedSecondsFn: params.elapsedSecondsFn,
+  });
+  warnings.push(...mined.warnings);
+
+  const shadowConfigs = plannedShadows.map((sc) => ({
+    ...sc,
+    applied: mined.appliedShadowNames.has(sc.name),
+  }));
+
+  const allCandidates: readonly ExtremeCandidateInput[] = [
+    ...mined.candidates,
+    ...(options.extraCandidates ?? []),
+  ];
+
+  const stacked = await runLiveCowStackingLoop({
+    worker,
+    shadowXml: p0.shadowXml,
+    p1,
+    profile: params.profile,
+    candidates: allCandidates,
+    baseContext: {
+      ascendancyName: p1.baseline.ascendClassName,
+      allocatedNodeIds: p1.allocatedSet,
+      lockedBridgeNodeIds: new Set<number>(p1.baseline.lockedBridgeNodeIds),
+      triggerModel: p1.triggerModel,
+      overcapTarget: params.overcap,
+      chaosFloor: params.chaosFloor,
+      budgetDivCap: options.budgetDiv,
+      hasRakiataInversion: p1.hasRakiataInversion,
+      hasLuckyAlready: p1.hasLuckyAlready,
+      hasRunicWard: p0.parsed.hasRunicWard,
+      hasUhtredsChalice: p0.parsed.hasUhtredsChalice,
+      hasKalandrasTouch: p0.parsed.hasKalandrasTouch,
+      currentWeaponHandedness: p1.currentWeaponHandedness,
+      affinityAudit: p1.affinityAudit,
+      userOverrides: options.userOverrides,
+      allowInGameUnverified: options.allowInGameUnverified,
+    },
+    maxRounds: params.maxRounds,
+    maxSeconds: params.maxSeconds,
+    elapsedSecondsFn: params.elapsedSecondsFn,
+    assetsDir: options.assetsDir,
+  });
+
+  return { p1, gateDecision, shadowConfigs, stacked };
+}
+
 /**
  * End-to-end 7-phase native PoE2 Extreme Optimization Pipeline (P0 -> P6) on a single
  * serial daemon worker with strict zero-mutation SHA-256 verification on `--target`.
@@ -67,86 +180,57 @@ export async function runExtremePipeline(
   const maxSeconds = options.maxSeconds ?? 180;
   const warnings: string[] = [];
 
-  // Phase P0: Read-only baseline SHA-256 snapshot + XML hygiene
   const p0 = await runExtremeP0Hygiene(worker, {
     targetSlot: options.targetSlot,
     injectAllocates: options.injectAllocates,
   });
   warnings.push(...p0.reportDraft.warnings);
 
-  // Phase P1: Pre-flight self-audit (reuses diagnoseBuild / red-text / baseFlags / bridge / trigger model)
-  const p1 = await runExtremeP1Audit(worker, p0, {
-    targetSlot: options.targetSlot,
-    overcap,
-    chaosFloor,
-    engineDir: options.engineDir,
-    assetsDir: options.assetsDir,
-  });
-  warnings.push(...p1.warnings);
-
-  // Enforce unified Red-Text Gate (blocks with exitCode=2 unless --autonomous or valid --red-text-ack)
-  const gateSlotState: RedTextGateSlotState = options.slotState ?? { rev: 1 };
-  updateSlotRedTextGate(
-    gateSlotState,
-    p1.diagnose.redTextGate,
-    p1.diagnose.audit.unsupportedMods.coreSuspects,
-  );
-  const gateDecision = enforceSlotRedTextGate(gateSlotState, p1.diagnose.redTextGate, {
-    ack: options.redTextAck,
-    autonomous: options.autonomous,
-  });
-  if (gateDecision.warning !== null && !warnings.includes(gateDecision.warning)) {
-    warnings.push(gateDecision.warning);
+  const origLastGoodCode = worker.lastGoodCode;
+  worker.lastGoodCode = p0.baseCode;
+  let outerCow: Awaited<ReturnType<typeof withCowSnapshot<ShadowPipelineResult>>>;
+  try {
+    outerCow = await withCowSnapshot(
+      worker,
+      (w) =>
+        runPhasesInsideShadowCow({
+          worker: w,
+          p0,
+          options,
+          profile,
+          overcap,
+          chaosFloor,
+          maxRounds,
+          maxSeconds,
+          elapsedSecondsFn,
+          warnings,
+        }),
+      {
+        apply: false,
+        scope: "REPLACES_BUILD",
+        verifyRestore: true,
+        isolatedDerivedStats: DERIVED_CACHE_STAT_KEYS,
+      },
+    );
+  } finally {
+    worker.lastGoodCode = origLastGoodCode;
   }
 
-  // Phase P2: Native PoB2 Config shadow environments (zero customMods)
-  const shadowConfigs = buildExtremeShadowConfigs(p1);
+  if (!outerCow.verified) {
+    throw new AppError(
+      "POE2-BRIDGE-ERROR",
+      "BridgeError",
+      `Invariant I1 violated: CoW restore verification failed on '${options.targetSlot}' (${outerCow.restoreFallback ?? "drift detected"}).`,
+      { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+    );
+  }
 
-  // Phase P3: Single-daemon serial candidate mining
-  const mined = await mineExtremeCandidates(worker, p0, p1, shadowConfigs, {
-    engineDir: options.engineDir,
-    assetsDir: options.assetsDir,
-    maxSeconds,
-    elapsedSecondsFn,
-  });
-  warnings.push(...mined.warnings);
-
-  const allCandidates: readonly ExtremeCandidateInput[] = [
-    ...mined.candidates,
-    ...(options.extraCandidates ?? []),
-  ];
-
-  // Phase P4 + P5: Deterministic 7-Gate Adversarial Veto + Joint Stacking & Cliff Loop
-  const stacked = runJointStackingLoop({
-    profile,
-    candidates: allCandidates,
-    baseContext: {
-      ascendancyName: p1.baseline.ascendClassName,
-      allocatedNodeIds: p1.allocatedSet,
-      triggerModel: p1.triggerModel,
-      overcapTarget: overcap,
-      chaosFloor,
-      budgetDivCap: options.budgetDiv,
-      hasRakiataInversion: p1.hasRakiataInversion,
-      hasLuckyAlready: p1.hasLuckyAlready,
-      hasRunicWard: p0.parsed.hasRunicWard,
-      hasKalandrasTouch: p0.parsed.hasKalandrasTouch,
-      currentWeaponHandedness: p1.currentWeaponHandedness,
-      affinityAudit: p1.affinityAudit,
-      userOverrides: options.userOverrides,
-      allowInGameUnverified: options.allowInGameUnverified,
-    },
-    maxRounds,
-    maxSeconds,
-    elapsedSecondsFn,
-  });
-
-  // Invariant I1: Re-export `--target` and verify SHA-256 is 100% identical to pre-run snapshot.
   const postExport = await exportBuildFromWorker(worker, {
     includeXml: true,
-    fallbackCodeOrXml: p0.baseXml,
+    requireWorkerExport: true,
+    sourceHint: "extreme_post_verify",
   });
-  const sourceSha256After = sha256Hex(postExport.xml ?? "");
+  const sourceSha256After = sha256Hex(canonicalizePob2XmlForHash(postExport.xml ?? ""));
   const sourceUnmodified = sourceSha256After === p0.sourceSha256Before;
   if (!sourceUnmodified) {
     throw new AppError(
@@ -157,9 +241,9 @@ export async function runExtremePipeline(
     );
   }
 
-  // Phase P6: Deterministic export artifacts & placeholder mapping
+  const { p1, gateDecision, shadowConfigs, stacked } = outerCow.detail;
   const replayLines: readonly string[] = [
-    `# pob2 extreme replay log`,
+    "# pob2 extreme replay log",
     `timestamp=${new Date(startMs).toISOString()}`,
     `schemaVersion=${EXTREME_SCHEMA_VERSION}`,
     `targetGamePatch=${TARGET_GAME_PATCH}`,
@@ -189,6 +273,7 @@ export async function runExtremePipeline(
       baseXml: p0.baseXml,
       shadowXml: p0.shadowXml,
       tiers: stacked.tiers,
+      tierXmlByTier: stacked.tierXmlByTier,
       vetoLedger: stacked.vetoLedger,
       replayLines,
       missingGems: p1.engineMissingGems,
@@ -238,7 +323,5 @@ export async function runExtremePipeline(
     warnings,
   };
 
-  // Invariant I8 + strict schema validation before returning
-  const redacted = redactJsonValue(rawOutput);
-  return ExtremeOutputSchema.parse(redacted);
+  return ExtremeOutputSchema.parse(redactJsonValue(rawOutput));
 }

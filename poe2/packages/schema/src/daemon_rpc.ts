@@ -341,7 +341,7 @@ export const DAEMON_RPC_PARAMS = {
   extreme: z.object({
     ...target,
     profile: ExtremeProfileSchema.nullish(),
-    budget_div: num,
+    budget_div: z.number().nonnegative().nullish(),
     overcap: num,
     chaos_floor: num,
     max_rounds: z.number().int().min(1).max(10).nullish(),

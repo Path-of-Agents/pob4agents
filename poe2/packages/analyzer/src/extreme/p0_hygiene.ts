@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import crypto from "node:crypto";
-import { xmlToShareCode } from "@pob4agents/core";
+import { AppError, EXIT_CODES, xmlToShareCode } from "@pob4agents/core";
 import { DERIVED_CACHE_STAT_KEYS, withCowSnapshot } from "@pob4agents/lua-bridge";
 import type {
   ExtremeCloneRemovalDelta,
@@ -20,6 +20,7 @@ import { exportBuildFromWorker } from "../bridge_adapter.js";
 import { type AnalyzerWorker, readFiniteNumber, readRecord, roundTo } from "../worker_adapter.js";
 
 export interface ExtremeP0Result {
+  readonly baseCode: string;
   readonly baseXml: string;
   readonly shadowXml: string;
   readonly sourceSha256Before: string;
@@ -30,6 +31,18 @@ export interface ExtremeP0Result {
 
 export function sha256Hex(text: string): string {
   return crypto.createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/**
+ * Normalize PoB2 `SaveDB()`'s two harmless first-round-trip default attributes
+ * (`includeInFullDPS="nil"` -> `"false"` and default `socketFilterDistance="0"`) so
+ * SHA-256 detects every real build change while remaining invariant across PoB2's own
+ * `import_code` restore serialization.
+ */
+export function canonicalizePob2XmlForHash(xml: string): string {
+  return xml
+    .replaceAll(' includeInFullDPS="nil"', ' includeInFullDPS="false"')
+    .replaceAll(' socketFilterDistance="0"', "");
 }
 
 function readMainDps(statsPayload: Readonly<Record<string, unknown>>): number {
@@ -45,9 +58,9 @@ function readMainEhp(statsPayload: Readonly<Record<string, unknown>>): number {
 }
 
 /**
- * Phase P0: Snapshot `--target` read-only SHA-256, audit XML hygiene, strip synthetic
- * `*(Supports)` / `removed="true"` clone groups on isolated shadow XML, and apply optional
- * `--inject-allocates` without ever mutating `--target` (Invariant I1).
+ * Phase P0: Snapshot `--target` read-only SHA-256 via strict live worker export
+ * (`requireWorkerExport: true`), audit XML hygiene, strip synthetic clone groups on
+ * isolated shadow XML, and apply optional `--inject-allocates` without mutating `--target` (I1).
  */
 export async function runExtremeP0Hygiene(
   worker: AnalyzerWorker,
@@ -58,10 +71,19 @@ export async function runExtremeP0Hygiene(
 ): Promise<ExtremeP0Result> {
   const exported = await exportBuildFromWorker(worker, {
     includeXml: true,
-    fallbackCodeOrXml: worker.lastGoodCode ?? "",
+    requireWorkerExport: true,
+    sourceHint: "extreme_p0_snapshot",
   });
   const baseXml = exported.xml ?? "";
-  const sourceSha256Before = sha256Hex(baseXml);
+  if (baseXml.trim().length === 0) {
+    throw new AppError(
+      "POE2-BRIDGE-ERROR",
+      "BridgeError",
+      `Source slot '${options.targetSlot}' returned empty XML during P0 snapshot.`,
+      { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+    );
+  }
+  const sourceSha256Before = sha256Hex(canonicalizePob2XmlForHash(baseXml));
   const parsed = inspectXmlHygiene(baseXml);
   const injectedSpecs =
     options.injectAllocates !== undefined && options.injectAllocates.length > 0
@@ -75,46 +97,46 @@ export async function runExtremeP0Hygiene(
   let cloneRemovalDeltas: readonly ExtremeCloneRemovalDelta[] = parsed.cloneGroupsDetected;
 
   if (parsed.cloneGroupsDetected.length > 0) {
-    try {
-      const beforeStats = await worker.call("get_stats", {}, 20_000);
-      const beforeDps = readMainDps(beforeStats);
-      const beforeEhp = readMainEhp(beforeStats);
-      const cowRes = await withCowSnapshot(
-        worker,
-        async (w) => {
-          await w.call(
-            "import_code",
-            { code: xmlToShareCode(parsed.cleanedXml), mode: "replace" },
-            30_000,
-          );
-          return w.call("get_stats", {}, 20_000);
-        },
-        {
-          apply: false,
-          scope: "ACTIVE_SETS",
-          verifyRestore: true,
-          isolatedDerivedStats: DERIVED_CACHE_STAT_KEYS,
-        },
-      );
-      const afterDps = readMainDps(cowRes.detail);
-      const afterEhp = readMainEhp(cowRes.detail);
-      const dpsDeltaPct =
-        beforeDps > 0 ? roundTo(((afterDps - beforeDps) / beforeDps) * 100, 2) : 0;
-      const ehpDeltaPct =
-        beforeEhp > 0 ? roundTo(((afterEhp - beforeEhp) / beforeEhp) * 100, 2) : 0;
-      cloneRemovalDeltas = parsed.cloneGroupsDetected.map((entry) => ({
-        ...entry,
-        dpsDeltaPct,
-        ehpDeltaPct,
-      }));
-      warnings.push(
-        `Stripped ${parsed.cloneGroupsDetected.length} synthetic/removed skill group(s) on isolated __shadow (DPS delta ${dpsDeltaPct}%, EHP delta ${ehpDeltaPct}%).`,
-      );
-    } catch {
-      warnings.push(
-        `Detected ${parsed.cloneGroupsDetected.length} synthetic/removed skill group(s); shadow clone-removal delta measurement skipped.`,
+    const beforeStats = await worker.call("get_stats", {}, 20_000);
+    const beforeDps = readMainDps(beforeStats);
+    const beforeEhp = readMainEhp(beforeStats);
+    const cowRes = await withCowSnapshot(
+      worker,
+      async (w) => {
+        await w.call(
+          "import_code",
+          { code: xmlToShareCode(parsed.cleanedXml), mode: "replace" },
+          30_000,
+        );
+        return w.call("get_stats", {}, 20_000);
+      },
+      {
+        apply: false,
+        scope: "REPLACES_BUILD",
+        verifyRestore: true,
+        isolatedDerivedStats: DERIVED_CACHE_STAT_KEYS,
+      },
+    );
+    if (!cowRes.verified) {
+      throw new AppError(
+        "POE2-BRIDGE-ERROR",
+        "BridgeError",
+        `CoW restore verification failed after P0 clone-removal probe on '${options.targetSlot}' (${cowRes.restoreFallback ?? "drift detected"}).`,
+        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
       );
     }
+    const afterDps = readMainDps(cowRes.detail);
+    const afterEhp = readMainEhp(cowRes.detail);
+    const dpsDeltaPct = beforeDps > 0 ? roundTo(((afterDps - beforeDps) / beforeDps) * 100, 2) : 0;
+    const ehpDeltaPct = beforeEhp > 0 ? roundTo(((afterEhp - beforeEhp) / beforeEhp) * 100, 2) : 0;
+    cloneRemovalDeltas = parsed.cloneGroupsDetected.map((entry) => ({
+      ...entry,
+      dpsDeltaPct,
+      ehpDeltaPct,
+    }));
+    warnings.push(
+      `Stripped ${parsed.cloneGroupsDetected.length} synthetic/removed skill group(s) on isolated __shadow (DPS delta ${dpsDeltaPct}%, EHP delta ${ehpDeltaPct}%).`,
+    );
   }
 
   const injectedBySlot = new Map<string, readonly string[]>();
@@ -160,6 +182,7 @@ export async function runExtremeP0Hygiene(
   };
 
   return {
+    baseCode: exported.code,
     baseXml,
     shadowXml,
     sourceSha256Before,

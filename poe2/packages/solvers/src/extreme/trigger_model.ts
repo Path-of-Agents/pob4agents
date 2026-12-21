@@ -22,11 +22,13 @@ export interface TriggerModelInput {
 }
 
 const KNOWN_TRIGGER_MIN_USE_TIME: ReadonlyArray<{
+  readonly name: string;
   readonly pattern: RegExp;
   readonly minUseTimeSec: number;
   readonly note: string;
 }> = [
   {
+    name: "Leap Slam",
     pattern: /\bleap\s+slam\b/i,
     minUseTimeSec: 0.65,
     note: "Leap Slam has a hard 0.65s minimum travel/use time floor (max ~1.538 triggers/sec); extra attack speed above this ceiling yields 0 trigger DPS.",
@@ -62,6 +64,70 @@ export function resolveKnownMinUseTime(skillName: string): {
 }
 
 /**
+ * Detect any known `minUseTime`-capped trigger skill from skill names or XML text.
+ */
+export function detectKnownTriggerSkillFromText(text: string): string | undefined {
+  for (const entry of KNOWN_TRIGGER_MIN_USE_TIME) {
+    if (entry.pattern.test(text)) {
+      return entry.name;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Linear O(n) parser for `N% less [Skill Effect] Duration` (zero regex backtracking / ReDoS-proof).
+ */
+export function extractLessDurationPctLinear(text: string): number {
+  const markers = ["% less duration", "% less skill effect duration"] as const;
+  let maxPct = 0;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const low = rawLine.trim().toLowerCase().replace(/\s+/g, " ");
+    for (const marker of markers) {
+      let searchFrom = 0;
+      while (searchFrom < low.length) {
+        const idx = low.indexOf(marker, searchFrom);
+        if (idx <= 0) {
+          break;
+        }
+        let start = idx;
+        let seenDot = false;
+        while (start > 0) {
+          const code = low.charCodeAt(start - 1);
+          if (code >= 48 && code <= 57) {
+            start -= 1;
+          } else if (code === 46 && !seenDot) {
+            seenDot = true;
+            start -= 1;
+          } else {
+            break;
+          }
+        }
+        if (start < idx) {
+          const parsed = Number.parseFloat(low.slice(start, idx));
+          if (Number.isFinite(parsed) && parsed > maxPct) {
+            maxPct = parsed;
+          }
+        }
+        searchFrom = idx + marker.length;
+      }
+    }
+  }
+  return maxPct;
+}
+
+function isExactWildsurgeSupportName(label: string, gemName?: string): boolean {
+  const check = (raw: string): boolean => {
+    const norm = raw
+      .trim()
+      .toLowerCase()
+      .replace(/^support:\s*/i, "");
+    return norm === "wildsurge" || norm === "wildsurge support" || norm.startsWith("wildsurge ");
+  };
+  return check(label) || (gemName !== undefined && check(gemName));
+}
+
+/**
  * Evaluate PoE2 universal trigger (`minUseTime` capped) or interval/duration/cap frequency model.
  */
 export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerModel {
@@ -69,7 +135,7 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
   const avgHit = Math.max(0, input.avgHit);
   const rawPanelDps = Math.max(0, input.rawPanelDps);
 
-  // 1. Trigger-driven build model (e.g. Mjölner + Thunderstep / Leap Slam)
+  // 1. Trigger-driven build model (e.g. Leap Slam 0.65s floor, Mjölner + Thunderstep)
   const triggerSkill = input.triggerSkillName?.trim() ?? "";
   const knownTrigger = resolveKnownMinUseTime(triggerSkill || input.skillName);
   const minUseTimeSec = input.minUseTimeSec ?? knownTrigger.minUseTimeSec;
@@ -210,6 +276,7 @@ export function evaluateCandidateTrueDps(
   model: ExtremeTriggerModel,
   candidate: {
     readonly label: string;
+    readonly gemName?: string | undefined;
     readonly deltaDpsPct: number;
     readonly modLines?: readonly string[] | undefined;
     readonly lessDurationPct?: number | undefined;
@@ -217,7 +284,7 @@ export function evaluateCandidateTrueDps(
     readonly addedSkillLevels?: number | undefined;
   },
 ): TrueDpsCandidateAudit {
-  const combined = `${candidate.label} ${(candidate.modLines ?? []).join(" ")}`;
+  const combined = `${candidate.label}\n${(candidate.modLines ?? []).join("\n")}`;
 
   // 1. Trigger minUseTime ceiling (e.g., Leap Slam 0.65s floor)
   if (model.kind === "trigger" && model.cappedByMinUseTime) {
@@ -253,12 +320,11 @@ export function evaluateCandidateTrueDps(
 
   // 3. Interval/duration/cap less-duration trap (e.g. Wildsurge -75% less Duration)
   if (model.kind === "interval_duration_cap") {
-    let lessDurPct = candidate.lessDurationPct ?? 0;
-    const durMatch = /(\d+(?:\.\d+)?)%\s+less\s+(?:skill\s+effect\s+)?duration/i.exec(combined);
-    if (durMatch?.[1] !== undefined) {
-      lessDurPct = Math.max(lessDurPct, Number.parseFloat(durMatch[1]));
-    }
-    if (/\bwildsurge\b/i.test(combined) && lessDurPct === 0) {
+    let lessDurPct = Math.max(
+      candidate.lessDurationPct ?? 0,
+      extractLessDurationPctLinear(combined),
+    );
+    if (lessDurPct === 0 && isExactWildsurgeSupportName(candidate.label, candidate.gemName)) {
       lessDurPct = 75;
     }
     if (lessDurPct > 0 && model.durationSec !== undefined && model.spawnIntervalSec !== undefined) {

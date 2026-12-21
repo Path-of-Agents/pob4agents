@@ -7,29 +7,57 @@ import type {
   ExtremeEngineMissingGem,
   ExtremeExportPlaceholder,
   ExtremeOutput,
+  ExtremeTierName,
   ExtremeTierResult,
   ExtremeVetoEntry,
 } from "@pob4agents/schema";
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
+/**
+ * Linear O(n) `<Notes>` appender using `indexOf` slicing (zero regex / ReDoS-proof).
+ */
 function appendNoteToBuildXml(xml: string, noteLine: string): string {
   const safeLine = noteLine.replace(/[<>&]/g, " ").trim();
-  if (/<Notes>([\s\S]*?)<\/Notes>/i.test(xml)) {
-    return xml.replace(/<Notes>([\s\S]*?)<\/Notes>/i, (_m, existing: string) => {
-      const trimmed = existing.trimEnd();
-      return `<Notes>${trimmed.length > 0 ? `${trimmed}\n` : ""}${safeLine}\n</Notes>`;
-    });
+  const low = xml.toLowerCase();
+  const openIdx = low.indexOf("<notes>");
+  if (openIdx >= 0) {
+    const contentStart = openIdx + "<notes>".length;
+    const closeIdx = low.indexOf("</notes>", contentStart);
+    if (closeIdx >= contentStart) {
+      const existing = xml.slice(contentStart, closeIdx).trimEnd();
+      const updated = existing.length > 0 ? `${existing}\n${safeLine}\n` : `${safeLine}\n`;
+      return `${xml.slice(0, contentStart)}${updated}${xml.slice(closeIdx)}`;
+    }
   }
-  if (/<\/PathOfBuilding2>/i.test(xml)) {
-    return xml.replace(
-      /<\/PathOfBuilding2>/i,
-      `\t<Notes>${safeLine}\n</Notes>\n</PathOfBuilding2>`,
-    );
+  const rootCloseIdx = low.lastIndexOf("</pathofbuilding2>");
+  if (rootCloseIdx >= 0) {
+    return `${xml.slice(0, rootCloseIdx)}\t<Notes>${safeLine}\n</Notes>\n${xml.slice(rootCloseIdx)}`;
   }
   return xml;
+}
+
+/**
+ * Linear case-insensitive `nameSpec="<orig>"` replacement (zero regex backtracking).
+ */
+function replaceNameSpecAttrLinear(
+  xml: string,
+  originalName: string,
+  replacementName: string,
+): string {
+  const needle = `namespec="${originalName.toLowerCase()}"`;
+  const low = xml.toLowerCase();
+  let out = "";
+  let cursor = 0;
+  while (cursor < low.length) {
+    const idx = low.indexOf(needle, cursor);
+    if (idx < 0) {
+      out += xml.slice(cursor);
+      break;
+    }
+    const prefix = xml.slice(idx, idx + 'nameSpec="'.length);
+    out += `${xml.slice(cursor, idx)}${prefix}${replacementName}"`;
+    cursor = idx + needle.length;
+  }
+  return out;
 }
 
 /**
@@ -50,8 +78,7 @@ export function applyExportGemPlaceholders(
   const placeholders: ExtremeExportPlaceholder[] = [];
 
   for (const miss of missingGems) {
-    const attrRe = new RegExp(`(nameSpec=")${escapeRegExp(miss.gemName)}(")`, "gi");
-    const replaced = outXml.replace(attrRe, `$1${miss.fallbackPlaceholder}$2`);
+    const replaced = replaceNameSpecAttrLinear(outXml, miss.gemName, miss.fallbackPlaceholder);
     const note = `[pob2 extreme placeholder] Replaced missing 1.0 gem '${miss.gemName}' with '${miss.fallbackPlaceholder}' for PoB2 import safety.`;
     outXml = appendNoteToBuildXml(replaced, note);
     placeholders.push({
@@ -67,14 +94,15 @@ export function applyExportGemPlaceholders(
 
 /**
  * Deterministic Phase P6 artifact exporter (Invariant I7 & I8):
- * Writes `extreme-base.xml`, `extreme-cand-<tier>.xml`, `veto-ledger.json`, and
- * `extreme-replay.log` with full credential/token redaction.
+ * Writes `extreme-base.xml`, each tier's genuinely mutated `extreme-cand-<tier>.xml`,
+ * `veto-ledger.json`, and `extreme-replay.log` with full credential/token redaction.
  */
 export function writeExtremeArtifacts(params: {
   readonly outDir: string;
   readonly baseXml: string;
   readonly shadowXml: string;
   readonly tiers: readonly ExtremeTierResult[];
+  readonly tierXmlByTier: ReadonlyMap<ExtremeTierName, string>;
   readonly vetoLedger: readonly ExtremeVetoEntry[];
   readonly replayLines: readonly string[];
   readonly missingGems: readonly ExtremeEngineMissingGem[];
@@ -91,14 +119,15 @@ export function writeExtremeArtifacts(params: {
   const baseXmlPath = path.join(resolvedOutDir, "extreme-base.xml");
   fs.writeFileSync(baseXmlPath, safeBaseXml, "utf8");
 
-  const shadowMapped = applyExportGemPlaceholders(params.shadowXml, params.missingGems);
   const candidateXmlPaths: Record<string, string> = {};
   const tiersWithPaths: ExtremeTierResult[] = [];
 
   for (const tier of params.tiers) {
     const candPath = path.join(resolvedOutDir, `extreme-cand-${tier.tier}.xml`);
-    const summaryNote = `[pob2 extreme ${tier.tier}] selected=${tier.selectedCandidates.map((c) => c.label).join("; ") || "none"} | stackedDps=${tier.stackedDeltaDpsPct}% | stackedEhp=${tier.stackedDeltaEhpPct}%`;
-    const tierXml = redactSecretsForXml(appendNoteToBuildXml(shadowMapped.xml, summaryNote));
+    const rawTierXml = params.tierXmlByTier.get(tier.tier) ?? params.shadowXml;
+    const tierMapped = applyExportGemPlaceholders(rawTierXml, params.missingGems);
+    const summaryNote = `[pob2 extreme ${tier.tier}] selected=${tier.selectedCandidates.map((c) => c.label).join("; ") || "none"} | stackedDps=${tier.stackedDeltaDpsPct}% | stackedEhp=${tier.stackedDeltaEhpPct}% | hardFloorsMet=${String(tier.hardFloorsMet)}`;
+    const tierXml = redactSecretsForXml(appendNoteToBuildXml(tierMapped.xml, summaryNote));
     fs.writeFileSync(candPath, tierXml, "utf8");
     candidateXmlPaths[tier.tier] = candPath;
     tiersWithPaths.push({
@@ -151,7 +180,9 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
       const pairs = Object.entries(sc.configOverrides)
         .map(([k, v]) => `${k}=${String(v)}`)
         .join(", ");
-      lines.push(`- **${sc.name}** (\`${pairs}\`): ${sc.reason}`);
+      lines.push(
+        `- **${sc.name}** (applied=\`${String(sc.applied)}\`, \`${pairs}\`): ${sc.reason}`,
+      );
     }
   }
 

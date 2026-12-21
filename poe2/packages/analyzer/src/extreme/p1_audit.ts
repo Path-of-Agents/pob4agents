@@ -13,12 +13,14 @@ import type {
 } from "@pob4agents/schema";
 import {
   allHardFloorsMet,
-  classMaxWeaponSets,
+  detectKnownTriggerSkillFromText,
   evaluateTriggerModel,
   inferPoe2BuildProfile,
   type Poe2BuildProfile,
+  resolveEffectiveWeaponSetCount,
   type StatSnapshot,
   statSnapshotFromPobStats,
+  type TreeGraph,
 } from "@pob4agents/solvers";
 import { type DiagnoseResult, diagnoseBuild } from "../audit/deep_audit.js";
 import { getEffectiveInversionChance } from "../audit/enemy_resist_audit.js";
@@ -33,9 +35,10 @@ import { discoverRuntimeTreeTopology } from "../jewel/radar.js";
 import { topologyToTreeGraph } from "../jewel/solver_graph.js";
 import {
   detectSocketOccupancyFromItems,
+  inferSkillProfileHints,
   type SocketOccupancySummary,
 } from "../tree/plan_helpers.js";
-import { preparePruneBranchInventory } from "../tree/prune_pipeline.js";
+import { type PruneBranchInventory, preparePruneBranchInventory } from "../tree/prune_pipeline.js";
 import {
   type AnalyzerWorker,
   readFiniteNumber,
@@ -63,6 +66,8 @@ export interface ExtremeP1Result {
   readonly hasLuckyAlready: boolean;
   readonly currentWeaponHandedness: "1h" | "2h" | undefined;
   readonly socketOccupancy: SocketOccupancySummary | null;
+  readonly treeGraph: TreeGraph | null;
+  readonly pruneInventory: PruneBranchInventory | null;
   readonly allocatedSet: ReadonlySet<number>;
   readonly warnings: readonly string[];
 }
@@ -139,29 +144,33 @@ function detectEngineMissingGems(
   return missing;
 }
 
+const TWO_HAND_WEAPON_RE =
+  /\b(?:staff|quarterstaff|warstaff|two\s+hand|two-hand|maul|greatmace|greataxe|greatsword|warhammer|greatbow|bow|crossbow|spear)\b/i;
+const ONE_HAND_WEAPON_RE =
+  /\b(?:wand|sceptre|one\s+hand|one-hand|dagger|claw|flail|rapier|focus|shield|buckler)\b/i;
+
 function detectWeaponHandedness(items: EquippedItemsResult): "1h" | "2h" | undefined {
   let hasWeapon1 = false;
   let hasWeapon2 = false;
-  let isTwoHanded = false;
+  let weapon1Text = "";
   for (const item of items.items) {
     const slot = readStringOr(item, "slot").toLowerCase();
-    const raw = readStringOr(item, "raw").toLowerCase();
-    const base = readStringOr(item, "baseName").toLowerCase();
+    const raw = readStringOr(item, "raw");
+    const base = readStringOr(item, "baseName");
     if (slot === "weapon 1" || slot === "weapon1") {
       hasWeapon1 = true;
-      if (
-        /\b(?:staff|quarterstaff|warstaff|two hand|bow|crossbow|greatbow)\b/.test(`${base} ${raw}`)
-      ) {
-        isTwoHanded = true;
-      }
+      weapon1Text = `${base} ${raw}`;
     } else if (slot === "weapon 2" || slot === "weapon2") {
       hasWeapon2 = true;
     }
   }
-  if (isTwoHanded) {
+  if (!hasWeapon1) {
+    return undefined;
+  }
+  if (TWO_HAND_WEAPON_RE.test(weapon1Text)) {
     return "2h";
   }
-  if (hasWeapon1 && hasWeapon2) {
+  if (hasWeapon2 || ONE_HAND_WEAPON_RE.test(weapon1Text)) {
     return "1h";
   }
   return undefined;
@@ -179,7 +188,7 @@ function detectNonLinearOverlaysAndChecks(params: {
 } {
   const overlays: ExtremeNonLinearOverlay[] = [];
   const checks: ExtremeInGameCheck[] = [];
-  const xmlLow = params.p0.baseXml.toLowerCase();
+  const xmlLow = params.p0.shadowXml.toLowerCase();
   const hasLuckyAlready =
     /\blucky\b/i.test(xmlLow) ||
     xmlLow.includes("esh's prowess") ||
@@ -253,6 +262,31 @@ function detectNonLinearOverlaysAndChecks(params: {
     });
   }
 
+  if (params.p0.parsed.hasUhtredsChalice && !params.p0.parsed.hasRunicWard) {
+    checks.push({
+      id: "sustain_uhtreds_chalice_no_ward",
+      category: "sustain_check",
+      target: "Uhtred's Chalice",
+      reason:
+        "Uhtred's Chalice equipped without Runic Ward; self life degen can create a lethal sustain timer.",
+      actionRequired:
+        "Confirm net positive life recovery in-game or pass --override-json '{\"sustainConfirmed\":true}'.",
+    });
+  }
+
+  if (
+    params.p0.parsed.blueflameConversionPct !== null &&
+    params.p0.parsed.blueflameConversionPct < 100
+  ) {
+    checks.push({
+      id: "blueflame_conversion_regression",
+      category: "unsimulated_mechanic",
+      target: "Blueflame Bracers",
+      reason: `Equipped Blueflame conversion is ${params.p0.parsed.blueflameConversionPct}% (< 100%), leaving unconverted Cold/Lightning damage.`,
+      actionRequired: "Verify intended partial conversion or upgrade to a 100% Blueflame roll.",
+    });
+  }
+
   for (const miss of params.p0.reportDraft.missingUniqueMetadata) {
     if (!miss.injected) {
       checks.push({
@@ -299,9 +333,28 @@ function buildBuildProfileTags(profile: Poe2BuildProfile): readonly string[] {
   return tags;
 }
 
+function collectEnabledSkillNames(skills: SkillGroupsResult): string {
+  const parts: string[] = [];
+  for (const grp of skills.groups) {
+    if (grp.enabled === false) {
+      continue;
+    }
+    const label = readStringOr(grp, "label");
+    if (label.length > 0) parts.push(label);
+    const gems =
+      readRecordArray(grp, "gems").length > 0
+        ? readRecordArray(grp, "gems")
+        : readRecordArray(grp, "gemList");
+    for (const gem of gems) {
+      if (gem.enabled === false) continue;
+      parts.push(readStringOr(gem, "name"), readStringOr(gem, "nameSpec"));
+    }
+  }
+  return parts.join(" ");
+}
+
 /**
- * Phase P1: Pre-Flight Self-Audit reusing 100% single-source-of-truth diagnose, red-text/baseFlags
- * probe, bridge protection, classMaxWeaponSets, trigger model, and build semantic profile.
+ * Phase P1: Pre-Flight Self-Audit running against the active (shadow-cleaned) CoW build.
  */
 export async function runExtremeP1Audit(
   worker: AnalyzerWorker,
@@ -351,23 +404,31 @@ export async function runExtremeP1Audit(
   const primarySkillName =
     skills.activeSkillDetails[0]?.name ??
     (mainGroupRec !== undefined ? readStringOr(mainGroupRec, "label") : "");
-  const skillTypesHint: string[] = [];
-  if (/storm\s+caster|spark|arc|fireball|comet|firestorm|tornado|curse/i.test(primarySkillName)) {
-    skillTypesHint.push("Spell");
-  }
+
+  // Reuse inferSkillProfileHints(skills) so primaryDamageType/isSpell/isAttack are accurately resolved!
+  const skillHints = inferSkillProfileHints(skills);
   const buildProfile = inferPoe2BuildProfile({
     baseStats: numericStats,
     allocatedKeystones,
-    skillHints: {
-      skillTypes: skillTypesHint,
-    },
+    skillHints,
   });
 
   const allocatedSet = new Set<number>(tree.allocatedNodes);
-  const maxWeaponSets = classMaxWeaponSets(diagnose.summary.build.ascendClassName, allocatedSet);
+  const maxWeaponSets = resolveEffectiveWeaponSetCount(
+    {
+      unlockContext: {
+        ascendancyName: diagnose.summary.build.ascendClassName,
+        allocatedNodeIds: allocatedSet,
+      },
+      candidates: [],
+    },
+    allocatedSet,
+  );
 
   let lockedBridgeNodeIds: readonly number[] = [];
   let socketOccupancy: SocketOccupancySummary | null = null;
+  let treeGraph: TreeGraph | null = null;
+  let pruneInventory: PruneBranchInventory | null = null;
   try {
     const topo = await discoverRuntimeTreeTopology(worker, {
       engineDir: options.engineDir ?? worker.engineDir,
@@ -377,15 +438,16 @@ export async function runExtremeP1Audit(
     });
     if (topo.nodes.size > 0) {
       const { graph } = topologyToTreeGraph(topo);
+      treeGraph = graph;
       socketOccupancy = detectSocketOccupancyFromItems(items, topo, tree.allocatedNodes);
-      const inv = preparePruneBranchInventory({
+      pruneInventory = preparePruneBranchInventory({
         graph,
         treeState: tree,
         characterLevel: diagnose.summary.build.level,
         socketOcc: socketOccupancy,
         maxClusterSize: 14,
       });
-      lockedBridgeNodeIds = [...inv.lockedBridgeNodeIds].sort((a, b) => a - b);
+      lockedBridgeNodeIds = [...pruneInventory.lockedBridgeNodeIds].sort((a, b) => a - b);
     }
   } catch {
     warnings.push("Tree topology unavailable for LOCKED_BRIDGE scan; skipped bridge enumeration.");
@@ -395,14 +457,15 @@ export async function runExtremeP1Audit(
     readFiniteNumber(statsMap, "CombinedDPS", 0) || readFiniteNumber(statsMap, "TotalDPS", 0);
   const avgHit = readFiniteNumber(statsMap, "AverageDamage", 0);
   const speed = readFiniteNumber(statsMap, "Speed", 0);
-  const hasMjolner =
-    p0.baseXml.toLowerCase().includes("mjölner") || p0.baseXml.toLowerCase().includes("mjolner");
-  const hasLeapSlam = p0.baseXml.toLowerCase().includes("leap slam");
-  const hasTemporalis = p0.baseXml.toLowerCase().includes("temporalis");
+  const enabledSkillsText = collectEnabledSkillNames(skills);
+  const detectedTriggerSkill =
+    detectKnownTriggerSkillFromText(enabledSkillsText) ??
+    detectKnownTriggerSkillFromText(p0.shadowXml);
+  const hasTemporalis = p0.shadowXml.toLowerCase().includes("temporalis");
 
   const triggerModel = evaluateTriggerModel({
     skillName: primarySkillName || "Primary Skill",
-    triggerSkillName: hasMjolner && hasLeapSlam ? "Leap Slam" : undefined,
+    triggerSkillName: detectedTriggerSkill,
     avgHit,
     rawPanelDps: primaryDps,
     triggerAps: speed > 0 ? speed : undefined,
@@ -454,6 +517,8 @@ export async function runExtremeP1Audit(
     hasLuckyAlready,
     currentWeaponHandedness: detectWeaponHandedness(items),
     socketOccupancy,
+    treeGraph,
+    pruneInventory,
     allocatedSet,
     warnings,
   };

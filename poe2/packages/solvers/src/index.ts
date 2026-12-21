@@ -4,31 +4,23 @@ import { reconstructRelicPlacements, solveRelicPool } from "./relic/exact_cover.
 import type { RelicPackRequest, RelicPlacement, RelicSolver } from "./types.js";
 
 export {
-  type AscendancyLockRule,
   applyInjectAllocatesToXml,
-  type CandidateVetoEvaluation,
-  checkAscendancyLockViolation,
-  checkPoolExclusionViolation,
-  classMaxWeaponSets,
-  detectAndStripCloneSkillGroups,
+  detectKnownTriggerSkillFromText,
   type ExtremeCandidateInput,
+  type ExtremeCandidateMutation,
   type ExtremeVetoContext,
   evaluateCandidateSevenGates,
-  evaluateCandidateTrueDps,
   evaluateTriggerModel,
+  insertSupportGemIntoSkillGroupXml,
   inspectXmlHygiene,
-  type ModPoolExclusionRule,
   type ParsedXmlHygieneSummary,
   POE2_ASCENDANCY_LOCK_RULES,
   POE2_POOL_EXCLUSION_RULES,
   parseInjectAllocatesSpecs,
-  resolveKnownMinUseTime,
   resolveTargetTiers,
-  runJointStackingLoop,
-  type StackingInput,
-  type StackingOutput,
-  type TriggerModelInput,
-  type TrueDpsCandidateAudit,
+  type SelectedTierCandidate,
+  selectTierStackingCandidates,
+  type TierSelectionResult,
 } from "./extreme/index.js";
 export { solveFixGaps } from "./rebalance/fix_gaps.js";
 export { statSnapshotFromPobStats, stripReplaceableRunesFromItemRaw } from "./rebalance/net_gap.js";
@@ -247,6 +239,7 @@ export {
   MANIFOLD_MASTER_NODE_ID,
   MAX_WEAPON_SET_POINTS,
   planWeaponSetAllocation,
+  resolveEffectiveWeaponSetCount,
 } from "./tree/weapon_set.js";
 export {
   buildMinimalWheelPackages,

@@ -155,6 +155,14 @@ async function handleExtremeCommand(ctx: CliCommandContext): Promise<number> {
     min: 5,
     fallback: 180,
   });
+  if (maxSeconds !== undefined && maxSeconds > 3600) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Option '--max-seconds' must be <= 3600 (got ${maxSeconds}).`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const injectAllocatesRaw = parsed.multiples.get("--inject-allocates") ?? [];
   if (injectAllocatesRaw.length > 0) {
     // Validate syntax upfront before hitting the daemon.

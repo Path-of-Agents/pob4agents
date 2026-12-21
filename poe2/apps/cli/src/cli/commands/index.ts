@@ -26,7 +26,6 @@ import { registerTradeCommands } from "./trade/trade.js";
 export { registerAblateCommands } from "./builds/ablate.js";
 export { registerBuildIoCommands } from "./builds/build_io.js";
 export { registerCompareDiffCommands } from "./builds/compare_diff.js";
-export { registerExtremeCommand } from "./builds/extreme.js";
 export { registerImportCommand } from "./builds/import_cmd.js";
 export { registerInspectCommands } from "./builds/inspect.js";
 export { registerRebalanceCommands } from "./builds/rebalance.js";

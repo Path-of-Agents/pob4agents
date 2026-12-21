@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
 import type { ExtremeCloneRemovalDelta, ExtremeInjectAllocateSpec } from "@pob4agents/schema";
-import { MANIFOLD_MASTER_NODE_ID } from "../tree/weapon_set.js";
 
 export interface AscendancyLockRule {
   readonly id: string;
@@ -80,22 +79,6 @@ export const PRESERVED_RAW_TAG_CHECKS: ReadonlyArray<{
   { tag: "Twice Corrupted", pattern: /\bTwice\s+Corrupted\b/i },
   { tag: "isSocketBound", pattern: /\bisSocketBound\b|Socket\s+Bound|Cannot\s+be\s+removed/i },
 ];
-
-export function classMaxWeaponSets(
-  ascendancyName: string | undefined,
-  allocatedNodeIds?: ReadonlySet<number>,
-): 2 | 3 {
-  const ascLow = (ascendancyName ?? "").trim().toLowerCase();
-  const isMasterAtArms =
-    ascLow === "master at arms" || ascLow === "万兵之主" || ascLow === "萬兵之主";
-  if (!isMasterAtArms) {
-    return 2;
-  }
-  if (allocatedNodeIds !== undefined && !allocatedNodeIds.has(MANIFOLD_MASTER_NODE_ID)) {
-    return 2;
-  }
-  return 3;
-}
 
 export function checkAscendancyLockViolation(
   text: string,
@@ -188,6 +171,43 @@ export function parseInjectAllocatesSpecs(
   return out;
 }
 
+/**
+ * Linear O(n) parser for `N% of Cold/Lightning/Elemental Damage Converted to Fire Damage`
+ * (zero regex backtracking / ReDoS-proof).
+ */
+export function extractBlueflameConversionPctLinear(text: string): number | null {
+  const suffixes = [
+    "% of cold damage converted to fire",
+    "% of lightning damage converted to fire",
+    "% of elemental damage converted to fire",
+  ] as const;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const low = rawLine.trim().toLowerCase().replace(/\s+/g, " ");
+    for (const suffix of suffixes) {
+      const idx = low.indexOf(suffix);
+      if (idx <= 0) {
+        continue;
+      }
+      let start = idx;
+      while (start > 0) {
+        const code = low.charCodeAt(start - 1);
+        if (code >= 48 && code <= 57) {
+          start -= 1;
+        } else {
+          break;
+        }
+      }
+      if (start < idx) {
+        const parsed = Number.parseInt(low.slice(start, idx), 10);
+        if (Number.isFinite(parsed)) {
+          return parsed;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export interface ParsedXmlHygieneSummary {
   readonly cloneGroupsDetected: readonly ExtremeCloneRemovalDelta[];
   readonly cleanedXml: string;
@@ -205,46 +225,254 @@ export interface ParsedXmlHygieneSummary {
   readonly blueflameConversionPct: number | null;
 }
 
-function escapeXmlRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+interface ParsedSkillXmlBlock {
+  readonly start: number;
+  readonly end: number;
+  readonly groupIndex: number;
+  readonly attrs: string;
+  readonly body: string;
+  readonly label: string;
+  readonly hasSlotOrSource: boolean;
+  readonly isRemovedFlag: boolean;
+  readonly isSupportsSuffix: boolean;
+  readonly gemSignature: string;
+}
+
+function readXmlAttrSimple(attrs: string, attrName: string): string {
+  const needle = `${attrName.toLowerCase()}="`;
+  const low = attrs.toLowerCase();
+  const idx = low.indexOf(needle);
+  if (idx < 0) {
+    return "";
+  }
+  const valStart = idx + needle.length;
+  const valEnd = attrs.indexOf('"', valStart);
+  return valEnd > valStart ? attrs.slice(valStart, valEnd) : "";
+}
+
+function extractGemSignatureLinear(body: string): string {
+  const names: string[] = [];
+  const low = body.toLowerCase();
+  let cursor = 0;
+  while (cursor < low.length) {
+    const idx = low.indexOf('namespec="', cursor);
+    if (idx < 0) {
+      break;
+    }
+    const valStart = idx + 'namespec="'.length;
+    const valEnd = body.indexOf('"', valStart);
+    if (valEnd < 0) {
+      break;
+    }
+    const nm = body.slice(valStart, valEnd).trim().toLowerCase();
+    if (nm.length > 0) {
+      names.push(nm);
+    }
+    cursor = valEnd + 1;
+  }
+  names.sort();
+  return names.join("|");
+}
+
+function scanSkillBlocksLinear(xml: string): ParsedSkillXmlBlock[] {
+  const blocks: ParsedSkillXmlBlock[] = [];
+  const low = xml.toLowerCase();
+  let cursor = 0;
+  let groupIndex = 0;
+  while (cursor < low.length) {
+    const openIdx = low.indexOf("<skill", cursor);
+    if (openIdx < 0) {
+      break;
+    }
+    const afterTag = low.charCodeAt(openIdx + 6);
+    if (
+      afterTag !== 32 &&
+      afterTag !== 9 &&
+      afterTag !== 10 &&
+      afterTag !== 13 &&
+      afterTag !== 62
+    ) {
+      cursor = openIdx + 6;
+      continue;
+    }
+    const gtIdx = xml.indexOf(">", openIdx + 6);
+    if (gtIdx < 0) {
+      break;
+    }
+    if (xml.charCodeAt(gtIdx - 1) === 47) {
+      cursor = gtIdx + 1;
+      continue;
+    }
+    const closeIdx = low.indexOf("</skill>", gtIdx + 1);
+    if (closeIdx < 0) {
+      break;
+    }
+    groupIndex += 1;
+    const attrs = xml.slice(openIdx + 6, gtIdx);
+    const body = xml.slice(gtIdx + 1, closeIdx);
+    const label = readXmlAttrSimple(attrs, "label") || `Group #${groupIndex}`;
+    const slotAttr = readXmlAttrSimple(attrs, "slot").trim();
+    const sourceAttr = readXmlAttrSimple(attrs, "source").trim();
+    const removedAttr = readXmlAttrSimple(attrs, "removed").trim().toLowerCase();
+    blocks.push({
+      start: openIdx,
+      end: closeIdx + "</skill>".length,
+      groupIndex,
+      attrs,
+      body,
+      label,
+      hasSlotOrSource: slotAttr.length > 0 || sourceAttr.length > 0,
+      isRemovedFlag: removedAttr === "true",
+      isSupportsSuffix: label.trim().toLowerCase().endsWith("(supports)"),
+      gemSignature: extractGemSignatureLinear(body),
+    });
+    cursor = closeIdx + "</skill>".length;
+  }
+  return blocks;
 }
 
 /**
- * Strip synthetic `*(Supports)` clone skill groups and `removed="true"` groups from XML,
- * returning cleaned XML plus structured removal records.
+ * Strip ONLY true synthetic clone skill groups:
+ * - `removed="true"` groups, OR
+ * - Orphan `*(Supports)` groups with NO legitimate `slot=` / `source=` (Item:/Tree:) binding
+ *   that duplicate another active group's gem set or carry synthetic clone markers.
+ * Legal item/tree-granted companion groups (e.g. `slot="Weapon 1" label="Gemini Surge (Supports)"`)
+ * are strictly preserved!
  */
 export function detectAndStripCloneSkillGroups(xml: string): {
   readonly cleanedXml: string;
   readonly detected: readonly ExtremeCloneRemovalDelta[];
 } {
-  const detected: ExtremeCloneRemovalDelta[] = [];
-  let groupIndex = 0;
-  const skillTagRe = /<Skill\b([^>]*)>([\s\S]*?)<\/Skill>/gi;
+  const blocks = scanSkillBlocksLinear(xml);
+  if (blocks.length === 0) {
+    return { cleanedXml: xml, detected: [] };
+  }
 
-  const cleanedXml = xml.replace(skillTagRe, (fullMatch, attrs: string, body: string) => {
-    groupIndex += 1;
-    const labelMatch = /\blabel="([^"]*)"/i.exec(attrs);
-    const label = labelMatch?.[1] ?? `Group #${groupIndex}`;
-    const isSyntheticClone = /\(Supports\)\s*$/i.test(label.trim());
-    const isRemovedFlag = /\bremoved="true"/i.test(attrs);
-    if (!isSyntheticClone && !isRemovedFlag) {
-      return fullMatch;
+  const activeNonOrphanSignatures = new Set<string>();
+  const activeNonOrphanBaseLabels = new Set<string>();
+  for (const blk of blocks) {
+    if (!blk.isRemovedFlag && !blk.isSupportsSuffix) {
+      if (blk.gemSignature.length > 0) {
+        activeNonOrphanSignatures.add(blk.gemSignature);
+      }
+      activeNonOrphanBaseLabels.add(blk.label.trim().toLowerCase());
     }
-    const hasGemEnthusiastHint = /gem\s+enthusiast|support/i.test(`${label} ${body}`);
-    detected.push({
-      groupIndex,
-      label,
-      reason: isSyntheticClone ? "synthetic_supports_clone" : "removed_flag",
-      ...(hasGemEnthusiastHint
-        ? {
-            suspectedFalseActivation: "Gem Enthusiast (inflated support gem count via clone group)",
-          }
-        : {}),
-    });
-    return "";
-  });
+  }
 
-  return { cleanedXml, detected };
+  const detected: ExtremeCloneRemovalDelta[] = [];
+  const toRemove: ParsedSkillXmlBlock[] = [];
+  for (const blk of blocks) {
+    if (blk.isRemovedFlag) {
+      toRemove.push(blk);
+      const hasGemHint = `${blk.label} ${blk.body}`.toLowerCase().includes("gem enthusiast");
+      detected.push({
+        groupIndex: blk.groupIndex,
+        label: blk.label,
+        reason: "removed_flag",
+        ...(hasGemHint
+          ? {
+              suspectedFalseActivation:
+                "Gem Enthusiast (inflated support gem count via removed group)",
+            }
+          : {}),
+      });
+      continue;
+    }
+    if (!blk.isSupportsSuffix || blk.hasSlotOrSource) {
+      continue;
+    }
+    const baseLabel = blk.label.trim().slice(0, -"(supports)".length).trim().toLowerCase();
+    const duplicatesActiveGems =
+      blk.gemSignature.length > 0 && activeNonOrphanSignatures.has(blk.gemSignature);
+    const duplicatesActiveLabel = baseLabel.length > 0 && activeNonOrphanBaseLabels.has(baseLabel);
+    const hasGemEnthusiast = `${blk.label} ${blk.body}`.toLowerCase().includes("gem enthusiast");
+    if (duplicatesActiveGems || duplicatesActiveLabel || hasGemEnthusiast) {
+      toRemove.push(blk);
+      detected.push({
+        groupIndex: blk.groupIndex,
+        label: blk.label,
+        reason: "synthetic_supports_clone",
+        ...(hasGemEnthusiast || duplicatesActiveGems
+          ? {
+              suspectedFalseActivation:
+                "Gem Enthusiast (inflated support gem count via clone group)",
+            }
+          : {}),
+      });
+    }
+  }
+
+  if (toRemove.length === 0) {
+    return { cleanedXml: xml, detected: [] };
+  }
+
+  let out = "";
+  let pos = 0;
+  for (const blk of toRemove) {
+    out += xml.slice(pos, blk.start);
+    pos = blk.end;
+  }
+  out += xml.slice(pos);
+  return { cleanedXml: out, detected };
+}
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+/**
+ * Pure linear XML helper to append a support `<Gem .../>` inside a specific 1-based `<Skill>` group
+ * (used by P5 live CoW stacking so exported `extreme-cand-<tier>.xml` holds real support changes).
+ */
+export function insertSupportGemIntoSkillGroupXml(
+  xml: string,
+  groupIndex: number,
+  gem: {
+    readonly nameSpec: string;
+    readonly gemId?: string | undefined;
+    readonly skillId?: string | undefined;
+    readonly level?: number | undefined;
+    readonly quality?: number | undefined;
+  },
+): { readonly xml: string; readonly inserted: boolean } {
+  const blocks = scanSkillBlocksLinear(xml);
+  const target = blocks[groupIndex - 1];
+  if (target === undefined) {
+    return { xml, inserted: false };
+  }
+  const needle = `namespec="${gem.nameSpec.trim().toLowerCase()}"`;
+  if (target.body.toLowerCase().includes(needle)) {
+    return { xml, inserted: false };
+  }
+  const attrs: string[] = [
+    `count="1"`,
+    `nameSpec="${escapeXmlAttr(gem.nameSpec.trim())}"`,
+    ...(gem.gemId !== undefined && gem.gemId.length > 0
+      ? [`gemId="${escapeXmlAttr(gem.gemId)}"`]
+      : []),
+    ...(gem.skillId !== undefined && gem.skillId.length > 0
+      ? [`skillId="${escapeXmlAttr(gem.skillId)}"`]
+      : []),
+    `level="${Math.trunc(gem.level ?? 20)}"`,
+    `quality="${Math.trunc(gem.quality ?? 20)}"`,
+    `enabled="true"`,
+    `enableGlobal1="true"`,
+    `enableGlobal2="true"`,
+  ];
+  const insertAt = target.end - "</Skill>".length;
+  const gemTag = `\n\t\t\t\t<Gem ${attrs.join(" ")}/>\n\t\t\t`;
+  return {
+    xml: `${xml.slice(0, insertAt)}${gemTag}${xml.slice(insertAt)}`,
+    inserted: true,
+  };
+}
+
+function escapeXmlRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
@@ -298,12 +526,10 @@ function collectSlotItemIdMap(xml: string): ReadonlyMap<string, string> {
   let m = slotRe.exec(xml);
   while (m !== null) {
     const attrs = m[1] ?? "";
-    const nameMatch = /\bname="([^"]+)"/i.exec(attrs);
-    const idMatch = /\bitemId="(\d+)"/i.exec(attrs);
-    if (nameMatch?.[1] !== undefined && idMatch?.[1] !== undefined && idMatch[1] !== "0") {
-      if (!itemIdToSlot.has(idMatch[1])) {
-        itemIdToSlot.set(idMatch[1], nameMatch[1]);
-      }
+    const name = readXmlAttrSimple(attrs, "name");
+    const id = readXmlAttrSimple(attrs, "itemId");
+    if (name.length > 0 && id.length > 0 && id !== "0" && !itemIdToSlot.has(id)) {
+      itemIdToSlot.set(id, name);
     }
     m = slotRe.exec(xml);
   }
@@ -370,10 +596,9 @@ export function inspectXmlHygiene(xml: string): ParsedXmlHygieneSummary {
       hasRunicWard = true;
     }
     if (bodyLow.includes("blueflame")) {
-      const convMatch =
-        /(\d+)%\s+of\s+(?:cold|lightning|elemental)\s+damage\s+converted\s+to\s+fire/i.exec(body);
-      if (convMatch?.[1] !== undefined) {
-        blueflameConversionPct = Number.parseInt(convMatch[1], 10);
+      const pct = extractBlueflameConversionPctLinear(body);
+      if (pct !== null) {
+        blueflameConversionPct = pct;
       }
     }
 

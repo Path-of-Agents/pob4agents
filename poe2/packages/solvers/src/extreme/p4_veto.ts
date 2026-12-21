@@ -17,12 +17,33 @@ import {
   spiritDeficit,
 } from "../rebalance/types.js";
 import { roundDecimals } from "../shared/guards.js";
+import { resolveEffectiveWeaponSetCount } from "../tree/weapon_set.js";
 import {
   checkAscendancyLockViolation,
   checkPoolExclusionViolation,
-  classMaxWeaponSets,
+  extractBlueflameConversionPctLinear,
 } from "./rules.js";
 import { evaluateCandidateTrueDps } from "./trigger_model.js";
+
+export type ExtremeCandidateMutation =
+  | {
+      readonly kind: "support_add";
+      readonly groupIndex: number;
+      readonly gemName: string;
+      readonly gemId?: string | undefined;
+      readonly skillId?: string | undefined;
+      readonly level?: number | undefined;
+      readonly quality?: number | undefined;
+    }
+  | {
+      readonly kind: "equip_item";
+      readonly slot: string;
+      readonly rawItemText: string;
+    }
+  | {
+      readonly kind: "tree_remove";
+      readonly nodeIds: readonly number[];
+    };
 
 export interface ExtremeCandidateInput {
   readonly id: string;
@@ -36,6 +57,7 @@ export interface ExtremeCandidateInput {
   readonly deltaEhpPct: number;
   readonly shadowSubzeroDpsPct?: number | undefined;
   readonly shadowBossDpsPct?: number | undefined;
+  readonly shadowUnavailable?: boolean | undefined;
   readonly estimatedCostDiv?: number | undefined;
   readonly isMirrorOrHighBrickRisk?: boolean | undefined;
   readonly modLines?: readonly string[] | undefined;
@@ -46,10 +68,14 @@ export interface ExtremeCandidateInput {
   readonly targetItemImmutableFlag?: string | undefined;
   readonly overwritesSocketBound?: boolean | undefined;
   readonly removesProtectedEnchant?: boolean | undefined;
+  readonly removesDesecratedSlot?: boolean | undefined;
   readonly removesCoreTriggerEnabler?: boolean | undefined;
+  readonly removesRunicWard?: boolean | undefined;
+  readonly removesTreeNodeIds?: readonly number[] | undefined;
   readonly weaponHandedness?: "1h" | "2h" | undefined;
   readonly requestedWeaponSet?: 1 | 2 | 3 | undefined;
   readonly prefixCount?: number | undefined;
+  readonly addedPrefixCount?: number | undefined;
   readonly conversionPct?: number | undefined;
   readonly grantsLuckyOverlap?: boolean | undefined;
   readonly drivenByCloneGroup?: boolean | undefined;
@@ -62,11 +88,13 @@ export interface ExtremeCandidateInput {
   readonly addedAttackSpeedPct?: number | undefined;
   readonly addedSkillLevels?: number | undefined;
   readonly unverifiedZeroDps?: boolean | undefined;
+  readonly mutation?: ExtremeCandidateMutation | undefined;
 }
 
 export interface ExtremeVetoContext {
   readonly ascendancyName: string;
   readonly allocatedNodeIds?: ReadonlySet<number> | undefined;
+  readonly lockedBridgeNodeIds?: ReadonlySet<number> | undefined;
   readonly triggerModel: ExtremeTriggerModel;
   readonly overcapTarget: number;
   readonly chaosFloor: number;
@@ -75,6 +103,7 @@ export interface ExtremeVetoContext {
   readonly hasRakiataInversion: boolean;
   readonly hasLuckyAlready: boolean;
   readonly hasRunicWard: boolean;
+  readonly hasUhtredsChalice?: boolean | undefined;
   readonly hasKalandrasTouch: boolean;
   readonly currentWeaponHandedness?: "1h" | "2h" | undefined;
   readonly affinityAudit?: AffinityAuditResult | null | undefined;
@@ -129,6 +158,16 @@ function isBypassedByUser(
     return `userOverrides.bypassVetoIds(${cand.id})`;
   }
   if (
+    gateId === "G2_TAG_LOCK" &&
+    cand.removesDesecratedSlot === true &&
+    cand.slot !== undefined &&
+    (overrides.replacedDesecratedSlots ?? []).some(
+      (s) => s.trim().toLowerCase() === cand.slot?.trim().toLowerCase(),
+    )
+  ) {
+    return `userOverrides.replacedDesecratedSlots(${cand.slot})`;
+  }
+  if (
     gateId === "G5_AFFINITY" &&
     cand.dropsAffinityName !== undefined &&
     (overrides.confirmedAffinities ?? []).some(
@@ -137,10 +176,23 @@ function isBypassedByUser(
   ) {
     return `userOverrides.confirmedAffinities(${cand.dropsAffinityName})`;
   }
-  if (gateId === "G4_CLIFF" && cand.equipsUhtredsChalice === true && overrides.sustainConfirmed) {
+  if (
+    gateId === "G4_CLIFF" &&
+    (cand.equipsUhtredsChalice === true || cand.removesRunicWard === true) &&
+    overrides.sustainConfirmed === true
+  ) {
     return "userOverrides.sustainConfirmed";
   }
   return null;
+}
+
+/** Linear O(n) anti-synergy check under resistance inversion (ReDoS-proof). */
+function looksLikeEnemyResistReducerLinear(text: string): boolean {
+  const low = text.toLowerCase();
+  if (low.includes("dimensional weakspot") || low.includes("exposure")) {
+    return true;
+  }
+  return low.includes("curse") && low.includes("resist");
 }
 
 function checkGate1Illusion(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext): string | null {
@@ -153,9 +205,7 @@ function checkGate1Illusion(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
   if (
     ctx.hasRakiataInversion &&
     (cand.reducesEnemyResistUnderInversion === true ||
-      /dimensional\s+weakspot|exposure|curse.*resist/i.test(
-        `${cand.label} ${(cand.modLines ?? []).join(" ")}`,
-      ))
+      looksLikeEnemyResistReducerLinear(`${cand.label} ${(cand.modLines ?? []).join(" ")}`))
   ) {
     return "Resistance-inversion anti-synergy: lowering enemy resistance (e.g. Dimensional Weakspot / Exposure) reverses into a net DPS loss under HitsInvertEleResChance > 0.5.";
   }
@@ -169,7 +219,7 @@ function checkGate1Illusion(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
   return null;
 }
 
-function checkGate2TagLock(cand: ExtremeCandidateInput): string | null {
+function checkGate2TagLock(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext): string | null {
   if (cand.targetItemImmutableFlag !== undefined && cand.targetItemImmutableFlag.length > 0) {
     return `Target slot '${cand.slot ?? "unknown"}' is ${cand.targetItemImmutableFlag} and cannot be modified.`;
   }
@@ -179,19 +229,31 @@ function checkGate2TagLock(cand: ExtremeCandidateInput): string | null {
   if (cand.removesProtectedEnchant === true) {
     return `Candidate would strip a protected {enchant} / Twice Corrupted implicit on '${cand.slot ?? "unknown"}'.`;
   }
+  if (cand.removesDesecratedSlot === true) {
+    return `Candidate would replace a Desecrated slot '${cand.slot ?? "unknown"}' without userOverrides.replacedDesecratedSlots confirmation.`;
+  }
   if (cand.removesCoreTriggerEnabler === true) {
     return `Candidate removes a core trigger enabler on '${cand.slot ?? "unknown"}'.`;
   }
   if (cand.targetSocketOccupiedByUnique !== undefined) {
     return `Target jewel socket is already occupied by unique jewel '${cand.targetSocketOccupiedByUnique}'.`;
   }
+  if (
+    ctx.lockedBridgeNodeIds !== undefined &&
+    ctx.lockedBridgeNodeIds.size > 0 &&
+    cand.removesTreeNodeIds !== undefined
+  ) {
+    const hitBridge = cand.removesTreeNodeIds.find((id) => ctx.lockedBridgeNodeIds?.has(id));
+    if (hitBridge !== undefined) {
+      return `Tree prune would remove LOCKED_BRIDGE articulation node #${hitBridge} (protects Split Personality / alternate start connectivity).`;
+    }
+  }
   return null;
 }
 
 function checkGate3Legality(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext): string | null {
-  const combinedText = `${cand.label} ${cand.gemName ?? ""} ${(cand.modLines ?? []).join(" ")}`;
+  const combinedText = `${cand.label}\n${cand.gemName ?? ""}\n${(cand.modLines ?? []).join("\n")}`;
 
-  // 1. 1.0 removed gems (SSOT from @pob4agents/game-data)
   const gemQuery = cand.gemName ?? (cand.kind === "support" ? cand.label : undefined);
   if (gemQuery !== undefined) {
     const removedNote = getPatch10RemovedGemNote(gemQuery);
@@ -200,7 +262,6 @@ function checkGate3Legality(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
     }
   }
 
-  // 2. Runeforged unique-only upgrade bases (SSOT from @pob4agents/game-data)
   if (cand.baseName !== undefined && (cand.rarity ?? "").toUpperCase() !== "UNIQUE") {
     const verisiumHit = detectUniqueOnlyVerisiumBase(cand.baseName);
     if (verisiumHit !== null) {
@@ -208,35 +269,43 @@ function checkGate3Legality(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
     }
   }
 
-  // 3. limit=1 Lineage or unique duplicate
   if (cand.alreadyEquippedUnique === true) {
     return `Duplicate limit=1 ${cand.isLineage ? "Lineage support" : "unique item/jewel"} '${cand.label}' is already equipped.`;
   }
 
-  // 4. Weapon set cap
   if (cand.requestedWeaponSet !== undefined) {
-    const maxWs = classMaxWeaponSets(ctx.ascendancyName, ctx.allocatedNodeIds);
+    const shared = ctx.allocatedNodeIds ?? new Set<number>();
+    const maxWs = resolveEffectiveWeaponSetCount(
+      {
+        unlockContext: {
+          ascendancyName: ctx.ascendancyName,
+          allocatedNodeIds: shared,
+        },
+        candidates: [],
+      },
+      shared,
+    );
     if (cand.requestedWeaponSet > maxWs) {
       return `Weapon Set ${cand.requestedWeaponSet} exceeds class/ascendancy limit (${maxWs}) for '${ctx.ascendancyName || "current class"}'.`;
     }
   }
 
-  // 5. Ascendancy exclusive locks (Prospero's Coin / Druid1 / Shaman Bonded:)
   const ascLock = checkAscendancyLockViolation(combinedText, ctx.ascendancyName);
   if (ascLock !== null) {
     return `Ascendancy lock (${ascLock.label}): ${ascLock.reason} Current ascendancy: '${ctx.ascendancyName || "None"}'.`;
   }
 
-  // 6. Corrupted conversion regression (e.g. Blueflame < 100%)
+  const detectedConversionPct =
+    cand.conversionPct ?? extractBlueflameConversionPctLinear(combinedText);
   if (
-    cand.conversionPct !== undefined &&
-    cand.conversionPct < 100 &&
-    /blueflame|converted\s+to\s+fire/i.test(combinedText)
+    detectedConversionPct !== null &&
+    detectedConversionPct < 100 &&
+    (combinedText.toLowerCase().includes("blueflame") ||
+      combinedText.toLowerCase().includes("converted to fire"))
   ) {
-    return `Corrupted conversion regression: '${cand.label}' only converts ${cand.conversionPct}% (< 100%), breaking full elemental conversion.`;
+    return `Corrupted conversion regression: '${cand.label}' only converts ${detectedConversionPct}% (< 100%), breaking full elemental conversion.`;
   }
 
-  // 7. Mod/Jewel pool exclusions (Ingenious belt-only, Emerald duration, Sapphire CDR, Vile Robe 3-prefix)
   const poolViolation = checkPoolExclusionViolation({
     slot: cand.slot,
     baseName: cand.baseName,
@@ -248,7 +317,6 @@ function checkGate3Legality(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
     return `Pool exclusion (${poolViolation.label}): ${poolViolation.reason}`;
   }
 
-  // 8. 1H (Wand+Focus) vs 2H (Staff) mismatch
   if (
     ctx.currentWeaponHandedness !== undefined &&
     cand.weaponHandedness !== undefined &&
@@ -267,6 +335,9 @@ function checkGate4Cliff(
 ): string | null {
   if (cand.equipsUhtredsChalice === true && !ctx.hasRunicWard) {
     return "Uhtred's Chalice life degen cliff: equipping without Runic Ward / confirmed sustain creates a lethal self-drain timer.";
+  }
+  if (cand.removesRunicWard === true && ctx.hasUhtredsChalice === true) {
+    return "Uhtred's Chalice life degen cliff: removing Runic Ward while Uhtred's Chalice is equipped exposes lethal self-drain.";
   }
   if (cand.swapsKalandrasTouchPartner === true && ctx.hasKalandrasTouch) {
     return "Kalandra's Touch mirror-ring cliff: replacing the mirrored ring doubles resistance/attribute loss across both ring slots.";
@@ -359,7 +430,7 @@ export function evaluateCandidateSevenGates(
   };
 
   applyGate("G1_ILLUSION", checkGate1Illusion(cand, ctx));
-  applyGate("G2_TAG_LOCK", checkGate2TagLock(cand));
+  applyGate("G2_TAG_LOCK", checkGate2TagLock(cand, ctx));
   applyGate("G3_LEGALITY", checkGate3Legality(cand, ctx));
   applyGate("G4_CLIFF", checkGate4Cliff(cand, ctx, notes));
   applyGate("G5_AFFINITY", checkGate5Affinity(cand, ctx, notes));
@@ -367,6 +438,7 @@ export function evaluateCandidateSevenGates(
 
   const trueDps = evaluateCandidateTrueDps(ctx.triggerModel, {
     label: cand.label,
+    gemName: cand.gemName,
     deltaDpsPct: cand.deltaDpsPct,
     modLines: cand.modLines,
     lessDurationPct: cand.lessDurationPct,
@@ -379,6 +451,22 @@ export function evaluateCandidateSevenGates(
 
   if (vetoed) {
     return { verdict: "VETOED", trueDpsDeltaPct: trueDps.trueDpsDeltaPct, ledgerEntries, notes };
+  }
+  if (cand.shadowUnavailable === true && ctx.allowInGameUnverified !== true) {
+    ledgerEntries.push(
+      makeLedgerEntry(
+        cand,
+        "G1_ILLUSION",
+        "Shadow subzero evaluation unavailable/timed out; candidate quarantined into NEEDS-IN-GAME-CHECK instead of silently passing G1_ILLUSION.",
+        "NEEDS_IN_GAME_CHECK",
+      ),
+    );
+    return {
+      verdict: "NEEDS_IN_GAME_CHECK",
+      trueDpsDeltaPct: trueDps.trueDpsDeltaPct,
+      ledgerEntries,
+      notes,
+    };
   }
   if (cand.unverifiedZeroDps === true && ctx.allowInGameUnverified !== true) {
     ledgerEntries.push(

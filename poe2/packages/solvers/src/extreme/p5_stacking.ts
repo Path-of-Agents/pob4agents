@@ -7,6 +7,7 @@ import type {
   ExtremeTierResult,
   ExtremeVetoEntry,
 } from "@pob4agents/schema";
+import { allHardFloorsMet } from "../rebalance/types.js";
 import { roundDecimals } from "../shared/guards.js";
 import {
   type ExtremeCandidateInput,
@@ -18,6 +19,7 @@ export interface StackingInput {
   readonly profile: ExtremeProfile;
   readonly candidates: readonly ExtremeCandidateInput[];
   readonly baseContext: Omit<ExtremeVetoContext, "targetTier">;
+  readonly baselineHardFloorsMet?: boolean | undefined;
   readonly maxRounds: number;
   readonly maxSeconds: number;
   readonly elapsedSecondsFn?: (() => number) | undefined;
@@ -29,10 +31,17 @@ export interface StackingOutput {
   readonly convergence: ExtremeConvergence;
 }
 
-interface ScoredCandidate {
+export interface SelectedTierCandidate {
   readonly raw: ExtremeCandidateInput;
   readonly result: ExtremeCandidateResult;
   readonly score: number;
+}
+
+export interface TierSelectionResult {
+  readonly tier: ExtremeTierName;
+  readonly selected: readonly SelectedTierCandidate[];
+  readonly vetoLedgerEntries: readonly ExtremeVetoEntry[];
+  readonly remediationNotes: readonly string[];
 }
 
 const ALL_TIERS: readonly ExtremeTierName[] = ["budget", "balanced", "endgame", "boss"] as const;
@@ -56,30 +65,71 @@ function tierAllowsCandidate(tier: ExtremeTierName, cand: ExtremeCandidateInput)
   return rank[cand.tierHint] <= rank[tier];
 }
 
-function evaluateTierCandidatePool(params: {
+function toCandidateResult(
+  cand: ExtremeCandidateInput,
+  ev: ReturnType<typeof evaluateCandidateSevenGates>,
+): ExtremeCandidateResult {
+  return {
+    id: cand.id,
+    label: cand.label,
+    kind: cand.kind,
+    tierHint: cand.tierHint,
+    ...(cand.slot !== undefined ? { slot: cand.slot } : {}),
+    deltaDpsPct: roundDecimals(cand.deltaDpsPct, 2),
+    deltaEhpPct: roundDecimals(cand.deltaEhpPct, 2),
+    trueDpsDeltaPct: roundDecimals(ev.trueDpsDeltaPct, 2),
+    ...(cand.estimatedCostDiv !== undefined ? { estimatedCostDiv: cand.estimatedCostDiv } : {}),
+    verdict: ev.verdict,
+    ...(cand.shadowSubzeroDpsPct !== undefined || cand.shadowBossDpsPct !== undefined
+      ? {
+          shadowDeltas: {
+            ...(cand.shadowSubzeroDpsPct !== undefined
+              ? { SHADOW_SUBZERO_RES: roundDecimals(cand.shadowSubzeroDpsPct, 2) }
+              : {}),
+            ...(cand.shadowBossDpsPct !== undefined
+              ? { SHADOW_BOSS: roundDecimals(cand.shadowBossDpsPct, 2) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(ev.notes.length > 0 ? { notes: ev.notes } : {}),
+  };
+}
+
+/**
+ * Pure deterministic 7-Gate candidate selection for a single tier, enforcing slot exclusivity,
+ * Lineage limit=1 uniqueness, true cumulative prefix budgets, and cumulative EHP cliff guards.
+ */
+export function selectTierStackingCandidates(params: {
   readonly tier: ExtremeTierName;
   readonly candidates: readonly ExtremeCandidateInput[];
-  readonly tierCtx: ExtremeVetoContext;
-  readonly seenLedgerKey: Set<string>;
-  readonly vetoLedger: ExtremeVetoEntry[];
-  readonly remediationNotes: string[];
-}): ScoredCandidate[] {
-  const evaluatedPool: ScoredCandidate[] = [];
+  readonly baseContext: Omit<ExtremeVetoContext, "targetTier">;
+  readonly seenLedgerKey?: Set<string> | undefined;
+}): TierSelectionResult {
+  const seenLedgerKey = params.seenLedgerKey ?? new Set<string>();
+  const vetoLedgerEntries: ExtremeVetoEntry[] = [];
+  const remediationNotes: string[] = [];
+  const tierCtx: ExtremeVetoContext = {
+    ...params.baseContext,
+    targetTier: params.tier,
+  };
+
+  const evaluatedPool: SelectedTierCandidate[] = [];
   for (const cand of params.candidates) {
     if (!tierAllowsCandidate(params.tier, cand)) {
       continue;
     }
-    const ev = evaluateCandidateSevenGates(cand, params.tierCtx);
+    const ev = evaluateCandidateSevenGates(cand, tierCtx);
     for (const entry of ev.ledgerEntries) {
       const key = `${params.tier}:${entry.candidateId}:${entry.gateId}:${entry.verdict}`;
-      if (!params.seenLedgerKey.has(key)) {
-        params.seenLedgerKey.add(key);
-        params.vetoLedger.push(entry);
+      if (!seenLedgerKey.has(key)) {
+        seenLedgerKey.add(key);
+        vetoLedgerEntries.push(entry);
       }
     }
     if (ev.verdict === "VETOED") {
       if (ev.ledgerEntries.some((e) => e.gateId === "G4_CLIFF")) {
-        params.remediationNotes.push(
+        remediationNotes.push(
           `Cliff detected on '${cand.label}'; prioritize resistance/attribute/spirit headroom before re-attempting.`,
         );
       }
@@ -89,171 +139,87 @@ function evaluateTierCandidatePool(params: {
       params.tier === "boss"
         ? ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.5
         : ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.35;
-    const result: ExtremeCandidateResult = {
-      id: cand.id,
-      label: cand.label,
-      kind: cand.kind,
-      tierHint: cand.tierHint,
-      ...(cand.slot !== undefined ? { slot: cand.slot } : {}),
-      deltaDpsPct: roundDecimals(cand.deltaDpsPct, 2),
-      deltaEhpPct: roundDecimals(cand.deltaEhpPct, 2),
-      trueDpsDeltaPct: roundDecimals(ev.trueDpsDeltaPct, 2),
-      ...(cand.estimatedCostDiv !== undefined ? { estimatedCostDiv: cand.estimatedCostDiv } : {}),
-      verdict: ev.verdict,
-      ...(cand.shadowSubzeroDpsPct !== undefined || cand.shadowBossDpsPct !== undefined
-        ? {
-            shadowDeltas: {
-              ...(cand.shadowSubzeroDpsPct !== undefined
-                ? { SHADOW_SUBZERO_RES: roundDecimals(cand.shadowSubzeroDpsPct, 2) }
-                : {}),
-              ...(cand.shadowBossDpsPct !== undefined
-                ? { SHADOW_BOSS: roundDecimals(cand.shadowBossDpsPct, 2) }
-                : {}),
-            },
-          }
-        : {}),
-      ...(ev.notes.length > 0 ? { notes: ev.notes } : {}),
-    };
-    evaluatedPool.push({ raw: cand, result, score });
+    evaluatedPool.push({ raw: cand, result: toCandidateResult(cand, ev), score });
   }
   evaluatedPool.sort((a, b) => b.score - a.score || a.raw.id.localeCompare(b.raw.id));
-  return evaluatedPool;
-}
 
-function stackSingleTier(params: {
-  readonly tier: ExtremeTierName;
-  readonly evaluatedPool: readonly ScoredCandidate[];
-  readonly baseContext: Omit<ExtremeVetoContext, "targetTier">;
-  readonly maxRounds: number;
-  readonly maxSeconds: number;
-  readonly getElapsed: () => number;
-  readonly remediationNotes: string[];
-}): {
-  readonly result: ExtremeTierResult;
-  readonly rounds: number;
-  readonly finalMarginalGainPct: number;
-  readonly hitTimeLimit: boolean;
-  readonly hitMaxRounds: boolean;
-} {
-  const selected: ExtremeCandidateResult[] = [];
+  const selected: SelectedTierCandidate[] = [];
   const selectedSlots = new Set<string>();
   const selectedLineageNames = new Set<string>();
   const slotPrefixCounts = new Map<string, number>();
-  const pickedIds = new Set<string>();
-
-  let stackedDpsPct = 0;
-  let stackedEhpPct = 0;
   let totalSpentDiv = 0;
-  let rounds = 0;
-  let converged = false;
-  let finalMarginalGainPct = 0;
-  let hitTimeLimit = false;
-  let hitMaxRounds = false;
+  let cumulativeEhpPct = 0;
 
-  for (let r = 1; r <= params.maxRounds; r += 1) {
-    if (params.getElapsed() >= params.maxSeconds) {
-      hitTimeLimit = true;
-      break;
+  for (const item of evaluatedPool) {
+    if (item.result.verdict !== "SURVIVED" && params.baseContext.allowInGameUnverified !== true) {
+      continue;
     }
-    rounds = r;
-    let roundMarginalGain = 0;
-
-    for (const item of params.evaluatedPool) {
-      if (pickedIds.has(item.raw.id)) {
+    const slotKey =
+      item.raw.slot !== undefined ? `${item.raw.kind}:${item.raw.slot.toLowerCase()}` : null;
+    if (slotKey !== null && item.raw.kind !== "tree" && selectedSlots.has(slotKey)) {
+      continue;
+    }
+    if (item.raw.isLineage === true) {
+      const linKey = (item.raw.gemName ?? item.raw.label).trim().toLowerCase();
+      if (selectedLineageNames.has(linKey)) {
         continue;
       }
-      if (item.result.verdict !== "SURVIVED" && params.baseContext.allowInGameUnverified !== true) {
-        continue;
-      }
-      const slotKey =
-        item.raw.slot !== undefined ? `${item.raw.kind}:${item.raw.slot.toLowerCase()}` : null;
-      if (slotKey !== null && item.raw.kind !== "tree" && selectedSlots.has(slotKey)) {
-        continue;
-      }
-      if (item.raw.isLineage === true) {
-        const linKey = (item.raw.gemName ?? item.raw.label).trim().toLowerCase();
-        if (selectedLineageNames.has(linKey)) {
-          continue;
-        }
-      }
-      if (item.raw.slot !== undefined && item.raw.prefixCount !== undefined) {
-        const existingPrefixes = slotPrefixCounts.get(item.raw.slot.toLowerCase()) ?? 0;
-        if (Math.max(existingPrefixes, item.raw.prefixCount) > MAX_RARE_PREFIXES) {
-          params.remediationNotes.push(
-            `Skipped '${item.raw.label}' in stacking: exceeds 3-prefix rare affix slot budget on ${item.raw.slot}.`,
-          );
-          continue;
-        }
-      }
-      const itemCost = item.raw.estimatedCostDiv ?? 0;
-      if (
-        params.baseContext.budgetDivCap !== undefined &&
-        totalSpentDiv + itemCost > params.baseContext.budgetDivCap
-      ) {
-        continue;
-      }
-      if (stackedEhpPct + item.raw.deltaEhpPct <= -15) {
-        params.remediationNotes.push(
-          `Backtracked '${item.raw.label}': cumulative EHP (${roundDecimals(stackedEhpPct + item.raw.deltaEhpPct, 1)}%) would cross -15% cliff.`,
+    }
+    if (item.raw.slot !== undefined) {
+      const slotLow = item.raw.slot.toLowerCase();
+      const existingPrefixes = slotPrefixCounts.get(slotLow) ?? 0;
+      const nextPrefixes =
+        item.raw.addedPrefixCount !== undefined
+          ? existingPrefixes + item.raw.addedPrefixCount
+          : item.raw.prefixCount !== undefined
+            ? existingPrefixes + item.raw.prefixCount
+            : existingPrefixes;
+      if (nextPrefixes > MAX_RARE_PREFIXES) {
+        remediationNotes.push(
+          `Skipped '${item.raw.label}' in stacking: cumulative prefixes (${nextPrefixes}) exceed 3-prefix rare affix slot budget on ${item.raw.slot}.`,
         );
         continue;
       }
-
-      pickedIds.add(item.raw.id);
-      selected.push(item.result);
-      if (slotKey !== null && item.raw.kind !== "tree") {
-        selectedSlots.add(slotKey);
+      if (nextPrefixes !== existingPrefixes) {
+        slotPrefixCounts.set(slotLow, nextPrefixes);
       }
-      if (item.raw.isLineage === true) {
-        selectedLineageNames.add((item.raw.gemName ?? item.raw.label).trim().toLowerCase());
-      }
-      if (item.raw.slot !== undefined && item.raw.prefixCount !== undefined) {
-        slotPrefixCounts.set(item.raw.slot.toLowerCase(), item.raw.prefixCount);
-      }
-      totalSpentDiv += itemCost;
-      const marginal = Math.max(0, item.result.trueDpsDeltaPct ?? item.result.deltaDpsPct);
-      roundMarginalGain += marginal;
-      stackedDpsPct = roundDecimals(
-        ((1 + stackedDpsPct / 100) * (1 + marginal / 100) - 1) * 100,
-        2,
+    }
+    const itemCost = item.raw.estimatedCostDiv ?? 0;
+    if (
+      params.baseContext.budgetDivCap !== undefined &&
+      totalSpentDiv + itemCost > params.baseContext.budgetDivCap
+    ) {
+      continue;
+    }
+    if (cumulativeEhpPct + item.raw.deltaEhpPct <= -15) {
+      remediationNotes.push(
+        `Backtracked '${item.raw.label}': cumulative EHP (${roundDecimals(cumulativeEhpPct + item.raw.deltaEhpPct, 1)}%) would cross -15% cliff.`,
       );
-      stackedEhpPct = roundDecimals(stackedEhpPct + item.raw.deltaEhpPct, 2);
+      continue;
     }
 
-    finalMarginalGainPct = roundDecimals(roundMarginalGain, 2);
-    if (roundMarginalGain < CONVERGENCE_MARGINAL_PCT) {
-      converged = true;
-      break;
+    selected.push(item);
+    if (slotKey !== null && item.raw.kind !== "tree") {
+      selectedSlots.add(slotKey);
     }
-    if (r === params.maxRounds) {
-      hitMaxRounds = true;
+    if (item.raw.isLineage === true) {
+      selectedLineageNames.add((item.raw.gemName ?? item.raw.label).trim().toLowerCase());
     }
+    totalSpentDiv += itemCost;
+    cumulativeEhpPct = roundDecimals(cumulativeEhpPct + item.raw.deltaEhpPct, 2);
   }
 
   return {
-    result: {
-      tier: params.tier,
-      ...(params.baseContext.budgetDivCap !== undefined
-        ? { budgetDivCap: params.baseContext.budgetDivCap }
-        : {}),
-      selectedCandidates: selected,
-      stackedDeltaDpsPct: stackedDpsPct,
-      stackedDeltaEhpPct: stackedEhpPct,
-      hardFloorsMet: true,
-      cliffRemediationNotes: [...new Set(params.remediationNotes)],
-      roundCount: rounds,
-      converged,
-    },
-    rounds,
-    finalMarginalGainPct,
-    hitTimeLimit,
-    hitMaxRounds,
+    tier: params.tier,
+    selected,
+    vetoLedgerEntries,
+    remediationNotes: [...new Set(remediationNotes)],
   };
 }
 
 /**
- * Pure greedy + backtracking joint stacking across Pareto tiers with affix-slot budget,
- * limit=1 uniqueness, and convergence/round/wall-clock circuit breakers.
+ * Pure offline joint stacking loop (used when no live CoW engine callback is supplied).
+ * Never hardcodes `hardFloorsMet: true` and never clamps negative DPS to zero.
  */
 export function runJointStackingLoop(input: StackingInput): StackingOutput {
   const targetTiers = resolveTargetTiers(input.profile);
@@ -261,6 +227,7 @@ export function runJointStackingLoop(input: StackingInput): StackingOutput {
   const vetoLedger: ExtremeVetoEntry[] = [];
   const tierResults: ExtremeTierResult[] = [];
   const seenLedgerKey = new Set<string>();
+  const baselineHardFloorsMet = input.baselineHardFloorsMet ?? true;
 
   let maxRoundsExecuted = 0;
   let finalMarginalGainPct = 0;
@@ -268,36 +235,67 @@ export function runJointStackingLoop(input: StackingInput): StackingOutput {
     input.candidates.length === 0 ? "no_candidates" : "converged";
 
   for (const tier of targetTiers) {
-    const remediationNotes: string[] = [];
-    const tierCtx: ExtremeVetoContext = {
-      ...input.baseContext,
-      targetTier: tier,
-    };
-    const evaluatedPool = evaluateTierCandidatePool({
+    if (getElapsed() >= input.maxSeconds) {
+      stoppedReason = "max_seconds";
+      tierResults.push({
+        tier,
+        ...(input.baseContext.budgetDivCap !== undefined
+          ? { budgetDivCap: input.baseContext.budgetDivCap }
+          : {}),
+        selectedCandidates: [],
+        stackedDeltaDpsPct: 0,
+        stackedDeltaEhpPct: 0,
+        hardFloorsMet: baselineHardFloorsMet,
+        cliffRemediationNotes: [],
+        roundCount: 0,
+        converged: false,
+      });
+      continue;
+    }
+
+    const selection = selectTierStackingCandidates({
       tier,
       candidates: input.candidates,
-      tierCtx,
-      seenLedgerKey,
-      vetoLedger,
-      remediationNotes,
-    });
-    const stacked = stackSingleTier({
-      tier,
-      evaluatedPool,
       baseContext: input.baseContext,
-      maxRounds: input.maxRounds,
-      maxSeconds: input.maxSeconds,
-      getElapsed,
-      remediationNotes,
+      seenLedgerKey,
     });
-    maxRoundsExecuted = Math.max(maxRoundsExecuted, stacked.rounds);
-    finalMarginalGainPct = stacked.finalMarginalGainPct;
-    if (stacked.hitTimeLimit) {
-      stoppedReason = "max_seconds";
-    } else if (stacked.hitMaxRounds && stoppedReason !== "max_seconds") {
-      stoppedReason = "max_rounds";
+    vetoLedger.push(...selection.vetoLedgerEntries);
+
+    let stackedDpsPct = 0;
+    let stackedEhpPct = 0;
+    let hardFloorsMet = baselineHardFloorsMet;
+    for (const item of selection.selected) {
+      const trueDelta = item.result.trueDpsDeltaPct ?? item.result.deltaDpsPct;
+      stackedDpsPct = roundDecimals(stackedDpsPct + trueDelta, 2);
+      stackedEhpPct = roundDecimals(stackedEhpPct + item.raw.deltaEhpPct, 2);
+      if (item.raw.afterStatSnapshot !== undefined) {
+        hardFloorsMet = allHardFloorsMet(
+          item.raw.afterStatSnapshot,
+          input.baseContext.chaosFloor,
+          input.baseContext.overcapTarget,
+        );
+      }
     }
-    tierResults.push(stacked.result);
+
+    const rounds = 1;
+    maxRoundsExecuted = Math.max(maxRoundsExecuted, rounds);
+    finalMarginalGainPct = stackedDpsPct;
+    const converged =
+      Math.abs(stackedDpsPct) < CONVERGENCE_MARGINAL_PCT || rounds < input.maxRounds;
+
+    tierResults.push({
+      tier,
+      ...(input.baseContext.budgetDivCap !== undefined
+        ? { budgetDivCap: input.baseContext.budgetDivCap }
+        : {}),
+      selectedCandidates: selection.selected.map((s) => s.result),
+      stackedDeltaDpsPct: stackedDpsPct,
+      stackedDeltaEhpPct: stackedEhpPct,
+      hardFloorsMet,
+      cliffRemediationNotes: selection.remediationNotes,
+      roundCount: rounds,
+      converged,
+    });
   }
 
   return {

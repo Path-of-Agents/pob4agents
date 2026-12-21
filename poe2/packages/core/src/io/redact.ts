@@ -28,6 +28,10 @@ const XML_OTHER_COOKIE_SECRET_RE = new RegExp(
   `\\b(POE_CN_SESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance|skey|p_skey|hideout_token|hideoutToken|whisper_token|whisperToken)=(${XML_ASSIGNED_VALUE_SOURCE})`,
   "gi",
 );
+const XML_HIDEOUT_TOKEN_COLON_RE = new RegExp(
+  `((?:&quot;|&apos;|"|')?\\b(?:hideout_token|hideoutToken|whisper_token|whisperToken)\\b(?:&quot;|&apos;|"|')?\\s*:\\s*)(${XML_ASSIGNED_VALUE_SOURCE})`,
+  "gi",
+);
 const XML_AUTH_HEADER_RE =
   /((?<![a-zA-Z0-9_./\\?#&-])(?:Authorization|Proxy-Authorization|X-PoB2?-Token)(?:&quot;|&apos;|["'])?\s*[:=]\s*(?:&quot;|&apos;|["'])?)(?:(?:Bearer|Basic|Token)\s+)?(?:(?!&quot;|&apos;)[^\s,;"'<>}])+/gi;
 const XML_BEARER_RE = /\bBearer\s+([A-Za-z0-9_~+/=-](?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?)/gi;
@@ -233,6 +237,11 @@ export function redactSecretsForXml(xml: string): string {
       )
       .replace(XML_POESESSID_RE, replaceAssigned)
       .replace(XML_OTHER_COOKIE_SECRET_RE, replaceAssigned)
+      .replace(
+        XML_HIDEOUT_TOKEN_COLON_RE,
+        (_match: string, prefix: string, value: string) =>
+          `${prefix}${redactXmlAssignedValue(value)}`,
+      )
       .replace(XML_AUTH_HEADER_RE, "$1[REDACTED]")
       .replace(XML_BEARER_RE, (match: string, token: string) =>
         isLikelyBearerToken(token) ? "Bearer [REDACTED]" : match,

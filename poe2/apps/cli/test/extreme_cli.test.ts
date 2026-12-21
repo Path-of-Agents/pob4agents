@@ -77,12 +77,26 @@ describe("pob2 extreme CLI contract and experimental warnings", () => {
     assert.equal(parsedOverride.code, "POE2-INVALID-ARGS");
   });
 
-  it("forbids session cookies via CLI flags on extreme", async () => {
+  it("forbids session cookies via CLI flags on extreme and enforces CLI/RPC numeric bounds", async () => {
     const res = await captureCliRun(["extreme", "--poesessid", "secret123", "--json"]);
     assert.equal(res.code, 1);
     assert.equal(res.stderr, "");
     const parsed: unknown = JSON.parse(res.stdout);
     assert.ok(isRecord(parsed));
     assert.equal(parsed.code, "POE2-COOKIE-LEAK-BLOCK");
+
+    const overMaxSec = await captureCliRun(["extreme", "--max-seconds", "3601", "--json"]);
+    assert.equal(overMaxSec.code, 1);
+    assert.equal(overMaxSec.stderr, "");
+    const parsedSec: unknown = JSON.parse(overMaxSec.stdout);
+    assert.ok(isRecord(parsedSec));
+    assert.equal(parsedSec.code, "POE2-INVALID-ARGS");
+
+    const negBudget = await captureCliRun(["extreme", "--budget-div", "-5", "--json"]);
+    assert.equal(negBudget.code, 1);
+    assert.equal(negBudget.stderr, "");
+    const parsedBudget: unknown = JSON.parse(negBudget.stdout);
+    assert.ok(isRecord(parsedBudget));
+    assert.equal(parsedBudget.code, "POE2-INVALID-ARGS");
   });
 });
