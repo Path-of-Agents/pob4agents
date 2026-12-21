@@ -124,10 +124,37 @@ export const RedTextModEntrySchema = z
   })
   .strict();
 
+export const RedTextGateStateSchema = z.enum(["CLEAR", "BLOCKED", "ACKNOWLEDGED", "AUTONOMOUS"]);
+export type RedTextGateState = z.infer<typeof RedTextGateStateSchema>;
+
+export interface RedTextGateCoreItem {
+  readonly sourceKind: RedTextSourceKind;
+  readonly slot?: string;
+  readonly sourceName: string;
+  readonly sourceNameZh?: string;
+  readonly line: string;
+  readonly impactSummary: string;
+}
+
+export const RedTextGateCoreItemSchema = z
+  .object({
+    sourceKind: RedTextSourceKindSchema,
+    slot: z.string().min(1).exactOptional(),
+    sourceName: z.string().min(1),
+    sourceNameZh: z.string().min(1).exactOptional(),
+    line: z.string().min(1),
+    impactSummary: z.string().min(1),
+  })
+  .strict();
+
 export interface RedTextGateSummary {
   readonly required: boolean;
   readonly coreCount: number;
   readonly gateKey: string | null;
+  readonly state?: RedTextGateState;
+  readonly acknowledged?: boolean;
+  readonly autonomous?: boolean;
+  readonly coreSuspects?: readonly RedTextGateCoreItem[];
 }
 
 export const RedTextGateSummarySchema = z
@@ -135,6 +162,10 @@ export const RedTextGateSummarySchema = z
     required: z.boolean(),
     coreCount: z.number().int().nonnegative(),
     gateKey: z.string().min(1).nullable(),
+    state: RedTextGateStateSchema.exactOptional(),
+    acknowledged: z.boolean().exactOptional(),
+    autonomous: z.boolean().exactOptional(),
+    coreSuspects: z.array(RedTextGateCoreItemSchema).readonly().exactOptional(),
   })
   .strict();
 

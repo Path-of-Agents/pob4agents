@@ -102,6 +102,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
       maxClusterSize,
       ...(protectedNodeIds.length > 0 ? { protectedNodeIds } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
   );
@@ -170,7 +171,15 @@ async function handleTreeRankWheels(
   );
   const res = await callDaemon(
     "tree_optimize",
-    { mode: "rank-wheels", target, metric, maxPoints, limit },
+    {
+      mode: "rank-wheels",
+      target,
+      metric,
+      maxPoints,
+      limit,
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
+    },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
   return emitCommandOutput(
@@ -276,6 +285,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
         ? { includeOccupiedSockets: true }
         : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
@@ -318,6 +328,7 @@ async function handleTreeWeaponSetClear(
       weaponSet,
       apply,
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
@@ -390,6 +401,8 @@ async function handleTreeWeaponSet(
       target,
       ...(explicitMaxPts !== undefined ? { maxWeaponSetPoints: explicitMaxPts } : {}),
       metric,
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
@@ -445,6 +458,8 @@ async function handleTreeJewelRadar(
       ...(parsed.strings.get("--main-skill") !== undefined
         ? { mainSkillName: parsed.strings.get("--main-skill") }
         : {}),
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
   );

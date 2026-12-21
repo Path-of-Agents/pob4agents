@@ -10,7 +10,7 @@ import {
   createBridgeClientWorkerAdapter,
   rankTreeWheelsLive,
 } from "@pob4agents/analyzer";
-import { APP_DIR_NAME, ownValue, xmlToShareCode } from "@pob4agents/core";
+import { APP_DIR_NAME, isRecord, ownValue, xmlToShareCode } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
 import { buildPoe2ProxyJewelTemplate, type Poe2BuildProfile } from "@pob4agents/solvers";
 import {
@@ -266,6 +266,83 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
     }
   });
 
+  function makeTreePlanMockWorker(rpcCounts: Map<string, number>): AnalyzerWorker {
+    const callImpl = async (method: string): Promise<Record<string, unknown>> => {
+      rpcCounts.set(method, (rpcCounts.get(method) ?? 0) + 1);
+      if (method === "get_tree_state") return { allocatedNodes: [1], overrides: {}, sockets: [] };
+      if (method === "get_build_info") {
+        return { level: 90, classId: 2, className: "Ranger", treeVersion: "1_0" };
+      }
+      if (method === "get_tree_topology") {
+        return {
+          game: "poe2",
+          treeVersion: "1_0",
+          nodeCount: 2,
+          nodes: [
+            {
+              id: 1,
+              name: "Start",
+              type: "ClassStart",
+              x: 0,
+              y: 0,
+              isJewelSocket: false,
+              isKeystone: false,
+              isNotable: false,
+              isClassStart: true,
+              isAscendancyStart: false,
+              isAscendancy: false,
+              group: 0,
+              stats: [],
+              neighbors: [2],
+            },
+            {
+              id: 2,
+              name: "Unallocated Small",
+              type: "Normal",
+              x: 10,
+              y: 0,
+              isJewelSocket: false,
+              isKeystone: false,
+              isNotable: false,
+              isClassStart: false,
+              isAscendancyStart: false,
+              isAscendancy: false,
+              group: 1,
+              stats: [],
+              neighbors: [1],
+            },
+          ],
+        };
+      }
+      if (method === "eval_node_paths") {
+        return {
+          useFullDPS: false,
+          baseStats: { CombinedDPS: 1000, TotalEHP: 5000 },
+          results: [],
+          evaluatedCount: 0,
+          elapsedMs: 1,
+        };
+      }
+      if (method === "node_power") return { report: [] };
+      if (method === "list_items") return { slots: [], items: [] };
+      if (method === "list_skills") return { mainSocketGroup: 1, groups: [] };
+      if (method === "list_specs") return { activeSpec: 1, specs: [] };
+      if (method === "get_weapon_set_state") return {};
+      return {};
+    };
+    return {
+      slotName: "main",
+      lastGoodCode: null,
+      hasLoadedBuild: true,
+      isAlive: () => true,
+      getGeneration: () => 1,
+      getRequestCount: () => 0,
+      call: (method) => callImpl(method),
+      callBatch: async (calls) => Promise.all(calls.map((c) => callImpl(c.method))),
+      getCaps: () => ({ evalNodePaths: true, treeTopology: true }),
+    };
+  }
+
   it("enforces redTextGate warning and --red-text-ack acknowledgement on tree_optimize mode='plan'", async () => {
     const gateKey = "abc12345";
     const slotRec: DaemonSlotRecord = {
@@ -310,104 +387,63 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       _rawTarget: string | undefined,
       fn: (worker: AnalyzerWorker) => Promise<T>,
     ): Promise<Record<string, unknown>> => {
-      const callImpl = async (method: string): Promise<Record<string, unknown>> => {
-        rpcCounts.set(method, (rpcCounts.get(method) ?? 0) + 1);
-        if (method === "get_tree_state") return { allocatedNodes: [1], overrides: {}, sockets: [] };
-        if (method === "get_build_info")
-          return { level: 90, classId: 2, className: "Ranger", treeVersion: "1_0" };
-        if (method === "get_tree_topology") {
-          return {
-            game: "poe2",
-            treeVersion: "1_0",
-            nodeCount: 2,
-            nodes: [
-              {
-                id: 1,
-                name: "Start",
-                type: "ClassStart",
-                x: 0,
-                y: 0,
-                isJewelSocket: false,
-                isKeystone: false,
-                isNotable: false,
-                isClassStart: true,
-                isAscendancyStart: false,
-                isAscendancy: false,
-                group: 0,
-                stats: [],
-                neighbors: [2],
-              },
-              {
-                id: 2,
-                name: "Unallocated Small",
-                type: "Normal",
-                x: 10,
-                y: 0,
-                isJewelSocket: false,
-                isKeystone: false,
-                isNotable: false,
-                isClassStart: false,
-                isAscendancyStart: false,
-                isAscendancy: false,
-                group: 1,
-                stats: [],
-                neighbors: [1],
-              },
-            ],
-          };
-        }
-        if (method === "eval_node_paths") {
-          return {
-            useFullDPS: false,
-            baseStats: { CombinedDPS: 1000, TotalEHP: 5000 },
-            results: [],
-            evaluatedCount: 0,
-            elapsedMs: 1,
-          };
-        }
-        if (method === "node_power") return { report: [] };
-        if (method === "list_items") return { slots: [], items: [] };
-        if (method === "list_skills") return { mainSocketGroup: 1, groups: [] };
-        if (method === "list_specs") return { activeSpec: 1, specs: [] };
-        if (method === "get_weapon_set_state") return {};
-        return {};
-      };
-      const worker: AnalyzerWorker = {
-        slotName: "main",
-        lastGoodCode: null,
-        hasLoadedBuild: true,
-        isAlive: () => true,
-        getGeneration: () => 1,
-        getRequestCount: () => 0,
-        call: (method) => callImpl(method),
-        callBatch: async (calls) => Promise.all(calls.map((c) => callImpl(c.method))),
-        getCaps: () => ({ evalNodePaths: true, treeTopology: true }),
-      };
-      const out = await fn(worker);
+      const out = await fn(makeTreePlanMockWorker(rpcCounts));
       return Object.fromEntries(Object.entries(out));
     };
 
-    const unacked = await handleTreeOptimizeRpc(mockHost, { mode: "plan" }, runSlot);
-    const warnsUnacked = Array.isArray(unacked.warnings) ? unacked.warnings : [];
+    // Unacknowledged tree plan and prune must fail closed with RED_TEXT_GATE_REQUIRED (exit 2).
+    for (const mode of ["plan", "prune"] as const) {
+      await assert.rejects(
+        () => handleTreeOptimizeRpc(mockHost, { mode }, runSlot),
+        (err: unknown) =>
+          isRecord(err) &&
+          err.code === "RED_TEXT_GATE_REQUIRED" &&
+          err.exitCode === 2 &&
+          isRecord(err.details) &&
+          err.details.gateKey === gateKey,
+      );
+    }
+
+    // Explicit --autonomous allows unattended optimization while keeping NEEDS-IN-GAME-CHECK warning.
+    const autonomousPlan = await handleTreeOptimizeRpc(
+      mockHost,
+      { mode: "plan", autonomous: true },
+      runSlot,
+    );
+    const warnsAuto = Array.isArray(autonomousPlan.warnings) ? autonomousPlan.warnings : [];
     assert.ok(
-      warnsUnacked.some((w) => typeof w === "string" && w.includes("[RED-TEXT-GATE]")),
-      "unacknowledged tree plan must carry [RED-TEXT-GATE] warning",
+      warnsAuto.some(
+        (w) =>
+          typeof w === "string" &&
+          w.includes("[RED-TEXT-GATE: AUTONOMOUS]") &&
+          w.includes("NEEDS-IN-GAME-CHECK"),
+      ),
+      "autonomous tree plan must carry [RED-TEXT-GATE: AUTONOMOUS] warning",
     );
     // P3.2: pre-fetched treeState/items must avoid duplicate get_tree_state / list_items calls!
     assert.equal(rpcCounts.get("get_tree_state"), 1);
     assert.equal(rpcCounts.get("list_items"), 1);
 
-    // Unified red-text gate line between `tree prune` and `tree plan` Markdown output.
-    const unackedPrune = await handleTreeOptimizeRpc(mockHost, { mode: "prune" }, runSlot);
-    const planMdLines = formatTreePlanMarkdown(unacked, "CombinedDPS").split("\n");
-    const pruneMdLines = formatTreePruneMarkdown(unackedPrune, "CombinedDPS").split("\n");
+    // Unified red-text gate line between `tree prune` and `tree plan` Markdown output under --autonomous.
+    const autonomousPrune = await handleTreeOptimizeRpc(
+      mockHost,
+      { mode: "prune", autonomous: true },
+      runSlot,
+    );
+    const planMdLines = formatTreePlanMarkdown(autonomousPlan, "CombinedDPS").split("\n");
+    const pruneMdLines = formatTreePruneMarkdown(autonomousPrune, "CombinedDPS").split("\n");
     assert.equal(pruneMdLines[1], planMdLines[1]);
-    assert.ok(pruneMdLines[1]?.startsWith("> [RED-TEXT-GATE]"));
+    assert.ok(pruneMdLines[1]?.startsWith("> [RED-TEXT-GATE: AUTONOMOUS]"));
 
     // Unknown --protect node IDs fail explicitly on both `plan` and `prune`; unallocated IDs warn.
     for (const mode of ["plan", "prune"] as const) {
       await assert.rejects(
-        () => handleTreeOptimizeRpc(mockHost, { mode, protectedNodeIds: [999999] }, runSlot),
+        () =>
+          handleTreeOptimizeRpc(
+            mockHost,
+            { mode, autonomous: true, protectedNodeIds: [999999] },
+            runSlot,
+          ),
         (err: unknown) =>
           err instanceof Error &&
           err.message.includes("999999") &&
@@ -416,7 +452,7 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       );
       const unallocRes = await handleTreeOptimizeRpc(
         mockHost,
-        { mode, protectedNodeIds: [2] },
+        { mode, autonomous: true, protectedNodeIds: [2] },
         runSlot,
       );
       const unallocWarns = Array.isArray(unallocRes.warnings) ? unallocRes.warnings : [];
@@ -433,7 +469,7 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
     );
     const warnsAcked = Array.isArray(acked.warnings) ? acked.warnings : [];
     assert.ok(
-      !warnsAcked.some((w) => typeof w === "string" && w.includes("[RED-TEXT-GATE]")),
+      !warnsAcked.some((w) => typeof w === "string" && w.includes("[RED-TEXT-GATE")),
       "acknowledged tree plan must clear [RED-TEXT-GATE] warning",
     );
   });

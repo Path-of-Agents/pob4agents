@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
-  appendRedTextGateWarningIfNeeded,
+  enforceSlotRedTextGate,
   ensureCodeAndXml,
   ensureSlotRedTextGate,
+  evaluateRedTextGate,
   exportBuildFromWorker,
   markSlotRedTextProbeDegraded,
   parseBuildInfoFromXml,
   parseWeaponSetIndex,
   recordSlotRedTextAck,
   refreshSlotRedTextGate,
+  stampRedTextGateDecision,
   stripWeaponSetFromBuildXml,
 } from "@pob4agents/analyzer";
 import {
@@ -43,6 +45,7 @@ export async function handleTreeWeaponSetClearRpc(
   const weaponSet = parseWeaponSetIndex(rawWsStr, "weaponSet");
   const apply = readOptionalBoolean(params, "apply") === true;
   const ack = readNonBlankString(params, "red_text_ack");
+  const autonomous = readOptionalBoolean(params, "autonomous") === true;
 
   const rec = host.requireLoadedSlot(target);
   const pool = requireBridgePool(host);
@@ -54,6 +57,7 @@ export async function handleTreeWeaponSetClearRpc(
     );
     const gateRev = rec.rev;
     const gate = await ensureSlotRedTextGate(rec, worker);
+    const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous, expectedRev: gateRev });
 
     const exported = await exportBuildFromWorker(client, {
       includeXml: true,
@@ -89,7 +93,7 @@ export async function handleTreeWeaponSetClearRpc(
         removedSocketNodeIds: stripped.removedSocketNodeIds,
         rev: rec.rev,
       };
-      return appendRedTextGateWarningIfNeeded(rec, gate, ack, payload, gateRev);
+      return stampRedTextGateDecision(payload, decision);
     }
 
     validateBuildXml(stripped.xml, { expectedGame: "poe2", sourceHint: "tree_weapon_set_clear" });
@@ -141,12 +145,11 @@ export async function handleTreeWeaponSetClearRpc(
       undoDepth: rec.undoStack.length,
       redoDepth: rec.redoStack.length,
     };
-    return appendRedTextGateWarningIfNeeded(
-      rec,
-      nextGate ?? DEGRADED_FALLBACK_RED_TEXT_GATE,
+    const postDecision = evaluateRedTextGate(rec, nextGate ?? DEGRADED_FALLBACK_RED_TEXT_GATE, {
       ack,
-      payload,
-      rec.rev,
-    );
+      autonomous,
+      expectedRev: rec.rev,
+    });
+    return stampRedTextGateDecision(payload, postDecision);
   });
 }

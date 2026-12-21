@@ -180,6 +180,7 @@ export async function handleWhatIfSet(
       ...(configSetId !== undefined ? { config_set_id: configSetId } : {}),
       commit,
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
   );

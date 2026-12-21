@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord } from "../guards.js";
+import { isPrototypePollutionKey, isRecord } from "../guards.js";
 import { escapeRegExp } from "../text.js";
 
 const URL_USERINFO_SECRET_RE = /:\/\/[^/?#\s]+@/g;
 const POESESSID_RE = /\b(POESESSID)=(?:"[^\r\n"]*"|'[^\r\n']*'|[^;\s"'<>},]+)/gi;
 const OTHER_COOKIE_SECRET_RE =
-  /\b(POE_CN_SESSID|cf_clearance|skey|p_skey)=(?:"[^\r\n"]*"|'[^\r\n']*'|[^;\s"'<>},]+)/gi;
+  /\b(POE_CN_SESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance|skey|p_skey)=(?:"[^\r\n"]*"|'[^\r\n']*'|[^;\s"'<>},]+)/gi;
+const HIDEOUT_TOKEN_ASSIGN_RE =
+  /((?:"|')?\b(?:hideout_token|hideoutToken|whisper_token|whisperToken)\b(?:"|')?\s*[:=]\s*)("[^\r\n"]*"|'[^\r\n']*'|[^\s,;"'<>}]+)/gi;
 const COOKIE_QUOTED_HEADER_RE = /(\bCookie["']\s*[:=]\s*["'])([^\r\n"']+)/gi;
 const COOKIE_PLAIN_HEADER_RE = /(\bCookie\s*:\s*)([^\r\n]+)/gi;
 const COOKIE_PAIR_RE = /\b([A-Za-z0-9_.-]+)=(?:"[^\r\n"]*"|'[^\r\n']*'|[^;\s"'<>},]+)/g;
@@ -23,7 +25,7 @@ const XML_ASSIGNED_VALUE_SOURCE =
 const XML_COOKIE_PAIR_RE = new RegExp(`\\b([A-Za-z0-9_.-]+)=(${XML_ASSIGNED_VALUE_SOURCE})`, "g");
 const XML_POESESSID_RE = new RegExp(`\\b(POESESSID)=(${XML_ASSIGNED_VALUE_SOURCE})`, "gi");
 const XML_OTHER_COOKIE_SECRET_RE = new RegExp(
-  `\\b(POE_CN_SESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance|skey|p_skey)=(${XML_ASSIGNED_VALUE_SOURCE})`,
+  `\\b(POE_CN_SESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance|skey|p_skey|hideout_token|hideoutToken|whisper_token|whisperToken)=(${XML_ASSIGNED_VALUE_SOURCE})`,
   "gi",
 );
 const XML_AUTH_HEADER_RE =
@@ -62,6 +64,34 @@ function isLikelyBearerToken(token: string): boolean {
   }
   const hyphenCount = token.match(/-/g)?.length ?? 0;
   return hyphenCount >= 2 || (hyphenCount >= 1 && token.length >= 16);
+}
+
+const SENSITIVE_JSON_KEYS: ReadonlySet<string> = new Set([
+  "hideout_token",
+  "hideouttoken",
+  "whisper_token",
+  "whispertoken",
+  "cookie",
+  "set-cookie",
+  "set_cookie",
+  "poesessid",
+  "cn_poesessid",
+  "cnpoesessid",
+  "poe_cn_sessid",
+  "pob2_poesessid",
+  "pob2_cn_poesessid",
+  "pob2_poe_cookie",
+  "session_cookie",
+  "sessioncookie",
+  "cf_clearance",
+  "authorization",
+  "proxy-authorization",
+  "x-pob-token",
+  "x-pob2-token",
+]);
+
+function isSensitiveSecretKey(key: string): boolean {
+  return SENSITIVE_JSON_KEYS.has(key.trim().toLowerCase());
 }
 
 function redactCookiePairs(rawCookieBody: string): string {
@@ -117,6 +147,18 @@ export function redactSecrets(text: string, extraSecrets: readonly string[] = []
     );
     cleaned = cleaned.replace(POESESSID_RE, "$1=<REDACTED>");
     cleaned = cleaned.replace(OTHER_COOKIE_SECRET_RE, "$1=<REDACTED>");
+    cleaned = cleaned.replace(
+      HIDEOUT_TOKEN_ASSIGN_RE,
+      (_match: string, prefix: string, value: string) => {
+        if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+          return `${prefix}"<REDACTED>"`;
+        }
+        if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
+          return `${prefix}'<REDACTED>'`;
+        }
+        return `${prefix}<REDACTED>`;
+      },
+    );
     cleaned = cleaned.replace(AUTH_HEADER_RE, "$1<REDACTED>");
     cleaned = cleaned.replace(BEARER_RE, "Bearer <REDACTED>");
     return cleaned;
@@ -142,7 +184,20 @@ export function redactJsonValue(value: unknown, depth = 0): unknown {
   if (isRecord(value)) {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = redactJsonValue(v, depth + 1);
+      if (isPrototypePollutionKey(k)) {
+        continue;
+      }
+      if (isSensitiveSecretKey(k)) {
+        if (typeof v === "string") {
+          out[k] = v.length > 0 ? "<REDACTED>" : "";
+        } else if (v === null || v === undefined) {
+          out[k] = v;
+        } else {
+          out[k] = "<REDACTED>";
+        }
+      } else {
+        out[k] = redactJsonValue(v, depth + 1);
+      }
     }
     return out;
   }

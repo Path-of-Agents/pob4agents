@@ -416,6 +416,7 @@ async function handleVerify(ctx: CliCommandContext, args: readonly string[]): Pr
       target,
       apply: false,
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       ...run.spec,
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },

@@ -90,12 +90,14 @@ export async function executeDaemonSlotLoad(
   const buildsDir = readOptionalString(params, "builds_dir");
   const proxy = readOptionalString(params, "proxy");
   const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
+  const strict = readOptionalBoolean(params, "strict");
   const resolved = await resolveFullPoe2BuildSource(rawInput, {
     engineDir: host.engineDir,
     buildsDirs: buildsDir !== undefined ? [buildsDir] : undefined,
     env,
     proxy,
     offline,
+    strict,
     platform: host.getPlatform(),
   });
   const sourceLabel = readOptionalString(params, "sourceLabel") ?? resolved.sourceLabel;
@@ -207,6 +209,7 @@ export async function executeDaemonSlotLoad(
     buildInfo,
     notes,
     importWarnings: resolved.warnings,
+    ...(Object.keys(resolved.stats).length > 0 ? { importStats: resolved.stats } : {}),
     fixupWarnings,
     ...(Object.keys(resolved.summary).length > 0 ? { importSummary: resolved.summary } : {}),
     ...loadExtras,

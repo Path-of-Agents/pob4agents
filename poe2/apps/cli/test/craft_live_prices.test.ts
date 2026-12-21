@@ -348,6 +348,7 @@ describe("Wave 4 CLI Polish — Live CX in craft odds/plan/next & Cookie Warning
           section: undefined,
           outPath: undefined,
           redTextAck: undefined,
+          autonomous: false,
           offline: true,
           quiet: false,
           help: false,

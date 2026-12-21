@@ -631,8 +631,17 @@ describe("CLI Markdown formatting, non-main target routing, bound-rune inspectio
       assert.ok(spiritRes.stdout.includes("Current Active Reservations"));
       assert.ok(spiritRes.stdout.includes("Solver Recommendations"));
 
-      const runeRes = await captureCli(
+      const runeBlocked = await captureCli(
         ["rune", "rank", "--target", "ztw", "--slot", "Gloves", "--json"],
+        { runtimeDir, env },
+      );
+      assert.equal(runeBlocked.code, 2, runeBlocked.stdout + runeBlocked.stderr);
+      const runeBlockedObj: unknown = JSON.parse(runeBlocked.stdout);
+      assert.ok(isRecord(runeBlockedObj));
+      assert.equal(runeBlockedObj.code, "RED_TEXT_GATE_REQUIRED");
+
+      const runeRes = await captureCli(
+        ["rune", "rank", "--target", "ztw", "--slot", "Gloves", "--autonomous", "--json"],
         { runtimeDir, env },
       );
       assert.equal(runeRes.code, 0, runeRes.stdout + runeRes.stderr);

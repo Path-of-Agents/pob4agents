@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { WhatIfMetricDeltaSchema } from "./craft.js";
 import { GameIdSchema } from "./envelope.js";
+import { RedTextGateSummarySchema } from "./red_text.js";
 
 export const AllocatedTreeNotableKindSchema = z.enum(["ascendancy_notable", "keystone"]);
 export type AllocatedTreeNotableKind = z.infer<typeof AllocatedTreeNotableKindSchema>;
@@ -290,13 +291,24 @@ export const VersionStampSchema = z
   })
   .strict();
 
+export const HeadlineOffenceDigestSchema = z
+  .object({
+    averageDamage: z.union([z.number().finite(), z.string()]),
+    speed: z.union([z.number().finite(), z.string()]),
+    manaCost: z.union([z.number().finite(), z.string()]),
+  })
+  .strict();
+
 export const HeadlineDigestSchema = z
   .object({
     primaryDpsKey: z.string().min(1),
     primaryDps: z.union([z.number().finite(), z.string()]),
     totalEhp: z.union([z.number().finite(), z.string()]),
     life: z.union([z.number().finite(), z.string()]),
+    mana: z.union([z.number().finite(), z.string()]).exactOptional(),
     spirit: z.union([z.number().finite(), z.string()]),
+    spiritUnreserved: z.union([z.number().finite(), z.string()]).exactOptional(),
+    offence: HeadlineOffenceDigestSchema.exactOptional(),
     points: z.record(z.string(), z.unknown()),
   })
   .strict();
@@ -347,6 +359,7 @@ export const SetSwitchOutputSchema = z
     restoreFallback: z.string().min(1).exactOptional(),
     undoDepth: z.number().int().nonnegative().exactOptional(),
     redoDepth: z.number().int().nonnegative().exactOptional(),
+    redTextGate: RedTextGateSummarySchema.exactOptional(),
     warnings: z.array(z.string().min(1)).readonly().exactOptional(),
   })
   .strict();

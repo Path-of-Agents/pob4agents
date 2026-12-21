@@ -371,7 +371,29 @@ describe("CLI — top-of-JSON redTextGate order, anti-self-ack banners/prompts, 
       assert.ok(diagMd.stdout.includes("未获用户明确回复前严禁跑下游优化或自填 `--red-text-ack`"));
       assert.ok(diagMd.stdout.includes("gateKey=`"));
 
-      // Downstream [RED-TEXT-GATE] warning clarifies --red-text-ack may ONLY be passed after explicit user reply.
+      // Unacked downstream what-if blocks with exit 2 and RED_TEXT_GATE_REQUIRED.
+      const blockedCfg = await captureCli(
+        [
+          "what-if",
+          "config",
+          "--config-key",
+          "customMods",
+          "--config-value",
+          "+500 to maximum Life",
+          "--json",
+        ],
+        cliOpts,
+      );
+      assert.equal(blockedCfg.code, 2, blockedCfg.stderr);
+      const blockedObj = parseJsonObj(blockedCfg.stdout);
+      assert.equal(blockedObj.code, "RED_TEXT_GATE_REQUIRED");
+      const gateKey =
+        isRecord(blockedObj.details) && typeof blockedObj.details.gateKey === "string"
+          ? blockedObj.details.gateKey
+          : "";
+      assert.equal(gateKey.length, 12);
+
+      // With --autonomous, downstream what-if executes with NEEDS-IN-GAME-CHECK warning and stamps hypothetical.
       const wiCfg = await captureCli(
         [
           "what-if",
@@ -380,6 +402,7 @@ describe("CLI — top-of-JSON redTextGate order, anti-self-ack banners/prompts, 
           "customMods",
           "--config-value",
           "+500 to maximum Life",
+          "--autonomous",
           "--json",
         ],
         cliOpts,
@@ -393,21 +416,18 @@ describe("CLI — top-of-JSON redTextGate order, anti-self-ack banners/prompts, 
         : [];
       assert.ok(
         warns.some(
-          (w) =>
-            w.includes("[RED-TEXT-GATE]") &&
-            w.includes("ONLY after explicit user reply") &&
-            w.includes("never self-fill"),
+          (w) => w.includes("[RED-TEXT-GATE: AUTONOMOUS]") && w.includes("NEEDS-IN-GAME-CHECK"),
         ),
         `Unexpected warnings: ${JSON.stringify(warns)}`,
       );
 
-      // Variants with configKey: "customMods" stamp both matching variant and top-level.
+      // Variants with configKey: "customMods" stamp both matching variant and top-level once acknowledged.
       const varSpec = JSON.stringify([
         { level: 93 },
         { configKey: "customMods", configValue: "+500 to maximum Life" },
       ]);
       const varCap = await captureCli(
-        ["what-if", "apply", "--variants", varSpec, "--json"],
+        ["--red-text-ack", gateKey, "what-if", "apply", "--variants", varSpec, "--json"],
         cliOpts,
       );
       assert.equal(varCap.code, 0, varCap.stderr);

@@ -256,8 +256,9 @@ function matchTreeGrantedSkill(
  * - Normal `SkillSlots` skills stay regular groups.
  * - Item-granted skills (`inventoryId !== "SkillSlots"` matching an equipped item's `grantedSkills`)
  *   prefer `isItemGranted` gem candidates, bind `source="Item:<id>:<name>"` + `slot="<slot>"` with
- *   exact implicit level alignment (`itemMatch.level ?? 1`), and preserve any linked supports in a
- *   companion `<Skill slot="<slot>">` group so PoB2 `CalcSetup.lua` links them without wiping `gemList`.
+ *   exact implicit level alignment (`itemMatch.level ?? 1`), and attach any linked supports directly
+ *   inside the sourced group (`gemList[2..N]`, preserved natively by PoB2 `CalcSetup.lua`) without
+ *   spawning a synthetic `(Supports)` clone group that double-counts socketed gems.
  * - Ascendancy/tree-granted skills matching an allocated tree node bind `source="Tree:<nodeId>"`.
  *   When supports are attached, a disabled `source="Tree:<nodeId>"` anchor suppresses PoB2's
  *   auto-spawned duplicate while an enabled group keeps the linked supports active.
@@ -411,19 +412,15 @@ export function buildBoundWeGameSkillGroups(
         continue;
       }
       // Match PoB2 ModParser.lua:2181-2188: level-less `Grants Skill: <Name>` parses as level 1.
+      // Attach linked supports directly onto the sourced Item: group (`gemList[2..N]`), which PoB2
+      // CalcSetup.lua preserves natively when refreshing `gemList[1]`, avoiding synthetic
+      // `(Supports)` clone groups that double-count gems (e.g. Gem Enthusiast).
       const effLevel = preMatch.itemMatch.level ?? 1;
       groups.push({
         source: `Item:${preMatch.itemMatch.itemId}:${preMatch.itemMatch.itemName}`,
         slot: preMatch.itemMatch.slotName,
-        gems: [{ cand: preMatch.cand, level: effLevel, quality, corrupted }],
+        gems: [{ cand: preMatch.cand, level: effLevel, quality, corrupted }, ...extracted.supports],
       });
-      if (extracted.supports.length > 0) {
-        groups.push({
-          slot: preMatch.itemMatch.slotName,
-          label: `${preMatch.cand.name} (Supports)`,
-          gems: extracted.supports,
-        });
-      }
       continue;
     }
 

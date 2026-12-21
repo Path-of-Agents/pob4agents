@@ -1,10 +1,10 @@
 pob2 <VERSION> (poe2) — Headless Path of Exile 2 (0.5.5+) CLI
-Global: [--json] [--compact] [--fields <p1,p2>] [--section <s1,s2>] [--out <file>] [--offline] [--quiet|-q] [-V|--version] [-h|--help]
+Global: [--json] [--compact] [--fields <p1,p2>] [--section <s1,s2>] [--out <file>] [--red-text-ack <key>] [--autonomous] [--offline] [--quiet|-q] [-V|--version] [-h|--help]
 Input Guard (#TG-TS1): >4,096-char bare inline strings rejected; pass --clipboard, @<file>, or '-' (stdin).
 Trade2 Lock: all tablet/trade queries hard-lock status.option='securable' (Instant Buyout only; --status/--cookie/--poesessid forbidden).
 
 Commands:
-  ablate                 [--kind all|node|gem|item|config] [--metric dps|ehp] [--top N] [--pairs K] [--max-singles N] [--pair-pool K] [--dry-run] [--target <slot>] [--json]
+  ablate                 [--kind all|node|gem|item|config] [--metric dps|ehp] [--top N] [--pairs K] [--max-singles N] [--pair-pool K] [--config key=val]... [--dry-run] [--target <slot>] [--json]
   about                  [--json]
   assets                 [--json]
   audit                  [--target main|compare] [--overcap 15] [--chaos-floor 0] [--all-red]
@@ -41,7 +41,7 @@ Commands:
   fix-gaps               [--build <xml|json>] [--build-summary <path|json>] [--target <slot>] [--overcap 20] [--chaos-target 0] [--apply]
   ground                 [<query...>] [-q|--query <term>]... [--verbose] [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>]
   help                   [--brief|-b] [command [subcommand]]
-  import                 [<source>] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]
+  import                 [<source>] [--var <N>] [--strict] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]
   instill rank           [--metric CombinedDPS|TotalEHP|balanced] [--budget <ex>] [--limit 15] [--ignore-corrupted] [--offline-heuristic]
   instill lookup         [<query>] [--emotions E1,E2,E3] [--limit 10]
   instill bridge         <emotion>
@@ -55,7 +55,7 @@ Commands:
   knowledge promote      <id> --evidence <json|@file> [--json]
   knowledge forget       <id> [--json]
   lang                   [zh-CN|zh-TW|en] [--json]
-  load                   [<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]
+  load                   [<source>] [--var <N>] [--strict] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]
   notes                  [<d2core_url>] [--var <N>] [--no-comments] [--full] [--section <id>] [--target main|compare]
   redo                   [--target main|compare]
   regex waystone         [--list|--list-bricks] [--avoid <b1,b2,...>] [--min-quant N] [--min-pack N] [--realm intl|tw|cn] [--bench-iterations N]
@@ -66,7 +66,7 @@ Commands:
   rune inspect           <name>
   serve                  [--runtime-dir <dir>] [--engine-dir <dir>] [--lua-dir <dir>] [--port <n>]
   setup                  [--workspace <dir>] [--workspace-only | --global | --global-only | --all | --refresh-existing] [--json]
-  skills supports        [--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--include-rage] [--replace <gemIdx>] [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]
+  skills supports        [--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--include-rage] [--replace <gemIdx>] [--config key=val]... [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]
   spirit                 [--budget <N>] [--build-summary <path|json>] [--target <slot>] [--metric CombinedDPS|TotalEHP] [--full-repack] [--apply]
   status                 [--no-start] [--json]
   stop                   [--json]
@@ -78,7 +78,7 @@ Commands:
   trade link             (--slot <S> | --category <C> | --type <B> | --name <U> | --query <json|@file> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency any|exalted|chaos|divine]
   trade shopping-list    [--realm intl|tw|cn] [--league <L>] [--currency exalted|chaos|divine] [--max-level N] [--build-file <json>]
   trade appraise         [--realm intl|tw|cn] [--league <L>] [--currency exalted|chaos|divine] [--build-file <json>]
-  trade search           (--query <json|@file> | --category <C> | --type <B> | --name <U> | --slot <S> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--fetch 10]
+  trade search           (--query <json|@file> | --category <C> | --type <B> | --name <U> | --slot <S> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--top 10|--fetch 10]
   trade price            (--text <T> | --file <F> | --clipboard | --query <json> | --type <B>) [--realm intl|tw|cn]
   trade recommend        --slot <S> [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--fetch 20] [--limit 5] [--target main]
   tree inspect           [--target main|compare]
@@ -99,6 +99,6 @@ Commands:
   what-if equip          [--slot <S> (--item-text <T>|--item-file <F>|--clipboard)] [--unequip [S]] [--weapon-swap true|false] [--apply]
   what-if tree           [--tree-node <id>] [--alloc-mode 0|1|2|3] [--isolated-node] [--attribute-node <id> --attribute str|dex|int] [--apply]
   what-if skill          [--main-socket-group <n>] [--main-active-skill <n>] [--gem-group <n> [--gem-index <n>] [--gem-level <n>] [--gem-quality <n>] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--set3 true|false]] [--apply]
-  what-if config         [--level <n>] [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply]
+  what-if config         [--level <n>] [--set key=val]... [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply]
   what-if set            [--list] [--item-set <id>] [--skill-set <id>] [--spec-id <n>] [--config-set <id>] [--apply|--commit]
   what-if apply          (--spec <json|@file> | --spec-file <path> | --ops <json|@file> | --variants <json|@file>) [--apply|--commit]

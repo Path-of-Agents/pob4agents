@@ -50,8 +50,6 @@ export function normalizeCliEnvelope(
   return out;
 }
 
-const JSON_HINT_THRESHOLD_BYTES = 16_384;
-
 function hasExplicitOutPath(ctx: CliCommandContext): boolean {
   return ctx.flags.outPath !== undefined && ctx.flags.outPath.trim().length > 0;
 }
@@ -106,20 +104,12 @@ export function emitCommandOutput(
 
   if (ctx.flags.json || effectiveMd === undefined) {
     // `#TG-TS4` invariant #2: NEVER alter `--json` output with the text output safety valve.
+    // Strictly silent on stderr in `--json` mode so PowerShell `2>&1 | ConvertFrom-Json` stays clean.
     const redacted = redactJsonValue(effectivePayload);
     const serialized = ctx.flags.compact
       ? JSON.stringify(redacted)
       : JSON.stringify(redacted, null, 2);
     writeSinkText(ctx, serialized);
-    if (ctx.flags.json && !hasProjection && !ctx.flags.quiet && !hasExplicitOutPath(ctx)) {
-      const byteLen = Buffer.byteLength(serialized, "utf8");
-      if (byteLen > JSON_HINT_THRESHOLD_BYTES) {
-        const kb = Math.round(byteLen / 1024);
-        ctx.io.stderr(
-          `[pob2-hint] Unprojected JSON output is ${kb}KB; use --fields <paths> or --section <names> to reduce tokens.\n`,
-        );
-      }
-    }
     return EXIT_CODES.OK;
   }
 
@@ -146,6 +136,9 @@ export function emitPlainText(ctx: CliCommandContext, text: string): number {
 export function normalizeCliExitCode(rawCode: number): number {
   if (rawCode === 0) {
     return EXIT_CODES.OK;
+  }
+  if (rawCode === EXIT_CODES.RED_TEXT_GATE_REQUIRED) {
+    return EXIT_CODES.RED_TEXT_GATE_REQUIRED;
   }
   if (rawCode >= EXIT_CODES.ENGINE_UNAVAILABLE) {
     return EXIT_CODES.ENGINE_UNAVAILABLE;

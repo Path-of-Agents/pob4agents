@@ -248,6 +248,7 @@ async function resolveRecommendBaseQuery(
         },
         timeoutMs: 120_000,
         ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+        ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       },
       {
         runtimeDir: ctx.runtimeDir,
@@ -293,6 +294,9 @@ async function resolveRecommendBaseQuery(
       warnings: [],
     };
   } catch (err) {
+    if (err instanceof AppError && err.code === "RED_TEXT_GATE_REQUIRED") {
+      throw err;
+    }
     if (options.explicitTarget !== undefined && isNoBuildError(err)) {
       throw err;
     }

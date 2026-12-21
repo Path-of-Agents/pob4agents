@@ -299,17 +299,15 @@ describe("WeGame item/tree granted skill binding and data-driven quest reward co
     // Tree-granted skill bound to Tree:11641
     assert.ok(res.xml.includes('source="Tree:11641"'));
 
-    // Item-granted skills bound with PoB2 Item:<id>:<name> + slot, and Gemini Surge supports preserved in Weapon 1
-    assert.ok(
-      res.xml.includes('slot="Weapon 1" source="Item:1:Double Vision, Runemastered Dyad Crossbow"'),
-    );
-    const geminiSupportsBlock =
-      /<Skill[^>]*label="Gemini Surge \(Supports\)"[^>]*slot="Weapon 1"[^>]*>([\s\S]*?)<\/Skill>/.exec(
+    // Item-granted skills bound with PoB2 Item:<id>:<name> + slot, and Gemini Surge supports attached directly (no synthetic (Supports) clone)
+    const geminiBlock =
+      /<Skill[^>]*slot="Weapon 1"[^>]*source="Item:1:Double Vision, Runemastered Dyad Crossbow"[^>]*>([\s\S]*?)<\/Skill>/.exec(
         res.xml,
       )?.[1] ?? "";
-    assert.ok(geminiSupportsBlock.length > 0, "Expected Gemini Surge (Supports) block on Weapon 1");
-    assert.ok(geminiSupportsBlock.includes('nameSpec="Overreach"'));
-    assert.ok(geminiSupportsBlock.includes('nameSpec="Culling Strike II"'));
+    assert.ok(geminiBlock.length > 0, "Expected Item-sourced Gemini Surge block on Weapon 1");
+    assert.ok(geminiBlock.includes('nameSpec="Overreach"'));
+    assert.ok(geminiBlock.includes('nameSpec="Culling Strike II"'));
+    assert.equal(res.xml.includes("Gemini Surge (Supports)"), false);
     assert.ok(res.xml.includes('slot="Weapon 1 Swap" source="Item:2:Test Wand, Attuned Wand"'));
     assert.ok(
       res.xml.includes('slot="Weapon 2 Swap" source="Item:3:Arvil&apos;s Wheel, Hardwood Targe"'),
@@ -757,9 +755,14 @@ describe("WeGame item/tree granted skill binding and data-driven quest reward co
         'slot="Weapon 2" source="Item:2:Main Shield, Hardwood Targe">\n\t\t\t\t<Gem count="1" skillId="ShieldBlockPlayer" gemId="Metadata/Items/Gem/SkillGemShieldBlock" variantId="ShieldBlock" nameSpec="Raise Shield" level="1"',
       ),
     );
-    // M1: typeLine fallback preserved both active Skeletal Warrior and Overreach support
-    assert.ok(converted.xml.includes('label="Skeletal Warrior (Supports)" slot="Weapon 1"'));
-    assert.ok(converted.xml.includes('nameSpec="Overreach"'));
+    // M1: typeLine fallback preserved both active Skeletal Warrior and Overreach support directly in the item-sourced group
+    const skeletalBlock =
+      /<Skill[^>]*slot="Weapon 1"[^>]*source="Item:1:[^"]*"[^>]*>([\s\S]*?)<\/Skill>/.exec(
+        converted.xml,
+      )?.[1] ?? "";
+    assert.ok(skeletalBlock.includes('nameSpec="Skeletal Warrior"'));
+    assert.ok(skeletalBlock.includes('nameSpec="Overreach"'));
+    assert.equal(converted.xml.includes("Skeletal Warrior (Supports)"), false);
   });
 
   it("solves Qimah Option 7 negative-resist tradeoffs and Act 4 Tests vs Qimah competition via joint backtracking", () => {

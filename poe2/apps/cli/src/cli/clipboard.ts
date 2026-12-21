@@ -21,7 +21,7 @@ const POE2_XML_ROOT_RE = /<PathOfBuilding2(?:\s|>)/i;
 const HTTP_URL_RE = /^https?:\/\/\S+$/i;
 const SHARE_CODE_SHAPE_RE = /^[A-Za-z0-9+/_=-]{32,}$/;
 const SUPPORTED_URL_HOST_RE =
-  /^https?:\/\/(?:[a-z0-9-]+\.)?(?:pobb\.in|poe2db\.tw|poe\.ninja|poe2\.ninja|maxroll\.gg|mobalytics\.gg|solvedexile\.com|pathofexile\.com|pathofexile2\.com|pathofexile\.tw|poe\.game\.qq\.com|wegame\.com\.cn|wegame\.com|pastebin\.com)(?=[/?#:]|$)/i;
+  /^https?:\/\/(?:[a-z0-9-]+\.)?(?:pobb\.in|pob\.codes|poe2db\.tw|poe\.ninja|poe2\.ninja|maxroll\.gg|mobalytics\.gg|solvedexile\.com|pathofexile\.com|pathofexile2\.com|pathofexile\.tw|poe\.game\.qq\.com|wegame\.com\.cn|wegame\.com|pastebin\.com)(?=[/?#:]|$)/i;
 
 const ITEM_TEXT_HEADER_RE =
   /^(?:Item Class|Rarity|物品種類|物品类别|稀有度|稀\s*有\s*度)\s*[:：]/im;
@@ -460,6 +460,18 @@ export function sanitizeClipboardBuildImportError(err: AppError): AppError {
         "POE2-IMPORT-ERROR",
         "ImportError",
         "Clipboard URL points to an unsupported poe.ninja page (R-08: no HTML scraping). Copy a single character URL or click 'Copy PoB Code' and run `pob2 load --clipboard`.",
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          ...(err.hint !== undefined ? { hint: err.hint } : {}),
+          details: { reason },
+        },
+      );
+    }
+    if (reason === "maxroll_planner_unsupported") {
+      return new AppError(
+        "POE2-IMPORT-ERROR",
+        "ImportError",
+        "Clipboard URL points to a Maxroll PoE2 interactive planner page, not a direct PoB2 export. Use the page's Export PoB (or .build) option, copy the PoB2 share code, and run `pob2 load --clipboard`.",
         {
           exitCode: EXIT_CODES.INVALID_ARGS,
           ...(err.hint !== undefined ? { hint: err.hint } : {}),

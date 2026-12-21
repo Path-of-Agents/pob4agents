@@ -320,8 +320,13 @@ export async function buildTreePlan(
   const dpsKey = pruneRanked.dpsKey;
   const baseDps = readEvalStat(baseStats, dpsKey) ?? readEvalStat(baseStats, "CombinedDPS") ?? 0;
   const baseEhp = readEvalStat(baseStats, "TotalEHP") ?? 0;
+  const allocSet = new Set<number>(allocatedIds);
+  const allocatedKeystones = topology.keystones
+    .filter((k) => allocSet.has(k.nodeId))
+    .map((k) => k.name);
   const buildProfile = inferPoe2BuildProfile({
     baseStats,
+    ...(allocatedKeystones.length > 0 ? { allocatedKeystones } : {}),
     skillHints: inferSkillProfileHints(skillsRes),
   });
   const proxyTemplate = buildPoe2ProxyJewelTemplate(buildProfile);

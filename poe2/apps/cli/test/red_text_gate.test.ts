@@ -537,42 +537,33 @@ async function verifyDiagnoseAndProjection(
   return gateKey;
 }
 
+function assertBlockedGate(
+  cap: { readonly code: number; readonly stdout: string; readonly stderr: string },
+  expectedKey?: string,
+): Record<string, unknown> {
+  assert.equal(cap.code, 2, cap.stdout + cap.stderr);
+  const obj = parseJsonObj(cap.stdout);
+  assert.equal(obj.code, "RED_TEXT_GATE_REQUIRED");
+  assert.equal(obj.errorKind, "RedTextGateRequired");
+  const details = isRecord(obj.details) ? obj.details : {};
+  assert.equal(details.state, "BLOCKED");
+  if (expectedKey !== undefined) {
+    assert.equal(details.gateKey, expectedKey);
+  }
+  assert.ok(Array.isArray(details.coreSuspects) && details.coreSuspects.length > 0);
+  return obj;
+}
+
 async function verifyDownstreamGateAndAck(
   cliOpts: { readonly runtimeDir: string; readonly cwd: string; readonly env: NodeJS.ProcessEnv },
   tmpDir: string,
   gateKey: string,
 ): Promise<void> {
-  // 6. what-if config --custom-mods stamps hypothetical: true + label (JSON & Markdown),
-  //    and passively appends [RED-TEXT-GATE] warning with exit 0!
-  const hypCap = await captureCli(
+  // 6. Unacked downstream commands fail closed with exit 2 and RED_TEXT_GATE_REQUIRED.
+  const blockedCmds = [
     ["what-if", "config", "--custom-mods", "+50% more Damage", "--json"],
-    cliOpts,
-  );
-  assert.equal(hypCap.code, 0, hypCap.stderr);
-  const hypObj = parseJsonObj(hypCap.stdout);
-  WhatIfOutputSchema.parse(hypObj);
-  assert.equal(hypObj.hypothetical, true);
-  assert.equal(hypObj.label, "[用户假设推演，非 PoB2 原生实算]");
-  assert.ok(readWarnings(hypObj).some((w) => w.includes("[RED-TEXT-GATE]")));
-  assert.ok(readWarnings(hypObj).some((w) => w.includes(`gateKey=${gateKey}`)));
-
-  const hypMd = await captureCli(
-    ["what-if", "config", "--custom-mods", "+50% more Damage"],
-    cliOpts,
-  );
-  assert.equal(hypMd.code, 0);
-  assert.ok(hypMd.stdout.includes("[用户假设推演，非 PoB2 原生实算]"));
-
-  // 7. Passive [RED-TEXT-GATE] warning on all remaining 4 downstream optimization commands (all exit 0!).
-  const pruneCap = await captureCli(["tree", "prune", "--json"], cliOpts);
-  assert.equal(pruneCap.code, 0, pruneCap.stderr);
-  assert.ok(readWarnings(parseJsonObj(pruneCap.stdout)).some((w) => w.includes("[RED-TEXT-GATE]")));
-
-  const runeCap = await captureCli(["rune", "rank", "--slot", "Weapon 1", "--json"], cliOpts);
-  assert.equal(runeCap.code, 0, runeCap.stderr);
-  assert.ok(readWarnings(parseJsonObj(runeCap.stdout)).some((w) => w.includes("[RED-TEXT-GATE]")));
-
-  const craftCap = await captureCli(
+    ["tree", "prune", "--json"],
+    ["rune", "rank", "--slot", "Weapon 1", "--json"],
     [
       "craft",
       "for-slot",
@@ -586,42 +577,67 @@ async function verifyDownstreamGateAndAck(
       "+80 to maximum Life",
       "--json",
     ],
-    cliOpts,
-  );
-  assert.equal(craftCap.code, 0, craftCap.stderr);
-  assert.ok(readWarnings(parseJsonObj(craftCap.stdout)).some((w) => w.includes("[RED-TEXT-GATE]")));
-
-  const tradeCap = await captureCli(
     ["trade", "recommend", "--slot", "Helmet", "--offline", "--json"],
-    cliOpts,
-  );
-  assert.equal(tradeCap.code, 0, tradeCap.stderr);
-  assert.ok(readWarnings(parseJsonObj(tradeCap.stdout)).some((w) => w.includes("[RED-TEXT-GATE]")));
+  ];
+  for (const argv of blockedCmds) {
+    assertBlockedGate(await captureCli(argv, cliOpts), gateKey);
+  }
 
-  // 8. Wrong --red-text-ack does NOT silence warning; matching --red-text-ack silences it and persists on slot!
-  const wrongAckCap = await captureCli(
-    ["--red-text-ack", "wrongkey0000", "what-if", "config", "--level", "95", "--json"],
+  // 7. Explicit --autonomous unlocks unattended execution with NEEDS-IN-GAME-CHECK & hypothetical stamp.
+  const hypCap = await captureCli(
+    ["what-if", "config", "--custom-mods", "+50% more Damage", "--autonomous", "--json"],
     cliOpts,
   );
-  assert.equal(wrongAckCap.code, 0);
+  assert.equal(hypCap.code, 0, hypCap.stderr);
+  const hypObj = parseJsonObj(hypCap.stdout);
+  WhatIfOutputSchema.parse(hypObj);
+  assert.equal(hypObj.hypothetical, true);
+  assert.equal(hypObj.label, "[用户假设推演，非 PoB2 原生实算]");
   assert.ok(
-    readWarnings(parseJsonObj(wrongAckCap.stdout)).some((w) => w.includes("[RED-TEXT-GATE]")),
+    readWarnings(hypObj).some(
+      (w) =>
+        w.includes("[RED-TEXT-GATE: AUTONOMOUS]") &&
+        w.includes(`gateKey=${gateKey}`) &&
+        w.includes("NEEDS-IN-GAME-CHECK"),
+    ),
+  );
+
+  const hypMd = await captureCli(
+    ["what-if", "config", "--custom-mods", "+50% more Damage", "--autonomous"],
+    cliOpts,
+  );
+  assert.equal(hypMd.code, 0);
+  assert.ok(hypMd.stdout.includes("[用户假设推演，非 PoB2 原生实算]"));
+
+  // 8. Wrong --red-text-ack still blocks (exit 2); matching --red-text-ack unlocks, persists, and downgrades audit banner!
+  assertBlockedGate(
+    await captureCli(
+      ["--red-text-ack", "wrongkey0000", "what-if", "config", "--level", "95", "--json"],
+      cliOpts,
+    ),
+    gateKey,
   );
 
   const goodAckCap = await captureCli(
     ["--red-text-ack", gateKey, "what-if", "config", "--level", "95", "--json"],
     cliOpts,
   );
-  assert.equal(goodAckCap.code, 0);
+  assert.equal(goodAckCap.code, 0, goodAckCap.stderr);
   const goodAckObj = parseJsonObj(goodAckCap.stdout);
   assert.equal(goodAckObj.hypothetical, undefined);
-  assert.ok(!readWarnings(goodAckObj).some((w) => w.includes("[RED-TEXT-GATE]")));
+  assert.ok(!readWarnings(goodAckObj).some((w) => w.includes("[RED-TEXT-GATE")));
 
-  // Subsequent commands stay silenced for the same gateKey.
+  // Audit/diagnose banner downgrades to [RED-TEXT-GATE: ACKNOWLEDGED] once acknowledged.
+  const ackedAuditMd = await captureCli(["--red-text-ack", gateKey, "audit"], cliOpts);
+  assert.equal(ackedAuditMd.code, 0);
+  assert.ok(ackedAuditMd.stdout.includes("[RED-TEXT-GATE: ACKNOWLEDGED]"));
+  assert.equal(ackedAuditMd.stdout.includes("未获用户明确回复前严禁跑下游优化"), false);
+
+  // Subsequent commands stay unlocked for the same gateKey.
   const pruneSilenced = await captureCli(["tree", "prune", "--json"], cliOpts);
   assert.equal(pruneSilenced.code, 0);
   assert.ok(
-    !readWarnings(parseJsonObj(pruneSilenced.stdout)).some((w) => w.includes("[RED-TEXT-GATE]")),
+    !readWarnings(parseJsonObj(pruneSilenced.stdout)).some((w) => w.includes("[RED-TEXT-GATE")),
   );
 
   const tradeSilenced = await captureCli(
@@ -630,20 +646,19 @@ async function verifyDownstreamGateAndAck(
   );
   assert.equal(tradeSilenced.code, 0);
   assert.ok(
-    !readWarnings(parseJsonObj(tradeSilenced.stdout)).some((w) => w.includes("[RED-TEXT-GATE]")),
+    !readWarnings(parseJsonObj(tradeSilenced.stdout)).some((w) => w.includes("[RED-TEXT-GATE")),
   );
 
-  // 9. Loading a different build changes gateKey and auto-invalidates ack!
+  // 9. Loading a different build changes gateKey and auto-invalidates ack -> blocks with new key!
   const altXmlFile = path.join(tmpDir, "alt.xml");
   fs.writeFileSync(altXmlFile, BUILD_ALT_XML, "utf8");
-  const loadAlt = await captureCli(["load", altXmlFile, "--json"], cliOpts);
-  assert.equal(loadAlt.code, 0);
+  assert.equal((await captureCli(["load", altXmlFile, "--json"], cliOpts)).code, 0);
 
-  const pruneAfterChange = await captureCli(["tree", "prune", "--json"], cliOpts);
-  assert.equal(pruneAfterChange.code, 0);
-  const afterWarns = readWarnings(parseJsonObj(pruneAfterChange.stdout));
-  assert.ok(afterWarns.some((w) => w.includes("[RED-TEXT-GATE]")));
-  assert.ok(!afterWarns.some((w) => w.includes(`gateKey=${gateKey}`)));
+  const pruneAfterChange = assertBlockedGate(
+    await captureCli(["tree", "prune", "--json"], cliOpts),
+  );
+  const newKey = isRecord(pruneAfterChange.details) ? pruneAfterChange.details.gateKey : "";
+  assert.notEqual(newKey, gateKey);
 }
 
 async function verifyLifecycleVariantsAndQueryGate(
@@ -671,6 +686,7 @@ async function verifyLifecycleVariantsAndQueryGate(
       "Amulet",
       "--item-text",
       "Rarity: UNIQUE\nAlt Trigger Amulet\nAmber Amulet\nImplicits: 0\n+10 to Strength",
+      "--autonomous",
       "--json",
     ],
     cliOpts,
@@ -686,41 +702,41 @@ async function verifyLifecycleVariantsAndQueryGate(
 
   // Top-level hypothetical stamp on `what-if apply --variants` (JSON + Markdown).
   const varJson = JSON.stringify([{ level: 93 }, { customMods: "+25% more Damage" }]);
-  const varCap = await captureCli(["what-if", "apply", "--variants", varJson, "--json"], cliOpts);
+  const varCap = await captureCli(
+    ["what-if", "apply", "--variants", varJson, "--autonomous", "--json"],
+    cliOpts,
+  );
   assert.equal(varCap.code, 0, varCap.stderr);
   const varObj = parseJsonObj(varCap.stdout);
   assert.equal(varObj.hypothetical, true);
   assert.equal(varObj.label, "[用户假设推演，非 PoB2 原生实算]");
-  const varMd = await captureCli(["what-if", "apply", "--variants", varJson], cliOpts);
+  const varMd = await captureCli(
+    ["what-if", "apply", "--variants", varJson, "--autonomous"],
+    cliOpts,
+  );
   assert.equal(varMd.code, 0);
   assert.ok(varMd.stdout.includes("[用户假设推演，非 PoB2 原生实算]"));
 
-  // trade recommend --query + offline craft/rune still report live daemon gate via slot_red_text_gate!
+  // trade recommend --query + offline craft/rune block with exit 2 via slot_red_text_gate until acked!
   const qFile = path.join(tmpDir, "query.json");
   fs.writeFileSync(
     qFile,
     JSON.stringify({ query: { status: { option: "securable" }, stats: [] } }),
     "utf8",
   );
-  const queryTrade = await captureCli(
-    ["trade", "recommend", "--slot", "Helmet", "--query", qFile, "--offline", "--json"],
-    cliOpts,
+  assertBlockedGate(
+    await captureCli(
+      ["trade", "recommend", "--slot", "Helmet", "--query", qFile, "--offline", "--json"],
+      cliOpts,
+    ),
+    foxGateKey,
   );
-  assert.equal(queryTrade.code, 0, queryTrade.stderr);
-  assert.ok(
-    readWarnings(parseJsonObj(queryTrade.stdout)).some((w) => w.includes(`gateKey=${foxGateKey}`)),
-  );
-
-  const offlineRune = await captureCli(
-    ["rune", "rank", "--type", "Wand", "--offline-heuristic", "--json"],
-    cliOpts,
-  );
-  assert.equal(offlineRune.code, 0, offlineRune.stderr);
-  assert.ok(
-    readWarnings(parseJsonObj(offlineRune.stdout)).some((w) => w.includes(`gateKey=${foxGateKey}`)),
+  assertBlockedGate(
+    await captureCli(["rune", "rank", "--type", "Wand", "--offline-heuristic", "--json"], cliOpts),
+    foxGateKey,
   );
 
-  // --red-text-ack on trade recommend --query silences AND persists onto the slot.
+  // --red-text-ack on trade recommend --query unlocks AND persists onto the slot.
   const queryAck = await captureCli(
     [
       "--red-text-ack",
@@ -737,11 +753,9 @@ async function verifyLifecycleVariantsAndQueryGate(
     cliOpts,
   );
   assert.equal(queryAck.code, 0, queryAck.stderr);
-  assert.ok(
-    !readWarnings(parseJsonObj(queryAck.stdout)).some((w) => w.includes("[RED-TEXT-GATE]")),
-  );
+  assert.ok(!readWarnings(parseJsonObj(queryAck.stdout)).some((w) => w.includes("[RED-TEXT-GATE")));
 
-  // Confirm persisted ack silences subsequent offline craft for-slot on same gateKey.
+  // Confirm persisted ack unlocks subsequent offline craft for-slot on same gateKey.
   const offlineCraftSilenced = await captureCli(
     [
       "craft",
@@ -762,7 +776,7 @@ async function verifyLifecycleVariantsAndQueryGate(
   assert.equal(offlineCraftSilenced.code, 0, offlineCraftSilenced.stderr);
   assert.ok(
     !readWarnings(parseJsonObj(offlineCraftSilenced.stdout)).some((w) =>
-      w.includes("[RED-TEXT-GATE]"),
+      w.includes("[RED-TEXT-GATE"),
     ),
   );
 
@@ -781,11 +795,11 @@ async function verifyLifecycleVariantsAndQueryGate(
     cliOpts,
   );
   assert.equal(applyMut.code, 0, applyMut.stderr);
-  const pruneAfterApply = await captureCli(["tree", "prune", "--json"], cliOpts);
-  assert.equal(pruneAfterApply.code, 0);
-  const applyWarns = readWarnings(parseJsonObj(pruneAfterApply.stdout));
-  assert.ok(applyWarns.some((w) => w.includes("[RED-TEXT-GATE]")));
-  assert.ok(!applyWarns.some((w) => w.includes(`gateKey=${foxGateKey}`)));
+  const pruneAfterApply = assertBlockedGate(await captureCli(["tree", "prune", "--json"], cliOpts));
+  assert.notEqual(
+    isRecord(pruneAfterApply.details) ? pruneAfterApply.details.gateKey : "",
+    foxGateKey,
+  );
 
   const undoCap = await captureCli(["undo", "--json"], cliOpts);
   assert.equal(undoCap.code, 0, undoCap.stderr);
@@ -905,19 +919,12 @@ describe("CLI & Daemon — PoE2 Red-Text Gate (Plan A), Projection, Hypothetical
         ),
       );
 
-      const pruneCap = await captureCli(["tree", "prune", "--json"], cliOpts);
-      assert.equal(pruneCap.code, 0);
-      const pruneWarns = readWarnings(parseJsonObj(pruneCap.stdout));
-      assert.ok(pruneWarns.some((w) => w.includes("[RED-TEXT-GATE]")));
-      assert.ok(!pruneWarns.includes(RED_TEXT_PROBE_DEGRADED_WARNING));
-
-      const tradeCap = await captureCli(
-        ["trade", "recommend", "--slot", "Helmet", "--offline", "--json"],
-        cliOpts,
-      );
-      assert.equal(tradeCap.code, 0);
-      assert.ok(
-        readWarnings(parseJsonObj(tradeCap.stdout)).some((w) => w.includes("[RED-TEXT-GATE]")),
+      assertBlockedGate(await captureCli(["tree", "prune", "--json"], cliOpts));
+      assertBlockedGate(
+        await captureCli(
+          ["trade", "recommend", "--slot", "Helmet", "--offline", "--json"],
+          cliOpts,
+        ),
       );
     } finally {
       await server.stop();
@@ -968,21 +975,14 @@ describe("CLI & Daemon — PoE2 Red-Text Gate (Plan A), Projection, Hypothetical
         readWarnings(parseJsonObj(tradeDegraded.stdout)).includes(RED_TEXT_PROBE_DEGRADED_WARNING),
       );
 
-      // #6 tree prune retries red_text_probe (now succeeding!) -> clears degraded warning and fires [RED-TEXT-GATE].
-      const pruneRecovered = await captureCli(["tree", "prune", "--json"], cliOpts);
-      assert.equal(pruneRecovered.code, 0);
-      const recoveredWarns = readWarnings(parseJsonObj(pruneRecovered.stdout));
-      assert.ok(recoveredWarns.some((w) => w.includes("[RED-TEXT-GATE]")));
-      assert.ok(!recoveredWarns.includes(RED_TEXT_PROBE_DEGRADED_WARNING));
-
-      const tradeRecovered = await captureCli(
-        ["trade", "recommend", "--slot", "Helmet", "--offline", "--json"],
-        cliOpts,
+      // #6 tree prune retries red_text_probe (now succeeding!) -> clears degraded warning and enforces RED_TEXT_GATE_REQUIRED.
+      assertBlockedGate(await captureCli(["tree", "prune", "--json"], cliOpts));
+      assertBlockedGate(
+        await captureCli(
+          ["trade", "recommend", "--slot", "Helmet", "--offline", "--json"],
+          cliOpts,
+        ),
       );
-      assert.equal(tradeRecovered.code, 0);
-      const tradeRecWarns = readWarnings(parseJsonObj(tradeRecovered.stdout));
-      assert.ok(tradeRecWarns.some((w) => w.includes("[RED-TEXT-GATE]")));
-      assert.ok(!tradeRecWarns.includes(RED_TEXT_PROBE_DEGRADED_WARNING));
     } finally {
       await server.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });

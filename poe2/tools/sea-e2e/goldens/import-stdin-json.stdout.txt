@@ -28,5 +28,7 @@
   },
   "stats": {},
   "statsSource": "none",
-  "warnings": []
+  "warnings": [
+    "[stale-pre-1.0-build] Imported build appears to target pre-1.0 PoE2 (legacy treeVersion='0_5'). Tree nodes, quest rewards, and gem setups may be outdated for PoE2 1.0."
+  ]
 }

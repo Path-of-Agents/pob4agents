@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
-  appendRedTextGateWarningIfNeeded,
   applyTreeSpecsToBuildXml,
   computeTreeDisconnectedFixup,
+  enforceSlotRedTextGate,
   ensureCodeAndXml,
   ensureSlotRedTextGate,
+  evaluateRedTextGate,
   exportBuildFromWorker,
   loadOfflineRoutingTree,
   markSlotRedTextProbeDegraded,
@@ -13,6 +14,7 @@ import {
   recordSlotRedTextAck,
   refreshSlotRedTextGate,
   resolveOfflineGraphForClass,
+  stampRedTextGateDecision,
 } from "@pob4agents/analyzer";
 import { buildTreeDisconnectedWsContext, extractActiveSpecNodeIds } from "@pob4agents/build-import";
 import {
@@ -244,6 +246,7 @@ export async function handleTreeApplyRpc(
   const apply = readOptionalBoolean(params, "apply") === true;
   const force = readOptionalBoolean(params, "force") === true;
   const ack = readNonBlankString(params, "red_text_ack");
+  const autonomous = readOptionalBoolean(params, "autonomous") === true;
 
   const rec = host.requireLoadedSlot(target);
   const pool = requireBridgePool(host);
@@ -255,6 +258,7 @@ export async function handleTreeApplyRpc(
     );
     const gateRev = rec.rev;
     const gate = await ensureSlotRedTextGate(rec, worker);
+    const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous, expectedRev: gateRev });
 
     const exported = await exportBuildFromWorker(client, {
       includeXml: true,
@@ -328,7 +332,7 @@ export async function handleTreeApplyRpc(
         activeSpecIndex: applied.activeSpecIndex,
         rev: rec.rev,
       };
-      return appendRedTextGateWarningIfNeeded(rec, gate, ack, payload, gateRev);
+      return stampRedTextGateDecision(payload, decision);
     }
 
     validateBuildXml(applied.xml, { expectedGame: "poe2", sourceHint: "tree_apply" });
@@ -415,12 +419,11 @@ export async function handleTreeApplyRpc(
       undoDepth: rec.undoStack.length,
       redoDepth: rec.redoStack.length,
     };
-    return appendRedTextGateWarningIfNeeded(
-      rec,
-      nextGate ?? DEGRADED_FALLBACK_RED_TEXT_GATE,
+    const postDecision = evaluateRedTextGate(rec, nextGate ?? DEGRADED_FALLBACK_RED_TEXT_GATE, {
       ack,
-      payload,
-      rec.rev,
-    );
+      autonomous,
+      expectedRev: rec.rev,
+    });
+    return stampRedTextGateDecision(payload, postDecision);
   });
 }

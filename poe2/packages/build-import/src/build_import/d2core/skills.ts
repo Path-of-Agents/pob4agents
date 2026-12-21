@@ -251,6 +251,8 @@ export function buildD2CoreSkillGroups(
           level: g.slot.level,
           quality: g.slot.quality,
         }));
+        // PoB2 CalcSetup.lua preserves group.gemList[2..N] on `source="Item:..." slot="..."`
+        // groups; attach supports directly rather than creating a synthetic `(Supports)` clone.
         groups.push({
           enabled: true,
           ...wsFlags,
@@ -262,17 +264,9 @@ export function buildD2CoreSkillGroups(
               level: itemMatch.level ?? first.slot.level,
               quality: first.slot.quality,
             },
+            ...supports,
           ],
         });
-        if (supports.length > 0) {
-          groups.push({
-            enabled: true,
-            ...wsFlags,
-            slot: itemMatch.slotName,
-            label: `${first.meta.name} (Supports)`,
-            gems: supports,
-          });
-        }
         continue;
       }
     }

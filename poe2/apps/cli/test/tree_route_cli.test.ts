@@ -55,10 +55,13 @@ async function verifyCreateSpecAndWhatIfReplace(params: {
   const whatIfSpec = JSON.stringify({
     tree: { replace: { shared: sharedArr, ws1: ws1Expected, ws2: [], ws3: [] } },
   });
-  const trialRes = await captureCli(["what-if", "apply", "--spec", whatIfSpec, "--json"], {
-    runtimeDir,
-    env,
-  });
+  const trialRes = await captureCli(
+    ["what-if", "apply", "--spec", whatIfSpec, "--autonomous", "--json"],
+    {
+      runtimeDir,
+      env,
+    },
+  );
   assert.equal(trialRes.code, 0, trialRes.stdout + trialRes.stderr);
   const trialBody = parseJsonObj(trialRes.stdout);
   assert.equal(trialBody.applied, false);
@@ -89,6 +92,7 @@ async function verifyCreateSpecAndWhatIfReplace(params: {
       "Stage 2 Alt",
       "--create-spec",
       "--apply",
+      "--autonomous",
       "--json",
     ],
     { runtimeDir, env },
@@ -109,7 +113,7 @@ async function verifyCreateSpecAndWhatIfReplace(params: {
 
   // Committed what-if apply --spec tree.replace --apply mutates tree cleanly and undo restores it
   const commitWhatIfRes = await captureCli(
-    ["what-if", "apply", "--spec", whatIfSpec, "--apply", "--json"],
+    ["what-if", "apply", "--spec", whatIfSpec, "--apply", "--autonomous", "--json"],
     { runtimeDir, env },
   );
   assert.equal(commitWhatIfRes.code, 0, commitWhatIfRes.stdout + commitWhatIfRes.stderr);
@@ -151,7 +155,7 @@ async function verifyLiveBatchActiveSpecAndNoOp(params: {
   });
   // Combining --spec-index with multi-stage batch --apply fails closed with POE2-INVALID-ARGS
   const badSpecIdx = await captureCli(
-    ["tree", "route", "--spec", batchDoc, "--spec-index", "1", "--apply", "--json"],
+    ["tree", "route", "--spec", batchDoc, "--spec-index", "1", "--apply", "--autonomous", "--json"],
     { runtimeDir, env },
   );
   assert.equal(badSpecIdx.code, 1);
@@ -162,7 +166,17 @@ async function verifyLiveBatchActiveSpecAndNoOp(params: {
 
   // Batch --apply --active-spec 3 activates the newly appended "Batch Endgame" spec (Starter + Stage 2 Alt + Batch Endgame)
   const batchApply = await captureCli(
-    ["tree", "route", "--spec", batchDoc, "--active-spec", "3", "--apply", "--json"],
+    [
+      "tree",
+      "route",
+      "--spec",
+      batchDoc,
+      "--active-spec",
+      "3",
+      "--apply",
+      "--autonomous",
+      "--json",
+    ],
     { runtimeDir, env },
   );
   assert.equal(batchApply.code, 0, batchApply.stdout + batchApply.stderr);
@@ -174,7 +188,17 @@ async function verifyLiveBatchActiveSpecAndNoOp(params: {
 
   // Re-applying identical batch with same activeSpec returns POE2-NO-OP
   const batchNoOp = await captureCli(
-    ["tree", "route", "--spec", batchDoc, "--active-spec", "3", "--apply", "--json"],
+    [
+      "tree",
+      "route",
+      "--spec",
+      batchDoc,
+      "--active-spec",
+      "3",
+      "--apply",
+      "--autonomous",
+      "--json",
+    ],
     { runtimeDir, env },
   );
   assert.equal(batchNoOp.code, 1);
@@ -557,28 +581,32 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
       const loadRes = await captureCli(["load", `@${xmlFile}`, "--json"], { runtimeDir, env });
       assert.equal(loadRes.code, 0, loadRes.stdout + loadRes.stderr);
 
-      // 2. Route + atomic --apply for Shared + WS1 + WS2 + WS3
-      const applyRes = await captureCli(
-        [
-          "tree",
-          "route",
-          "--class",
-          "Duelist",
-          "--ascendancy",
-          "Master at Arms",
-          "--shared",
-          "56910,44605,50042",
-          "--ws1",
-          "50609",
-          "--ws2",
-          "44836",
-          "--ws3",
-          "41210",
-          "--apply",
-          "--json",
-        ],
-        { runtimeDir, env },
-      );
+      // 2a. Unacknowledged tree route --apply on Master at Arms (Manifold Master core red-text)
+      //     fails closed with exit 2 and RED_TEXT_GATE_REQUIRED.
+      const route3WsArgs = [
+        "tree",
+        "route",
+        "--class",
+        "Duelist",
+        "--ascendancy",
+        "Master at Arms",
+        "--shared",
+        "56910,44605,50042",
+        "--ws1",
+        "50609",
+        "--ws2",
+        "44836",
+        "--ws3",
+        "41210",
+        "--apply",
+        "--json",
+      ];
+      const blockedApplyRes = await captureCli(route3WsArgs, { runtimeDir, env });
+      assert.equal(blockedApplyRes.code, 2, blockedApplyRes.stdout + blockedApplyRes.stderr);
+      assert.equal(parseJsonObj(blockedApplyRes.stdout).code, "RED_TEXT_GATE_REQUIRED");
+
+      // 2b. Route + atomic --apply --autonomous for Shared + WS1 + WS2 + WS3
+      const applyRes = await captureCli([...route3WsArgs, "--autonomous"], { runtimeDir, env });
       assert.equal(applyRes.code, 0, applyRes.stdout + applyRes.stderr);
       const applyBody = parseJsonObj(applyRes.stdout);
       assert.equal(applyBody.ok, true);
@@ -609,66 +637,29 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
       for (const id of ws3Expected) assert.equal(nodeModes[String(id)], 3);
 
       // 4. Re-applying identical allocation fails fast with POE2-NO-OP
-      const noopRes = await captureCli(
-        [
-          "tree",
-          "route",
-          "--class",
-          "Duelist",
-          "--ascendancy",
-          "Master at Arms",
-          "--shared",
-          "56910,44605,50042",
-          "--ws1",
-          "50609",
-          "--ws2",
-          "44836",
-          "--ws3",
-          "41210",
-          "--apply",
-          "--json",
-        ],
-        { runtimeDir, env },
-      );
+      const noopRes = await captureCli([...route3WsArgs, "--autonomous"], { runtimeDir, env });
       assert.equal(noopRes.code, 1);
       assert.ok(noopRes.stdout.includes("POE2-NO-OP") || noopRes.stderr.includes("POE2-NO-OP"));
 
       // 4b. Re-applying a non-ascendancy-node route on an ascended build returns POE2-NO-OP (not removedNodeIds:[62386])
-      const noAscFirst = await captureCli(
-        [
-          "tree",
-          "route",
-          "--class",
-          "Duelist",
-          "--ascendancy",
-          "Master at Arms",
-          "--shared",
-          "56910",
-          "--ws1",
-          "50609",
-          "--apply",
-          "--json",
-        ],
-        { runtimeDir, env },
-      );
+      const noAscArgs = [
+        "tree",
+        "route",
+        "--class",
+        "Duelist",
+        "--ascendancy",
+        "Master at Arms",
+        "--shared",
+        "56910",
+        "--ws1",
+        "50609",
+        "--apply",
+        "--autonomous",
+        "--json",
+      ];
+      const noAscFirst = await captureCli(noAscArgs, { runtimeDir, env });
       assert.equal(noAscFirst.code, 0, noAscFirst.stdout + noAscFirst.stderr);
-      const noAscSecond = await captureCli(
-        [
-          "tree",
-          "route",
-          "--class",
-          "Duelist",
-          "--ascendancy",
-          "Master at Arms",
-          "--shared",
-          "56910",
-          "--ws1",
-          "50609",
-          "--apply",
-          "--json",
-        ],
-        { runtimeDir, env },
-      );
+      const noAscSecond = await captureCli(noAscArgs, { runtimeDir, env });
       assert.equal(noAscSecond.code, 1, noAscSecond.stdout + noAscSecond.stderr);
       assert.ok(
         noAscSecond.stdout.includes("POE2-NO-OP") || noAscSecond.stderr.includes("POE2-NO-OP"),
