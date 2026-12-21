@@ -71,7 +71,7 @@ Variant: Current
 }
 `;
 
-describe("@pob4agents/importers game_data, ground (<15ms), #40 data, #20 companion, #34-B6", () => {
+describe("@pob4agents/game-store game_data, ground (<15ms), #40 data, #20 companion, #34-B6", () => {
   it("finds the Witchhunter barrier cap in English and Chinese with 1.0.0 verified status", () => {
     const store = new GameDataStore();
     for (const [query, patch] of [

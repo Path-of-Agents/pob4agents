@@ -57,7 +57,7 @@ function assertUnobtainable(
   );
 }
 
-describe("@pob4agents/importers PoE2 1.0 gem obtainability classification and filtering", () => {
+describe("@pob4agents/game-store PoE2 1.0 gem obtainability classification and filtering", () => {
   it("parses Tier from Data/Gems.lua and isLineage/hidden from Data/Skills/*.lua", () => {
     const gems = parseGemsLuaText(`return {
       ["Metadata/Items/Gems/SkillGemElementalPenetrationSupport"] = {

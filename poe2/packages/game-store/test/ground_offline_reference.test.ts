@@ -9,7 +9,7 @@ import { getFactCardProbeAssertions, scanCookbookInjection } from "@pob4agents/g
 import { GameDataStore, groundBatchQuery, groundQuery } from "@pob4agents/game-store";
 import { Poe2ReferenceBundleSchema } from "@pob4agents/schema";
 
-describe("@pob4agents/importers PoE2 1.0 offline reference grounding & Mageblood correction", () => {
+describe("@pob4agents/game-store PoE2 1.0 offline reference grounding & Mageblood correction", () => {
   const store = new GameDataStore();
 
   it("resolves all required PoE2 1.0 offline reference topics accurately in EN and folded ZH", () => {

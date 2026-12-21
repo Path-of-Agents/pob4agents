@@ -8,7 +8,7 @@ import { AppError } from "@pob4agents/core";
 import { GameDataStore, groundBatchQuery, MAX_GROUND_BATCH_QUERIES } from "@pob4agents/game-store";
 import { normalizeGroundBatchQueries } from "../src/ground_query.js";
 
-describe("@pob4agents/importers shared batch grounding (groundBatchQuery)", () => {
+describe("@pob4agents/game-store shared batch grounding (groundBatchQuery)", () => {
   const store = new GameDataStore();
 
   it("normalizes, trims, and deduplicates queries preserving first-seen order", () => {

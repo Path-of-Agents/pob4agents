@@ -133,7 +133,7 @@ return {
 }
 `;
 
-describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestRewards.lua, & #38 self-checking ground", () => {
+describe("@pob4agents/game-store #19 gem qualityStats, #36 structured QuestRewards.lua, & #38 self-checking ground", () => {
   it("dynamically parses Data/Gems.lua + Data/Skills/*.lua qualityStats & integer breakpoint rules via GameDataStore", () => {
     const gems = parseGemsLuaText(SAMPLE_GEMS_LUA);
     assert.equal(gems.length, 4);

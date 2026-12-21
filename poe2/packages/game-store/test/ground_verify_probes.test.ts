@@ -85,7 +85,7 @@ function resolveLiveEngineDir(): string {
   return "";
 }
 
-describe("@pob4agents/importers ground --verify 1.0 playable-class and transitional probes", () => {
+describe("@pob4agents/game-store ground --verify 1.0 playable-class and transitional probes", () => {
   it("counts playable classes with ascendancies across real 1.0 tree (10/12), 0.5 tree (8), and minimal mocks", async () => {
     const { treeLua: realTree10 } = readBundledTree10Lua();
     const classAssertion = getFactCardProbeAssertions("classes_released_vs_1_0_upcoming")[0];
