@@ -25,7 +25,11 @@ import {
   STATE_DEGRADED_ROLLBACK,
   UPSTREAM_PIN_FILENAME,
 } from "../src/constants.js";
-import { withEngineUpdateLock } from "../src/engine/engine_lock.js";
+import {
+  BACKUP_DIRNAME,
+  recoverIdleEngine,
+  withEngineUpdateLock,
+} from "../src/engine/engine_lock.js";
 import { collectManagedOrphanRelPaths } from "../src/engine/orphan_cleanup.js";
 import { applyStagedFilesWithGate } from "../src/engine/staging.js";
 import { makePobToolsTestKeypair } from "./pobtools_test_keys.js";
@@ -667,6 +671,71 @@ describe("@pob4agents/updater orphan deletion and GitHub bootstrap downgrade gua
       });
       assert.deepEqual(nestedCollected, ["PoE2/Data/QuestRewards.lua"]);
       assert.equal(fs.existsSync(outsideFile), true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("aborts interrupted .bak restore across lock-acquire and idle-recovery paths when a target crosses a junction", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-bak-restore-junction-"));
+    try {
+      const engDir = path.join(tmp, "engine");
+      const poe2Dir = path.join(engDir, "PoE2");
+      const outsideDir = path.join(tmp, "outside-data");
+      const bakDir = path.join(engDir, BACKUP_DIRNAME);
+      fs.mkdirSync(poe2Dir, { recursive: true });
+      fs.mkdirSync(outsideDir, { recursive: true });
+      fs.mkdirSync(path.join(bakDir, "PoE2", "Data"), { recursive: true });
+
+      const currentLaunch = "-- current Launch.lua (must remain untouched)\n";
+      const externalFile = path.join(outsideDir, "precious.lua");
+      const externalOriginal = "-- external user file (must never be overwritten)\n";
+      fs.writeFileSync(path.join(poe2Dir, "Launch.lua"), currentLaunch, "utf8");
+      fs.writeFileSync(externalFile, externalOriginal, "utf8");
+
+      // User moved PoE2/Data to an external directory via junction while .bak remained from an interrupted swap.
+      fs.symlinkSync(
+        outsideDir,
+        path.join(poe2Dir, "Data"),
+        process.platform === "win32" ? "junction" : "dir",
+      );
+
+      // .bak holds both a safe sibling (PoE2/Launch.lua) and a file under the junctioned PoE2/Data/.
+      const bakLaunch = path.join(bakDir, "PoE2", "Launch.lua");
+      const bakData = path.join(bakDir, "PoE2", "Data", "precious.lua");
+      fs.writeFileSync(bakLaunch, "-- old backup Launch.lua\n", "utf8");
+      fs.writeFileSync(bakData, "-- old backup overwriting external file\n", "utf8");
+
+      const assertUntouched = (): void => {
+        assert.equal(fs.readFileSync(externalFile, "utf8"), externalOriginal);
+        assert.equal(fs.readFileSync(path.join(poe2Dir, "Launch.lua"), "utf8"), currentLaunch);
+        assert.equal(fs.existsSync(bakDir), true);
+        assert.equal(fs.readFileSync(bakLaunch, "utf8"), "-- old backup Launch.lua\n");
+        assert.equal(fs.readFileSync(bakData, "utf8"), "-- old backup overwriting external file\n");
+      };
+
+      // Entry 1: Idle recovery path (recoverIdleEngine -> restoreInterruptedApply)
+      assert.throws(
+        () => recoverIdleEngine(engDir),
+        (err: unknown) =>
+          err instanceof UpdateAppError &&
+          err.message.includes("Refused backup restore outside managed boundary"),
+      );
+      assertUntouched();
+
+      // Entry 2: Lock-acquire recovery path (withEngineUpdateLock -> restoreInterruptedApply)
+      let lockBodyEntered = false;
+      await assert.rejects(
+        () =>
+          withEngineUpdateLock(engDir, () => {
+            lockBodyEntered = true;
+          }),
+        (err: unknown) =>
+          err instanceof UpdateAppError &&
+          err.message.includes("Refused backup restore outside managed boundary"),
+      );
+      assert.equal(lockBodyEntered, false);
+      assertUntouched();
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
