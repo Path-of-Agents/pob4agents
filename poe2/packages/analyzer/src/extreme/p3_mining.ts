@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readStringOr } from "@pob4agents/core";
+import { PriceBook } from "@pob4agents/craft";
 import { detectImmutableItemFlag } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type { ExtremeShadowConfigSpec } from "@pob4agents/schema";
 import {
   applyRunesToItemRaw,
   buildPoe2ProxyJewelTemplate,
+  buildSingleSocketRunePlan,
   type ExtremeCandidateInput,
   resolveItemAugmentTypes,
 } from "@pob4agents/solvers";
@@ -216,6 +218,7 @@ async function mineRuneCandidatesLive(
 
   const out: ExtremeCandidateInput[] = [];
   const isShaman = p1.baseline.ascendClassName.toLowerCase().includes("shaman");
+  const divineRateEx = PriceBook.build().divineRateEx;
   let slotsEvaluated = 0;
 
   for (const item of p1.items.items) {
@@ -225,6 +228,7 @@ async function mineRuneCandidatesLive(
     const slot = readStringOr(item, "slot").trim();
     const rawText = readStringOr(item, "raw");
     const baseName = readStringOr(item, "baseName").trim();
+    const itemType = readStringOr(item, "type").trim() || slot;
     if (slot.length === 0 || rawText.length === 0) {
       continue;
     }
@@ -233,7 +237,7 @@ async function mineRuneCandidatesLive(
       continue;
     }
     const parity = resolveItemAugmentTypes({
-      itemType: "",
+      itemType,
       rawText,
       baseName,
       socketBoundNames: catalog.socketBoundNames,
@@ -248,6 +252,7 @@ async function mineRuneCandidatesLive(
       const liveReport = await evaluateRunesLive(worker, {
         catalog,
         slot,
+        itemType,
         rawItemText: rawText,
         baseName,
         charLevel: p1.baseline.level || 90,
@@ -255,67 +260,90 @@ async function mineRuneCandidatesLive(
         topLiveEval: 4,
         limit: 2,
       });
+      for (const w of liveReport.warnings) {
+        if (!warnings.includes(w)) {
+          warnings.push(w);
+        }
+      }
+      if (liveReport.evalMode !== "live_cow") {
+        warnings.push(
+          `[rune-unmeasured] Slot '${slot}' rune evaluation degraded to '${liveReport.evalMode}'; offline heuristic score quarantined and excluded from live DPS selection.`,
+        );
+        const degradedTop = liveReport.topCandidates[0];
+        if (degradedTop !== undefined) {
+          out.push({
+            id: `rune:${slotLow.replace(/[^a-z0-9]+/g, "_")}:${degradedTop.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+            label: `Unmeasured Rune on ${slot}: ${degradedTop.name} (degraded ${liveReport.evalMode})`,
+            kind: "rune",
+            tierHint: "budget",
+            slot,
+            baseName,
+            deltaDpsPct: 0,
+            deltaEhpPct: 0,
+            unverifiedZeroDps: true,
+          });
+        }
+        continue;
+      }
+
       const top = liveReport.topCandidates[0];
       if (top === undefined || (top.gainPct <= 0 && (top.deltaEhpPct ?? 0) <= 0)) {
         continue;
       }
+      const hasOpenSocket = parity.existingRunes.length < parity.runeSocketCount;
       const alreadyEquipped = parity.existingRunes.some(
         (rn) => rn.trim().toLowerCase() === top.name.trim().toLowerCase(),
       );
-      if (alreadyEquipped) {
+      if (alreadyEquipped && !hasOpenSocket) {
+        continue;
+      }
+
+      // Single-socket parity: mutate ONLY the 1 target socket evaluated by evaluateRunesLive.
+      const plan = buildSingleSocketRunePlan(parity, top.name);
+      if (plan === null) {
+        warnings.push(
+          `[rune-skipped] No editable rune socket available on '${slot}' for '${top.name}'.`,
+        );
+        continue;
+      }
+      const appliedRaw = applyRunesToItemRaw(rawText, plan.targetRunes, catalog, {
+        itemType,
+        baseName,
+        charLevel: p1.baseline.level || 90,
+        isShaman,
+        allowOverwriteBound: false,
+      });
+      if (!appliedRaw.ok) {
+        warnings.push(
+          `[rune-raw-failed] Dropped rune candidate '${top.name}' on '${slot}' (${appliedRaw.error.message}).`,
+        );
         continue;
       }
 
       const isEhpMetric = liveReport.metric.toLowerCase().includes("ehp");
       const deltaDpsPct = isEhpMetric ? 0 : roundTo(top.gainPct, 2);
       const deltaEhpPct = isEhpMetric ? roundTo(top.gainPct, 2) : roundTo(top.deltaEhpPct ?? 0, 2);
-
-      const lockedNames = parity.lockedSocketIndices
-        .map((idx) => parity.existingRunes[idx])
-        .filter((rn): rn is string => rn !== undefined);
-      const replaceableCount = Math.max(0, parity.runeSocketCount - lockedNames.length);
-      const targetRuneList = [
-        ...lockedNames,
-        ...Array.from({ length: replaceableCount }, () => top.name),
-      ];
-      const appliedRaw =
-        replaceableCount > 0
-          ? applyRunesToItemRaw(rawText, targetRuneList, catalog, {
-              baseName,
-              charLevel: p1.baseline.level || 90,
-              isShaman,
-            })
-          : null;
-
-      const targetSocketIndex =
-        parity.lockedSocketIndices.length > 0 &&
-        parity.lockedSocketIndices.length < parity.runeSocketCount
-          ? Array.from({ length: parity.runeSocketCount }, (_, idx) => idx).find(
-              (idx) => !parity.lockedSocketIndices.includes(idx),
-            )
-          : 0;
-      const rawMods = top.details.mods;
+      const rawMods = top.details.effectiveMods ?? top.details.mods;
       const modLines = Array.isArray(rawMods)
         ? rawMods.filter((m): m is string => typeof m === "string")
         : undefined;
+      const estimatedCostDiv =
+        divineRateEx > 0 && top.costEx > 0 ? roundTo(top.costEx / divineRateEx, 3) : undefined;
 
       out.push({
         id: `rune:${slotLow.replace(/[^a-z0-9]+/g, "_")}:${top.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
-        label: `Socket #${(targetSocketIndex ?? 0) + 1} on ${slot}: ${top.name}`,
+        label: `Socket #${plan.targetSocketIndex + 1} on ${slot}: ${top.name}`,
         kind: "rune",
         tierHint: top.costEx > 200 ? "endgame" : "budget",
         slot,
         baseName,
         deltaDpsPct,
         deltaEhpPct,
+        ...(estimatedCostDiv !== undefined ? { estimatedCostDiv } : {}),
         targetItemImmutableFlag: immutableFlag,
-        overwritesSocketBound:
-          parity.lockedSocketIndices.length >= parity.runeSocketCount &&
-          parity.lockedSocketIndices.length > 0,
+        overwritesSocketBound: false,
         ...(modLines !== undefined && modLines.length > 0 ? { modLines } : {}),
-        ...(appliedRaw?.ok
-          ? { mutation: { kind: "equip_item", slot, rawItemText: appliedRaw.value } }
-          : {}),
+        mutation: { kind: "equip_item", slot, rawItemText: appliedRaw.value },
       });
     } catch {
       warnings.push(`Live rune evaluation skipped on slot '${slot}' (engine tooltip unavailable).`);

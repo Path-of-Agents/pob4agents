@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, readStringOr, xmlToShareCode } from "@pob4agents/core";
-import { DERIVED_CACHE_STAT_KEYS, locatePoe2Assets, withCowSnapshot } from "@pob4agents/lua-bridge";
+import { AppError, EXIT_CODES, xmlToShareCode } from "@pob4agents/core";
+import { DERIVED_CACHE_STAT_KEYS, withCowSnapshot } from "@pob4agents/lua-bridge";
 import type {
   ExtremeCandidateResult,
   ExtremeConvergence,
@@ -11,13 +11,10 @@ import type {
 } from "@pob4agents/schema";
 import {
   allHardFloorsMet,
-  applyRunesToItemRaw,
-  auditResistances,
   type ExtremeCandidateInput,
   type ExtremeCandidateMutation,
   type ExtremeVetoContext,
   insertSupportGemIntoSkillGroupXml,
-  resolveItemAugmentTypes,
   resolveTargetTiers,
   type StatSnapshot,
   selectTierStackingCandidates,
@@ -25,7 +22,6 @@ import {
   type TierSelectionResult,
 } from "@pob4agents/solvers";
 import { exportBuildFromWorker } from "../bridge_adapter.js";
-import { loadRuneInstillCatalogFromDir } from "../ssot_loaders.js";
 import {
   type AnalyzerWorker,
   readFiniteNumber,
@@ -34,6 +30,7 @@ import {
   roundTo,
 } from "../worker_adapter.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
+import { buildIncrementalRemediationCandidate, totalHardDeficit } from "./p5_remediation.js";
 
 export interface CowStackingInput {
   readonly worker: AnalyzerWorker;
@@ -56,15 +53,18 @@ export interface CowStackingOutput {
 }
 
 const CONVERGENCE_MARGINAL_PCT = 2.0;
+const MAX_REMEDIATION_ATTEMPTS_PER_ROUND = 4;
+
+interface MeasuredBuildState {
+  readonly dps: number;
+  readonly ehp: number;
+  readonly snap: StatSnapshot;
+}
 
 async function readCurrentStatsAndSnap(
   worker: AnalyzerWorker,
   p1: ExtremeP1Result,
-): Promise<{
-  readonly dps: number;
-  readonly ehp: number;
-  readonly snap: StatSnapshot;
-}> {
+): Promise<MeasuredBuildState> {
   const statsPayload = await worker.call("get_stats", {}, 20_000);
   const rawStats = readRecord(statsPayload, "stats");
   const statsMap = Object.keys(rawStats).length > 0 ? rawStats : statsPayload;
@@ -127,113 +127,238 @@ async function applyMutationToWorker(
   return false;
 }
 
-function buildDefensiveRemediationCandidate(
-  p1: ExtremeP1Result,
-  snap: StatSnapshot,
-  overcap: number,
-  chaosFloor: number,
-  assetsDir?: string,
-): ExtremeCandidateInput | null {
-  const resAudit = auditResistances(snap, overcap, chaosFloor);
-  const deficits = resAudit.elements.filter((e) => e.hardDeficit > 0 || e.overcapGap > 0);
-  if (deficits.length === 0) {
+function pctDelta(after: number, before: number): number {
+  return before > 0 ? roundTo(((after - before) / before) * 100, 2) : 0;
+}
+
+function markProtectedSocket(
+  map: Map<string, Set<number>>,
+  slotKey: string,
+  socketIndex: number,
+): void {
+  const existing = map.get(slotKey);
+  if (existing !== undefined) {
+    existing.add(socketIndex);
+    return;
+  }
+  map.set(slotKey, new Set<number>([socketIndex]));
+}
+
+function extractSocketIndexFromLabel(label: string): number | null {
+  const marker = "Socket #";
+  const idx = label.indexOf(marker);
+  if (idx < 0) {
     return null;
   }
-  const worst = [...deficits].sort(
-    (a, b) => b.hardDeficit - a.hardDeficit || b.overcapGap - a.overcapGap,
-  )[0];
-  if (worst === undefined) {
-    return null;
-  }
-  let catalog: ReturnType<typeof loadRuneInstillCatalogFromDir> | null = null;
-  try {
-    const assets = locatePoe2Assets({ assetsDir });
-    catalog = loadRuneInstillCatalogFromDir(assets.dataDir);
-  } catch {
-    return null;
-  }
-  const runeKeyword =
-    worst.element === "chaos"
-      ? "chaos resistance"
-      : worst.element === "fire"
-        ? "fire resistance"
-        : worst.element === "cold"
-          ? "cold resistance"
-          : "lightning resistance";
-  const matchingRune = catalog.runes.find(
-    (r) =>
-      !r.isSocketBound &&
-      Object.values(r.slots).some((s) =>
-        s.stats.some((st) => st.toLowerCase().includes(runeKeyword)),
-      ),
-  );
-  if (matchingRune === undefined) {
-    return null;
-  }
-  for (const item of p1.items.items) {
-    const slot = readStringOr(item, "slot").trim();
-    const rawText = readStringOr(item, "raw");
-    const baseName = readStringOr(item, "baseName").trim();
-    if (slot.length === 0 || rawText.length === 0) continue;
-    const parity = resolveItemAugmentTypes({
-      itemType: "",
-      rawText,
-      baseName,
-      socketBoundNames: catalog.socketBoundNames,
-    });
-    const openCount = Math.max(0, parity.runeSocketCount - parity.lockedSocketIndices.length);
-    if (parity.isMirrored || openCount <= 0) continue;
-    const locked = parity.lockedSocketIndices
-      .map((i) => parity.existingRunes[i])
-      .filter((rn): rn is string => rn !== undefined);
-    const applied = applyRunesToItemRaw(
-      rawText,
-      [...locked, ...Array.from({ length: openCount }, () => matchingRune.name)],
-      catalog,
-      { baseName, charLevel: p1.baseline.level || 90 },
-    );
-    if (applied.ok) {
-      return {
-        id: `remediate:rune:${slot.toLowerCase().replace(/[^a-z0-9]+/g, "_")}:${worst.element}`,
-        label: `Remediation Rune on ${slot}: ${matchingRune.name} (fix ${worst.element} deficit)`,
-        kind: "rune",
-        tierHint: "budget",
-        slot,
-        baseName,
-        deltaDpsPct: 0,
-        deltaEhpPct: 5,
-        mutation: { kind: "equip_item", slot, rawItemText: applied.value },
-      };
+  let pos = idx + marker.length;
+  let digits = "";
+  while (pos < label.length) {
+    const ch = label.charCodeAt(pos);
+    if (ch >= 48 && ch <= 57) {
+      digits += label[pos] ?? "";
+      pos += 1;
+    } else {
+      break;
     }
   }
-  return null;
+  if (digits.length === 0) {
+    return null;
+  }
+  const parsed = Number.parseInt(digits, 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed - 1 : null;
+}
+
+interface SingleTierCowExecutionResult {
+  readonly tierResult: ExtremeTierResult;
+  readonly tierXml: string;
+  readonly tierVetoEntries: readonly ExtremeVetoEntry[];
+  readonly marginal: number;
+  readonly rounds: number;
+  readonly timedOut: boolean;
+}
+
+async function runRemediationRound(params: {
+  readonly w: AnalyzerWorker;
+  readonly tier: ExtremeTierName;
+  readonly round: number;
+  readonly input: CowStackingInput;
+  readonly baseEhp: number;
+  readonly lastStats: MeasuredBuildState;
+  readonly spentDiv: number;
+  readonly protectedSocketsBySlot: Map<string, Set<number>>;
+  readonly triedCandidateIds: Set<string>;
+  readonly seenLedgerKey: Set<string>;
+  readonly appliedCandidates: ExtremeCandidateResult[];
+  readonly tierVetoEntries: ExtremeVetoEntry[];
+  readonly notes: string[];
+}): Promise<{
+  readonly lastStats: MeasuredBuildState;
+  readonly spentDiv: number;
+  readonly currentHardMet: boolean;
+  readonly appliedAny: boolean;
+  readonly timedOut: boolean;
+}> {
+  let lastStats = params.lastStats;
+  let spentDiv = params.spentDiv;
+  let currentHardMet = allHardFloorsMet(
+    lastStats.snap,
+    params.input.baseContext.chaosFloor,
+    params.input.baseContext.overcapTarget,
+  );
+  let appliedAny = false;
+  let timedOut = false;
+
+  for (let attempt = 0; attempt < MAX_REMEDIATION_ATTEMPTS_PER_ROUND; attempt += 1) {
+    if (params.input.elapsedSecondsFn() >= params.input.maxSeconds) {
+      timedOut = true;
+      break;
+    }
+    const proposal = await buildIncrementalRemediationCandidate({
+      worker: params.w,
+      p1: params.input.p1,
+      snap: lastStats.snap,
+      overcap: params.input.baseContext.overcapTarget,
+      chaosFloor: params.input.baseContext.chaosFloor,
+      protectedSocketsBySlot: params.protectedSocketsBySlot,
+      triedCandidateIds: params.triedCandidateIds,
+      assetsDir: params.input.assetsDir,
+    });
+    if (proposal === null || proposal.candidate.mutation === undefined) {
+      params.notes.push(
+        `Round ${params.round}: hard floors remain unmet with no remaining editable socket remediation.`,
+      );
+      break;
+    }
+    params.triedCandidateIds.add(proposal.candidate.id);
+
+    const remainingBudgetCap =
+      params.input.baseContext.budgetDivCap !== undefined
+        ? Math.max(0, roundTo(params.input.baseContext.budgetDivCap - spentDiv, 4))
+        : undefined;
+    const remSelection = selectTierStackingCandidates({
+      tier: params.tier,
+      candidates: [proposal.candidate],
+      baseContext: {
+        ...params.input.baseContext,
+        budgetDivCap: remainingBudgetCap,
+      },
+      seenLedgerKey: params.seenLedgerKey,
+    });
+    params.tierVetoEntries.push(...remSelection.vetoLedgerEntries);
+    params.notes.push(...remSelection.remediationNotes);
+
+    const accepted = remSelection.selected[0];
+    if (accepted === undefined) {
+      params.notes.push(
+        `Round ${params.round}: remediation '${proposal.candidate.label}' blocked by 7-Gate or remaining budget cap.`,
+      );
+      continue;
+    }
+
+    const preStepExport = await exportBuildFromWorker(params.w, {
+      includeXml: true,
+      requireWorkerExport: true,
+      sourceHint: "extreme_p5_remediate_pre",
+    });
+    const deficitBefore = totalHardDeficit(
+      lastStats.snap,
+      params.input.baseContext.overcapTarget,
+      params.input.baseContext.chaosFloor,
+    );
+    let didApply = false;
+    try {
+      didApply = await applyMutationToWorker(params.w, proposal.candidate.mutation);
+    } catch {
+      await params.w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
+      continue;
+    }
+    if (!didApply) {
+      continue;
+    }
+
+    const nextStats = await readCurrentStatsAndSnap(params.w, params.input.p1);
+    const deficitAfter = totalHardDeficit(
+      nextStats.snap,
+      params.input.baseContext.overcapTarget,
+      params.input.baseContext.chaosFloor,
+    );
+    const nextHardMet = allHardFloorsMet(
+      nextStats.snap,
+      params.input.baseContext.chaosFloor,
+      params.input.baseContext.overcapTarget,
+    );
+    const nextEhpPct = pctDelta(nextStats.ehp, params.baseEhp);
+    const improved = deficitAfter < deficitBefore || (!currentHardMet && nextHardMet);
+    if (!improved || nextEhpPct <= -15) {
+      await params.w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
+      params.notes.push(
+        `Round ${params.round}: reverted remediation '${proposal.candidate.label}' (${!improved ? "did not reduce target deficit" : `EHP ${nextEhpPct}% <= -15%`}).`,
+      );
+      continue;
+    }
+
+    markProtectedSocket(
+      params.protectedSocketsBySlot,
+      proposal.slotKey,
+      proposal.targetSocketIndex,
+    );
+    const stepDpsPct = pctDelta(nextStats.dps, lastStats.dps);
+    const stepEhpPct = pctDelta(nextStats.ehp, lastStats.ehp);
+    spentDiv = roundTo(spentDiv + (proposal.candidate.estimatedCostDiv ?? 0), 4);
+    lastStats = nextStats;
+    currentHardMet = nextHardMet;
+    appliedAny = true;
+
+    params.appliedCandidates.push({
+      id: accepted.result.id,
+      label: accepted.result.label,
+      kind: accepted.result.kind,
+      tierHint: accepted.result.tierHint,
+      ...(accepted.result.slot !== undefined ? { slot: accepted.result.slot } : {}),
+      deltaDpsPct: stepDpsPct,
+      deltaEhpPct: stepEhpPct,
+      ...(accepted.result.estimatedCostDiv !== undefined
+        ? { estimatedCostDiv: accepted.result.estimatedCostDiv }
+        : {}),
+      verdict: accepted.result.verdict,
+    });
+    params.notes.push(
+      `Round ${params.round}: applied '${proposal.candidate.label}' (deficit ${deficitBefore} -> ${deficitAfter}, hardFloorsMet=${String(currentHardMet)}).`,
+    );
+    break;
+  }
+
+  return { lastStats, spentDiv, currentHardMet, appliedAny, timedOut };
 }
 
 async function executeSingleTierInCow(
   w: AnalyzerWorker,
   tier: ExtremeTierName,
   selection: TierSelectionResult,
+  seenLedgerKey: Set<string>,
   input: CowStackingInput,
-): Promise<{
-  readonly tierResult: ExtremeTierResult;
-  readonly tierXml: string;
-  readonly marginal: number;
-  readonly rounds: number;
-}> {
+): Promise<SingleTierCowExecutionResult> {
   const baseDps = input.p1.baseline.dps;
   const baseEhp = input.p1.baseline.ehp;
   const appliedCandidates: ExtremeCandidateResult[] = [];
+  const tierVetoEntries: ExtremeVetoEntry[] = [];
   const notes = [...selection.remediationNotes];
+  const protectedSocketsBySlot = new Map<string, Set<number>>();
+  const triedCandidateIds = new Set<string>();
   let lastStats = await readCurrentStatsAndSnap(w, input.p1);
+  let spentDiv = 0;
   let rounds = 1;
+  let timedOut = false;
 
   for (const item of selection.selected) {
     if (input.elapsedSecondsFn() >= input.maxSeconds) {
+      timedOut = true;
+      notes.push(`Wall-clock budget (${input.maxSeconds}s) reached during primary stacking.`);
       break;
     }
     const mut = item.raw.mutation;
     if (mut === undefined) {
-      appliedCandidates.push(item.result);
+      notes.push(`Dropped '${item.raw.label}': missing executable CoW mutation payload.`);
       continue;
     }
     const preStepExport = await exportBuildFromWorker(w, {
@@ -252,7 +377,7 @@ async function executeSingleTierInCow(
       continue;
     }
     const nextStats = await readCurrentStatsAndSnap(w, input.p1);
-    const nextEhpPct = baseEhp > 0 ? roundTo(((nextStats.ehp - baseEhp) / baseEhp) * 100, 2) : 0;
+    const nextEhpPct = pctDelta(nextStats.ehp, baseEhp);
     const nextHardMet = allHardFloorsMet(
       nextStats.snap,
       input.baseContext.chaosFloor,
@@ -266,58 +391,58 @@ async function executeSingleTierInCow(
       );
       continue;
     }
+    if (item.raw.kind === "rune" && item.raw.slot !== undefined) {
+      const sockIdx = extractSocketIndexFromLabel(item.raw.label);
+      if (sockIdx !== null) {
+        markProtectedSocket(protectedSocketsBySlot, item.raw.slot.toLowerCase(), sockIdx);
+      }
+    }
+    spentDiv = roundTo(spentDiv + (item.raw.estimatedCostDiv ?? 0), 4);
     lastStats = nextStats;
     appliedCandidates.push(item.result);
   }
 
+  let prevRoundDpsPct = pctDelta(lastStats.dps, baseDps);
+  let marginalGainPct = prevRoundDpsPct;
   let currentHardMet = allHardFloorsMet(
     lastStats.snap,
     input.baseContext.chaosFloor,
     input.baseContext.overcapTarget,
   );
 
-  while (
-    !currentHardMet &&
-    rounds < input.maxRounds &&
-    input.elapsedSecondsFn() < input.maxSeconds
-  ) {
+  while (!timedOut && !currentHardMet && rounds < input.maxRounds) {
+    if (input.elapsedSecondsFn() >= input.maxSeconds) {
+      timedOut = true;
+      notes.push(`Wall-clock budget (${input.maxSeconds}s) reached before round ${rounds + 1}.`);
+      break;
+    }
     rounds += 1;
-    const remediation = buildDefensiveRemediationCandidate(
-      input.p1,
-      lastStats.snap,
-      input.baseContext.overcapTarget,
-      input.baseContext.chaosFloor,
-      input.assetsDir,
-    );
-    if (remediation === null || remediation.mutation === undefined) {
-      notes.push(
-        `Round ${rounds}: hard floors remain unmet (resist/attr/spirit deficit) with no available socket remediation.`,
-      );
-      break;
-    }
-    const okApply = await applyMutationToWorker(w, remediation.mutation).catch(() => false);
-    if (!okApply) {
-      break;
-    }
-    lastStats = await readCurrentStatsAndSnap(w, input.p1);
-    currentHardMet = allHardFloorsMet(
-      lastStats.snap,
-      input.baseContext.chaosFloor,
-      input.baseContext.overcapTarget,
-    );
-    appliedCandidates.push({
-      id: remediation.id,
-      label: remediation.label,
-      kind: remediation.kind,
-      tierHint: remediation.tierHint,
-      ...(remediation.slot !== undefined ? { slot: remediation.slot } : {}),
-      deltaDpsPct: 0,
-      deltaEhpPct: baseEhp > 0 ? roundTo(((lastStats.ehp - baseEhp) / baseEhp) * 100, 2) : 0,
-      verdict: "SURVIVED",
+    const remRes = await runRemediationRound({
+      w,
+      tier,
+      round: rounds,
+      input,
+      baseEhp,
+      lastStats,
+      spentDiv,
+      protectedSocketsBySlot,
+      triedCandidateIds,
+      seenLedgerKey,
+      appliedCandidates,
+      tierVetoEntries,
+      notes,
     });
-    notes.push(
-      `Round ${rounds}: applied '${remediation.label}' (hardFloorsMet=${String(currentHardMet)}).`,
-    );
+    lastStats = remRes.lastStats;
+    spentDiv = remRes.spentDiv;
+    currentHardMet = remRes.currentHardMet;
+    timedOut = timedOut || remRes.timedOut;
+
+    const currentDpsPct = pctDelta(lastStats.dps, baseDps);
+    marginalGainPct = roundTo(currentDpsPct - prevRoundDpsPct, 2);
+    prevRoundDpsPct = currentDpsPct;
+    if (!remRes.appliedAny || timedOut) {
+      break;
+    }
   }
 
   const finalExport = await exportBuildFromWorker(w, {
@@ -326,24 +451,11 @@ async function executeSingleTierInCow(
     sourceHint: "extreme_p5_tier_export",
   });
 
-  const hasLiveMutations = selection.selected.some((s) => s.raw.mutation !== undefined);
-  const stackedDpsPct = hasLiveMutations
-    ? baseDps > 0
-      ? roundTo(((lastStats.dps - baseDps) / baseDps) * 100, 2)
-      : 0
-    : roundTo(
-        appliedCandidates.reduce((acc, c) => acc + (c.trueDpsDeltaPct ?? c.deltaDpsPct), 0),
-        2,
-      );
-  const stackedEhpPct = hasLiveMutations
-    ? baseEhp > 0
-      ? roundTo(((lastStats.ehp - baseEhp) / baseEhp) * 100, 2)
-      : 0
-    : roundTo(
-        appliedCandidates.reduce((acc, c) => acc + c.deltaEhpPct, 0),
-        2,
-      );
-  const converged = Math.abs(stackedDpsPct) < CONVERGENCE_MARGINAL_PCT || rounds < input.maxRounds;
+  // Unified live CoW delta: always computed directly from final measured state vs baseline.
+  const stackedDpsPct = pctDelta(lastStats.dps, baseDps);
+  const stackedEhpPct = pctDelta(lastStats.ehp, baseEhp);
+  const converged =
+    !timedOut && (Math.abs(marginalGainPct) < CONVERGENCE_MARGINAL_PCT || rounds < input.maxRounds);
 
   return {
     tierResult: {
@@ -360,8 +472,10 @@ async function executeSingleTierInCow(
       converged,
     },
     tierXml: finalExport.xml ?? input.shadowXml,
-    marginal: stackedDpsPct,
+    tierVetoEntries,
+    marginal: marginalGainPct,
     rounds,
+    timedOut,
   };
 }
 
@@ -408,22 +522,21 @@ export async function runLiveCowStackingLoop(input: CowStackingInput): Promise<C
     });
     vetoLedger.push(...selection.vetoLedgerEntries);
 
-    const hasSupportMutation = selection.selected.some(
-      (s) => s.raw.mutation?.kind === "support_add",
-    );
+    const needsFullBuildCow =
+      selection.selected.some((s) => s.raw.mutation?.kind === "support_add") ||
+      !input.p1.baseline.hardFloorsMet ||
+      selection.selected.length > 0;
 
     const prevLastGoodCode = input.worker.lastGoodCode;
     input.worker.lastGoodCode = xmlToShareCode(input.shadowXml);
-    let cowRun: Awaited<
-      ReturnType<typeof withCowSnapshot<Awaited<ReturnType<typeof executeSingleTierInCow>>>>
-    >;
+    let cowRun: Awaited<ReturnType<typeof withCowSnapshot<SingleTierCowExecutionResult>>>;
     try {
       cowRun = await withCowSnapshot(
         input.worker,
-        (w) => executeSingleTierInCow(w, tier, selection, input),
+        (w) => executeSingleTierInCow(w, tier, selection, seenLedgerKey, input),
         {
           apply: false,
-          scope: hasSupportMutation ? "REPLACES_BUILD" : "ACTIVE_SETS",
+          scope: needsFullBuildCow ? "REPLACES_BUILD" : "ACTIVE_SETS",
           verifyRestore: true,
           isolatedDerivedStats: DERIVED_CACHE_STAT_KEYS,
         },
@@ -441,10 +554,18 @@ export async function runLiveCowStackingLoop(input: CowStackingInput): Promise<C
       );
     }
 
+    vetoLedger.push(...cowRun.detail.tierVetoEntries);
     maxRoundsExecuted = Math.max(maxRoundsExecuted, cowRun.detail.rounds);
     finalMarginalGainPct = cowRun.detail.marginal;
-    if (cowRun.detail.rounds >= input.maxRounds && !cowRun.detail.tierResult.converged) {
+    if (cowRun.detail.timedOut) {
+      stoppedReason = "max_seconds";
+    } else if (cowRun.detail.rounds >= input.maxRounds && !cowRun.detail.tierResult.converged) {
       stoppedReason = "max_rounds";
+    } else if (
+      stoppedReason === "no_candidates" &&
+      cowRun.detail.tierResult.selectedCandidates.length > 0
+    ) {
+      stoppedReason = "converged";
     }
     tierResults.push(cowRun.detail.tierResult);
     tierXmlByTier.set(tier, cowRun.detail.tierXml);

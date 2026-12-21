@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-export {
-  type ExtremeCandidateInput,
-  type ExtremeCandidateMutation,
-  type ExtremeVetoContext,
-  evaluateCandidateSevenGates,
+export type {
+  ExtremeCandidateInput,
+  ExtremeCandidateMutation,
+  ExtremeVetoContext,
 } from "./p4_veto.js";
 export {
   resolveTargetTiers,
-  type SelectedTierCandidate,
   selectTierStackingCandidates,
   type TierSelectionResult,
 } from "./p5_stacking.js";

@@ -9,7 +9,6 @@ export {
   type ExtremeCandidateInput,
   type ExtremeCandidateMutation,
   type ExtremeVetoContext,
-  evaluateCandidateSevenGates,
   evaluateTriggerModel,
   insertSupportGemIntoSkillGroupXml,
   inspectXmlHygiene,
@@ -18,7 +17,6 @@ export {
   POE2_POOL_EXCLUSION_RULES,
   parseInjectAllocatesSpecs,
   resolveTargetTiers,
-  type SelectedTierCandidate,
   selectTierStackingCandidates,
   type TierSelectionResult,
 } from "./extreme/index.js";
@@ -127,6 +125,10 @@ export {
   resolveDefaultRuneMetric,
   scoreStatLinesOffline,
 } from "./rune/ranker.js";
+export {
+  buildSingleSocketRunePlan,
+  type SingleSocketRunePlan,
+} from "./rune/single_socket.js";
 export {
   applyAnointToAmuletRaw,
   applyRunesToItemRaw,

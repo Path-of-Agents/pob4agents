@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildPoe2ProxyJewelTemplate,
+  buildSingleSocketRunePlan,
   inferPoe2BuildProfile,
   MANIFOLD_MASTER_NODE_ID,
   resolveEffectiveWeaponSetCount,
+  resolveItemAugmentTypes,
   type StatSnapshot,
 } from "@pob4agents/solvers";
 import {
@@ -246,6 +248,72 @@ Implicits: 2
       extractLessDurationPctLinear("Supported Skills have 75% less Skill Effect Duration"),
       75,
     );
+
+    const longAttr = "x".repeat(20_000);
+    const hugeXml = `<PathOfBuilding2><Items><Item id="1" note="${longAttr}">Rarity: UNIQUE\nMegalomaniac\nDiamond\nImplicits: 0\n</Item><Slot name="Jewel 1" itemId="1"/></Items></PathOfBuilding2>`;
+    const hugeHygiene = inspectXmlHygiene(hugeXml);
+    assert.equal(hugeHygiene.missingUniqueMetadata.length, 1);
+    const hugeInjected = applyInjectAllocatesToXml(
+      hugeXml,
+      parseInjectAllocatesSpecs(["Jewel 1:Heavy Buffer"]),
+    );
+    assert.equal(hugeInjected.appliedCount, 1);
+    assert.ok(hugeInjected.xml.includes("Allocates Heavy Buffer"));
+  });
+
+  it("plans single-socket rune replacements preserving existing runes, locked sockets, and protected sockets", () => {
+    const dualOpenParity = resolveItemAugmentTypes({
+      itemType: "Body Armour",
+      baseName: "Vile Robe",
+      rawText: [
+        "Rarity: RARE",
+        "Test Chest",
+        "Vile Robe",
+        "Sockets: S S",
+        "Rune: Iron Rune",
+        "Implicits: 1",
+        "{enchant}{rune}20% increased Armour, Evasion and Energy Shield",
+      ].join("\n"),
+      socketBoundNames: new Set<string>(),
+    });
+    const openPlan = buildSingleSocketRunePlan(dualOpenParity, "Desert Rune");
+    assert.ok(openPlan !== null);
+    assert.equal(openPlan.filledOpenSocket, true);
+    assert.equal(openPlan.targetSocketIndex, 1);
+    assert.deepEqual(openPlan.targetRunes, ["Iron Rune", "Desert Rune"]);
+
+    const dualFilledParity = resolveItemAugmentTypes({
+      itemType: "Body Armour",
+      baseName: "Vile Robe",
+      rawText: [
+        "Rarity: RARE",
+        "Test Chest",
+        "Vile Robe",
+        "Sockets: S S",
+        "Rune: Desert Rune",
+        "Rune: Iron Rune",
+        "Implicits: 2",
+        "{enchant}{rune}+12% to Fire Resistance",
+        "{enchant}{rune}20% increased Armour, Evasion and Energy Shield",
+      ].join("\n"),
+      socketBoundNames: new Set<string>(),
+    });
+    const protectedPlan = buildSingleSocketRunePlan(
+      dualFilledParity,
+      "Glacial Rune",
+      new Set<number>([0]),
+    );
+    assert.ok(protectedPlan !== null);
+    assert.equal(protectedPlan.filledOpenSocket, false);
+    assert.equal(protectedPlan.targetSocketIndex, 1);
+    assert.deepEqual(protectedPlan.targetRunes, ["Desert Rune", "Glacial Rune"]);
+
+    const exhaustedPlan = buildSingleSocketRunePlan(
+      dualFilledParity,
+      "Storm Rune",
+      new Set<number>([0, 1]),
+    );
+    assert.equal(exhaustedPlan, null);
   });
 });
 
