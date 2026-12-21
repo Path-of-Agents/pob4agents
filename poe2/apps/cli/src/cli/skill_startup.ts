@@ -7,6 +7,7 @@ import {
 } from "../skill/skill_sync.js";
 import { readSkillSyncedVersion, writeSkillSyncedVersion } from "../skill/skill_sync_stamp.js";
 import {
+  clearSkillReadinessStamps,
   formatBackupFailureWarning,
   refreshDeployedSkills,
   type SkillRefreshCommandPayload,
@@ -171,6 +172,9 @@ export function consumeStartupSkillSyncNotice(options: StartupSkillSyncOptions):
       cwd: options.cwd,
       env,
       platform: options.platform,
+      onBeforeMutate: () => {
+        clearSkillReadinessStamps(options.runtimeDir);
+      },
     });
     const recorded = res.ok && writeSkillSyncedVersion(options.runtimeDir, normalizedVersion);
     return formatStartupNotice(res, recorded);

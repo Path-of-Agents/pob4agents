@@ -225,6 +225,15 @@ interface SetupTargetSpec {
   readonly folderId: string;
 }
 
+/**
+ * Drop both startup readiness stamps before the first skill write/cleanup so even a partial
+ * mutation or a run with changelog notices disabled forces the next startup to re-check (#359).
+ */
+export function clearSkillReadinessStamps(runtimeDir: string): void {
+  clearSkillSyncedVersion(runtimeDir);
+  clearReadyStamp(runtimeDir);
+}
+
 export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCommandPayload {
   const globalOnly = options.globalOnly === true;
   const includeGlobalFlag = options.global === true;
@@ -316,8 +325,7 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
   }
   // Dropped before the first write, so even a setup that stops part way makes the next start
   // check the copies again (#359).
-  clearSkillSyncedVersion(runtimeDir);
-  clearReadyStamp(runtimeDir);
+  clearSkillReadinessStamps(runtimeDir);
   const targets: SetupTargetReport[] = [];
   const allBackedUp: string[] = [];
   for (const { spec, plan } of planned) {
@@ -490,9 +498,7 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
       );
     }
     const invalidateStamps = (): void => {
-      // Dropped before the first skill write so even a partial refresh makes the next start re-check (#359).
-      clearSkillSyncedVersion(ctx.runtimeDir);
-      clearReadyStamp(ctx.runtimeDir);
+      clearSkillReadinessStamps(ctx.runtimeDir);
     };
     const refreshPayload = refreshDeployedSkills({
       runtimeDir: ctx.runtimeDir,

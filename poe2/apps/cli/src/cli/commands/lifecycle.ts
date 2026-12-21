@@ -12,11 +12,10 @@ import {
 } from "../../daemon/index.js";
 import { resolveSkillHomeDir, type SkillSyncResult } from "../../skill/skill_sync.js";
 import { formatSkillSyncError } from "../../skill/skill_sync_guards.js";
-import { clearSkillSyncedVersion } from "../../skill/skill_sync_stamp.js";
 import { parseIntFlag, parseSubFlags } from "../args.js";
 import { emitCommandOutput } from "../output.js";
-import { clearReadyStamp } from "../ready_stamp.js";
 import {
+  clearSkillReadinessStamps,
   formatBackupFailureWarning,
   refreshChangedSkills,
   refreshDeployedSkills,
@@ -96,9 +95,7 @@ const UPDATE_RPC_TIMEOUT_MS = 15 * 60_000;
 function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
   try {
     const invalidateStamps = (): void => {
-      // Dropped before the first skill write so even a partial post-update refresh forces a re-check (#359).
-      clearSkillSyncedVersion(ctx.runtimeDir);
-      clearReadyStamp(ctx.runtimeDir);
+      clearSkillReadinessStamps(ctx.runtimeDir);
     };
     const res = refreshDeployedSkills({
       runtimeDir: ctx.runtimeDir,
