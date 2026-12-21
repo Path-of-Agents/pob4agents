@@ -39,28 +39,53 @@ export function throwAmbiguousStatFamiliesError(
   );
 }
 
+function areFilterBoundsEquivalent(a: Trade2StatFilter, b: Trade2StatFilter): boolean {
+  if ((a.disabled === true) !== (b.disabled === true)) {
+    return false;
+  }
+  const av = a.value;
+  const bv = b.value;
+  return (
+    (av?.min ?? undefined) === (bv?.min ?? undefined) &&
+    (av?.max ?? undefined) === (bv?.max ?? undefined) &&
+    (av?.weight ?? undefined) === (bv?.weight ?? undefined) &&
+    (av?.option ?? undefined) === (bv?.option ?? undefined)
+  );
+}
+
 /**
  * Prevent `fractured` vs `explicit` double-counting inside a Trade2 `count` group:
  * on PoE2 Trade2, `explicit.stat_X` matches both explicit and fractured rolls, so including both
- * `explicit.stat_X` and `fractured.stat_X` in one `count` group lets a single fractured mod count twice.
+ * `explicit.stat_X` and `fractured.stat_X` with identical bounds/option lets one fractured mod
+ * count twice. Distinct thresholds (e.g. `explicit life>=100` + `fractured life>=60`) are preserved.
  */
 export function deduplicateCountFracturedOverlaps(
   filters: readonly Trade2StatFilter[],
 ): readonly Trade2StatFilter[] {
-  const explicitSuffixes = new Set<string>();
+  const explicitsBySuffix = new Map<string, Trade2StatFilter[]>();
   for (const f of filters) {
     if (f.id.startsWith("explicit.stat_")) {
-      explicitSuffixes.add(f.id.slice("explicit.".length));
+      const suffix = f.id.slice("explicit.".length);
+      const list = explicitsBySuffix.get(suffix);
+      if (list !== undefined) {
+        list.push(f);
+      } else {
+        explicitsBySuffix.set(suffix, [f]);
+      }
     }
   }
-  if (explicitSuffixes.size === 0) {
+  if (explicitsBySuffix.size === 0) {
     return filters;
   }
   return filters.filter((f) => {
     if (!f.id.startsWith("fractured.stat_")) {
       return true;
     }
-    return !explicitSuffixes.has(f.id.slice("fractured.".length));
+    const matchingExplicits = explicitsBySuffix.get(f.id.slice("fractured.".length));
+    if (matchingExplicits === undefined) {
+      return true;
+    }
+    return !matchingExplicits.some((exp) => areFilterBoundsEquivalent(exp, f));
   });
 }
 
@@ -104,6 +129,10 @@ export function isNativeNegativePolarityStat(entry: Trade2StatCatalogEntry): boo
   return NATIVE_NEGATIVE_STAT_RE.test(entry.intlText);
 }
 
+function negateZeroSafe(value: number): number {
+  return value === 0 ? 0 : -value;
+}
+
 /**
  * Invert numeric bounds when folding negative user phrasing (`reduced X >= 10`) onto a
  * positive-only official Trade2 stat (`increased X <= -10`).
@@ -114,8 +143,8 @@ export function invertStatFilterRange(
   if (range === undefined || (range.min === undefined && range.max === undefined)) {
     return { max: -1 };
   }
-  const nextMin = range.max !== undefined ? -range.max : undefined;
-  const nextMax = range.min !== undefined ? -range.min : undefined;
+  const nextMin = range.max !== undefined ? negateZeroSafe(range.max) : undefined;
+  const nextMax = range.min !== undefined ? negateZeroSafe(range.min) : undefined;
   return {
     ...(nextMin !== undefined ? { min: nextMin } : {}),
     ...(nextMax !== undefined ? { max: nextMax } : {}),

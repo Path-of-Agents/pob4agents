@@ -30,8 +30,10 @@ function scaleFloor(value: number, ratio: number): number {
   if (!Number.isFinite(value) || value <= 0) {
     return value;
   }
-  const scaled = Math.floor(value * ratio);
-  return Math.max(1, scaled);
+  if (value >= 1) {
+    return Math.min(value, Math.max(1, Math.floor(value * ratio)));
+  }
+  return Math.min(value, roundDecimals(value * ratio, 4));
 }
 
 function relaxStatFilter(

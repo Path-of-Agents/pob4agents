@@ -73,6 +73,7 @@ export interface RawSearchDispatchResult {
   readonly hostRejected?: boolean | undefined;
   readonly hostRejectedMsg?: string | undefined;
   readonly outcome?: RawSearchCallOutcome | undefined;
+  readonly submittedQuery?: Trade2QueryBody | undefined;
 }
 
 export interface FetchEntriesOutcome {
@@ -156,6 +157,7 @@ export async function postRawTrade2Search(
           ...(anomalousNullTotal ? { retryTransientReason: "null_total" } : {}),
           value: {
             authTierUsed: authRes.authTier,
+            submittedQuery: locked,
             outcome: {
               ok:
                 resp.status >= 200 &&

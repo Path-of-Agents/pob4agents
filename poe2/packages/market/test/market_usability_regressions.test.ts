@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import zlib from "node:zlib";
 import { createNetHttpClient } from "@pob4agents/platform";
 import { computeClosedHourTs, fetchOfficialCxPriceBook } from "../src/prices/cx_fetcher.js";
 import { prepareDualModeQuery } from "../src/trade/complexity.js";
@@ -20,14 +21,19 @@ import { validateTrade2QueryStatIds } from "../src/trade/meta_store.js";
 import {
   buildBasicSecurableQuery,
   buildItemPricerQuery,
+  isDegradedCorruptedConversionUnique,
   parseItemTextToSecurableQuery,
   stripQualityPrefix,
 } from "../src/trade/query_builders.js";
 import { buildStrictAndRelaxedLinks } from "../src/trade/relax_link.js";
 import { decodeTrade2Shortlink, lockSecurableQuery } from "../src/trade/securable.js";
+import { invertStatFilterRange } from "../src/trade/stat_filter_polarity.js";
 import { mergeStatFiltersIntoQuery, parseStatFilterSpec } from "../src/trade/stat_filter_spec.js";
 import { indexTrade2StatCatalog } from "../src/trade/stat_options.js";
-import { searchTrade2StatCatalog } from "../src/trade/stat_search_helpers.js";
+import {
+  resolveUnambiguousTrade2StatBySynonym,
+  searchTrade2StatCatalog,
+} from "../src/trade/stat_search_helpers.js";
 import {
   makeHeavyWeightQuery,
   makeListing,
@@ -350,9 +356,20 @@ describe("@pob4agents/market 1.0 usability, alignment, polarity, transport, and 
     const esHit = searchTrade2StatCatalog(catalog, "stat_4015621042")[0];
     assert.equal(esHit?.annotation, "[Local]");
 
-    // T-6 retired 0.5.5 rune stat must be excluded from searchTrade2StatCatalog
+    // T-6 retired 0.5.5 rune stat must be excluded from both searchTrade2StatCatalog and synonym lookup
     const retiredHits = searchTrade2StatCatalog(catalog, "280497929");
     assert.equal(retiredHits.length, 0);
+    const retiredSyn = resolveUnambiguousTrade2StatBySynonym(
+      catalog,
+      "to maximum Mana per 2 Item Energy Shield on Equipped Helmet",
+    );
+    assert.equal(retiredSyn.kind, "none");
+
+    // Zero-bound polarity inversion must normalize -0 to +0
+    const invMinZero = invertStatFilterRange({ min: 0 });
+    assert.equal(Object.is(invMinZero.max, 0), true);
+    const invMaxZero = invertStatFilterRange({ max: 0 });
+    assert.equal(Object.is(invMaxZero.min, 0), true);
   });
 
   it("generates zero-API strict + relaxed dual gzip_path shortlinks and validates I-4 strictly on live/cache only", () => {
@@ -668,5 +685,185 @@ describe("@pob4agents/market 1.0 usability, alignment, polarity, transport, and 
       await new Promise<void>((resolve) => server.close(() => resolve()));
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("returns the actual effective queryPayload and downgrade warnings after guest complexity retry", async () => {
+    const postedBodies: unknown[] = [];
+    const server = http.createServer((req, res) => {
+      const url = req.url ?? "";
+      if (url.includes("/api/trade2/search/")) {
+        const chunks: Buffer[] = [];
+        req.on("data", (chunk: Buffer) => chunks.push(chunk));
+        req.on("end", () => {
+          const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          postedBodies.push(parsed);
+          if (postedBodies.length === 1) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: { code: 2, message: "Query is too complex" } }));
+            return;
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ id: "q_guest_eff", total: 1, result: ["id_ok"] }));
+        });
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ result: [makeListing("id_ok", "seller_ok")] }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const addr = server.address();
+    assert.ok(addr !== null && typeof addr === "object");
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const tmp = makeTempDir("pob2-guest-effective-");
+    try {
+      const guestClient = makeTradeClient(tmp, baseUrl, {});
+      const threeCondQuery = lockSecurableQuery({
+        query: {
+          status: { option: "securable" },
+          stats: [
+            {
+              type: "and",
+              filters: [
+                { id: "explicit.stat_3299347043", value: { min: 80 } },
+                { id: "explicit.stat_3372524247", value: { min: 30 } },
+                { id: "explicit.stat_4220027924", value: { min: 30 } },
+              ],
+            },
+          ],
+        },
+      });
+      const res = await guestClient.search({
+        realm: "intl",
+        league: "Standard",
+        queryBody: threeCondQuery,
+      });
+      assert.equal(postedBodies.length, 2);
+      assert.equal(res.tier, "L1");
+      assert.deepEqual(res.queryPayload, postedBodies[1]);
+      assert.equal(res.queryPayload.query.stats?.[0]?.filters.length, 2);
+      assert.ok(
+        res.warnings.some(
+          (w) => w.includes("explicit.stat_4220027924") && w.includes("hard 'and' group truncated"),
+        ),
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces CX 3h cutoff during rolling window aggregation (excludes 7:00 when firstClosed=11:00 and anchor=9:00)", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cx-cutoff-"));
+    try {
+      const nowMs = Date.UTC(2026, 11, 1, 12, 5, 0); // firstClosed = 11:00, cutoff = 08:00
+      const h09 = Date.UTC(2026, 11, 1, 9, 0, 0) / 1000;
+      const h08 = Date.UTC(2026, 11, 1, 8, 0, 0) / 1000;
+      const h07 = Date.UTC(2026, 11, 1, 7, 0, 0) / 1000;
+      const cxDir = path.join(tmp, "cx");
+      fs.mkdirSync(cxDir, { recursive: true });
+      const writeGzSnap = (hourTs: number, exPerDiv: number): void => {
+        const json = JSON.stringify({
+          markets: [
+            {
+              league: "Standard",
+              market_pair: [
+                "Metadata/Items/Currency/CurrencyModValues",
+                "Metadata/Items/Currency/CurrencyAddModToRare",
+              ],
+              volume_traded: {
+                "Metadata/Items/Currency/CurrencyModValues": 100,
+                "Metadata/Items/Currency/CurrencyAddModToRare": exPerDiv * 100,
+              },
+            },
+          ],
+        });
+        fs.writeFileSync(
+          path.join(cxDir, `cx_poe2_intl_${hourTs}.json.gz`),
+          zlib.gzipSync(Buffer.from(json, "utf8")),
+        );
+      };
+      writeGzSnap(h09, 200);
+      writeGzSnap(h08, 200);
+      writeGzSnap(h07, 900);
+
+      const book = await fetchOfficialCxPriceBook({
+        realm: "intl",
+        league: "Standard",
+        cacheDir: tmp,
+        client: createNetHttpClient({ cacheDir: tmp, offline: true }),
+        windowHours: 3,
+        nowMs,
+      });
+      assert.deepEqual(book.hoursAggregated, [h09, h08]);
+      assert.equal(book.divineRateEx, 200);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps distinct-threshold fractured/explicit count filters, relaxes fractional bounds safely, and parses conversion linearly", () => {
+    const distinctThresholds = mergeStatFiltersIntoQuery(
+      makeQuery(),
+      [
+        { id: "explicit.stat_3299347043", value: { min: 100 } },
+        { id: "fractured.stat_3299347043", value: { min: 60 } },
+      ],
+      { groupType: "count", minMatch: 1 },
+    );
+    assert.deepEqual(
+      distinctThresholds.query.stats?.[0]?.filters.map((f) => ({ id: f.id, min: f.value?.min })),
+      [
+        { id: "explicit.stat_3299347043", min: 100 },
+        { id: "fractured.stat_3299347043", min: 60 },
+      ],
+    );
+
+    const fractionalQuery = lockSecurableQuery({
+      query: {
+        status: { option: "securable" },
+        stats: [
+          {
+            type: "and",
+            filters: [{ id: "explicit.stat_1", value: { min: 0.5, max: 0.5 } }],
+          },
+        ],
+      },
+    });
+    const dualFrac = buildStrictAndRelaxedLinks("intl", "Standard", fractionalQuery);
+    const relaxedVal = dualFrac.relaxedQuery.query.stats?.[0]?.filters[0]?.value;
+    assert.ok(relaxedVal?.min !== undefined && relaxedVal.min <= 0.5);
+    assert.equal(relaxedVal?.max, 0.5);
+
+    assert.equal(
+      isDegradedCorruptedConversionUnique({
+        name: "Blueflame Bracers",
+        rarity: "Unique",
+        corrupted: true,
+        mods: ["84% of Fire Damage Converted to Cold Damage"],
+      }),
+      true,
+    );
+    assert.equal(
+      isDegradedCorruptedConversionUnique({
+        name: "Blueflame Bracers",
+        rarity: "Unique",
+        corrupted: true,
+        mods: ["10% increased Cast Speed, 100% of Fire Damage Converted to Cold Damage"],
+      }),
+      false,
+    );
+    // Linear O(n) scan must not backtrack on long adversarial strings
+    const t0 = Date.now();
+    const longMod = `99% ${"of ".repeat(15_000)}no conversion`;
+    assert.equal(
+      isDegradedCorruptedConversionUnique({
+        name: "Blueflame Bracers",
+        rarity: "Unique",
+        corrupted: true,
+        mods: [longMod],
+      }),
+      false,
+    );
+    assert.ok(Date.now() - t0 < 500, "linear conversion scan must complete without backtracking");
   });
 });

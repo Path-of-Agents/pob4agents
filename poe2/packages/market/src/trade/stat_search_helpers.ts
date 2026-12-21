@@ -439,6 +439,9 @@ export function resolveUnambiguousTrade2StatBySynonym(
   const families = new Map<string, { priority: number; entry: Trade2StatCatalogEntry }>();
   let totalMatches = 0;
   for (const entry of catalog.entries) {
+    if (RETIRED_TRADE2_STAT_IDS.has(entry.id) || RETIRED_TRADE2_STAT_IDS.has(entry.baseStatId)) {
+      continue;
+    }
     const normText = normalizeStatMatchText(entry.text);
     const normIntl = normalizeStatMatchText(entry.intlText);
     const matched =

@@ -8,7 +8,12 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
-import { type EvaluatedCandidateItem, recommendForSlot } from "@pob4agents/market";
+import {
+  type EvaluatedCandidateItem,
+  type LoadedTrade2MetaBundle,
+  recommendForSlot,
+  validateTrade2QueryStatIds,
+} from "@pob4agents/market";
 import {
   applyTradeFilters,
   buildBasicSecurableQuery,
@@ -16,7 +21,12 @@ import {
   filterDarknessConflictingTradeQuery,
   lockSecurableQuery,
 } from "@pob4agents/market/pure";
-import { TRADE2_LOCKED_STATUS, type Trade2QueryBody } from "@pob4agents/schema";
+import {
+  TRADE2_LOCKED_STATUS,
+  type Trade2QueryBody,
+  type Trade2StatFilter,
+  type Trade2StatGroup,
+} from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
@@ -35,9 +45,132 @@ import {
   sanitizeTradeErrorDetail,
 } from "./helpers.js";
 import { detectLiveDarknessTradeContext, type LiveDarknessTradeContext } from "./slot_query.js";
+import { loadCliTrade2MetaBundle } from "./stats.js";
 
 type RecommendForSlotResult = Awaited<ReturnType<typeof recommendForSlot>>;
 type RecommendedListingRow = RecommendForSlotResult["results"][number];
+
+const KEEP_STAT_FALLBACK_IDS: Readonly<Record<string, readonly string[]>> = {
+  "pseudo.pseudo_total_fire_resistance": ["explicit.stat_3372524247"],
+  "pseudo.pseudo_total_cold_resistance": ["explicit.stat_4220027924"],
+  "pseudo.pseudo_total_lightning_resistance": ["explicit.stat_1671376347"],
+  "pseudo.pseudo_total_strength": ["explicit.stat_4080418644"],
+  "pseudo.pseudo_total_dexterity": ["explicit.stat_3261801346"],
+  "pseudo.pseudo_total_intelligence": ["explicit.stat_328541901"],
+  "explicit.stat_3981240776": ["explicit.stat_2704225257"],
+};
+
+type RecommendMetaBundleSubset = Pick<
+  LoadedTrade2MetaBundle,
+  "source" | "statCatalog" | "statTextById" | "intlStatTextById"
+>;
+
+function isStatIdInBundle(id: string, bundle: RecommendMetaBundleSubset): boolean {
+  const trimmed = id.trim();
+  if (trimmed.length === 0) {
+    return false;
+  }
+  if (
+    bundle.statCatalog.byId.has(trimmed) ||
+    bundle.statTextById.has(trimmed) ||
+    bundle.intlStatTextById.has(trimmed)
+  ) {
+    return true;
+  }
+  const pipeIdx = trimmed.indexOf("|");
+  if (pipeIdx > 0) {
+    const baseId = trimmed.slice(0, pipeIdx);
+    return (
+      bundle.statCatalog.byId.has(baseId) ||
+      bundle.statTextById.has(baseId) ||
+      bundle.intlStatTextById.has(baseId)
+    );
+  }
+  return false;
+}
+
+/**
+ * Validate `keeps` (`and` constraints) and generated stat IDs against the active live/cache
+ * Trade2 stat catalog. Never submits invalid/fake stat IDs online; preserves offline fixtures.
+ */
+export function sanitizeRecommendQueryKeeps(
+  queryBody: Trade2QueryBody,
+  weightedPlan: WeightedPlanSummary | undefined,
+  bundle: RecommendMetaBundleSubset | null,
+): {
+  readonly query: Trade2QueryBody;
+  readonly weightedPlan: WeightedPlanSummary | undefined;
+  readonly warnings: readonly string[];
+} {
+  const locked = lockSecurableQuery(queryBody);
+  if (bundle === null || (bundle.source !== "live" && bundle.source !== "cache")) {
+    return { query: locked, weightedPlan, warnings: [] };
+  }
+  const warnings: string[] = [];
+  const mappedIds = new Map<string, string>();
+  const droppedIds = new Set<string>();
+  const nextStats: Trade2StatGroup[] = [];
+
+  for (const grp of locked.query.stats ?? []) {
+    if (grp.disabled === true || grp.type !== "and") {
+      nextStats.push(grp);
+      continue;
+    }
+    const keptFilters: Trade2StatFilter[] = [];
+    const seenIds = new Set<string>();
+    for (const f of grp.filters) {
+      if (f.disabled === true || isStatIdInBundle(f.id, bundle)) {
+        if (!seenIds.has(f.id)) {
+          seenIds.add(f.id);
+          keptFilters.push(f);
+        }
+        continue;
+      }
+      const candidates = KEEP_STAT_FALLBACK_IDS[f.id] ?? [];
+      const fallbackId = candidates.find((cid) => isStatIdInBundle(cid, bundle));
+      if (fallbackId !== undefined) {
+        mappedIds.set(f.id, fallbackId);
+        warnings.push(
+          `[keeps-guard] Mapped missing keep stat '${f.id}' to active ${bundle.source} catalog stat '${fallbackId}'.`,
+        );
+        if (!seenIds.has(fallbackId)) {
+          seenIds.add(fallbackId);
+          keptFilters.push({ ...f, id: fallbackId });
+        }
+      } else {
+        droppedIds.add(f.id);
+        warnings.push(
+          `[keeps-guard] Skipped unknown keep stat '${f.id}' absent from ${bundle.source} Trade2 stat catalog.`,
+        );
+      }
+    }
+    if (keptFilters.length > 0) {
+      nextStats.push({ ...grp, filters: keptFilters });
+    }
+  }
+
+  const mappedQuery = lockSecurableQuery({
+    ...locked,
+    query: { ...locked.query, stats: nextStats },
+  });
+  const validated = validateTrade2QueryStatIds(mappedQuery, bundle, "skip");
+  warnings.push(...validated.warnings);
+
+  let nextPlan = weightedPlan;
+  if (weightedPlan !== undefined && (mappedIds.size > 0 || droppedIds.size > 0)) {
+    const nextKeeps: Record<string, unknown>[] = [];
+    for (const k of weightedPlan.keeps) {
+      const id = readStringOr(k, "id").trim();
+      if (droppedIds.has(id)) {
+        continue;
+      }
+      const remapped = mappedIds.get(id);
+      nextKeeps.push(remapped !== undefined ? { ...k, id: remapped } : k);
+    }
+    nextPlan = { ...weightedPlan, keeps: nextKeeps };
+  }
+  return { query: validated.sanitizedQuery, weightedPlan: nextPlan, warnings };
+}
 
 function formatCandidateItemLabel(row: RecommendedListingRow): string {
   const name = row.name.trim();
@@ -398,8 +531,28 @@ export async function handleTradeRecommend(
   const guardedQuery = darknessCtx.active
     ? filterDarknessConflictingTradeQuery(resolved.baseQuery, resolved.filters, { includeRage })
     : { query: resolved.baseQuery, warnings: [] };
-  const baseQuery = guardedQuery.query;
+  let baseQuery = guardedQuery.query;
+  let effectiveWeightedPlan = resolved.weightedPlan;
   const preWarnings = [...resolved.warnings, ...guardedQuery.warnings];
+
+  const hasStatFilters = (baseQuery.query.stats ?? []).some((g) => g.filters.length > 0);
+  if (hasStatFilters) {
+    let metaBundle: LoadedTrade2MetaBundle | null = null;
+    try {
+      metaBundle = await loadCliTrade2MetaBundle(
+        ctx,
+        session,
+        realm,
+        parsed.strings.get("--meta-dir"),
+      );
+    } catch {
+      metaBundle = null;
+    }
+    const sanitized = sanitizeRecommendQueryKeeps(baseQuery, effectiveWeightedPlan, metaBundle);
+    baseQuery = sanitized.query;
+    effectiveWeightedPlan = sanitized.weightedPlan;
+    preWarnings.push(...sanitized.warnings);
+  }
 
   const finalQuery = applyTradeFilters(baseQuery, { budget, currency });
   const evaluateItems = daemonAvailable
@@ -469,12 +622,12 @@ export async function handleTradeRecommend(
   );
   const payload = {
     ...rec,
-    ...(resolved.weightedPlan !== undefined ? { weightedPlan: resolved.weightedPlan } : {}),
+    ...(effectiveWeightedPlan !== undefined ? { weightedPlan: effectiveWeightedPlan } : {}),
     cxSource: priceBook.sourceSummary,
     statusOption: TRADE2_LOCKED_STATUS,
     warnings: safeWarnings,
   };
   const queriedAt = new Date().toISOString();
-  const md = renderTradeRecommendMarkdown(rec, safeWarnings, queriedAt, resolved.weightedPlan);
+  const md = renderTradeRecommendMarkdown(rec, safeWarnings, queriedAt, effectiveWeightedPlan);
   return emitCommandOutput(ctx, payload, md);
 }

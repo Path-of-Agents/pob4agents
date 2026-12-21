@@ -337,6 +337,9 @@ export async function fetchOfficialCxPriceBook(
   if (anchorHour !== null) {
     for (let i = 1; i < windowHours; i += 1) {
       const h = anchorHour - i * 3600;
+      if (h < minAcceptedStaleHourTs) {
+        break;
+      }
       const cached = cacheDir !== null ? readHourlyCache(cacheDir, realm, h) : null;
       if (cached !== null) {
         snapshots.push(cached);

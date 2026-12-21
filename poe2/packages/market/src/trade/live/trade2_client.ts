@@ -146,6 +146,11 @@ function makeL0Result(params: {
  * - Coordinates cross-process rate limits via `GGGRateLimiter` with bounded HTTP 429 retry.
  * - Gracefully degrades on `401`/`403`/`code=8`/`code=2` login rejection/`429`/offline with zero cookie leak.
  */
+interface ComplexityRetryResult extends RawSearchDispatchResult {
+  readonly effectiveQuery: Trade2QueryBody;
+  readonly downgradeWarnings: readonly string[];
+}
+
 export class Trade2Client {
   private readonly transport: Trade2TransportContext;
 
@@ -186,8 +191,9 @@ export class Trade2Client {
     league: string,
     query: Trade2QueryBody,
     isAuthWeight: boolean,
-  ): Promise<RawSearchDispatchResult> {
+  ): Promise<ComplexityRetryResult> {
     let current = query;
+    let downgradeWarnings: string[] = [];
     const stats = query.query.stats ?? [];
     let targetIdx = -1;
     if (isAuthWeight) {
@@ -207,6 +213,8 @@ export class Trade2Client {
       if (attempt > 0 && targetGroup !== undefined) {
         const cap = caps[attempt - 1] ?? (isAuthWeight ? 6 : 2);
         const trimmedFilters = origFilters.slice(0, cap);
+        const droppedIds = origFilters.slice(cap).map((f) => f.id);
+        let minChangeNote = "";
         const nextStats = stats.map((g, i) => {
           if (i !== targetIdx) {
             return g;
@@ -216,25 +224,39 @@ export class Trade2Client {
             g.value?.min !== undefined &&
             g.value.min > trimmedFilters.length
           ) {
+            const nextMin = Math.max(1, trimmedFilters.length);
+            minChangeNote = `; count.min lowered ${g.value.min}->${nextMin}`;
             return {
               ...g,
-              value: { ...g.value, min: Math.max(1, trimmedFilters.length) },
+              value: { ...g.value, min: nextMin },
               filters: trimmedFilters,
             };
           }
           return { ...g, filters: trimmedFilters };
         });
         current = lockSecurableQuery({ ...query, query: { ...query.query, stats: nextStats } });
+        const modeLabel = isAuthWeight ? "auth" : "guest";
+        const droppedSummary = droppedIds.length > 0 ? ` (dropped: ${droppedIds.join(", ")})` : "";
+        if (targetGroup.type === "and") {
+          downgradeWarnings = [
+            `Trade2 query complexity limit exceeded (${modeLabel}); hard 'and' group truncated ${origFilters.length}->${trimmedFilters.length}${droppedSummary} — mandatory constraints could not all be preserved.`,
+          ];
+        } else {
+          downgradeWarnings = [
+            `Trade2 query complexity limit exceeded (${modeLabel}); '${targetGroup.type}' group trimmed ${origFilters.length}->${trimmedFilters.length}${droppedSummary}${minChangeNote}.`,
+          ];
+        }
       }
       const res = await postRawTrade2Search(this.transport, realm, league, current);
       if (res.hostRejected === true || res.outcome === undefined) {
-        return res;
+        return { ...res, effectiveQuery: res.submittedQuery ?? current, downgradeWarnings };
       }
       if (res.outcome.ok || !isTrade2ComplexityError(res.outcome) || attempt === caps.length) {
-        return res;
+        return { ...res, effectiveQuery: res.submittedQuery ?? current, downgradeWarnings };
       }
     }
-    return postRawTrade2Search(this.transport, realm, league, current);
+    const finalRes = await postRawTrade2Search(this.transport, realm, league, current);
+    return { ...finalRes, effectiveQuery: finalRes.submittedQuery ?? current, downgradeWarnings };
   }
 
   private async executePreparedPlan(
@@ -298,7 +320,7 @@ export class Trade2Client {
       return toL0(this.getAuthTier(options.realm), state.degradedReason);
     }
 
-    let rawRes: RawSearchDispatchResult;
+    let rawRes: ComplexityRetryResult;
     try {
       rawRes = await this.runWithComplexityRetries(
         options.realm,
@@ -409,8 +431,14 @@ export class Trade2Client {
       );
     }
 
+    for (const w of rawRes.downgradeWarnings) {
+      if (!state.warnings.includes(w)) {
+        state.warnings.push(w);
+      }
+    }
+
     return this.buildL1SearchResult(plan, options, state, {
-      liveQuery: plan.liveQuery,
+      liveQuery: rawRes.effectiveQuery,
       authTierUsed: rawRes.authTierUsed,
       httpStatus: outcome.httpStatus,
       queryId,

@@ -4,9 +4,60 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { APP_DIR_NAME, isRecord } from "@pob4agents/core";
-import { isValidEngineDir } from "@pob4agents/lua-bridge";
+import { APP_DIR_NAME, isRecord, readOptionalNumber, xmlToShareCode } from "@pob4agents/core";
+import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
 import { runLuajitHarness } from "./live_engine_lua_harness.js";
+
+const LIVE_RESIST_RING_BUILD_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="0_5" classId="2" ascendClassId="1" nodes="50459,13828,1140,56651,38143"/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1">
+        <Gem nameSpec="Lightning Arrow" level="20" quality="20" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Tempest Bow
+Gemini Bow
+Quality: 20
+Implicits: 0
+Adds 25 to 50 Physical Damage
+</Item>
+    <Item id="2">Rarity: RARE
+Cinder Band
+Ruby Ring
+Implicits: 1
++25% to Fire Resistance
++75 to maximum Life
++35% to Fire Resistance
++35% to Cold Resistance
+Adds 8 to 16 Physical Damage to Attacks
+</Item>
+    <Item id="3">Rarity: RARE
+Storm Carapace
+Smuggler Coat
+Implicits: 0
++80 to maximum Life
++40% to Fire Resistance
++40% to Cold Resistance
++40% to Lightning Resistance
+</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Ring 1" itemId="2"/>
+      <Slot name="Body Armour" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default"/>
+  </Config>
+</PathOfBuilding2>`;
 
 function resolveLiveEngineDir(): string {
   const candidates = [process.env.POB2_ENGINE_DIR, process.env.POB2_ROOT];
@@ -225,6 +276,87 @@ io.stdout:write(dkjson.encode({
       assert.equal(kernelCheck.has_eval, true);
       assert.equal(kernelCheck.has_plan, true);
     } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("runs live PoB2 trade_generate_query end-to-end with stripped resist keeps, WSK.compute_min_weight, and white-base otherBases", {
+    skip: engineDir.length === 0,
+  }, async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-trade-kernel-e2e-"));
+    const client = new BridgeClient({ engineDir, runtimeDir, slotName: "wsk-e2e" });
+    try {
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(LIVE_RESIST_RING_BUILD_XML), mode: "replace" },
+        30_000,
+      );
+      const res = await client.call(
+        "trade_generate_query",
+        {
+          slotName: "Ring 1",
+          league: "Standard",
+          weightedKernel: true,
+        },
+        60_000,
+      );
+      assert.equal(res.error ?? null, null);
+      const queryJson = typeof res.queryJson === "string" ? res.queryJson : "";
+      assert.ok(queryJson.length > 0, "expected non-empty queryJson");
+      const parsedQuery: unknown = JSON.parse(queryJson);
+      assert.ok(isRecord(parsedQuery) && isRecord(parsedQuery.query));
+      const stats = Array.isArray(parsedQuery.query.stats)
+        ? parsedQuery.query.stats.filter(isRecord)
+        : [];
+      const weightGroup = stats.find((g) => g.type === "weight");
+      assert.ok(weightGroup !== undefined, "expected weight stat group");
+      const weightFilters = Array.isArray(weightGroup.filters)
+        ? weightGroup.filters.filter(isRecord)
+        : [];
+      assert.ok(weightFilters.length > 0, "expected weighted stat filters");
+
+      const plan = isRecord(res.weightedPlan) ? res.weightedPlan : null;
+      assert.ok(plan !== null, "expected weightedPlan metadata");
+      const minWeight = readOptionalNumber(res, "minWeight") ?? 0;
+      const planMinWeight = readOptionalNumber(plan, "minWeight") ?? 0;
+      assert.ok(
+        minWeight > 0,
+        `expected positive minWeight from WSK.compute_min_weight, got ${minWeight}`,
+      );
+      assert.equal(planMinWeight, minWeight);
+      const wgVal = isRecord(weightGroup.value) ? weightGroup.value : {};
+      assert.equal(readOptionalNumber(wgVal, "min"), minWeight);
+
+      // Stripping the Fire/Cold res ring creates resistance deficits -> keeps() + `and` group
+      const keeps = Array.isArray(plan.keeps) ? plan.keeps.filter(isRecord) : [];
+      assert.ok(
+        keeps.some((k) => k.id === "pseudo.pseudo_total_fire_resistance"),
+        "expected Fire Resistance keep from stripping load-bearing Ruby Ring",
+      );
+      const andGroup = stats.find((g) => g.type === "and");
+      assert.ok(andGroup !== undefined, "expected mandatory and group for keeps");
+      const andFilters = Array.isArray(andGroup.filters) ? andGroup.filters.filter(isRecord) : [];
+      assert.ok(
+        andFilters.some((f) => f.id === "pseudo.pseudo_total_fire_resistance"),
+        "expected Fire Resistance keep attached to query and group",
+      );
+
+      // otherBases compares white-base vs white-base (finite scores; not full-affix vs white-base skew)
+      const otherBases = Array.isArray(plan.otherBases) ? plan.otherBases.filter(isRecord) : [];
+      assert.ok(otherBases.length > 0, "expected alternative ring bases");
+      for (const b of otherBases) {
+        const delta = readOptionalNumber(b, "scoreDelta");
+        assert.ok(delta !== undefined && Number.isFinite(delta), "scoreDelta must be finite");
+      }
+      const topDelta = readOptionalNumber(otherBases[0] ?? {}, "scoreDelta") ?? -999;
+      assert.ok(
+        topDelta > -0.5,
+        `expected apples-to-apples white-base delta (not full-affix skew), got ${topDelta}`,
+      );
+    } finally {
+      await client.close().catch(() => {});
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });

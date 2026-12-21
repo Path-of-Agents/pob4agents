@@ -1,7 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- Trade kernel RPC for headless PoB2:
---   trade_generate_query: drive PoB2's TradeQueryGenerator coroutine synchronously and return
---   the weighted-sum trade2 query it builds for one equipped slot (no network, no build mutation).
+-- Trade kernel RPC for headless PoB2 (`trade_generate_query`, `trade_eval_items`).
 
 local dkjson = require("dkjson")
 local H = require("pob_host")
@@ -11,7 +9,6 @@ local json_obj, now_ms, get_build = H.json_obj, H.now_ms, H.get_build
 local M = { _cached_tqg = nil, _labels = nil }
 
 local FRAME_GUARD = 50000
--- Bounds for trade_eval_items: the CLI sends batches of 10; direct RPC callers get the same ceiling.
 local MAX_EVAL_ITEMS = 50
 local MAX_ITEM_TEXT = 16384
 
@@ -99,7 +96,6 @@ local function get_generator(build, league)
 		tqg = H.make_obj("TradeQueryGenerator", stub)
 		M._cached_tqg = tqg
 	end
-	-- Never inherit price/level caps, a half-run calculation or a callback from a previous call.
 	tqg.lastMaxPrice, tqg.lastMaxPriceTypeIndex, tqg.lastMaxLevel = nil, nil, nil
 	tqg.calcContext, tqg.requesterCallback, tqg.requesterContext = {}, nil, nil
 	return tqg
@@ -158,72 +154,43 @@ local function sanitize_query_inner_tables(inner)
 	end
 end
 
--- PoB2 0.26.0 TradeQueryGenerator passes a bare Lua table `{ filters, status, stats }` (no outer `.query`)
--- to `requesterCallback`; older versions or harnesses may pass a JSON string or an already-wrapped `{ query, sort }`.
--- Normalize all shapes into `{ query = { ... }, sort = { ["statgroup.0"] = "desc" } }` without double-wrapping.
+-- Normalize PoB2 TradeQueryGenerator payloads into `{ query = { ... }, sort = { ... } }`.
 local function normalize_query_table(raw_payload, slot_name)
 	local decoded = nil
-	local payload_type = type(raw_payload)
-	if payload_type == "table" then
+	local ptype = type(raw_payload)
+	if ptype == "table" then
 		decoded = raw_payload
-	elseif payload_type == "string" then
-		if raw_payload == "" then
-			error("PoB2 trade query generator returned empty payload for slot '" .. slot_name .. "'", 0)
-		end
-		local parsed, _pos, decode_err = dkjson.decode(raw_payload)
+	elseif ptype == "string" then
+		if raw_payload == "" then error("Empty trade query payload for slot '" .. slot_name .. "'", 0) end
+		local parsed, _pos, err = dkjson.decode(raw_payload)
 		if type(parsed) ~= "table" then
-			error(
-				"PoB2 trade query generator returned invalid JSON for slot '"
-					.. slot_name
-					.. "': "
-					.. tostring(decode_err or "expected JSON object"),
-				0
-			)
+			error("Invalid trade query JSON for slot '" .. slot_name .. "': " .. tostring(err or "expected object"), 0)
 		end
 		decoded = parsed
 	else
-		error(
-			"PoB2 trade query generator returned unexpected payload type '"
-				.. payload_type
-				.. "' for slot '"
-				.. slot_name
-				.. "'",
-			0
-		)
+		error("Unexpected trade query payload type '" .. ptype .. "' for slot '" .. slot_name .. "'", 0)
 	end
 
-	local normalized = nil
+	local normalized
 	if type(decoded.query) == "table" then
-		local copy = {}
-		for k, v in pairs(decoded) do copy[k] = v end
-		if type(copy.sort) ~= "table" then copy.sort = { ["statgroup.0"] = "desc" } end
-		normalized = copy
+		normalized = {}
+		for k, v in pairs(decoded) do normalized[k] = v end
+		if type(normalized.sort) ~= "table" then normalized.sort = { ["statgroup.0"] = "desc" } end
 	else
-		local inner = {}
-		local outer_sort = nil
+		local inner, outer_sort = {}, nil
 		for k, v in pairs(decoded) do
-			if k == "sort" then
-				outer_sort = v
-			else
-				inner[k] = v
-			end
+			if k == "sort" then outer_sort = v else inner[k] = v end
 		end
-		normalized = {
-			query = inner,
-			sort = type(outer_sort) == "table" and outer_sort or { ["statgroup.0"] = "desc" },
-		}
+		normalized = { query = inner, sort = type(outer_sort) == "table" and outer_sort or { ["statgroup.0"] = "desc" } }
 	end
 
 	if type(normalized.query) ~= "table" or type(normalized.query.stats) ~= "table" then
-		error("PoB2 trade query generator returned query without 'stats' for slot '" .. slot_name .. "'", 0)
+		error("Trade query missing 'stats' for slot '" .. slot_name .. "'", 0)
 	end
 	sanitize_query_inner_tables(normalized.query)
 	return normalized
 end
 
--- PoB2's trade tab weights by FullDPS, but FullDPS only sums groups ticked "Include in Full DPS".
--- When a build ticks none, temporarily include every enabled group so weights follow total damage,
--- not whichever group happens to be the main skill (often a curse or aura).
 local function full_dps_groups(build)
 	local groups = (build.skillsTab and build.skillsTab.socketGroupList) or {}
 	for _, g in ipairs(groups) do
@@ -254,55 +221,66 @@ end
 local function collect_stripped_deficits(base_out, stripped_out)
 	local deficits = {}
 	if type(base_out) ~= "table" or type(stripped_out) ~= "table" then return deficits end
-	local res_specs = {
-		{ key = "FireResist", maxKey = "FireResistMax", statId = "pseudo.pseudo_total_fire_resistance", label = "Fire Resistance" },
-		{ key = "ColdResist", maxKey = "ColdResistMax", statId = "pseudo.pseudo_total_cold_resistance", label = "Cold Resistance" },
-		{ key = "LightningResist", maxKey = "LightningResistMax", statId = "pseudo.pseudo_total_lightning_resistance", label = "Lightning Resistance" },
-	}
-	for _, spec in ipairs(res_specs) do
-		local cur = tonumber(base_out[spec.key])
-		local cap = tonumber(base_out[spec.maxKey]) or 75
-		local stripped = tonumber(stripped_out[spec.key])
+	local function push(id, deficit, label, reason)
+		deficits[#deficits + 1] = { statId = id, deficit = deficit, label = label, reason = reason, clampToEquipped = false }
+	end
+	for _, s in ipairs({
+		{ "FireResist", "FireResistMax", "pseudo.pseudo_total_fire_resistance", "Fire Resistance" },
+		{ "ColdResist", "ColdResistMax", "pseudo.pseudo_total_cold_resistance", "Cold Resistance" },
+		{ "LightningResist", "LightningResistMax", "pseudo.pseudo_total_lightning_resistance", "Lightning Resistance" },
+	}) do
+		local cur, cap, stripped = tonumber(base_out[s[1]]), tonumber(base_out[s[2]]) or 75, tonumber(stripped_out[s[1]])
 		if finite(cur) and finite(stripped) and stripped < math.min(cur, cap) then
-			deficits[#deficits + 1] = {
-				statId = spec.statId,
-				deficit = math.min(cur, cap) - stripped,
-				label = spec.label,
-				reason = "resist_cap",
-				clampToEquipped = false,
-			}
+			push(s[3], math.min(cur, cap) - stripped, s[4], "resist_cap")
 		end
 	end
-	local attr_specs = {
-		{ key = "Str", reqKey = "ReqStr", statId = "pseudo.pseudo_total_strength", label = "Strength" },
-		{ key = "Dex", reqKey = "ReqDex", statId = "pseudo.pseudo_total_dexterity", label = "Dexterity" },
-		{ key = "Int", reqKey = "ReqInt", statId = "pseudo.pseudo_total_intelligence", label = "Intelligence" },
-	}
-	for _, spec in ipairs(attr_specs) do
-		local stripped_val = tonumber(stripped_out[spec.key])
-		local req_val = tonumber(stripped_out[spec.reqKey]) or tonumber(base_out[spec.reqKey]) or 0
-		if finite(stripped_val) and finite(req_val) and stripped_val < req_val then
-			deficits[#deficits + 1] = {
-				statId = spec.statId,
-				deficit = req_val - stripped_val,
-				label = spec.label,
-				reason = "attr_req",
-				clampToEquipped = false,
-			}
-		end
+	for _, s in ipairs({
+		{ "Str", "ReqStr", "pseudo.pseudo_total_strength", "Strength" },
+		{ "Dex", "ReqDex", "pseudo.pseudo_total_dexterity", "Dexterity" },
+		{ "Int", "ReqInt", "pseudo.pseudo_total_intelligence", "Intelligence" },
+	}) do
+		local sv, rv = tonumber(stripped_out[s[1]]), tonumber(stripped_out[s[2]]) or tonumber(base_out[s[2]]) or 0
+		if finite(sv) and finite(rv) and sv < rv then push(s[3], rv - sv, s[4], "attr_req") end
 	end
-	local stripped_spirit = tonumber(stripped_out.SpiritUnreserved)
-	local base_spirit = tonumber(base_out.SpiritUnreserved)
-	if finite(stripped_spirit) and stripped_spirit < 0 and (not finite(base_spirit) or base_spirit >= 0) then
-		deficits[#deficits + 1] = {
-			statId = "explicit.stat_3981240776",
-			deficit = -stripped_spirit,
-			label = "Spirit",
-			reason = "spirit_reservation",
-			clampToEquipped = false,
-		}
+	local ss, bs = tonumber(stripped_out.SpiritUnreserved), tonumber(base_out.SpiritUnreserved)
+	if finite(ss) and ss < 0 and (not finite(bs) or bs >= 0) then
+		push("explicit.stat_3981240776", -ss, "Spirit", "spirit_reservation")
 	end
 	return deficits
+end
+
+local function extract_equipped_stats(item, filters)
+	local stats = {}
+	if type(item) ~= "table" or type(filters) ~= "table" then return stats end
+	local lines = {}
+	for _, list in ipairs({ item.explicitModLines, item.implicitModLines, item.enchantModLines, item.runeModLines }) do
+		if type(list) == "table" then
+			for _, ml in ipairs(list) do
+				if type(ml) == "table" and type(ml.line) == "string" then
+					lines[#lines + 1] = ml.line:gsub("^%b{}", ""):lower()
+				end
+			end
+		end
+	end
+	if #lines == 0 then return stats end
+	for _, f in ipairs(filters) do
+		local lbl = type(f.label) == "string" and f.label:lower() or ""
+		if lbl ~= "" and lbl:find("#", 1, true) then
+			local pat = "^" .. lbl:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
+				:gsub("^%%%+#", "[%%+%%-]?(%%-?%%d+%%.?%%d*)")
+				:gsub("^#", "[%%+%%-]?(%%-?%%d+%%.?%%d*)")
+				:gsub("#", "(%%-?%%d+%%.?%%d*)") .. "$"
+			for _, ln in ipairs(lines) do
+				local a, b = ln:match(pat)
+				local n1 = tonumber(a)
+				if finite(n1) then
+					local n2 = tonumber(b)
+					stats[f.id] = (stats[f.id] or 0) + (finite(n2) and ((n1 + n2) / 2) or n1)
+				end
+			end
+		end
+	end
+	return stats
 end
 
 local function collect_candidate_other_bases(build, item, calc_func, base_out, stat_weights, slot_name, weighted_ratio_fn)
@@ -310,8 +288,7 @@ local function collect_candidate_other_bases(build, item, calc_func, base_out, s
 		return nil, {}
 	end
 	local cur_base_name = tostring(item.baseName or "")
-	local want_type = item.base.type
-	local want_sub = item.base.subType
+	local want_type, want_sub = item.base.type, item.base.subType
 	local pool = {}
 	for bname, bdef in pairs(build.data.itemBases) do
 		if type(bdef) == "table" and bdef.type == want_type and (want_sub == nil or bdef.subType == want_sub) then
@@ -327,7 +304,6 @@ local function collect_candidate_other_bases(build, item, calc_func, base_out, s
 	end)
 	local top_pool = {}
 	for i = 1, math.min(#pool, 10) do top_pool[i] = pool[i] end
-	local base_score = weighted_ratio_fn(build, base_out, base_out, stat_weights)
 	local function eval_base(b)
 		local raw = "Rarity: NORMAL\n" .. b.name .. "\n" .. (b.implicit or "")
 		local ok_i, probe_item = pcall(H.make_obj, "Item", raw)
@@ -336,7 +312,12 @@ local function collect_candidate_other_bases(build, item, calc_func, base_out, s
 		if not ok_c or type(out) ~= "table" then return nil end
 		return { score = weighted_ratio_fn(build, base_out, out, stat_weights) }
 	end
-	return { name = cur_base_name, baseType = cur_base_name, score = base_score }, top_pool, eval_base
+	-- Compare blank white bases apples-to-apples (never compare a blank base against the full-affix equipped item).
+	local cur_bdef = build.data.itemBases[cur_base_name]
+	local cur_imp = (type(cur_bdef) == "table" and type(cur_bdef.implicit) == "string") and cur_bdef.implicit or ""
+	local cur_eval = eval_base({ name = cur_base_name, implicit = cur_imp })
+	if not (cur_eval and finite(cur_eval.score)) then return nil, {} end
+	return { name = cur_base_name, baseType = cur_base_name, score = cur_eval.score }, top_pool, eval_base
 end
 
 local function apply_weighted_kernel_plan(build, slot, slot_name, query_tbl, filters, min_weight, stat_weights, params, weighted_ratio_fn)
@@ -350,9 +331,7 @@ local function apply_weighted_kernel_plan(build, slot, slot_name, query_tbl, fil
 	local stripped_score = (ok_s and type(stripped_out) == "table")
 		and weighted_ratio_fn(build, base_out, stripped_out, stat_weights)
 		or nil
-	local deficits = (ok_s and type(stripped_out) == "table")
-		and collect_stripped_deficits(base_out, stripped_out)
-		or {}
+	local deficits = (ok_s and type(stripped_out) == "table") and collect_stripped_deficits(base_out, stripped_out) or {}
 	local branch, branch_reason = WSK.select_branch({
 		mode = params.weightedMode,
 		baselineScore = base_score,
@@ -367,39 +346,39 @@ local function apply_weighted_kernel_plan(build, slot, slot_name, query_tbl, fil
 	local other_bases = (cur_base ~= nil and #base_pool > 0)
 		and WSK.rank_other_bases(cur_base, base_pool, eval_base_fn, { topBases = 5 })
 		or {}
-	-- Attach mandatory `keeps()` as an `and` stat group (deduplicated against existing groups).
 	if #keeps > 0 and type(query_tbl.query.stats) == "table" then
-		local existing_and_ids = {}
+		local existing_and, and_group = {}, nil
 		for _, g in ipairs(query_tbl.query.stats) do
 			if type(g) == "table" and g.type == "and" and type(g.filters) == "table" then
+				and_group = and_group or g
 				for _, f in ipairs(g.filters) do
-					if type(f) == "table" and type(f.id) == "string" then existing_and_ids[f.id] = true end
+					if type(f) == "table" and type(f.id) == "string" then existing_and[f.id] = true end
 				end
 			end
 		end
 		local keep_filters = {}
 		for _, k in ipairs(keeps) do
-			if not existing_and_ids[k.id] then
-				keep_filters[#keep_filters + 1] = { id = k.id, value = { min = k.min } }
-			end
+			if not existing_and[k.id] then keep_filters[#keep_filters + 1] = { id = k.id, value = { min = k.min } } end
 		end
 		if #keep_filters > 0 then
-			query_tbl.query.stats[#query_tbl.query.stats + 1] = { type = "and", filters = keep_filters }
+			if and_group then
+				for _, f in ipairs(keep_filters) do and_group.filters[#and_group.filters + 1] = f end
+			else
+				query_tbl.query.stats[#query_tbl.query.stats + 1] = { type = "and", filters = keep_filters }
+			end
 		end
 	end
-	-- Guard against zero/missing minWeight returning 1ex/1regal junk on endgame/mid-tier items.
-	local effective_min_weight = min_weight
+	local eq_stats = extract_equipped_stats(item, filters)
+	local wsk_min = WSK.compute_min_weight(filters, eq_stats, { minWeightFactor = 0.85 })
+	if (not finite(wsk_min) or wsk_min <= 0) and #filters > 0 and filters[1].id then
+		wsk_min = WSK.compute_min_weight(filters, { [filters[1].id] = 1 }, { minWeightFactor = 0.85 })
+	end
+	local effective_min_weight = finite(min_weight) and min_weight or 0
+	if finite(wsk_min) and wsk_min > effective_min_weight then effective_min_weight = wsk_min end
 	local weight_group = find_weight_group(query_tbl)
-	if (not finite(effective_min_weight) or effective_min_weight <= 0) and #filters > 0 then
-		local top_w = tonumber(filters[1] and filters[1].weight) or 0
-		if finite(top_w) and top_w > 0 then
-			effective_min_weight = math.floor(top_w * 10 + 0.5) / 10
-		end
-	end
 	if type(weight_group) == "table" and finite(effective_min_weight) and effective_min_weight > 0 then
 		if type(weight_group.value) ~= "table" then weight_group.value = {} end
-		local cur_min = tonumber(weight_group.value.min) or 0
-		if effective_min_weight > cur_min then
+		if effective_min_weight > (tonumber(weight_group.value.min) or 0) then
 			weight_group.value.min = effective_min_weight
 		end
 	end
@@ -409,16 +388,10 @@ local function apply_weighted_kernel_plan(build, slot, slot_name, query_tbl, fil
 		minWeight = effective_min_weight,
 		keeps = keeps,
 		otherBases = other_bases,
-		diagnostics = {
-			filterCount = #filters,
-			keepCount = #keeps,
-			otherBaseCount = #other_bases,
-		},
+		diagnostics = { filterCount = #filters, keepCount = #keeps, otherBaseCount = #other_bases },
 	}
 end
 
--- PoB2's own ratio (TradeQueryGenerator.WeightedRatioOutputs) through the cached generator instance, so the
--- evaluation uses the exact weighting of the trade tab without reaching into the engine's class table.
 local function weighted_ratio(build, base_out, new_out, stat_weights)
 	local tqg = M._cached_tqg or get_generator(build, nil)
 	local fn = tqg and tqg.WeightedRatioOutputs
@@ -463,22 +436,10 @@ local function generate_query(build, slot, slot_name, params)
 	end
 	local weighted_plan = nil
 	local ok_plan, next_q, next_f, next_mw, plan_meta = pcall(
-		apply_weighted_kernel_plan,
-		build,
-		slot,
-		slot_name,
-		query_tbl,
-		filters,
-		min_weight,
-		stat_weights,
-		params,
-		weighted_ratio
+		apply_weighted_kernel_plan, build, slot, slot_name, query_tbl, filters, min_weight, stat_weights, params, weighted_ratio
 	)
 	if ok_plan and type(next_q) == "table" then
-		query_tbl = next_q
-		filters = next_f or filters
-		min_weight = next_mw or min_weight
-		weighted_plan = plan_meta
+		query_tbl, filters, min_weight, weighted_plan = next_q, next_f or filters, next_mw or min_weight, plan_meta
 	end
 	local ok_enc, encoded_json = pcall(dkjson.encode, query_tbl)
 	if not ok_enc or type(encoded_json) ~= "string" or encoded_json == "" then
@@ -524,8 +485,6 @@ local function handle_trade_generate_query(params)
 	return res
 end
 
--- Percent change, or nil when either side is missing/NaN/infinite (e.g. an "unkillable" EHP):
--- reporting 0% there would read as "no change" while the build actually loses its infinite EHP.
 local function pct_delta(base, new)
 	if not (finite(base) and finite(new)) then return nil end
 	base, new = tonumber(base), tonumber(new)
@@ -533,15 +492,11 @@ local function pct_delta(base, new)
 	return (new - base) / math.abs(base) * 100
 end
 
--- The DPS column always reports damage (FullDPS when the build has it, else CombinedDPS), whatever --stat
--- the score uses; with --stat TotalEHP it would otherwise silently show an EHP change as "DPS".
 local function dps_key(base_out)
-	-- Pick the metric once from the base so both sides of the percentage use the same stat.
 	if finite(base_out.FullDPS) and (base_out.FullDPS or 0) > 0 then return "FullDPS" end
 	return "CombinedDPS"
 end
 
--- PoB2 TradeQuery:GetResultEvaluation: swap each listing into the slot and compare outputs.
 local function eval_items(build, slot_name, params)
 	local power_stat, stat_weights = build_stat_weights(build, params)
 	local calc_func, base_out = build.calcsTab:GetMiscCalculator()

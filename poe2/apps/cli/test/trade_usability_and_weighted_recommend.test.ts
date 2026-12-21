@@ -6,12 +6,14 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
 import { decodeTrade2Shortlink } from "@pob4agents/market";
+import { lockSecurableQuery, type Trade2StatCatalog } from "@pob4agents/market/pure";
 import type { HttpTransport } from "@pob4agents/platform";
 import type { CliRunOptions } from "@pob4agents/pob2-cli";
 import {
   buildCraftTargetStatGroups,
   buildExplicitStatIndex,
 } from "../src/cli/commands/trade/craft_pricer_stats.js";
+import { sanitizeRecommendQueryKeeps } from "../src/cli/commands/trade/recommend.js";
 import { type CliCapture, captureCli as captureCliWith } from "./support/cli.js";
 
 function makeTempDir(prefix: string): string {
@@ -227,5 +229,82 @@ describe("CLI Trade2 usability, security redaction, help examples, and craft pri
       { id: "explicit.stat_1", value: { max: -5 } },
       { id: "explicit.stat_2", value: { min: 70 } },
     ]);
+  });
+
+  it("validates trade recommend keeps against live/cache stat catalog, mapping known fallbacks and skipping unknown IDs", () => {
+    const queryWithKeeps = lockSecurableQuery({
+      query: {
+        status: { option: "securable" },
+        stats: [
+          {
+            type: "weight",
+            value: { min: 12 },
+            filters: [{ id: "explicit.stat_3299347043", value: { weight: 1.5 } }],
+          },
+          {
+            type: "and",
+            filters: [
+              { id: "pseudo.pseudo_total_fire_resistance", value: { min: 30 } },
+              { id: "pseudo.pseudo_total_strength", value: { min: 20 } },
+              { id: "explicit.stat_9999999999", value: { min: 1 } },
+            ],
+          },
+        ],
+      },
+    });
+    const plan = {
+      branch: "endgame_secant",
+      branchReason: "cap_saturation",
+      minWeight: 12,
+      keeps: [
+        { id: "pseudo.pseudo_total_fire_resistance", min: 30 },
+        { id: "pseudo.pseudo_total_strength", min: 20 },
+      ],
+      otherBases: [],
+    };
+    const cacheCatalog: Trade2StatCatalog = {
+      entries: [],
+      byId: new Map(),
+      byExactNormalizedText: new Map(),
+      optionEntriesByExactNormalizedText: new Map(),
+    };
+    const cacheTextById = new Map<string, string>([
+      ["explicit.stat_3299347043", "+# to maximum Life"],
+      ["explicit.stat_3372524247", "+#% to Fire Resistance"],
+    ]);
+    const cacheRes = sanitizeRecommendQueryKeeps(queryWithKeeps, plan, {
+      source: "cache",
+      statCatalog: cacheCatalog,
+      statTextById: cacheTextById,
+      intlStatTextById: cacheTextById,
+    });
+    const andGroup = cacheRes.query.query.stats?.find((g) => g.type === "and");
+    assert.deepEqual(andGroup?.filters, [{ id: "explicit.stat_3372524247", value: { min: 30 } }]);
+    assert.deepEqual(cacheRes.weightedPlan?.keeps, [{ id: "explicit.stat_3372524247", min: 30 }]);
+    assert.ok(
+      cacheRes.warnings.some((w) =>
+        w.includes("Mapped missing keep stat 'pseudo.pseudo_total_fire_resistance'"),
+      ),
+    );
+    assert.ok(
+      cacheRes.warnings.some((w) =>
+        w.includes("Skipped unknown keep stat 'pseudo.pseudo_total_strength'"),
+      ),
+    );
+    assert.ok(
+      cacheRes.warnings.some((w) =>
+        w.includes("Skipped unknown keep stat 'explicit.stat_9999999999'"),
+      ),
+    );
+
+    // Offline fixture MUST NOT strip keeps (I-4 invariant)
+    const fixtureRes = sanitizeRecommendQueryKeeps(queryWithKeeps, plan, {
+      source: "fixture",
+      statCatalog: cacheCatalog,
+      statTextById: cacheTextById,
+      intlStatTextById: cacheTextById,
+    });
+    assert.equal(fixtureRes.warnings.length, 0);
+    assert.equal(fixtureRes.query.query.stats?.find((g) => g.type === "and")?.filters.length, 3);
   });
 });

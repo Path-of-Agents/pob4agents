@@ -150,8 +150,8 @@
     },
     {
       "file": "lua/trade_kernel.lua",
-      "bytes": 23661,
-      "sha256": "9cc824a8c1862176cdc2123207af24131c082eebaae14000c5ded6c62f28d995"
+      "bytes": 22699,
+      "sha256": "e59c47c7e110badc297b7797fc912db57881af353383fcf1a26079fd60fbabf0"
     },
     {
       "file": "lua/tree_eval_kernel.lua",

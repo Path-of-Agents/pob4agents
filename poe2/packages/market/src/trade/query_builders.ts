@@ -297,8 +297,52 @@ const FULL_CONVERSION_UNIQUE_PATTERNS: readonly RegExp[] = [
   /原罪/,
 ];
 
-const CONVERSION_PCT_RE =
-  /(\d+(?:\.\d+)?)%\s*(?:of\s+.*?\s+converted\s+to|.*?(?:伤害|傷害)?(?:转化|轉化)[为為])/i;
+function extractConversionPercent(mod: string): number | null {
+  const lower = mod.toLowerCase();
+  let searchFrom = 0;
+  while (searchFrom < mod.length) {
+    const pctIdx = mod.indexOf("%", searchFrom);
+    if (pctIdx < 0) {
+      break;
+    }
+    if (pctIdx > 0) {
+      let start = pctIdx - 1;
+      let seenDot = false;
+      let seenDigit = false;
+      while (start >= 0) {
+        const ch = mod.charCodeAt(start);
+        if (ch >= 48 && ch <= 57) {
+          seenDigit = true;
+          start -= 1;
+        } else if (ch === 46 && !seenDot) {
+          seenDot = true;
+          start -= 1;
+        } else {
+          break;
+        }
+      }
+      if (seenDigit) {
+        const nextPct = lower.indexOf("%", pctIdx + 1);
+        const segment = nextPct >= 0 ? lower.slice(pctIdx + 1, nextPct) : lower.slice(pctIdx + 1);
+        const trimmedSeg = segment.trimStart();
+        const hasEn = trimmedSeg.startsWith("of ") && trimmedSeg.includes(" converted to");
+        const hasZh =
+          segment.includes("转化为") ||
+          segment.includes("轉化為") ||
+          segment.includes("转化為") ||
+          segment.includes("轉化为");
+        if (hasEn || hasZh) {
+          const pct = Number(mod.slice(start + 1, pctIdx));
+          if (Number.isFinite(pct)) {
+            return pct;
+          }
+        }
+      }
+    }
+    searchFrom = pctIdx + 1;
+  }
+  return null;
+}
 
 export function isProsperoCoinListing(listing: {
   readonly name: string;
@@ -332,12 +376,9 @@ export function isDegradedCorruptedConversionUnique(listing: {
     return false;
   }
   for (const mod of listing.mods) {
-    const m = CONVERSION_PCT_RE.exec(mod);
-    if (m?.[1] !== undefined) {
-      const pct = Number(m[1]);
-      if (Number.isFinite(pct) && pct > 0 && pct < 100) {
-        return true;
-      }
+    const pct = extractConversionPercent(mod);
+    if (pct !== null && pct > 0 && pct < 100) {
+      return true;
     }
   }
   return false;
