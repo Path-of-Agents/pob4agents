@@ -21,13 +21,23 @@ const TRAILING_DOMAIN_SUFFIXES = [
   "(mutated)",
 ] as const;
 const GRANT_PREFIX_RE = /^(?:grants |获得 ?|赋予 ?)/i;
-const AFFINITY_GRANT_LINE_RE =
+const AFFINITY_GRANT_LINE_EN_RE =
   /^(?:grants |获得 ?|赋予 ?)?(?:lesser|moderate|greater) [a-z-]+(?: [a-z-]+)* affinity$/i;
+const AFFINITY_GRANT_LINE_ZH_RE = /^(?:获得 ?|赋予 ?)?(?:低阶|中阶|高阶)[\u4e00-\u9fff]{1,12}亲和$/;
+
+/** Official tri-realm display names & bidirectional aliases for `Pale Sovereign's Demand`. */
+export const PALE_SOVEREIGN_OFFICIAL_NAMES = {
+  en: "Pale Sovereign's Demand",
+  cn: "苍白王谕",
+  tw: "蒼白君主的號令",
+  officialAliases: ["苍白君主的号令"] as const,
+} as const;
+
 const PALE_SOVEREIGN_FOLDED_NAMES: ReadonlySet<string> = new Set([
   "pale sovereign's demand",
   "pale sovereigns demand",
-  "苍白王谕",
-  "苍白君主的号令",
+  PALE_SOVEREIGN_OFFICIAL_NAMES.cn,
+  ...PALE_SOVEREIGN_OFFICIAL_NAMES.officialAliases,
 ]);
 
 /** Linear O(n) stripping of leading `{...}` PoB2 metadata brace tags without regex backtracking. */
@@ -118,7 +128,7 @@ export function looksLikeAffinityGrantLine(raw: string): boolean {
     return false;
   }
   const folded = foldHan(stripped).replace(/\s+/g, " ").trim();
-  return AFFINITY_GRANT_LINE_RE.test(folded);
+  return AFFINITY_GRANT_LINE_EN_RE.test(folded) || AFFINITY_GRANT_LINE_ZH_RE.test(folded);
 }
 
 export interface AffinityCatalogIndex {

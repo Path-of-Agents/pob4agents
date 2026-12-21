@@ -6,7 +6,11 @@ import {
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
-import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
+import {
+  normalizeAffinityLookupText,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
+} from "@pob4agents/game-data";
 import type { RedTextModEntry, RedTextParseFailure, RedTextSourceKind } from "@pob4agents/schema";
 import { readInteger, readRecordArray, readStringArray } from "../worker_adapter.js";
 import type { CoreCandidateRecord } from "./red_text_aggregate.js";
@@ -67,6 +71,7 @@ export interface FoxIdolDedupIndex {
 export interface RedTextIngestItemOptions {
   readonly ascendClassName?: string | undefined;
   readonly hasCharmCorePassive?: boolean | undefined;
+  readonly handledAffinityNames?: ReadonlySet<string> | undefined;
 }
 
 function pushIntoTierBucket(
@@ -218,6 +223,14 @@ export function ingestItems(
       isFoxSlot &&
       (isFoxIdolEnablerLine(line) ||
         (foxIndex.bondedLinesBySlot.get(slotLow)?.has(normalizeBondedLine(line)) ?? false))
+    ) {
+      buckets.duplicate += 1;
+      continue;
+    }
+    if (
+      options.handledAffinityNames !== undefined &&
+      options.handledAffinityNames.size > 0 &&
+      options.handledAffinityNames.has(normalizeAffinityLookupText(line))
     ) {
       buckets.duplicate += 1;
       continue;

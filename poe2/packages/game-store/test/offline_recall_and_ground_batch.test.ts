@@ -6,7 +6,12 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { CrossGameError } from "@pob4agents/core";
 import { checkInput } from "@pob4agents/game-data";
-import { GameDataStore, groundBatchQuery, queryGameData } from "@pob4agents/game-store";
+import {
+  GameDataStore,
+  groundBatchQuery,
+  groundQuery,
+  queryGameData,
+} from "@pob4agents/game-store";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -96,6 +101,31 @@ Grants Zenith Surge Tier ${i}
             w.includes("pob2 trade link"),
         ),
       );
+
+      // 6. Pale Sovereign's Demand resolves offline via poe2db_reference (EN/CN/TW/simplified alias) without Unindexed fallback
+      for (const q of ["Pale Sovereign", "苍白王谕", "蒼白君主的號令", "苍白君主的号令"]) {
+        const paleRes = queryGameData("unique", q, { store });
+        const hit = paleRes.items.find((i) => i.name === "Pale Sovereign's Demand");
+        assert.ok(hit !== undefined, `Expected Pale Sovereign match for '${q}'`);
+        assert.equal(hit.localizedName, "苍白王谕");
+        assert.notEqual(hit.itemClass, "Unique (Unindexed in Engine)");
+        assert.ok(Array.isArray(hit.mods) && hit.mods.length > 0);
+      }
+
+      // 7. Offline ground hits Pale Sovereign's Demand & 97 Affinities by EN/CN/TW names
+      for (const q of ["Pale Sovereign", "苍白王谕", "蒼白君主的號令", "苍白君主的号令"]) {
+        const gRes = groundQuery(q, { store });
+        assert.ok(
+          gRes.referenceEntries.some((e) => e.slug === "unq_pale_sovereigns_demand"),
+          `Expected ground hit for '${q}'`,
+        );
+      }
+      const fulmEn = groundQuery("Fulmination Affinity", { store });
+      assert.ok(fulmEn.referenceEntries.some((e) => e.slug === "aff_greater_fulmination"));
+      assert.ok(fulmEn.referenceEntries.some((e) => e.slug === "aff_lesser_fulmination"));
+      const fulmCn = groundQuery("高阶雷鸣亲和", { store });
+      assert.equal(fulmCn.referenceEntries[0]?.slug, "aff_greater_fulmination");
+      assert.equal(fulmCn.referenceEntries[0]?.nameZh, "高阶雷鸣亲和");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

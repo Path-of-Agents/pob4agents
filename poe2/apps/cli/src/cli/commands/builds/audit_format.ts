@@ -274,19 +274,36 @@ function formatEnemyEleResistsMarkdown(raw: unknown): string {
   return `- Enemy Ele Resists (${metaParts.join(", ")}): ${body}`;
 }
 
-function formatAffinityAuditMarkdown(raw: unknown): string {
+function formatAffinityIgnoreResNote(effectEn: string): string {
+  const low = effectEn.toLowerCase();
+  if (low.includes("ignore enemy lightning resistance")) {
+    return " *(互斥提醒: 令闪电/元素穿透归零，与抗性反转互斥)*";
+  }
+  if (low.includes("ignore enemy fire resistance")) {
+    return " *(互斥提醒: 令火焰/元素穿透归零，与抗性反转互斥)*";
+  }
+  if (low.includes("ignore enemy cold resistance")) {
+    return " *(互斥提醒: 令冰霜/元素穿透归零，与抗性反转互斥)*";
+  }
+  return "";
+}
+
+function formatAffinityAuditMarkdown(raw: unknown, lang = "en"): string {
   if (!isRecord(raw) || raw.hasPaleSovereign !== true) {
     return "";
   }
   const affinities = isUnknownArray(raw.affinities) ? raw.affinities : [];
   const conflicts = isUnknownArray(raw.conflicts) ? raw.conflicts : [];
   const eligibleCount = readNumberOr(raw, "eligibleSlotCount", 0);
+  const preferZh = isZhDisplayLang(lang);
   const lines = [
     `#### Pale Sovereign's Demand / 苍白王谕 Affinity Audit (eligible gear slots: ${eligibleCount})`,
   ];
   for (const entry of affinities) {
     if (!isRecord(entry)) continue;
     const nameEn = readStringOr(entry, "nameEn", "Affinity");
+    const nameCn = readStringOr(entry, "nameCn", "");
+    const title = nameCn.length > 0 && nameCn !== nameEn ? `${nameEn} / ${nameCn}` : nameEn;
     const statId = readStringOr(entry, "statId");
     const tags = isUnknownArray(entry.requiredTags)
       ? entry.requiredTags.filter((t): t is string => typeof t === "string").join("/")
@@ -305,8 +322,47 @@ function formatAffinityAuditMarkdown(raw: unknown): string {
     const nextPart = nextThr !== null ? ` | next=${nextThr} (missing ${missing})` : " | MAX";
     const slotPart = matchedSlots.length > 0 ? ` [${matchedSlots.join(", ")}]` : "";
     lines.push(
-      `- ${nameEn} (\`${statId}\`, Tag: ${tags}): ${count} items -> tier ${unlocked}/${maxThr}${nextPart}${slotPart}`,
+      `- ${title} (\`${statId}\`, Tag: ${tags}): ${count} items -> tier ${unlocked}/${maxThr}${nextPart}${slotPart}`,
     );
+    const unlockedEffects = isUnknownArray(entry.unlockedEffects)
+      ? entry.unlockedEffects.filter((t): t is Record<string, unknown> => isRecord(t))
+      : [];
+    if (unlocked >= 1 && unlockedEffects.length > 0) {
+      const settlement = isRecord(entry.engineSettlement) ? entry.engineSettlement : null;
+      const settledSet = new Set<number>(
+        settlement !== null && isUnknownArray(settlement.settledThresholds)
+          ? settlement.settledThresholds.filter((n): n is number => typeof n === "number")
+          : [],
+      );
+      const unsettledSet = new Set<number>(
+        settlement !== null && isUnknownArray(settlement.unsettledThresholds)
+          ? settlement.unsettledThresholds.filter((n): n is number => typeof n === "number")
+          : [],
+      );
+      lines.push(
+        preferZh
+          ? `  - 已解锁生效词条 (${unlocked}/${maxThr}):`
+          : `  - Unlocked Effects (${unlocked}/${maxThr}):`,
+      );
+      for (const eff of unlockedEffects) {
+        const minItems = readNumberOr(eff, "minItems", 0);
+        const effEn = readStringOr(eff, "effectEn");
+        const effCn = readStringOr(eff, "effectCn");
+        const effText =
+          preferZh && effCn.length > 0 && effCn !== effEn
+            ? `${effCn} (\`${effEn}\`)`
+            : effCn.length > 0 && effCn !== effEn
+              ? `${effEn} (${effCn})`
+              : effEn || effCn;
+        const statusBadge = settledSet.has(minItems)
+          ? " [引擎已结算]"
+          : unsettledSet.has(minItems)
+            ? " [未结算 · NEEDS-IN-GAME-CHECK]"
+            : "";
+        const mutexNote = formatAffinityIgnoreResNote(effEn);
+        lines.push(`    - [${minItems}] ${effText}${statusBadge}${mutexNote}`);
+      }
+    }
   }
   for (const c of conflicts) {
     if (!isRecord(c)) continue;
@@ -411,7 +467,7 @@ export function formatAuditMarkdown(
   }
   blocks.push(headerLines.join("\n"));
 
-  const affinitySection = formatAffinityAuditMarkdown(res.affinityAudit);
+  const affinitySection = formatAffinityAuditMarkdown(res.affinityAudit, lang);
   if (affinitySection.length > 0) {
     blocks.push(affinitySection);
   }

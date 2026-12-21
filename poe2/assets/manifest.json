@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 36,
+    "lua": 37,
     "data": 27,
-    "total": 63
+    "total": 64
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -28,6 +28,11 @@
     ]
   },
   "files": [
+    {
+      "file": "lua/affinity_engine_probe.lua",
+      "bytes": 5265,
+      "sha256": "0dba3ee636fcda28fdae33e2c59c5d78cd91620450b87a25c3c061b35a23f1c7"
+    },
     {
       "file": "lua/agent_probes.lua",
       "bytes": 21816,
@@ -135,8 +140,8 @@
     },
     {
       "file": "lua/red_text_probe.lua",
-      "bytes": 20591,
-      "sha256": "d7934beb2b4fef76c94351017d703929edba10ca1a3e399c7f23cfb33cc09622"
+      "bytes": 20777,
+      "sha256": "356de2ff073b536b79df402827369a8f3fa634d9b40e77ca21001d643ca435a2"
     },
     {
       "file": "lua/squire_items_probe.lua",
@@ -210,8 +215,8 @@
     },
     {
       "file": "data/affinity_catalog.json.gz",
-      "bytes": 16386,
-      "sha256": "d2e06d93b1065d2bf9289063cc3d19f14f3549d4e07a47697c4e0c6ce26c6d77"
+      "bytes": 16640,
+      "sha256": "f58ba86ad96d391d95fc58b68e736c4beb50fab9cb76cca0d63dc8362e52eabf"
     },
     {
       "file": "data/CHANGELOG.md",
@@ -265,13 +270,13 @@
     },
     {
       "file": "data/poe2db_reference.json.gz",
-      "bytes": 106491,
-      "sha256": "22c2f9998d106514b0dcd2d5c1bfd63808573ae64e374e5e00fe30fab403d124"
+      "bytes": 106985,
+      "sha256": "3ae535003fb223f428b349b7648cd0a33c21368f3c32c73848a43dc593ac890e"
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 74257,
-      "sha256": "395bfee634da41016a5cd8df1b9d615f1038b1a08f213c3cd6888d4f69163b5a"
+      "bytes": 74250,
+      "sha256": "31d9363643d8562649c8263a5ecbfd19adb46aa6a595ff2afa983d78d1f70a95"
     },
     {
       "file": "data/trade2_meta/cn_items.json",
@@ -330,13 +335,13 @@
     },
     {
       "file": "data/wegame_cn_stat_patch.json.gz",
-      "bytes": 99297,
-      "sha256": "7116e5b2988335f50350470ab75c7f61a2fc92402400f67bac2dd565b65a69c9"
+      "bytes": 100514,
+      "sha256": "8c9e00ffeac1fdcf98684dd5f7b5f4a4ad72316a8a39c2614950d971bd0f9d8f"
     },
     {
       "file": "data/wegame_runes_gems.json.gz",
-      "bytes": 62400,
-      "sha256": "5725418f798131f6eeffb2d96917fed5b6c60957b28f030da7ebbe3b82920870"
+      "bytes": 62394,
+      "sha256": "657244e11984168eb1208e8a05a27880d5f7c5fc9269b4b84e60a8304238709b"
     },
     {
       "file": "data/weights_overrides.json",

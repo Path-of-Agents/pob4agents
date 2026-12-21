@@ -101,9 +101,17 @@ export function buildAffinityCatalogFromSources(input: BuildAffinityCatalogInput
   const entries: PipelineAffinityEntry[] = [];
   for (const intlEnt of intlEntries) {
     const nameEn = intlEnt.text.replace(/^Grants\s+/i, "").trim();
+    const grantTextCnRaw = cnById.get(intlEnt.id);
+    const grantTextTwRaw = twById.get(intlEnt.id);
+    const derivedCnName = grantTextCnRaw?.replace(/^获得\s*/, "").trim();
+    const derivedTwName = grantTextTwRaw?.replace(/^賦予\s*/, "").trim();
     const usCard = usByName.get(nameEn);
-    const cnCard = cnByName.get(nameEn);
-    const twCard = twByName.get(nameEn);
+    const cnCard =
+      (derivedCnName !== undefined ? cnByName.get(derivedCnName) : undefined) ??
+      cnByName.get(nameEn);
+    const twCard =
+      (derivedTwName !== undefined ? twByName.get(derivedTwName) : undefined) ??
+      twByName.get(nameEn);
     if (usCard === undefined || cnCard === undefined) {
       throw new Error(
         `Missing poe2db US/CN card for official affinity '${nameEn}' (${intlEnt.id}).`,
@@ -123,15 +131,21 @@ export function buildAffinityCatalogFromSources(input: BuildAffinityCatalogInput
         `Affinity '${nameEn}' (${tier}) expected ${expectedLen} thresholds, got ${thresholds.length}.`,
       );
     }
-    const grantTextCn = cnById.get(intlEnt.id) ?? `获得 ${nameEn}`;
-    const grantTextTw = twById.get(intlEnt.id) ?? `賦予${nameEn}`;
+    const nameCn =
+      derivedCnName !== undefined && derivedCnName.length > 0 ? derivedCnName : cnCard.name;
+    const nameTw =
+      derivedTwName !== undefined && derivedTwName.length > 0
+        ? derivedTwName
+        : (twCard?.name ?? nameEn);
+    const grantTextCn = grantTextCnRaw ?? `获得 ${nameCn}`;
+    const grantTextTw = grantTextTwRaw ?? `賦予${nameTw}`;
     entries.push({
       statId: intlEnt.id,
       tier,
       key: makeAffinityKey(nameEn),
       nameEn,
-      nameCn: cnCard.name,
-      nameTw: twCard?.name ?? nameEn,
+      nameCn,
+      nameTw,
       grantTextEn: intlEnt.text,
       grantTextCn,
       grantTextTw,
