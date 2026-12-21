@@ -333,6 +333,7 @@ export async function bootstrapEngine(
       fetcher,
       mirror: options.mirror,
       engineRef: options.engineRef,
+      force: options.force,
       includeZh: options.includeZh,
       rawDirectProbe: options.rawDirectProbe,
       rawDirectProbeUrl: options.rawDirectProbeUrl,

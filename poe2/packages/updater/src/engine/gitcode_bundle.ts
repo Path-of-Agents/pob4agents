@@ -9,10 +9,12 @@ import {
   POB2_ZH_PACK_BUNDLE_NAME,
   POBTOOLS_DATA_ONLY_PREFIXES,
   POBTOOLS_META_FILENAME,
+  SEED_POE2_SUBDIRS,
   STATE_DEGRADED_NETWORK,
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
   STATE_UPDATED,
+  UPSTREAM_PIN_FILENAME,
 } from "../constants.js";
 import { EngineGateError, EngineLockError } from "../errors.js";
 import { gitCodeNotReadyUrl } from "../net/gitcode_wait.js";
@@ -29,7 +31,12 @@ import {
   runParallelAbortable,
   type VerifiedGitCodeSums,
 } from "./gitcode_fetch.js";
-import { parsePobManifest, SLIM_WIN32_RUNTIME_DLLS } from "./manifest.js";
+import {
+  diffPobManifest,
+  type PobManifest,
+  parsePobManifest,
+  SLIM_WIN32_RUNTIME_DLLS,
+} from "./manifest.js";
 import { ensurePosixPermissions } from "./posix_runtime.js";
 import {
   applyStagedFilesWithGate,
@@ -131,12 +138,86 @@ function readZhMeta(metaPath: string | undefined): {
   }
 }
 
+function collectBundleDeletedEngineRelPaths(params: {
+  readonly engDir: string;
+  readonly newManifest: PobManifest;
+  readonly staged: ReadonlyMap<string, string>;
+  readonly includeWin32Runtime: boolean;
+}): string[] {
+  const poe2Dir = path.join(path.resolve(params.engDir), "PoE2");
+  if (!fs.existsSync(poe2Dir)) {
+    return [];
+  }
+  const stagedLower = new Set<string>();
+  for (const rel of params.staged.keys()) {
+    stagedLower.add(rel.replaceAll("\\", "/").toLowerCase());
+  }
+  const deleted = new Map<string, string>();
+  const addCandidate = (relPath: string): void => {
+    const posix = relPath.replaceAll("\\", "/");
+    const key = posix.toLowerCase();
+    if (!stagedLower.has(key) && !deleted.has(key)) {
+      deleted.set(key, posix);
+    }
+  };
+
+  // 1. Old PoE2/manifest.xml diff (captures removed files anywhere in PoE2/).
+  const manifestDiff = diffPobManifest(poe2Dir, params.newManifest, {
+    verifyLocalSha1: false,
+    slim: true,
+    includeWin32Runtime: params.includeWin32Runtime,
+    gameSubdir: "PoE2",
+  });
+  for (const rel of manifestDiff.toDelete) {
+    addCandidate(rel);
+  }
+
+  // 2. Managed PoE2 subdirectories diff (catches orphans even if old manifest.xml was missing/corrupt).
+  for (const subdir of SEED_POE2_SUBDIRS) {
+    const subRoot = path.join(poe2Dir, subdir);
+    if (!fs.existsSync(subRoot)) {
+      continue;
+    }
+    const stack: string[] = [subRoot];
+    while (stack.length > 0) {
+      const dir = stack.pop();
+      if (dir === undefined) {
+        continue;
+      }
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(full);
+        } else if (entry.isFile()) {
+          const relFromPoe2 = path.relative(poe2Dir, full).replaceAll("\\", "/");
+          addCandidate(path.posix.join("PoE2", relFromPoe2));
+        }
+      }
+    }
+  }
+
+  // 3. Remove stale .pob2_upstream_pin.json when the new bundle does not ship a pin file.
+  const pinFile = path.join(poe2Dir, UPSTREAM_PIN_FILENAME);
+  if (fs.existsSync(pinFile)) {
+    addCandidate(path.posix.join("PoE2", UPSTREAM_PIN_FILENAME));
+  }
+
+  return [...deleted.values()].sort();
+}
+
 async function stageGitCodeDualBundles(
   tag: string,
   options: GitCodeInstallOptions,
   prefetchedSums?: VerifiedGitCodeSums,
 ): Promise<{
   readonly staged: Map<string, string>;
+  readonly manifest: PobManifest;
   readonly pobVersion: string;
   readonly pobToolsVersion: string | null;
   readonly pobToolsTag: string | null;
@@ -242,6 +323,7 @@ async function stageGitCodeDualBundles(
     const pobToolsSignatureVerified = verifiedSums.sumsSignatureVerified && zhBundle.sha256Verified;
     return {
       staged,
+      manifest,
       pobVersion: manifest.version,
       pobToolsVersion: zhMeta.pobToolsVersion,
       pobToolsTag: zhMeta.pobToolsTag,
@@ -271,7 +353,14 @@ export async function bootstrapEngineFromGitCode(
   const gateProbe: EngineProbeFn =
     options.probeFn ??
     ((dir) => defaultEngineGateProbe(dir, { env: options.env, platform: options.platform }));
+  const deletedRelPaths = collectBundleDeletedEngineRelPaths({
+    engDir: options.engDir,
+    newManifest: prepared.manifest,
+    staged: prepared.staged,
+    includeWin32Runtime: options.platform === "win32",
+  });
   const applyRes = await applyStagedFilesWithGate(options.engDir, prepared.staged, {
+    deletedRelPaths,
     probeFn: gateProbe,
   });
   if (!applyRes.ok) {
@@ -303,6 +392,7 @@ export async function bootstrapEngineFromGitCode(
       ? { latestTreeVersion: prepared.latestTreeVersion }
       : {}),
     updatedFilesCount: prepared.staged.size,
+    deletedFilesCount: deletedRelPaths.length,
     signatureVerified: prepared.signatureVerified,
     manifestSignatureVerified: prepared.manifestSignatureVerified,
     pobToolsSignatureVerified: prepared.pobToolsSignatureVerified,
@@ -419,7 +509,14 @@ export async function checkAndApplyGitCodeUpdates(
   try {
     return await withEngineUpdateLock(options.engDir, async () => {
       const prepared = await stageGitCodeDualBundles(tag, options, verifiedSums);
+      const deletedRelPaths = collectBundleDeletedEngineRelPaths({
+        engDir: options.engDir,
+        newManifest: prepared.manifest,
+        staged: prepared.staged,
+        includeWin32Runtime: options.platform === "win32",
+      });
       const applyRes = await applyStagedFilesWithGate(options.engDir, prepared.staged, {
+        deletedRelPaths,
         probeFn: options.probeFn,
       });
       if (!applyRes.ok) {
@@ -455,6 +552,7 @@ export async function checkAndApplyGitCodeUpdates(
           ? { latestTreeVersion: prepared.latestTreeVersion }
           : {}),
         updatedFilesCount: prepared.staged.size,
+        deletedFilesCount: deletedRelPaths.length,
         signatureVerified: prepared.signatureVerified,
         manifestSignatureVerified: prepared.manifestSignatureVerified,
         pobToolsSignatureVerified: prepared.pobToolsSignatureVerified,

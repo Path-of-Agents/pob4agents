@@ -5,8 +5,7 @@ import { type GameDataStore, getGameDataStore } from "@pob4agents/game-store";
 import {
   discoverLatestTreeVersion,
   findTreeLua,
-  loadQuestKeysFromLua,
-  loadQuestRewardNodesFromTree,
+  loadQuestRewardsDualAbi,
   loadTreeGrantedSkillsFromTree,
   parseClassSpecsFromLua,
   parseJewelSlotsFromLua,
@@ -59,7 +58,9 @@ function loadCachedEngineWeGameTables(
 ): CachedEngineWeGameTables {
   const treeOpts = env !== undefined ? { env } : undefined;
   const foundTree = findTreeLua(engineDir, treeVersion, treeOpts);
-  const questPath = path.join(resolveGameDir(engineDir), "Data", "QuestRewards.lua");
+  const gameDir = resolveGameDir(engineDir);
+  const questPath = path.join(gameDir, "Data", "QuestRewards.lua");
+  const manifestPath = path.join(gameDir, "manifest.xml");
   const cacheKey = [
     engineDir,
     treeVersion,
@@ -68,6 +69,8 @@ function loadCachedEngineWeGameTables(
     foundTree !== null ? fileFingerprint(foundTree.filePath) : "-",
     questPath,
     fileFingerprint(questPath),
+    manifestPath,
+    fileFingerprint(manifestPath),
   ].join("|");
 
   let storeCache = ENGINE_TABLES_STORE_CACHE.get(storeForEngine);
@@ -99,21 +102,24 @@ function loadCachedEngineWeGameTables(
     }
   }
 
-  const dynQuests = loadQuestKeysFromLua(engineDir);
-  const rawQuestRewards = storeForEngine.getQuestRewards();
+  // Dual-ABI v0.27.0+ priority: native TreeData isQuestReward nodes or manifest.xml >= 0.27.0
+  // always win over an orphaned Data/QuestRewards.lua left behind by an in-place upgrade.
+  const dualQuests = loadQuestRewardsDualAbi(engineDir, {
+    treeVersion,
+    env,
+    allowBundledFallback: false,
+  });
+  const isTreeNodesAbi = dualQuests?.mode === "tree_nodes";
+  const rawQuestRewards = isTreeNodesAbi ? [] : storeForEngine.getQuestRewards();
   const luaQuestRewards = rawQuestRewards.filter((r) => r.sourceAbi !== "tree_nodes");
-  const hasQuestRewardsLua = dynQuests !== null || luaQuestRewards.length > 0;
-  const loadedTreeQuests = !hasQuestRewardsLua
-    ? loadQuestRewardNodesFromTree(engineDir, {
-        treeVersion,
-        env,
-        allowBundledFallback: false,
-      })
-    : null;
+  const dynQuests = dualQuests?.mode === "quest_rewards_lua" ? (dualQuests.luaKeys ?? null) : null;
+  const hasQuestRewardsLua = !isTreeNodesAbi && (dynQuests !== null || luaQuestRewards.length > 0);
   const questAbi: WeGameQuestAbi = hasQuestRewardsLua ? "quest_rewards_lua" : "tree_nodes";
+  const nativeTreeQuestNodes =
+    dualQuests?.mode === "tree_nodes" ? (dualQuests.treeNodes ?? []) : [];
   const treeQuestNodes: readonly WeGameTreeQuestNodeInput[] | undefined =
-    loadedTreeQuests !== null && loadedTreeQuests.nodes.length > 0
-      ? loadedTreeQuests.nodes.map((node) => ({
+    !hasQuestRewardsLua && nativeTreeQuestNodes.length > 0
+      ? nativeTreeQuestNodes.map((node) => ({
           nodeId: node.nodeId,
           name: node.name,
           stringId: node.stringId,

@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { EXIT_CODES } from "@pob4agents/core";
+import { isValidEngineDir } from "@pob4agents/lua-bridge";
+import { UpdateAppError } from "@pob4agents/platform";
 import {
   buildPob2ManifestUrl,
   METADATA_FETCH_TIMEOUT_MS,
+  POB2_DEFAULT_BRANCH,
   resolveEngineRef,
   resolveMirror,
   rewriteGithubUrl,
   STATE_DEGRADED_ROLLBACK,
+  STATE_UP_TO_DATE,
   STATE_UPDATED,
 } from "../constants.js";
 import { EngineGateError } from "../errors.js";
@@ -16,6 +21,12 @@ import type { HttpFetcher } from "../net/http_types.js";
 import { probeRawDirectReachability } from "../net/raw_direct.js";
 import { decodeResponseText, verifyFetchedPayloadSignature } from "../net/releases.js";
 import { fetchPobToolsLatestInfo, stagePobToolsAssets } from "../zh_pack/zip.js";
+import {
+  buildDowngradeSnapshotFields,
+  collectDeletedEngineRelPaths,
+  evaluateEngineDowngradeGuard,
+  extractManifestLatestTreeVersion,
+} from "./downgrade_guard.js";
 import { assertEngineLockStillHeld, STAGING_DIRNAME } from "./engine_lock.js";
 import { runParallelAbortable } from "./gitcode_bundle.js";
 import { diffPobManifest, parsePobManifest } from "./manifest.js";
@@ -40,6 +51,7 @@ export interface GitHubBootstrapParams {
   readonly fetcher: HttpFetcher;
   readonly mirror?: string | null | undefined;
   readonly engineRef?: string | null | undefined;
+  readonly force?: boolean | undefined;
   readonly includeZh?: boolean | undefined;
   readonly rawDirectProbe?: boolean | undefined;
   readonly rawDirectProbeUrl?: string | undefined;
@@ -54,6 +66,54 @@ export interface GitHubBootstrapParams {
   readonly publicKeys?: readonly string[] | undefined;
   readonly requireSignature?: boolean | undefined;
   readonly pobToolsPublicKeys?: readonly string[] | undefined;
+}
+
+function checkBootstrapDowngradeGuard(params: {
+  readonly engDir: string;
+  readonly poe2Dir: string;
+  readonly rtDir: string;
+  readonly env: Readonly<NodeJS.ProcessEnv>;
+  readonly plat: NodeJS.Platform;
+  readonly manifest: ReturnType<typeof parsePobManifest>;
+  readonly force: boolean;
+  readonly explicitEngineRef: boolean;
+}): UpdateStateSnapshot | null {
+  const localVers = detectLocalVersions(params.engDir, params.rtDir, { env: params.env });
+  const downgradeGuard = evaluateEngineDowngradeGuard({
+    poe2Dir: params.poe2Dir,
+    localPobVersion: localVers.localPobVersion,
+    remoteManifest: params.manifest,
+    force: params.force,
+    explicitEngineRef: params.explicitEngineRef,
+  });
+  if (!downgradeGuard.blocked) {
+    return null;
+  }
+  const reason =
+    downgradeGuard.reason ??
+    `Blocked PoB2 engine bootstrap for remote ${params.manifest.branch} (${params.manifest.version}).`;
+  if (isValidEngineDir(params.engDir, { env: params.env, platform: params.plat })) {
+    return makeSnapshotRecord(
+      STATE_UP_TO_DATE,
+      params.engDir,
+      params.rtDir,
+      params.env,
+      {
+        localPobVersion: localVers.localPobVersion,
+        remotePobVersion: params.manifest.version,
+        engineRef: localVers.engineRef ?? POB2_DEFAULT_BRANCH,
+        ...(localVers.installedEngineSource ? { source: localVers.installedEngineSource } : {}),
+        ...(localVers.upstreamCommit ? { upstreamCommit: localVers.upstreamCommit } : {}),
+        ...(localVers.latestTreeVersion ? { latestTreeVersion: localVers.latestTreeVersion } : {}),
+        ...buildDowngradeSnapshotFields(true, reason),
+        updateAvailable: false,
+      },
+      { persist: false },
+    );
+  }
+  throw new UpdateAppError("POE2-UPDATE-ERROR", reason, {
+    exitCode: EXIT_CODES.INVALID_ARGS,
+  });
 }
 
 export async function bootstrapEngineFromGitHub(
@@ -114,6 +174,20 @@ export async function bootstrapEngineFromGitHub(
     includeWin32Runtime: plat === "win32",
     slim: true,
   });
+  const poe2Dir = path.join(engDir, "PoE2");
+  const blockedSnapshot = checkBootstrapDowngradeGuard({
+    engDir,
+    poe2Dir,
+    rtDir,
+    env,
+    plat,
+    manifest,
+    force: params.force === true,
+    explicitEngineRef: params.engineRef !== undefined && params.engineRef !== null,
+  });
+  if (blockedSnapshot !== null) {
+    return blockedSnapshot;
+  }
   const etag = mResp.headers.etag ?? null;
   // The metadata above went to memory; stop before the first write to `.staging` if another
   // updater took the lock over meanwhile. Each download below is held in memory and verified,
@@ -124,7 +198,7 @@ export async function bootstrapEngineFromGitHub(
   const stagingDir = path.join(engDir, STAGING_DIRNAME);
   prepareResumableStagingDir(stagingDir);
 
-  const diff = diffPobManifest(path.join(engDir, "PoE2"), manifest, {
+  const diff = diffPobManifest(poe2Dir, manifest, {
     verifyLocalSha1: true,
     slim: true,
     includeWin32Runtime: plat === "win32",
@@ -171,9 +245,17 @@ export async function bootstrapEngineFromGitHub(
   fs.writeFileSync(manifestOut, manifest.rawXml, "utf8");
   staged.set("PoE2/manifest.xml", manifestOut);
 
+  const deletedRelPaths = collectDeletedEngineRelPaths({
+    needsEngineUpdate: true,
+    remoteManifest: manifest,
+    poe2Dir,
+    gameSubdir: "PoE2",
+    diffToDelete: diff.toDelete,
+  });
   const gateProbe: EngineProbeFn =
     params.probeFn ?? ((dir) => defaultEngineGateProbe(dir, { env, platform: plat }));
   const applyRes = await applyStagedFilesWithGate(engDir, staged, {
+    deletedRelPaths,
     probeFn: gateProbe,
   });
   if (!applyRes.ok) {
@@ -198,6 +280,7 @@ export async function bootstrapEngineFromGitHub(
   ensurePosixPermissions(engDir, plat);
   const manifestSigVerified = manifestSig.verified;
   const pobToolsSigVerified = pobToolsRes.signatureVerified === true;
+  const nextLatestTree = extractManifestLatestTreeVersion(manifest);
   return makeSnapshotRecord(STATE_UPDATED, engDir, rtDir, env, {
     localPobVersion: manifest.version,
     remotePobVersion: manifest.version,
@@ -208,6 +291,8 @@ export async function bootstrapEngineFromGitHub(
     dataVersion: pobToolsRes.dataVersion,
     pobManifestEtag: etag,
     updatedFilesCount: staged.size,
+    deletedFilesCount: deletedRelPaths.length,
+    ...(nextLatestTree !== null ? { latestTreeVersion: nextLatestTree } : {}),
     signatureVerified: manifestSigVerified && pobToolsSigVerified,
     manifestSignatureVerified: manifestSigVerified,
     pobToolsSignatureVerified: pobToolsSigVerified,
