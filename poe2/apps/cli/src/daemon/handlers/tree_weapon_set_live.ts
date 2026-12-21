@@ -23,7 +23,9 @@ import {
 import {
   bfsDistancesFromSources,
   type buildTreeGraph,
+  MANIFOLD_MASTER_NODE_ID,
   planWeaponSetAllocation,
+  type TreeGraph,
   type WeaponSetCandidateNode,
 } from "@pob4agents/solvers";
 
@@ -82,16 +84,20 @@ function readSkillWeaponSetRoles(
 }
 
 export function resolveBuildWeaponSetBudget(
-  treeState: Pick<AllocatedTreeResult, "points" | "weaponSetState" | "ascendClassName">,
+  treeState: Pick<AllocatedTreeResult, "points" | "weaponSetState" | "ascendClassName"> & {
+    readonly allocatedNodes?: readonly number[] | undefined;
+  },
   explicitMaxPts?: number | undefined,
+  graph?: TreeGraph | undefined,
 ): ResolvedWeaponSetBudget {
   let detectedCount: 2 | 3 = 2;
   let detectedMax: number | undefined;
+  let hasEngine3SetSignal = false;
 
   const rawPointsWs = treeState.points.weaponSets;
   if (isUnknownArray(rawPointsWs)) {
     if (rawPointsWs.length >= 3) {
-      detectedCount = 3;
+      hasEngine3SetSignal = true;
     }
     for (const entry of rawPointsWs) {
       if (!isRecord(entry)) continue;
@@ -104,7 +110,7 @@ export function resolveBuildWeaponSetBudget(
   } else if (isRecord(rawPointsWs)) {
     const s3 = readOptionalNumber(rawPointsWs, "set3") ?? readOptionalNumber(rawPointsWs, "3");
     if (s3 !== undefined && s3 > 0) {
-      detectedCount = 3;
+      hasEngine3SetSignal = true;
     }
   }
 
@@ -117,15 +123,26 @@ export function resolveBuildWeaponSetBudget(
   const hasSkillSet3 =
     isUnknownArray(wsState.skillWeaponSets) &&
     wsState.skillWeaponSets.some((s) => isRecord(s) && s.enabled !== false && s.set3 === true);
-  const isMasterAtArms = treeState.ascendClassName.trim().toLowerCase() === "master at arms";
   if (
     (stateWsCount !== undefined && stateWsCount >= 3) ||
     activeWs === 3 ||
     (ws3Used !== undefined && ws3Used > 0) ||
-    hasSkillSet3 ||
-    isMasterAtArms
+    hasSkillSet3
   ) {
-    detectedCount = 3;
+    hasEngine3SetSignal = true;
+  }
+
+  // Only Duelist Master at Arms with Manifold Master (#50042) unlocks Weapon Set 3;
+  // all other classes/ascendancies (e.g. Titan) are hard-capped at 2 weapon sets.
+  const isMasterAtArms = treeState.ascendClassName.trim().toLowerCase() === "master at arms";
+  if (isMasterAtArms) {
+    const hasManifoldMaster = treeState.allocatedNodes?.includes(MANIFOLD_MASTER_NODE_ID) === true;
+    const graphHasManifoldMaster = graph?.nodes.has(MANIFOLD_MASTER_NODE_ID) === true;
+    if (hasManifoldMaster) {
+      detectedCount = 3;
+    } else if (!graphHasManifoldMaster && hasEngine3SetSignal) {
+      detectedCount = 3;
+    }
   }
 
   const fallbackMax =
@@ -135,7 +152,13 @@ export function resolveBuildWeaponSetBudget(
   const resolvedMax =
     explicitMaxPts !== undefined
       ? Math.max(0, Math.min(WEAPON_SET_POINTS_CEILING, Math.trunc(explicitMaxPts)))
-      : Math.max(0, Math.min(WEAPON_SET_POINTS_CEILING, detectedMax ?? fallbackMax));
+      : Math.max(
+          0,
+          Math.min(
+            detectedCount === 2 ? MAX_WEAPON_SET_POINTS : WEAPON_SET_POINTS_CEILING,
+            detectedMax ?? fallbackMax,
+          ),
+        );
 
   return {
     weaponSetCount: detectedCount,
@@ -275,7 +298,7 @@ export async function handleLiveWeaponSetMode(params: {
   readonly explicitMaxPts?: number | undefined;
   readonly topologySource: DiscoveredTopology["source"];
 }): Promise<Record<string, unknown>> {
-  const budget = resolveBuildWeaponSetBudget(params.treeState, params.explicitMaxPts);
+  const budget = resolveBuildWeaponSetBudget(params.treeState, params.explicitMaxPts, params.graph);
   const { dist } = bfsDistancesFromSources(params.graph, params.allocSet, params.lockedNodeIds);
   const warnings: string[] = [];
   let effectiveGainMap: ReadonlyMap<number, number> = params.gainMap;

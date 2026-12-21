@@ -272,6 +272,7 @@ export async function inspectAllocatedTree(
   const altStarts = extractAlternateStartIdsFromTreeState(state);
   const alternateClassStartNodes =
     altStarts !== undefined ? [...altStarts].sort((a, b) => a - b) : undefined;
+  const charLevel = readInteger(info, "level", 0);
   const treeHealthHints =
     options.includeHealthHints === false
       ? undefined
@@ -279,6 +280,7 @@ export async function inspectAllocatedTree(
           treeState: state,
           allocatedNodes,
           points,
+          ...(charLevel > 0 ? { charLevel } : {}),
           className: rawClassName || undefined,
           ascendClassName: ascendClassName || undefined,
           engineDir: options.engineDir ?? worker.engineDir,

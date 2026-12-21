@@ -110,6 +110,7 @@ function runOvercapBufferPhase(
   used: Set<number>,
   remOver: Record<ElementalKey, number>,
   overcapMaxSingleEx: number,
+  upgradeMaxSingleEx: number,
   assignments: SocketAssignment[],
 ): number {
   const elemKeys: readonly ElementalKey[] = ["fire", "cold", "lightning"];
@@ -162,6 +163,64 @@ function runOvercapBufferPhase(
     });
     for (const ek of elemKeys) {
       remOver[ek] = Math.max(0, remOver[ek] - best.opt.gains[ek]);
+    }
+  }
+
+  // Upgrade existing non-weapon socket runes to higher tiers when sockets are full and overcap remains unmet.
+  const weaponSlotNames = new Set(
+    openSockets.filter(([sl]) => sl.isWeaponSlot).map(([sl]) => sl.slotName),
+  );
+  while (remOver.fire > 0 || remOver.cold > 0 || remOver.lightning > 0) {
+    let bestUpgrade: {
+      score: number;
+      asgnIdx: number;
+      opt: AugmentOption;
+      costDiff: number;
+      elemDeltas: Record<ElementalKey, number>;
+    } | null = null;
+    for (let ai = 0; ai < assignments.length; ai += 1) {
+      const cur = assignments[ai];
+      if (cur === undefined || weaponSlotNames.has(cur.slotName)) continue;
+      for (const opt of optsCache.get(cur.slotName) ?? []) {
+        if (
+          opt.rune.name === cur.runeName ||
+          opt.priceEx > upgradeMaxSingleEx ||
+          opt.penaltyEx > 0.0 ||
+          REBALANCE_STAT_KEYS.some((k) => opt.gains[k] < 0 || opt.gains[k] < cur.gains[k])
+        ) {
+          continue;
+        }
+        const elemDeltas: Record<ElementalKey, number> = {
+          fire: opt.gains.fire - cur.gains.fire,
+          cold: opt.gains.cold - cur.gains.cold,
+          lightning: opt.gains.lightning - cur.gains.lightning,
+        };
+        const covered = elemKeys.reduce(
+          (acc, ek) => acc + Math.min(remOver[ek], Math.max(0, elemDeltas[ek])),
+          0,
+        );
+        if (covered <= 0) continue;
+        const costDiff = Math.max(0, opt.priceEx - cur.priceEx);
+        const score = (costDiff + 0.01) / covered;
+        if (bestUpgrade === null || score < bestUpgrade.score) {
+          bestUpgrade = { score, asgnIdx: ai, opt, costDiff, elemDeltas };
+        }
+      }
+    }
+    if (bestUpgrade === null) break;
+    const prev = assignments[bestUpgrade.asgnIdx];
+    if (prev === undefined) break;
+    addedCostEx += bestUpgrade.costDiff;
+    assignments[bestUpgrade.asgnIdx] = {
+      ...prev,
+      runeName: bestUpgrade.opt.rune.name,
+      zhCn: bestUpgrade.opt.rune.zhCn,
+      priceEx: bestUpgrade.opt.priceEx,
+      effectMultiplier: bestUpgrade.opt.multiplier,
+      gains: { ...bestUpgrade.opt.gains },
+    };
+    for (const ek of elemKeys) {
+      remOver[ek] = Math.max(0, remOver[ek] - Math.max(0, bestUpgrade.elemDeltas[ek]));
     }
   }
   return addedCostEx;
@@ -337,6 +396,7 @@ export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2Run
     used,
     remOver,
     overcapMaxSingleEx,
+    maxSingleEx,
     assignments,
   );
 

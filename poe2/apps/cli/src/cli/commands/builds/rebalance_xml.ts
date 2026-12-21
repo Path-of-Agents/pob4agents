@@ -4,10 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseBuildInfoFromXml } from "@pob4agents/analyzer";
 import { decodeXmlEntities } from "@pob4agents/build-import/pure";
-import { AppError, EXIT_CODES, echoPath, shareCodeToXml } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoPath, isRecord, shareCodeToXml } from "@pob4agents/core";
 import { validateBuildXml } from "@pob4agents/game-data";
 import {
   type EquippedSlotAudit,
+  isUnknownArray,
   type RuneInstillCatalog,
   resolveItemAugmentTypes,
   type StatSnapshot,
@@ -403,5 +404,192 @@ export function extractOfflineFixGapsFromXml(
     warning: hasPlayerStats
       ? null
       : "[offline-xml-estimate] Input XML had no cached <PlayerStat> resistance/attribute totals; estimated baseline from equipped items (-50% elemental fallback, 100 Spirit baseline; 1.0 Acts 5-6 campaign rewards/penalties require live engine). Run 'pob2 load <xml> && pob2 fix-gaps' for exact engine-verified stats.",
+  };
+}
+
+export function pickOptionalSummaryNum(
+  root: Readonly<Record<string, unknown>>,
+  nested: Readonly<Record<string, unknown>> | undefined,
+  keys: readonly string[],
+): number | undefined {
+  for (const key of keys) {
+    if (Object.hasOwn(root, key)) {
+      const a = root[key];
+      if (typeof a === "number" && Number.isFinite(a)) {
+        return a;
+      }
+    }
+    if (nested !== undefined && Object.hasOwn(nested, key)) {
+      const b = nested[key];
+      if (typeof b === "number" && Number.isFinite(b)) {
+        return b;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function pickSummaryNum(
+  root: Readonly<Record<string, unknown>>,
+  nested: Readonly<Record<string, unknown>> | undefined,
+  keys: readonly string[],
+  fallback: number,
+): number {
+  return pickOptionalSummaryNum(root, nested, keys) ?? fallback;
+}
+
+export function statSnapshotFromBuildSummary(raw: unknown): StatSnapshot {
+  if (!isRecord(raw)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Build summary JSON must be an object.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const root = isRecord(raw.summary) ? raw.summary : raw;
+  const audit = isRecord(raw.audit) ? raw.audit : undefined;
+  const auditRes =
+    audit !== undefined && isRecord(audit.resistances) && isRecord(audit.resistances.elements)
+      ? audit.resistances.elements
+      : undefined;
+  const build = isRecord(root.build) ? root.build : undefined;
+  const def = isRecord(root.defence) ? root.defence : undefined;
+  const off = isRecord(root.offence) ? root.offence : undefined;
+  const core = isRecord(root.coreStats)
+    ? root.coreStats
+    : isRecord(root.stats)
+      ? root.stats
+      : undefined;
+  const mergedDef: Record<string, unknown> = { ...(core ?? {}), ...(def ?? {}) };
+
+  const readAuditElem = (
+    elem: "Fire" | "Cold" | "Lightning" | "Chaos",
+    field: "total" | "cap",
+  ): number | undefined => {
+    const entry = auditRes?.[elem];
+    if (!isRecord(entry)) return undefined;
+    const v = entry[field];
+    return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+  };
+
+  const fireMax =
+    readAuditElem("Fire", "cap") ??
+    pickSummaryNum(root, mergedDef, ["fireMax", "FireResistMax"], 75);
+  const coldMax =
+    readAuditElem("Cold", "cap") ??
+    pickSummaryNum(root, mergedDef, ["coldMax", "ColdResistMax"], 75);
+  const lightningMax =
+    readAuditElem("Lightning", "cap") ??
+    pickSummaryNum(root, mergedDef, ["lightningMax", "LightningResistMax"], 75);
+  const chaosMax =
+    readAuditElem("Chaos", "cap") ??
+    pickSummaryNum(root, mergedDef, ["chaosMax", "ChaosResistMax"], 75);
+
+  const resolveElemTotal = (
+    elem: "Fire" | "Cold" | "Lightning",
+    totalKeys: readonly string[],
+    cappedKeys: readonly string[],
+    overcapKeys: readonly string[],
+  ): number => {
+    const fromAudit = readAuditElem(elem, "total");
+    if (fromAudit !== undefined) {
+      return fromAudit;
+    }
+    const directTotal = pickOptionalSummaryNum(root, mergedDef, totalKeys);
+    if (directTotal !== undefined) {
+      return directTotal;
+    }
+    const capped = pickOptionalSummaryNum(root, mergedDef, cappedKeys) ?? 75;
+    const overcap = pickOptionalSummaryNum(root, mergedDef, overcapKeys) ?? 0;
+    return capped + Math.max(0, overcap);
+  };
+
+  const fireTotal = resolveElemTotal(
+    "Fire",
+    ["fireTotal", "FireResistTotal"],
+    ["fireResist", "FireResist", "fire"],
+    ["fireOvercap", "FireResistOverCap", "FireOvercap"],
+  );
+  const coldTotal = resolveElemTotal(
+    "Cold",
+    ["coldTotal", "ColdResistTotal"],
+    ["coldResist", "ColdResist", "cold"],
+    ["coldOvercap", "ColdResistOverCap", "ColdOvercap"],
+  );
+  const lightningTotal = resolveElemTotal(
+    "Lightning",
+    ["lightningTotal", "LightningResistTotal"],
+    ["lightningResist", "LightningResist", "lightning"],
+    ["lightningOvercap", "LightningResistOverCap", "LightningOvercap"],
+  );
+  const chaosTotal =
+    readAuditElem("Chaos", "total") ??
+    pickSummaryNum(
+      root,
+      mergedDef,
+      ["chaosTotal", "ChaosResistTotal", "chaosResist", "ChaosResist"],
+      0,
+    );
+
+  const spiritTotal = pickSummaryNum(root, mergedDef, ["spiritTotal", "Spirit", "spirit"], 100);
+  const spiritReserved = pickSummaryNum(root, mergedDef, ["spiritReserved", "SpiritReserved"], 0);
+  const spiritUnreserved = pickSummaryNum(
+    root,
+    mergedDef,
+    ["spiritUnreserved", "SpiritUnreserved"],
+    spiritTotal - spiritReserved,
+  );
+
+  const level = pickSummaryNum(root, build, ["level"], 90);
+  const ascendancy =
+    (typeof root.ascendancy === "string"
+      ? root.ascendancy
+      : typeof build?.ascendClassName === "string"
+        ? build.ascendClassName
+        : "") ?? "";
+
+  let reqStr = pickSummaryNum(root, mergedDef, ["reqStr", "ReqStr"], 0);
+  let reqDex = pickSummaryNum(root, mergedDef, ["reqDex", "ReqDex"], 0);
+  let reqInt = pickSummaryNum(root, mergedDef, ["reqInt", "ReqInt"], 0);
+  const rawHints = isRecord(raw.treeHealthHints) ? raw.treeHealthHints : undefined;
+  if (rawHints !== undefined && isUnknownArray(rawHints.attributeDeficits)) {
+    for (const d of rawHints.attributeDeficits) {
+      if (!isRecord(d) || typeof d.required !== "number") continue;
+      if (d.attribute === "Str") reqStr = Math.max(reqStr, d.required);
+      if (d.attribute === "Dex") reqDex = Math.max(reqDex, d.required);
+      if (d.attribute === "Int") reqInt = Math.max(reqInt, d.required);
+    }
+  }
+
+  return {
+    level,
+    ascendancy,
+    strVal: pickSummaryNum(root, mergedDef, ["strVal", "Str"], 100),
+    reqStr,
+    dexVal: pickSummaryNum(root, mergedDef, ["dexVal", "Dex"], 100),
+    reqDex,
+    intVal: pickSummaryNum(root, mergedDef, ["intVal", "Int"], 100),
+    reqInt,
+    fireTotal,
+    fireMax,
+    coldTotal,
+    coldMax,
+    lightningTotal,
+    lightningMax,
+    chaosTotal,
+    chaosMax,
+    spiritTotal,
+    spiritReserved,
+    spiritUnreserved,
+    combinedDps: pickSummaryNum(root, off, ["combinedDps", "primaryDps", "CombinedDPS"], 0),
+    totalEhp: pickSummaryNum(root, mergedDef, ["totalEhp", "TotalEHP"], 0),
+    giantsBlood: root.giantsBlood === true,
+    ws2ReqStr: pickSummaryNum(root, mergedDef, ["ws2ReqStr"], 0),
+    ws2ReqDex: pickSummaryNum(root, mergedDef, ["ws2ReqDex"], 0),
+    ws2ReqInt: pickSummaryNum(root, mergedDef, ["ws2ReqInt"], 0),
+    ws2StrVal: typeof root.ws2StrVal === "number" ? root.ws2StrVal : null,
+    ws2DexVal: typeof root.ws2DexVal === "number" ? root.ws2DexVal : null,
+    ws2IntVal: typeof root.ws2IntVal === "number" ? root.ws2IntVal : null,
   };
 }

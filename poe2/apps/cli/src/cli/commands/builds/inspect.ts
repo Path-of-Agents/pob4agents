@@ -225,12 +225,13 @@ async function handleItemsCommand(ctx: CliCommandContext): Promise<number> {
       : undefined;
   const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
   const full = parsed.booleans.get("--full") === true;
+  const effectiveIncludeRaw = includeRaw || full;
   const res = await callDaemon(
     "items",
     {
       target,
       ...(canonSlot !== undefined ? { slot: canonSlot } : {}),
-      include_raw: includeRaw,
+      include_raw: effectiveIncludeRaw,
       ...(full ? { full: true } : {}),
       ...(squireMode ? { squire: true } : {}),
     },
@@ -241,10 +242,10 @@ async function handleItemsCommand(ctx: CliCommandContext): Promise<number> {
     ? formatSquireItemsSectionMarkdown(res.squire, {
         dedicated: true,
         slot: canonSlot,
-        includeRaw,
+        includeRaw: effectiveIncludeRaw,
         lang,
       })
-    : formatItemsMarkdown(res, canonSlot, lang);
+    : formatItemsMarkdown(res, canonSlot, lang, { includeRaw: effectiveIncludeRaw, full });
   return emitCommandOutput(ctx, res, md);
 }
 

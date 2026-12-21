@@ -70,10 +70,15 @@ function writeSinkText(ctx: CliCommandContext, text: string): void {
   ctx.io.stdout(safeText.endsWith("\n") ? safeText : `${safeText}\n`);
 }
 
+export interface EmitCommandOutputOptions {
+  readonly bypassOutputValve?: boolean | undefined;
+}
+
 export function emitCommandOutput(
   ctx: CliCommandContext,
   payload: Readonly<Record<string, unknown>>,
   markdownText?: string | undefined,
+  options?: EmitCommandOutputOptions | undefined,
 ): number {
   let effectivePayload = normalizeCliEnvelope(payload, true);
   let effectiveMd = markdownText;
@@ -118,11 +123,13 @@ export function emitCommandOutput(
     return EXIT_CODES.OK;
   }
 
-  // `#TG-TS4` stateless high-water text safety valve (terminal stdout only; explicit `--out` writes full text).
+  // `#TG-TS4` stateless high-water text safety valve (terminal stdout only; explicit `--out` or machine-payload commands bypass).
   const safeMd = redactSecrets(effectiveMd);
-  const outputText = hasExplicitOutPath(ctx)
-    ? safeMd
-    : applyTextOutputValve(safeMd, { isJson: false }).text;
+  const bypassValve = !hasProjection && options?.bypassOutputValve === true;
+  const outputText =
+    hasExplicitOutPath(ctx) || bypassValve
+      ? safeMd
+      : applyTextOutputValve(safeMd, { isJson: false }).text;
   writeSinkText(ctx, outputText);
   return EXIT_CODES.OK;
 }

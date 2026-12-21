@@ -2,12 +2,6 @@
 import { ownValue } from "@pob4agents/core";
 import { collectLockedNodeIds, isWeaponSetEligible } from "@pob4agents/game-data";
 import { MAX_WEAPON_SET_POINTS } from "@pob4agents/schema";
-import {
-  auditResistances,
-  effectiveAttrDeficits,
-  RESISTANCE_POLICY,
-  spiritDeficit,
-} from "../rebalance/types.js";
 import { roundDecimals } from "../shared/guards.js";
 import { computeGoldRespecCost, isSubgraphConnectedToRoots } from "./optimizers.js";
 import { isNodeAnointOnly } from "./route_validate.js";
@@ -19,13 +13,160 @@ import type {
   WeaponSetCandidateNode,
   WeaponSetPlanInput,
   WeaponSetPlanResult,
-  WeaponSwapAuditOptions,
-  WeaponSwapGapFinding,
-  WeaponSwapSurvivalAudit,
 } from "./types.js";
 
+export { auditWeaponSwapSurvival } from "./weapon_set_audit.js";
 // Defined once in schema's game_rules; re-exported for the callers that import it from solvers.
 export { MAX_WEAPON_SET_POINTS };
+
+export const MANIFOLD_MASTER_NODE_ID = 50042;
+
+function collectReachableFromRoots(
+  graph: TreeGraph,
+  nodeSet: ReadonlySet<number>,
+): { readonly hasRoots: boolean; readonly reachable: Set<number> } {
+  const roots: number[] = [];
+  for (const id of nodeSet) {
+    const nd = graph.nodes.get(id);
+    if (nd !== undefined && (nd.isClassStart || nd.isAscendancyStart)) {
+      roots.push(id);
+    }
+  }
+  if (roots.length === 0) {
+    return { hasRoots: false, reachable: new Set<number>() };
+  }
+  const reachable = new Set<number>(roots);
+  const queue = [...roots];
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head];
+    head += 1;
+    if (cur === undefined) {
+      continue;
+    }
+    const nd = graph.nodes.get(cur);
+    if (nd === undefined) {
+      continue;
+    }
+    for (const nb of nd.neighbors) {
+      if (nodeSet.has(nb) && !reachable.has(nb)) {
+        reachable.add(nb);
+        queue.push(nb);
+      }
+    }
+  }
+  return { hasRoots: true, reachable };
+}
+
+function resolveEffectiveWeaponSetCount(
+  input: WeaponSetPlanInput,
+  sharedSet: ReadonlySet<number>,
+  warnings: string[],
+): 2 | 3 {
+  const ascLow = input.unlockContext?.ascendancyName?.trim().toLowerCase() ?? "";
+  const hasExplicitNonMasterAscendancy = ascLow.length > 0 && ascLow !== "master at arms";
+  const hasManifoldMasterNode =
+    sharedSet.has(MANIFOLD_MASTER_NODE_ID) ||
+    input.unlockContext?.allocatedNodeIds?.has(MANIFOLD_MASTER_NODE_ID) === true;
+  const graphHasManifoldMaster = input.graph.nodes.has(MANIFOLD_MASTER_NODE_ID);
+  const requestedWs3 =
+    input.weaponSetCount === 3 ||
+    (input.currentWs3NodeIds !== undefined && input.currentWs3NodeIds.length > 0) ||
+    input.candidates.some((c) => c.preferredSet === 3);
+
+  if (hasExplicitNonMasterAscendancy) {
+    if (requestedWs3) {
+      warnings.push(
+        `Weapon Set 3 (WS3) is restricted to Duelist Master at Arms with Manifold Master (#${MANIFOLD_MASTER_NODE_ID}); capped to 2 weapon sets for ${input.unlockContext?.ascendancyName ?? "this ascendancy"}.`,
+      );
+    }
+    return 2;
+  }
+
+  if (graphHasManifoldMaster && !hasManifoldMasterNode) {
+    if (requestedWs3) {
+      warnings.push(
+        `Weapon Set 3 (WS3) requires Manifold Master (#${MANIFOLD_MASTER_NODE_ID}) allocated in Shared; capped to 2 weapon sets.`,
+      );
+    }
+    return 2;
+  }
+
+  if (input.weaponSetCount !== undefined) {
+    return input.weaponSetCount;
+  }
+  return hasManifoldMasterNode ? 3 : 2;
+}
+
+function pruneDisconnectedWeaponSetNodes(params: {
+  readonly graph: TreeGraph;
+  readonly sharedSet: ReadonlySet<number>;
+  readonly wsSet: Set<number>;
+  readonly preferredSet: 1 | 2 | 3;
+  readonly gainByNode: ReadonlyMap<number, number>;
+  readonly assignments: WeaponSetAssignedNode[];
+  readonly rejectedNodeIds: number[];
+  readonly warnings: string[];
+}): { readonly connected: boolean; readonly totalGain: number } {
+  const unionSet = new Set<number>([...params.sharedSet, ...params.wsSet]);
+  const { hasRoots, reachable } = collectReachableFromRoots(params.graph, unionSet);
+  const dropped: number[] = [];
+
+  if (hasRoots) {
+    for (const id of [...params.wsSet]) {
+      if (!reachable.has(id)) {
+        params.wsSet.delete(id);
+        dropped.push(id);
+        if (!params.rejectedNodeIds.includes(id)) {
+          params.rejectedNodeIds.push(id);
+        }
+      }
+    }
+  } else if (params.wsSet.size > 0) {
+    for (const id of [...params.wsSet]) {
+      params.wsSet.delete(id);
+      dropped.push(id);
+      if (!params.rejectedNodeIds.includes(id)) {
+        params.rejectedNodeIds.push(id);
+      }
+    }
+  }
+
+  if (dropped.length > 0) {
+    const droppedSet = new Set<number>(dropped);
+    for (let i = params.assignments.length - 1; i >= 0; i -= 1) {
+      const a = params.assignments[i];
+      if (
+        a !== undefined &&
+        a.weaponSet === params.preferredSet &&
+        (!params.wsSet.has(a.nodeId) || a.pathNodeIds.some((pid) => droppedSet.has(pid)))
+      ) {
+        params.assignments.splice(i, 1);
+      }
+    }
+    params.warnings.push(
+      `Filtered ${dropped.length} disconnected WS${params.preferredSet} node(s) not connected to class start via Shared ∪ WS${params.preferredSet}: [${dropped.sort((a, b) => a - b).join(", ")}].`,
+    );
+  }
+
+  // Sum deduplicated gains over every surviving node in this weapon set (including pass-through
+  // candidate nodes pulled along a path to a higher-gain target).
+  let rawGain = 0;
+  for (const id of params.wsSet) {
+    rawGain += params.gainByNode.get(id) ?? 0;
+  }
+  const totalGain = roundDecimals(rawGain, 4);
+  const finalUnion = new Set<number>([...params.sharedSet, ...params.wsSet]);
+  const fullConnected = isSubgraphConnectedToRoots(params.graph, finalUnion);
+  const wsConnected =
+    fullConnected || (hasRoots && [...params.wsSet].every((id) => reachable.has(id)));
+  if (!fullConnected && wsConnected) {
+    params.warnings.push(
+      `Shared passive set contains unrooted node(s), but all surviving WS${params.preferredSet} nodes connect to class start via Shared ∪ WS${params.preferredSet}.`,
+    );
+  }
+  return { connected: wsConnected, totalGain };
+}
 
 function isWeaponSetEligibleNode(graph: TreeGraph, nodeId: number): boolean {
   const nd = graph.nodes.get(nodeId);
@@ -88,7 +229,8 @@ function allocateSingleWeaponSet(params: {
   readonly graph: TreeGraph;
   readonly preferredSet: 1 | 2 | 3;
   readonly maxPts: number;
-  readonly sharedSet: ReadonlySet<number>;
+  readonly allSharedSet: ReadonlySet<number>;
+  readonly attachmentSharedSet: ReadonlySet<number>;
   readonly lockedSet: ReadonlySet<number>;
   readonly ownSet: Set<number>;
   readonly otherSets: readonly ReadonlySet<number>[];
@@ -96,19 +238,27 @@ function allocateSingleWeaponSet(params: {
   readonly rejectedNodeIds: number[];
   readonly warnings: string[];
   readonly assignments: WeaponSetAssignedNode[];
-}): number {
-  let totalGain = 0.0;
+}): ReadonlyMap<number, number> {
   const gainByNode = new Map<number, number>();
   const setCands: WeaponSetCandidateNode[] = [];
   for (const c of params.sortedCandidates) {
     if (c.preferredSet === params.preferredSet) {
       setCands.push(c);
-      gainByNode.set(c.nodeId, c.metricGain);
+      if (!gainByNode.has(c.nodeId)) {
+        gainByNode.set(c.nodeId, c.metricGain);
+      }
+    }
+  }
+
+  const unrootedShared: number[] = [];
+  for (const id of params.allSharedSet) {
+    if (!params.attachmentSharedSet.has(id)) {
+      unrootedShared.push(id);
     }
   }
 
   for (const cand of setCands) {
-    if (params.sharedSet.has(cand.nodeId) || params.ownSet.has(cand.nodeId)) {
+    if (params.allSharedSet.has(cand.nodeId) || params.ownSet.has(cand.nodeId)) {
       continue;
     }
     if (!isWeaponSetEligibleNode(params.graph, cand.nodeId) || params.lockedSet.has(cand.nodeId)) {
@@ -122,8 +272,11 @@ function allocateSingleWeaponSet(params: {
       );
       continue;
     }
-    const pool = new Set<number>([...params.sharedSet, ...params.ownSet]);
+    const pool = new Set<number>([...params.attachmentSharedSet, ...params.ownSet]);
     const blocked = new Set<number>(params.lockedSet);
+    for (const id of unrootedShared) {
+      blocked.add(id);
+    }
     for (const other of params.otherSets) {
       for (const id of other) {
         blocked.add(id);
@@ -141,7 +294,6 @@ function allocateSingleWeaponSet(params: {
     }
     for (const pid of path) {
       params.ownSet.add(pid);
-      totalGain += gainByNode.get(pid) ?? 0.0;
     }
     const nd = params.graph.nodes.get(cand.nodeId);
     const reason = cand.reason ?? cand.roleTag;
@@ -159,7 +311,7 @@ function allocateSingleWeaponSet(params: {
       ...(reason !== undefined && reason.length > 0 ? { reason } : {}),
     });
   }
-  return roundDecimals(totalGain, 4);
+  return gainByNode;
 }
 
 function buildWeaponSetBudgetSummaries(params: {
@@ -216,10 +368,6 @@ function buildWeaponSetBudgetSummaries(params: {
 }
 
 export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPlanResult {
-  const hasWs3Input =
-    (input.currentWs3NodeIds !== undefined && input.currentWs3NodeIds.length > 0) ||
-    input.candidates.some((c) => c.preferredSet === 3);
-  const weaponSetCount: 2 | 3 = input.weaponSetCount ?? (hasWs3Input ? 3 : 2);
   const maxPts = Math.max(0, Math.floor(input.maxWeaponSetPoints ?? MAX_WEAPON_SET_POINTS));
   const sharedSet = new Set<number>(input.sharedNodeIds);
   const lockedSet =
@@ -232,34 +380,50 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
   const rejectedNodeIds: number[] = [];
   const warnings: string[] = [];
   const assignments: WeaponSetAssignedNode[] = [];
+  const weaponSetCount = resolveEffectiveWeaponSetCount(input, sharedSet, warnings);
 
   const sortedCandidates = [...input.candidates].sort(
     (a, b) => b.metricGain - a.metricGain || a.nodeId - b.nodeId,
   );
 
+  if (weaponSetCount === 2) {
+    for (const c of sortedCandidates) {
+      if (c.preferredSet === 3 && !rejectedNodeIds.includes(c.nodeId)) {
+        rejectedNodeIds.push(c.nodeId);
+      }
+    }
+  }
+
+  const { hasRoots: sharedHasRoots, reachable: rootedShared } = collectReachableFromRoots(
+    input.graph,
+    sharedSet,
+  );
+  const attachmentShared = sharedHasRoots ? rootedShared : new Set<number>();
+
   const commonAlloc = {
     graph: input.graph,
     maxPts,
-    sharedSet,
+    allSharedSet: sharedSet,
+    attachmentSharedSet: attachmentShared,
     lockedSet,
     sortedCandidates,
     rejectedNodeIds,
     warnings,
     assignments,
   };
-  const ws1TotalGain = allocateSingleWeaponSet({
+  const ws1GainByNode = allocateSingleWeaponSet({
     ...commonAlloc,
     preferredSet: 1,
     ownSet: ws1Set,
     otherSets: [ws2Set, ws3Set],
   });
-  const ws2TotalGain = allocateSingleWeaponSet({
+  const ws2GainByNode = allocateSingleWeaponSet({
     ...commonAlloc,
     preferredSet: 2,
     ownSet: ws2Set,
     otherSets: [ws1Set, ws3Set],
   });
-  const ws3TotalGain =
+  const ws3GainByNode =
     weaponSetCount === 3
       ? allocateSingleWeaponSet({
           ...commonAlloc,
@@ -267,7 +431,48 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
           ownSet: ws3Set,
           otherSets: [ws1Set, ws2Set],
         })
-      : 0;
+      : new Map<number, number>();
+
+  const ws1Check = pruneDisconnectedWeaponSetNodes({
+    graph: input.graph,
+    sharedSet,
+    wsSet: ws1Set,
+    preferredSet: 1,
+    gainByNode: ws1GainByNode,
+    assignments,
+    rejectedNodeIds,
+    warnings,
+  });
+  const ws2Check = pruneDisconnectedWeaponSetNodes({
+    graph: input.graph,
+    sharedSet,
+    wsSet: ws2Set,
+    preferredSet: 2,
+    gainByNode: ws2GainByNode,
+    assignments,
+    rejectedNodeIds,
+    warnings,
+  });
+  const ws3Check =
+    weaponSetCount === 3
+      ? pruneDisconnectedWeaponSetNodes({
+          graph: input.graph,
+          sharedSet,
+          wsSet: ws3Set,
+          preferredSet: 3,
+          gainByNode: ws3GainByNode,
+          assignments,
+          rejectedNodeIds,
+          warnings,
+        })
+      : undefined;
+
+  const ws1TotalGain = ws1Check.totalGain;
+  const ws2TotalGain = ws2Check.totalGain;
+  const ws3TotalGain = ws3Check?.totalGain ?? 0;
+  const ws1Connected = ws1Check.connected;
+  const ws2Connected = ws2Check.connected;
+  const ws3Connected = ws3Check?.connected;
 
   const allocModes: Record<number, WeaponSetAllocMode> = {};
   for (const id of [...sharedSet].sort((a, b) => a - b)) allocModes[id] = 0;
@@ -276,19 +481,6 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
   if (weaponSetCount === 3) {
     for (const id of [...ws3Set].sort((a, b) => a - b)) allocModes[id] = 3;
   }
-
-  const ws1Connected = isSubgraphConnectedToRoots(
-    input.graph,
-    new Set<number>([...sharedSet, ...ws1Set]),
-  );
-  const ws2Connected = isSubgraphConnectedToRoots(
-    input.graph,
-    new Set<number>([...sharedSet, ...ws2Set]),
-  );
-  const ws3Connected =
-    weaponSetCount === 3
-      ? isSubgraphConnectedToRoots(input.graph, new Set<number>([...sharedSet, ...ws3Set]))
-      : undefined;
 
   if (!ws1Connected) warnings.push("WS1 passive subgraph is disconnected from class start.");
   if (!ws2Connected) warnings.push("WS2 passive subgraph is disconnected from class start.");
@@ -348,102 +540,5 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
     respecGoldCost: respec.totalGold,
     rejectedNodeIds: rejectedNodeIds.sort((a, b) => a - b),
     warnings,
-  };
-}
-
-export function auditWeaponSwapSurvival(opts: WeaponSwapAuditOptions): WeaponSwapSurvivalAudit {
-  const overcapTarget = opts.overcapTargetPct ?? 15;
-  const chaosFloor = opts.chaosFloorPct ?? 0;
-  const maxEhpDropPct = opts.maxAcceptableEhpDropPct ?? 20;
-
-  const findings: WeaponSwapGapFinding[] = [];
-  const resWs1 = auditResistances(opts.ws1, overcapTarget, chaosFloor);
-  const resWs2 = auditResistances(opts.ws2, overcapTarget, chaosFloor);
-
-  for (let i = 0; i < resWs2.elements.length; i += 1) {
-    const e2 = resWs2.elements[i];
-    const e1 = resWs1.elements[i];
-    if (e2 === undefined || e1 === undefined) {
-      continue;
-    }
-    if (e2.element === "chaos") {
-      if (!e2.capped) {
-        findings.push({
-          severity: "critical",
-          code: "SWAP_CHAOS_RES_DROP",
-          message: `Weapon Set 2 Chaos resistance drops to ${e2.total}% (below floor ${chaosFloor}%, WS1=${e1.total}%).`,
-        });
-      }
-      continue;
-    }
-    if (!e2.capped) {
-      findings.push({
-        severity: "critical",
-        code: "SWAP_RESISTANCE_CAP_DROP",
-        message: `Weapon Set 2 ${e2.element} resistance drops below cap (${e2.total}%/${e2.maxCap}%, WS1=${e1.total}%/${e1.maxCap}%).`,
-      });
-    } else if (e1.overcapMet && !e2.overcapMet) {
-      findings.push({
-        severity: "warning",
-        code: "SWAP_RESISTANCE_OVERCAP_DROP",
-        message: `Weapon Set 2 ${e2.element} overcap drops to +${e2.overcap}% (target +${overcapTarget}%, WS1=+${e1.overcap}%).`,
-      });
-    }
-  }
-
-  const ws2Attrs = effectiveAttrDeficits({
-    ...opts.ws2,
-    ws2StrVal: null,
-    ws2DexVal: null,
-    ws2IntVal: null,
-  });
-  for (const key of ["str", "dex", "int"] as const) {
-    if (ws2Attrs[key] > 0) {
-      findings.push({
-        severity: "critical",
-        code: "SWAP_ATTRIBUTE_SHORTFALL",
-        message: `Weapon Set 2 has ${key.toUpperCase()} deficit of ${ws2Attrs[key]} (gear/gems will disable on swap).`,
-      });
-    }
-  }
-
-  const spDefWs2 = spiritDeficit(opts.ws2);
-  if (spDefWs2 > 0) {
-    findings.push({
-      severity: "critical",
-      code: "SWAP_SPIRIT_OVER_RESERVED",
-      message: `Weapon Set 2 over-reserves Spirit by ${spDefWs2} (persistent buffs will deactivate on swap).`,
-    });
-  }
-
-  const ehpDropPct =
-    opts.ws1.totalEhp > 0
-      ? roundDecimals(((opts.ws1.totalEhp - opts.ws2.totalEhp) / opts.ws1.totalEhp) * 100.0, 2)
-      : 0.0;
-  if (ehpDropPct > maxEhpDropPct) {
-    findings.push({
-      severity: "warning",
-      code: "SWAP_EHP_DROP",
-      message: `Weapon Set 2 TotalEHP drops by ${ehpDropPct}% (${opts.ws1.totalEhp.toFixed(0)} -> ${opts.ws2.totalEhp.toFixed(0)}, threshold ${maxEhpDropPct}%).`,
-    });
-  }
-
-  const hasCritical = findings.some((f) => f.severity === "critical");
-  return {
-    ok: true,
-    policy: RESISTANCE_POLICY,
-    swapSafe: !hasCritical,
-    overcapTargetPct: overcapTarget,
-    chaosFloorPct: chaosFloor,
-    ehpDropPct,
-    findings,
-    ws1Summary: {
-      spiritUnreserved: opts.ws1.spiritUnreserved,
-      totalEhp: opts.ws1.totalEhp,
-    },
-    ws2Summary: {
-      spiritUnreserved: opts.ws2.spiritUnreserved,
-      totalEhp: opts.ws2.totalEhp,
-    },
   };
 }

@@ -20,16 +20,8 @@ import type {
 } from "@pob4agents/schema";
 import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
-import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
-import { normalizeEngineDiagnostics } from "../inspect_slim.js";
-import { runAndAppendSquireAudit } from "../squire_worker.js";
-import { resolveTreeHealthHints } from "../tree/health_hints.js";
 import { resolveLockedNodeIdsForWorker } from "../tree/unlock_guard.js";
-import {
-  attachVersionStamp,
-  inferPatchFromTreeVersion,
-  type VersionStampMeta,
-} from "../version_stamp.js";
+import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
   ensureAnalyzerWorker,
@@ -40,9 +32,7 @@ import {
   readRecordArray,
   resolveWorkerPobVersion,
 } from "../worker_adapter.js";
-import { runAndAppendAffinityAudit } from "./affinity_audit.js";
 import { computeCalcConfidence } from "./calc_confidence.js";
-import { runAndAppendDarknessRageAudit } from "./darkness_rage_audit.js";
 import {
   annotateWs2MetAttributeWarnings,
   appendCoreProbeFindings,
@@ -50,6 +40,15 @@ import {
   collectDeepAuditWarnings,
   isWeGameImportedNotes,
 } from "./deep_audit_findings.js";
+import {
+  extractAllocatedNodeIds,
+  fetchDeepAuditRpcInputs,
+  fetchNotesAndCharLevel,
+  resolveAuditAltGemQuality,
+  resolveAuditEngineContext,
+  resolveAuditTreeHealthHints,
+  runDeepAuditSupplementalModules,
+} from "./deep_audit_helpers.js";
 import { assembleDeepAuditBasePayload, type DeepAuditResult } from "./deep_audit_payload.js";
 import { getEffectiveInversionChance, parseEnemyEleResists } from "./enemy_resist_audit.js";
 import {
@@ -139,143 +138,6 @@ export interface DiagnoseResult extends VersionStampMeta {
   readonly treeHealthHints?: TreeHealthHints | undefined;
 }
 
-async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
-  readonly diag: EngineDiagnostics;
-  readonly itemsPayload: Record<string, unknown>;
-  readonly skillsPayload: Record<string, unknown>;
-  readonly configPayload: Record<string, unknown>;
-  readonly configPayloadOk: boolean;
-  readonly statsPayload: Record<string, unknown>;
-  readonly treePayload: Record<string, unknown>;
-}> {
-  let diag: EngineDiagnostics = {};
-  try {
-    const rawDiag =
-      typeof worker.getEngineDiagnostics === "function"
-        ? await worker.getEngineDiagnostics()
-        : await worker.call("get_engine_diagnostics", {});
-    diag = normalizeEngineDiagnostics(rawDiag);
-  } catch {
-    diag = {};
-  }
-
-  const itemsPayload = await worker.call("list_items", {}).catch(() => ({}));
-  const skillsPayload = await worker.call("list_skills", {}).catch(() => ({}));
-  let configPayload: Record<string, unknown> = {};
-  let configPayloadOk = false;
-  try {
-    configPayload = await worker.call("list_config", {});
-    configPayloadOk = true;
-  } catch {
-    configPayload = {};
-  }
-  const statsPayload = await worker
-    .call("get_stats", {})
-    .then((sRes) => readRecord(sRes, "stats"))
-    .catch(() => ({}));
-  const treePayload = await worker.call("get_tree_state", {}).catch(() => ({}));
-
-  return {
-    diag,
-    itemsPayload,
-    skillsPayload,
-    configPayload,
-    configPayloadOk,
-    statsPayload,
-    treePayload,
-  };
-}
-
-async function fetchNotesAndCharLevel(
-  worker: AnalyzerWorker,
-  options: Pick<DeepAuditOptions, "notesText" | "charLevel">,
-): Promise<{ readonly notesText: string; readonly charLevel: number | undefined }> {
-  let notesText = options.notesText;
-  if (notesText === undefined) {
-    try {
-      const notesRes = await worker.call("get_notes", {});
-      notesText = readStringOr(notesRes, "text");
-    } catch {
-      notesText = "";
-    }
-  }
-  let charLevel = options.charLevel;
-  if (charLevel === undefined) {
-    try {
-      const infoRes = await worker.call("get_build_info", {});
-      const lvl = readInteger(infoRes, "level", 0);
-      if (lvl > 0) {
-        charLevel = lvl;
-      }
-    } catch {
-      charLevel = undefined;
-    }
-  }
-  return { notesText, charLevel };
-}
-
-function extractAllocatedNodeIds(
-  treePayload: Readonly<Record<string, unknown>>,
-): number[] | undefined {
-  if (!Array.isArray(treePayload.allocatedNodes)) return undefined;
-  return treePayload.allocatedNodes
-    .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
-    .map((n) => Math.trunc(n));
-}
-
-function resolveAuditTreeHealthHints(
-  treePayload: Readonly<Record<string, unknown>>,
-  statsPayload: Readonly<Record<string, unknown>>,
-  probe: Readonly<Record<string, unknown>>,
-  worker: AnalyzerWorker,
-  options: DeepAuditOptions,
-): TreeHealthHints {
-  const allocatedNodes = extractAllocatedNodeIds(treePayload) ?? [];
-  const rawStats = isRecord(statsPayload.stats) ? statsPayload.stats : statsPayload;
-  const className =
-    readStringOr(treePayload, "className").trim() ||
-    readStringOr(probe, "className").trim() ||
-    undefined;
-  const ascendClassName =
-    readStringOr(treePayload, "ascendClassName").trim() ||
-    readStringOr(probe, "ascendClassName").trim() ||
-    readStringOr(readRecord(probe, "bondedRunes"), "ascendClassName").trim() ||
-    undefined;
-  return resolveTreeHealthHints({
-    treeState: treePayload,
-    allocatedNodes,
-    points: options.treePoints,
-    stats: rawStats,
-    className,
-    ascendClassName,
-    engineDir: options.engineDir ?? worker.engineDir,
-    treeVersion: readStringOr(probe, "treeVersion") || undefined,
-    graphOverride: options.treeGraphOverride,
-  });
-}
-
-function resolveAuditAltGemQuality(
-  skillsPayload: Readonly<Record<string, unknown>>,
-  treePayload: Readonly<Record<string, unknown>>,
-  engineDir: string | undefined,
-  treeVer: string,
-  lang: string | undefined,
-): boolean {
-  try {
-    return (
-      resolveUseAltGemQualityFromPayloads({
-        skillsPayload,
-        treePayload,
-        engineDir,
-        treeVersion: treeVer || undefined,
-        lang,
-      }) ?? false
-    );
-  } catch {
-    return false;
-  }
-}
-
 export async function runDeepAudit(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: DeepAuditOptions = {},
@@ -310,12 +172,12 @@ export async function runDeepAudit(
   const herbalismSynergies = findHerbalismConstantFlaskSynergies(skillGroups, constantLifeFlask);
   const bondedProbe = readRecord(probe, "bondedRunes");
   const charmProbe = readRecord(probe, "charmBloat");
-  const diagEngineDir =
-    readStringOr(diag, "engineDir").trim() || readStringOr(diag, "gameDir").trim() || undefined;
-  const resolvedEngineDir = options.engineDir ?? worker.engineDir ?? diagEngineDir;
-  const treeVer = readStringOr(probe, "treeVersion").trim();
-  const effectiveEnginePatch =
-    options.enginePatch ?? (treeVer.length > 0 ? inferPatchFromTreeVersion(treeVer) : undefined);
+  const { resolvedEngineDir, treeVer, effectiveEnginePatch } = resolveAuditEngineContext(
+    diag,
+    probe,
+    worker,
+    options,
+  );
   const redTextRun = await probeAndTriageRedText(worker, {
     allRed: options.allRed,
     skillGroups,
@@ -407,33 +269,40 @@ export async function runDeepAudit(
     patch10MigrationFindings,
   );
 
-  const affinityAudit = runAndAppendAffinityAudit(findings, {
-    equippedItems: equippedItemDetails,
-    skillGroups,
-    treePayload,
-    probe,
-    enemyEleResists,
-    assetsDir: options.assetsDir,
-  });
-
-  const darknessRageAudit = runAndAppendDarknessRageAudit(findings, {
-    equippedItems: equippedItemDetails,
-    skillGroups,
-    mainSocketGroup,
+  const { affinityAudit, darknessRageAudit, squire } = await runDeepAuditSupplementalModules(
+    worker,
+    findings,
+    {
+      equippedItemDetails,
+      skillGroups,
+      mainSocketGroup,
+      itemsPayload,
+      skillsPayload,
+      treePayload,
+      statsPayload,
+      configPayload,
+      probe,
+      enemyEleResists,
+      resolvedEngineDir,
+      notesText,
+      options,
+    },
+  );
+  const warnings = collectDeepAuditWarnings(
+    resOverride,
+    redTextRun,
+    incursionLimbs,
+    findings,
+    equippedItemDetails,
+  );
+  const treeHealthHints = resolveAuditTreeHealthHints(
     treePayload,
     statsPayload,
-    configPayload,
     probe,
-    engineDir: resolvedEngineDir,
-    assetsDir: options.assetsDir,
-  });
-
-  const squire = await runAndAppendSquireAudit(worker, findings, {
-    itemsPayload,
-    skillsPayload,
-    treePayload,
-    notesText,
-  });
+    worker,
+    options,
+    charLevel,
+  );
 
   const basePayload = assembleDeepAuditBasePayload({
     probe,
@@ -452,16 +321,10 @@ export async function runDeepAudit(
     incursionLimbs,
     diag,
     findings,
-    warnings: collectDeepAuditWarnings(
-      resOverride,
-      redTextRun,
-      incursionLimbs,
-      findings,
-      equippedItemDetails,
-    ),
+    warnings,
     affinityAudit,
     darknessRageAudit,
-    treeHealthHints: resolveAuditTreeHealthHints(treePayload, statsPayload, probe, worker, options),
+    treeHealthHints,
     squire,
     charLevel,
     configPayload,

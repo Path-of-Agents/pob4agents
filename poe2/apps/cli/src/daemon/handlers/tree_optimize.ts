@@ -250,6 +250,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
     return handleLivePruneMode({
       host: ctx.host,
       worker: ctx.worker,
+      treeState: ctx.treeState,
       params: ctx.params,
       target: ctx.target,
       metric: ctx.metric,

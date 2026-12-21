@@ -24,6 +24,10 @@ export {
   parseEngineSpiritReservations,
   type WeaponSetSpiritSnapshot,
 } from "./rebalance/spirit_breakdown.js";
+export {
+  classifyMainSkillDamageStyle,
+  type SpiritCompatibilityContext,
+} from "./rebalance/spirit_compat.js";
 export { buildStage5Fallback, POE2_CATALYSTS } from "./rebalance/step_attributes_catalysts.js";
 
 export {
@@ -187,6 +191,10 @@ export {
   evaluatePoe2PruneGuardrails,
   rankEvaluatedPruneBranches,
 } from "./tree/prune_guardrails.js";
+export {
+  extractRedTextMechanicTags,
+  findLoadBearingBridgeNodes,
+} from "./tree/prune_red_text.js";
 export { solveTreeRoute, validateTreeRoute } from "./tree/route.js";
 export { bfsDistancesFromSources, reconstructPath } from "./tree/steiner.js";
 export type {
@@ -209,6 +217,7 @@ export type {
 } from "./tree/types.js";
 export {
   auditWeaponSwapSurvival,
+  MANIFOLD_MASTER_NODE_ID,
   MAX_WEAPON_SET_POINTS,
   planWeaponSetAllocation,
 } from "./tree/weapon_set.js";

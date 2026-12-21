@@ -113,8 +113,10 @@ export interface ResolveTreeHealthHintsInput {
   readonly treeState: Readonly<Record<string, unknown>>;
   readonly allocatedNodes: readonly number[];
   readonly points?: Readonly<Record<string, unknown>> | undefined;
+  readonly charLevel?: number | undefined;
   readonly stats?: Readonly<Record<string, unknown>> | undefined;
   readonly protectedNodeIds?: ReadonlySet<number> | undefined;
+  readonly occupiedSocketIds?: ReadonlySet<number> | undefined;
   readonly className?: string | undefined;
   readonly ascendClassName?: string | undefined;
   readonly engineDir?: string | undefined;
@@ -151,9 +153,13 @@ export function resolveTreeHealthHints(input: ResolveTreeHealthHintsInput): Tree
     loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText, switchCtx);
   return computeTreeHealthHints({
     points: input.points,
+    ...(input.charLevel !== undefined ? { charLevel: input.charLevel } : {}),
     allocatedNodes: input.allocatedNodes,
     graph,
     emptySocketIds,
+    ...(input.occupiedSocketIds !== undefined
+      ? { occupiedSocketIds: input.occupiedSocketIds }
+      : {}),
     stats: input.stats,
     protectedNodeIds: input.protectedNodeIds,
     ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
@@ -207,9 +213,13 @@ export async function resolveTreeHealthHintsLive(
 
   const prelim = computeTreeHealthHints({
     points: input.points,
+    ...(input.charLevel !== undefined ? { charLevel: input.charLevel } : {}),
     allocatedNodes: input.allocatedNodes,
     graph,
     emptySocketIds,
+    ...(input.occupiedSocketIds !== undefined
+      ? { occupiedSocketIds: input.occupiedSocketIds }
+      : {}),
     stats,
     protectedNodeIds: input.protectedNodeIds,
     ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
@@ -256,9 +266,13 @@ export async function resolveTreeHealthHintsLive(
     if (protectedIds.size > (input.protectedNodeIds?.size ?? 0) || effectiveStats !== stats) {
       return computeTreeHealthHints({
         points: input.points,
+        ...(input.charLevel !== undefined ? { charLevel: input.charLevel } : {}),
         allocatedNodes: input.allocatedNodes,
         graph,
         emptySocketIds,
+        ...(input.occupiedSocketIds !== undefined
+          ? { occupiedSocketIds: input.occupiedSocketIds }
+          : {}),
         stats: effectiveStats,
         protectedNodeIds: protectedIds,
         ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
