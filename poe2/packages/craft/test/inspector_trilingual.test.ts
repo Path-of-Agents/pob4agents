@@ -371,10 +371,25 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
     assert.equal(r1.suffixes[0]?.resolved, true);
   });
 
-  it("hard-blocks PoE1 bases, flags PoE1 metacrafts & illegal double Crafted mods, and suggests valid bases", () => {
-    for (const poe1 of ["Viridian Jewel", "Vaal Regalia", "Mageblood"]) {
+  it("hard-blocks PoE1 bases, unblocks 1.0 Mageblood, flags PoE1 metacrafts & illegal double Crafted mods, and suggests valid bases", () => {
+    for (const poe1 of ["Viridian Jewel", "Vaal Regalia", "Progenesis"]) {
       assert.throws(() => engine.resolveBase(poe1), CrossGameError);
     }
+    // PoE2 1.0 ships a reworked Mageblood unique belt: never misclassify it as a PoE1 hallucination.
+    for (const mb of ["Mageblood", "魔血"]) {
+      assert.throws(() => engine.resolveBase(mb), UnknownBaseError, mb);
+    }
+    // Multi-layer active prefixes (EN Superior/Exceptional, TW 頭部/卓越, CN 精良的/卓越的) resolve cleanly.
+    assert.equal(engine.resolveBase("Superior Exceptional Vile Robe").name, "Vile Robe");
+    assert.equal(engine.resolveBase("Exceptional Superior Vile Robe").name, "Vile Robe");
+    assert.equal(engine.resolveBase("卓越 惡毒長袍").name, "Vile Robe");
+    assert.equal(engine.resolveBase("精良的卓越的邪恶束衣").name, "Vile Robe");
+    assert.equal(engine.resolveBase("頭部 先祖頭冠").name, "Ancestral Tiara");
+    assert.equal(engine.resolveBase("頭部 卓越 先祖頭冠").name, "Ancestral Tiara");
+    assert.equal(engine.resolveBase("頭部").poe2dbSlug, "Helmets_int");
+    const stackedStale = engine.resolveBaseDetailed("Superior Expert Hexer's Robe");
+    assert.equal(stackedStale.base.name, "Hexer's Robe");
+    assert.ok(stackedStale.staleBaseWarning !== null);
     // Craft PoE1 base checks delegate to @pob4agents/game-data's CrossGameError (PoE2 1.0+ wording).
     assert.throws(
       () => engine.resolveBase("Vaal Regalia"),

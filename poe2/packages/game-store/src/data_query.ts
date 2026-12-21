@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, foldHan, normalizeLookupKey, ownValue } from "@pob4agents/core";
+import { AppError, EXIT_CODES, foldHan, normalizeLookupKey } from "@pob4agents/core";
 import type { FilteredUnobtainableGemSummary } from "@pob4agents/game-data";
 import {
   checkPoe1BaseHallucination,
   detectStaleBase,
+  expandActiveBasePrefixCandidates,
   POE2_RUNE_RENAME_PAIRS,
   resolveTabletOrRelicBase,
   searchPoe2ClassOrAscendancyI18n,
+  stripActiveBasePrefixes,
   TABLET_BASES,
 } from "@pob4agents/game-data";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
@@ -74,17 +76,28 @@ function queryBases(
 } {
   checkPoe1BaseHallucination(rawQuery);
   const warnings: string[] = [];
-  const stale = detectStaleBase(rawQuery);
+  let stale = detectStaleBase(rawQuery);
+  if (stale === null) {
+    for (const cand of expandActiveBasePrefixCandidates(rawQuery).slice(1)) {
+      const innerStale = detectStaleBase(cand);
+      if (innerStale !== null) {
+        stale = innerStale;
+        break;
+      }
+    }
+  }
   if (stale !== null) {
     warnings.push(stale.message);
   }
-  const needleLow = normalizeLookupKey(stale?.canonicalBase ?? rawQuery);
+  const effectiveQuery = stale?.canonicalBase ?? rawQuery;
+  const strippedQuery = stripActiveBasePrefixes(effectiveQuery);
+  const needleLow = normalizeLookupKey(strippedQuery.length > 0 ? strippedQuery : effectiveQuery);
   const needleFolded = foldHan(needleLow);
 
   const items: Record<string, unknown>[] = [];
   const seen = new Set<string>();
 
-  const directTri = resolveTabletOrRelicBase(rawQuery);
+  const directTri = resolveTabletOrRelicBase(effectiveQuery);
   if (directTri !== null) {
     seen.add(directTri.canonicalEn);
     items.push({
@@ -97,17 +110,17 @@ function queryBases(
     });
   }
 
-  const l10n = store.getCraftL10n();
-  const zhResolved =
-    ownValue(l10n.zhToBase, rawQuery.trim()) ?? ownValue(l10n.zhToBase, foldHan(rawQuery.trim()));
-  if (zhResolved !== undefined && !seen.has(zhResolved)) {
-    seen.add(zhResolved);
+  const resolvedDirect = store.resolveBaseName(effectiveQuery);
+  if (resolvedDirect !== null && !seen.has(resolvedDirect.canonicalEn)) {
+    seen.add(resolvedDirect.canonicalEn);
     items.push({
-      name: zhResolved,
-      slug: ownValue(l10n.baseToSlug, zhResolved) ?? "",
-      matchedFrom: rawQuery.trim(),
+      name: resolvedDirect.canonicalEn,
+      slug: resolvedDirect.slug,
+      ...(resolvedDirect.canonicalEn !== rawQuery.trim() ? { matchedFrom: rawQuery.trim() } : {}),
     });
   }
+
+  const l10n = store.getCraftL10n();
 
   for (const [enName, slug] of Object.entries(l10n.baseToSlug)) {
     if (items.length >= limit) {

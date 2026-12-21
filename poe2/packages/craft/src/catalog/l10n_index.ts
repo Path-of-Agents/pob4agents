@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, hasCjk, normalizeZhPunct, stripRichLinks } from "@pob4agents/core";
-import { POE2_BASE_RENAME_PAIRS } from "@pob4agents/game-data";
+import { expandActiveBasePrefixCandidates, POE2_BASE_RENAME_PAIRS } from "@pob4agents/game-data";
 
 /**
  * Pure isomorphic tri-realm base whitelist and CN/TW stat template translator.
@@ -16,11 +16,9 @@ import { POE2_BASE_RENAME_PAIRS } from "@pob4agents/game-data";
 import type { StaleBaseWarning } from "../types.js";
 import {
   detectStaleBasePrefix,
-  EN_ACTIVE_BASE_PREFIXES,
   FALLBACK_BASE_SUGGESTIONS,
   makeStaleBaseWarning,
   TRI_REALM_TABLET_AND_RELIC_BASES,
-  ZH_ACTIVE_BASE_PREFIXES,
 } from "./base_catalog.js";
 import { expandZhLocalStatVariants } from "./han_fold.js";
 import type { CraftL10nRawData } from "./schemas.js";
@@ -290,7 +288,7 @@ export class CraftL10nIndex {
     return this.zhBasesByLen;
   }
 
-  private lookupExactNormalized(s: string): {
+  private lookupSingleNormalized(s: string): {
     readonly canonicalName: string;
     readonly slug: string;
     readonly isLegacyPrecursorTablet: boolean;
@@ -319,40 +317,27 @@ export class CraftL10nIndex {
         isLegacyPrecursorTablet: false,
       };
     }
-
-    if (!hasCjk(s)) {
-      for (const pref of EN_ACTIVE_BASE_PREFIXES) {
-        if (low.startsWith(pref.toLowerCase())) {
-          const sub = low.slice(pref.length).trim();
-          const c = this.baseLowToCanon.get(sub);
-          if (c !== undefined) {
-            const slug = this.baseToSlug.get(c);
-            if (slug !== undefined) {
-              return { canonicalName: c, slug, isLegacyPrecursorTablet: false };
-            }
-          }
+    if (hasCjk(s)) {
+      const zhCanon = this.zhToBase.get(folded);
+      if (zhCanon !== undefined) {
+        const slug = this.baseToSlug.get(zhCanon);
+        if (slug !== undefined) {
+          return { canonicalName: zhCanon, slug, isLegacyPrecursorTablet: false };
         }
       }
-      return null;
     }
+    return null;
+  }
 
-    const zhCanon = this.zhToBase.get(folded);
-    if (zhCanon !== undefined) {
-      const slug = this.baseToSlug.get(zhCanon);
-      if (slug !== undefined) {
-        return { canonicalName: zhCanon, slug, isLegacyPrecursorTablet: false };
-      }
-    }
-    for (const pref of ZH_ACTIVE_BASE_PREFIXES) {
-      if (folded.startsWith(pref)) {
-        const sub = folded.slice(pref.length).trim();
-        const c = this.zhToBase.get(sub);
-        if (c !== undefined) {
-          const slug = this.baseToSlug.get(c);
-          if (slug !== undefined) {
-            return { canonicalName: c, slug, isLegacyPrecursorTablet: false };
-          }
-        }
+  private lookupExactNormalized(s: string): {
+    readonly canonicalName: string;
+    readonly slug: string;
+    readonly isLegacyPrecursorTablet: boolean;
+  } | null {
+    for (const candidate of expandActiveBasePrefixCandidates(s)) {
+      const hit = this.lookupSingleNormalized(candidate);
+      if (hit !== null) {
+        return hit;
       }
     }
     return null;
@@ -367,17 +352,20 @@ export class CraftL10nIndex {
     if (s.length === 0) {
       return null;
     }
-    // Check stale 0.1 prefix BEFORE active lookup so `Expert Hexer's Robe` ALWAYS warns.
-    const stale = detectStaleBasePrefix(s);
-    if (stale !== null) {
-      const inner = this.lookupExactNormalized(stale.strippedBase);
-      if (inner !== null) {
-        return {
-          canonicalName: inner.canonicalName,
-          slug: inner.slug,
-          staleBaseWarning: makeStaleBaseWarning(s, stale.deprecatedPrefix, inner.canonicalName),
-          isLegacyPrecursorTablet: inner.isLegacyPrecursorTablet,
-        };
+    // Check stale 0.1 prefix BEFORE active lookup so `Expert Hexer's Robe` and stacked
+    // `Superior Expert Hexer's Robe` ALWAYS warn.
+    for (const candidate of expandActiveBasePrefixCandidates(s)) {
+      const stale = detectStaleBasePrefix(candidate);
+      if (stale !== null) {
+        const inner = this.lookupExactNormalized(stale.strippedBase);
+        if (inner !== null) {
+          return {
+            canonicalName: inner.canonicalName,
+            slug: inner.slug,
+            staleBaseWarning: makeStaleBaseWarning(s, stale.deprecatedPrefix, inner.canonicalName),
+            isLegacyPrecursorTablet: inner.isLegacyPrecursorTablet,
+          };
+        }
       }
     }
 

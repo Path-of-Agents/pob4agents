@@ -7,6 +7,8 @@ import {
   AUGMENT_ORB_FLOORS,
   CHAOS_ORB_FLOORS,
   CRAFT_VERSION_RULES,
+  CraftMdpSolver,
+  CraftSspV2Solver,
   compareBuyVsCraft,
   computeIlvlSweetspot,
   computeNextStepOutcomes,
@@ -406,12 +408,12 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
   it("centralizes currency ilvl floors, mod caps, and disabled legacy currencies in version_rules.ts", () => {
     assert.deepEqual(TRANSMUTE_ORB_FLOORS, [
       ["Orb of Transmutation", 1],
-      ["Greater Orb of Transmutation", 55],
+      ["Greater Orb of Transmutation", 44],
       ["Perfect Orb of Transmutation", 70],
     ]);
     assert.deepEqual(AUGMENT_ORB_FLOORS, [
       ["Orb of Augmentation", 1],
-      ["Greater Orb of Augmentation", 55],
+      ["Greater Orb of Augmentation", 44],
       ["Perfect Orb of Augmentation", 70],
     ]);
     assert.deepEqual(REGAL_ORB_FLOORS, [
@@ -455,6 +457,12 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
       "orb_of_alteration",
       "omen_of_homogenising_exaltation",
       "omen_of_homogenising_coronation",
+      "omen_of_sinistral_coronation",
+      "omen_of_dextral_coronation",
+      "omen_of_sinistral_alchemy",
+      "omen_of_dextral_alchemy",
+      "omen_of_greater_annulment",
+      "omen_of_corruption",
       "omen_of_recombination",
       "recombinator",
       "omen_of_chaotic_rarity",
@@ -464,10 +472,63 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
     ]) {
       assert.ok(CRAFT_VERSION_RULES.disabledLegacyCurrencies[removedId] !== undefined, removedId);
     }
-    assert.equal(engine.resolveLever("Greater Orb of Transmutation").minModLevelFloor, 55);
+    assert.equal(engine.resolveLever("Greater Orb of Transmutation").minModLevelFloor, 44);
+    assert.equal(engine.resolveLever("Greater Orb of Augmentation").minModLevelFloor, 44);
     assert.equal(engine.resolveLever("Perfect Orb of Transmutation").minModLevelFloor, 70);
     assert.equal(engine.resolveLever("Greater Exalted Orb").minModLevelFloor, 35);
     assert.equal(engine.resolveLever("Perfect Chaos Orb").minModLevelFloor, 50);
+
+    const retiredNames = new Set([
+      "Omen of Corruption",
+      "Omen of Sinistral Coronation",
+      "Omen of Dextral Coronation",
+      "Omen of Sinistral Alchemy",
+      "Omen of Dextral Alchemy",
+      "Omen of Greater Annulment",
+    ]);
+    for (const name of retiredNames) {
+      assert.throws(() => engine.resolveLever(name), RemovedLeverError, name);
+    }
+    const mdpSolver = new CraftMdpSolver(engine);
+    const v2Solver = new CraftSspV2Solver(engine);
+    const wandBase = engine.resolveBase("Attuned Wand");
+    const wandTargets = [
+      engine.resolveTarget("Wands", "T2 Spell Damage", 82),
+      engine.resolveTarget("Wands", "T2 Cast Speed", 82),
+    ];
+    const magicWand = createCraftingState(wandBase, 82, { rarity: "MAGIC", mods: [] });
+    const nextActs = mdpSolver.evaluateNextActions(magicWand, wandTargets, PriceBook.build());
+    for (const act of nextActs) {
+      for (const om of act.omens) {
+        assert.equal(
+          retiredNames.has(om),
+          false,
+          `retired omen leaked in evaluateNextActions: ${om}`,
+        );
+      }
+    }
+    const v2Plan = v2Solver.planCraftV2(
+      "Attuned Wand",
+      82,
+      { mustHave: ["T2 Spell Damage", "T2 Cast Speed"] },
+      { nSims: 60, seed: 42 },
+    );
+    for (const route of v2Plan.routes) {
+      for (const step of route.policySteps) {
+        for (const om of step.omens) {
+          assert.equal(retiredNames.has(om), false, `retired omen leaked in planCraftV2: ${om}`);
+        }
+        for (const br of step.missBranches ?? []) {
+          for (const retired of retiredNames) {
+            assert.equal(
+              br.recoveryAction.includes(retired),
+              false,
+              `retired omen leaked in missBranch: ${br.recoveryAction}`,
+            );
+          }
+        }
+      }
+    }
   });
 
   it("enforces PoE2 1.0 Fracturing Orb >= 4 fracturable mods rule excluding Desecrated modifiers", () => {

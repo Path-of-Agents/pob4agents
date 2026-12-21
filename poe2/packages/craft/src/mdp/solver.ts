@@ -134,13 +134,7 @@ export class CraftMdpSolver {
           ["Perfect Orb of Augmentation", []],
         );
       }
-      cands.push(
-        ["Regal Orb", []],
-        ["Greater Regal Orb", []],
-        ["Perfect Regal Orb", []],
-        ["Regal Orb", ["Omen of Sinistral Coronation"]],
-        ["Regal Orb", ["Omen of Dextral Coronation"]],
-      );
+      cands.push(["Regal Orb", []], ["Greater Regal Orb", []], ["Perfect Regal Orb", []]);
       for (const ess of this.engine.listLevers("essence")) {
         const forced = ess.forcedMods[state.base.poe2dbSlug];
         if (forced !== undefined && unhitIds.has(forced)) {

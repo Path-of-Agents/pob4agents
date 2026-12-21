@@ -1,28 +1,28 @@
-### PoE2 Craft Omens (32 total, 22 modelled, 10 not modelled)
+### PoE2 Craft Omens (32 total, 18 modelled, 14 not modelled)
 - Omen of Abyssal Echoes: modelled; 55 ex
 - Omen of Catalysing Exaltation: modelled; 16 ex
 - Omen of Chaotic Effectiveness: NOT MODELLED (waystone-only); price n/a
 - Omen of Chaotic Monsters: NOT MODELLED (waystone-only); price n/a
 - Omen of Chaotic Quantity: NOT MODELLED (waystone-only); price n/a
 - Omen of Chaotic Rarity: NOT MODELLED (waystone-only); price n/a
-- Omen of Corruption: NOT MODELLED (not-modelled); 12 ex
-- Omen of Dextral Alchemy: modelled; 4 ex
+- Omen of Corruption: NOT MODELLED (not-modelled); price n/a
+- Omen of Dextral Alchemy: NOT MODELLED (not-modelled); price n/a
 - Omen of Dextral Annulment: modelled; 40 ex
-- Omen of Dextral Coronation: modelled; 6 ex
+- Omen of Dextral Coronation: NOT MODELLED (not-modelled); price n/a
 - Omen of Dextral Crystallisation: modelled; 32 ex
 - Omen of Dextral Erasure: modelled; 35 ex
 - Omen of Dextral Exaltation: modelled; 14 ex
 - Omen of Dextral Necromancy: modelled; 18 ex
-- Omen of Greater Annulment: NOT MODELLED (not-modelled); 45 ex
+- Omen of Greater Annulment: NOT MODELLED (not-modelled); price n/a
 - Omen of Greater Exaltation: modelled; 22 ex
 - Omen of Homogenising Coronation: NOT MODELLED (not-modelled); price n/a
 - Omen of Homogenising Exaltation: NOT MODELLED (not-modelled); price n/a
 - Omen of Light: modelled; 45 ex
 - Omen of Recombination: NOT MODELLED (not-modelled); price n/a
 - Omen of Sanctification: NOT MODELLED (requires-divine); 90 ex
-- Omen of Sinistral Alchemy: modelled; 4 ex
+- Omen of Sinistral Alchemy: NOT MODELLED (not-modelled); price n/a
 - Omen of Sinistral Annulment: modelled; 40 ex
-- Omen of Sinistral Coronation: modelled; 6 ex
+- Omen of Sinistral Coronation: NOT MODELLED (not-modelled); price n/a
 - Omen of Sinistral Crystallisation: modelled; 32 ex
 - Omen of Sinistral Erasure: modelled; 35 ex
 - Omen of Sinistral Exaltation: modelled; 14 ex

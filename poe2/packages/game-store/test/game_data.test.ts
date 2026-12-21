@@ -223,6 +223,39 @@ describe("@pob4agents/game-store game_data, ground (<15ms), #40 data, #20 compan
     const staleRes = queryGameData("base", "Expert Hexer's Robe", { store });
     assert.ok(staleRes.staleBaseWarning !== undefined);
 
+    // PoE2 1.0 Mageblood is not a PoE1 trap.
+    assert.equal(auditBaseItemTraps("Mageblood").poe1TrapReason, null);
+    assert.equal(auditBaseItemTraps("魔血").poe1TrapReason, null);
+    assert.doesNotThrow(() => queryGameData("base", "Mageblood", { store }));
+    assert.doesNotThrow(() => queryGameData("base", "魔血", { store }));
+
+    // Stacked EN/TW/CN quality & slot prefixes strip cleanly without over-stripping exact bases.
+    for (const [input, expectedEn, expectedSlug] of [
+      ["Superior Vile Robe", "Vile Robe", "Body_Armours_int"],
+      ["Exceptional Vile Robe", "Vile Robe", "Body_Armours_int"],
+      ["Superior Exceptional Vile Robe", "Vile Robe", "Body_Armours_int"],
+      ["Exceptional Superior Vile Robe", "Vile Robe", "Body_Armours_int"],
+      ["卓越 惡毒長袍", "Vile Robe", "Body_Armours_int"],
+      ["卓越的邪恶束衣", "Vile Robe", "Body_Armours_int"],
+      ["精良的卓越的邪恶束衣", "Vile Robe", "Body_Armours_int"],
+      ["頭部 先祖頭冠", "Ancestral Tiara", "Helmets_int"],
+      ["頭部 卓越 先祖頭冠", "Ancestral Tiara", "Helmets_int"],
+      ["卓越 頭部 先祖頭冠", "Ancestral Tiara", "Helmets_int"],
+      ["精良的 卓越生命藥劑", "Transcendent Life Flask", "Life_Flasks"],
+    ] as const) {
+      assert.deepEqual(
+        store.resolveBaseName(input),
+        { canonicalEn: expectedEn, slug: expectedSlug },
+        input,
+      );
+      const qRes = queryGameData("base", input, { store });
+      assert.equal(
+        qRes.items.some((item) => item.name === expectedEn),
+        true,
+        `queryGameData base '${input}' should resolve '${expectedEn}'`,
+      );
+    }
+
     // An Object.prototype name is no base, not a match with an empty slug.
     for (const name of ["constructor", "hasOwnProperty"]) {
       const res = queryGameData("base", name, { store });

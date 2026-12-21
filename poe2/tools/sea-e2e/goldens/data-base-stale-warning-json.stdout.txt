@@ -12,7 +12,8 @@
   "items": [
     {
       "name": "Hexer's Robe",
-      "slug": "Body_Armours_int"
+      "slug": "Body_Armours_int",
+      "matchedFrom": "Expert Hexer's Robe"
     },
     {
       "name": "Runeforged Hexer's Robe",

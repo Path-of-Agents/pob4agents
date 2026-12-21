@@ -469,28 +469,21 @@ export function actionsForMdpState(
       }
     }
     const regals = REGAL_ORB_FLOORS;
-    const regalVariants: ReadonlyArray<readonly [readonly string[], boolean, boolean]> = [
-      [[], true, true],
-      [["Omen of Sinistral Coronation"], true, false],
-      [["Omen of Dextral Coronation"], false, true],
-    ];
     for (const [lname, floor] of regals) {
-      for (const [omens, op, os] of regalVariants) {
-        const c = cache.leverCost(lname, omens);
-        if (c === null) continue;
-        const probs = cache.normalAddProbs(op, os, floor, st.hitMask);
-        const dist = addDist(st, targets, probs, { nextRarity: "RARE" });
-        if (dist.length > 0) {
-          actions.push({
-            kind: "lever",
-            leverName: lname,
-            omens,
-            costEx: c,
-            transitions: normMdpDist(dist),
-            confidence: probs.confidence,
-            note: "",
-          });
-        }
+      const c = cache.leverCost(lname, []);
+      if (c === null) continue;
+      const probs = cache.normalAddProbs(true, true, floor, st.hitMask);
+      const dist = addDist(st, targets, probs, { nextRarity: "RARE" });
+      if (dist.length > 0) {
+        actions.push({
+          kind: "lever",
+          leverName: lname,
+          omens: [],
+          costEx: c,
+          transitions: normMdpDist(dist),
+          confidence: probs.confidence,
+          note: "",
+        });
       }
     }
     if (!st.hasCrafted) {

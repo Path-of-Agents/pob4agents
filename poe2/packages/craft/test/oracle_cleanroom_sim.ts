@@ -108,9 +108,7 @@ const OMEN_FAM = new Map<string, string>(
   (
     [
       ["exalt", "Sinistral Exaltation|Dextral Exaltation|Greater Exaltation|Catalysing Exaltation"],
-      ["regal", "Sinistral Coronation|Dextral Coronation"],
-      ["alchemy", "Sinistral Alchemy|Dextral Alchemy"],
-      ["annul", "Sinistral Annulment|Dextral Annulment|Greater Annulment|Light"],
+      ["annul", "Sinistral Annulment|Dextral Annulment|Light"],
       ["chaos", "Sinistral Erasure|Dextral Erasure|Whittling"],
       ["cryst", "Sinistral Crystallisation|Dextral Crystallisation"],
       [
@@ -118,7 +116,6 @@ const OMEN_FAM = new Map<string, string>(
         "Sinistral Necromancy|Dextral Necromancy|Abyssal Echoes|the Liege|the Blackblooded|the Sovereign",
       ],
       ["divine", "Sanctification"],
-      ["vaal", "Corruption"],
     ] as const
   ).flatMap(([fam, list]) => list.split("|").map((s) => [`Omen of ${s}`, fam] as const)),
 );
@@ -167,7 +164,7 @@ const hasFam = (mods: readonly SimMod[], fams: readonly string[]): boolean => {
 };
 
 export function leverFloor(lv: string): number {
-  if (/^Greater Orb of (?:Transmutation|Augmentation)$/.test(lv)) return 55;
+  if (/^Greater Orb of (?:Transmutation|Augmentation)$/.test(lv)) return 44;
   if (/^Perfect Orb of (?:Transmutation|Augmentation)$/.test(lv)) return 70;
   if (lv.startsWith("Greater ")) return 35;
   if (lv.startsWith("Perfect ")) return 50;
