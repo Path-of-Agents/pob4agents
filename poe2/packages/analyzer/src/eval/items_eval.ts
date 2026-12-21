@@ -105,6 +105,8 @@ export async function rankUniquesForBuild(
 // ============================================================================
 
 const IMPLICITS_RE = /^Implicits:\s*(\d+)\s*$/i;
+const RUNE_HEADER_RE = /^Rune:\s*(.+?)\s*$/i;
+const RUNE_MOD_TAG_RE = /\{rune\}/i;
 const META_HEADER_RE =
   /^(?:Rarity:|Item Class:|Unique ID:|Item Level:|Quality:|Sockets:|Rune:|LevelReq:|Implicits:|Variant:|Selected |Has Alt |League:|Radius:|Limited to:|Armour:|Evasion:|Energy Shield:|Ward:|Runic Ward:|Block Chance:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Requirements:|Str:|Dex:|Int:|Level:|--------$|Corrupted$|Mirrored$|Sanctified$)/i;
 
@@ -175,7 +177,6 @@ export function generateItemAblationVariants(
     }
   }
 
-  const variants: AblationVariantSpec[] = [];
   let startIdx = 0;
   if (implicitsIdx >= 0) {
     startIdx = implicitsIdx + 1;
@@ -189,6 +190,30 @@ export function generateItemAblationVariants(
     }
   }
 
+  const runeHeaderIndices: number[] = [];
+  const headerBound = implicitsIdx >= 0 ? implicitsIdx : startIdx;
+  for (let i = 0; i < headerBound; i += 1) {
+    const rm = RUNE_HEADER_RE.exec((lines[i] ?? "").trim());
+    if (rm?.[1] !== undefined && rm[1].trim().toLowerCase() !== "none") {
+      runeHeaderIndices.push(i);
+    }
+  }
+
+  const runeModIndices: number[] = [];
+  for (let i = startIdx; i < lines.length; i += 1) {
+    const trimmed = (lines[i] ?? "").trim();
+    if (trimmed.length === 0 || META_HEADER_RE.test(trimmed)) {
+      continue;
+    }
+    if (RUNE_MOD_TAG_RE.test(trimmed)) {
+      runeModIndices.push(i);
+    }
+  }
+  const runeModOrdByIndex = new Map<number, number>(
+    runeModIndices.map((lineIdx, ord) => [lineIdx, ord]),
+  );
+
+  const variants: AblationVariantSpec[] = [];
   for (let i = startIdx; i < lines.length; i += 1) {
     const rawLine = lines[i] ?? "";
     const trimmed = rawLine.trim();
@@ -201,10 +226,31 @@ export function generateItemAblationVariants(
     }
 
     const cloned = [...lines];
-    cloned.splice(i, 1);
     if (isImplicit && implicitsIdx >= 0) {
       cloned[implicitsIdx] = `Implicits: ${Math.max(0, implicitsCount - 1)}`;
     }
+
+    const deleteIndices: number[] = [i];
+    const runeOrd = runeModOrdByIndex.get(i);
+    if (runeOrd !== undefined && runeHeaderIndices.length > 0 && runeModIndices.length > 0) {
+      const headerOrd =
+        runeHeaderIndices.length === runeModIndices.length
+          ? runeOrd
+          : Math.min(
+              runeHeaderIndices.length - 1,
+              Math.floor((runeOrd * runeHeaderIndices.length) / runeModIndices.length),
+            );
+      const matchedHeaderIdx = runeHeaderIndices[headerOrd];
+      if (matchedHeaderIdx !== undefined && matchedHeaderIdx !== i) {
+        deleteIndices.push(matchedHeaderIdx);
+      }
+    }
+
+    deleteIndices.sort((a, b) => b - a);
+    for (const delIdx of deleteIndices) {
+      cloned.splice(delIdx, 1);
+    }
+
     variants.push({
       lineIndex: i,
       lineText: trimmed,

@@ -285,9 +285,10 @@ export function spiritDeficit(snap: StatSnapshot): number {
   return Math.max(0, Math.round(-unres));
 }
 
-export function allHardFloorsMet(snap: StatSnapshot, chaosTarget = 0): boolean {
+export function allHardFloorsMet(snap: StatSnapshot, chaosTarget = 0, overcapTarget = 0): boolean {
   const attr = effectiveAttrDeficits(snap);
   const res = resistanceHardDeficits(snap, chaosTarget);
+  const over = resistanceOvercapNeeds(snap, overcapTarget);
   return (
     attr.str <= 0 &&
     attr.dex <= 0 &&
@@ -296,6 +297,9 @@ export function allHardFloorsMet(snap: StatSnapshot, chaosTarget = 0): boolean {
     res.cold <= 0 &&
     res.lightning <= 0 &&
     res.chaos <= 0 &&
+    over.fire <= 0 &&
+    over.cold <= 0 &&
+    over.lightning <= 0 &&
     spiritDeficit(snap) <= 0
   );
 }

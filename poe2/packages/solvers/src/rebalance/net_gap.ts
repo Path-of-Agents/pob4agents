@@ -32,11 +32,14 @@ function resolveResMax(
   }
   const missingKey = `Missing${elem}Resist`;
   const resKey = `${elem}Resist`;
-  if (hasStatNum(stats, missingKey) && hasStatNum(stats, resKey)) {
-    return cappedRes + readStatNum(stats, missingKey, 0);
-  }
-  if (hasStatNum(stats, missingKey) && readStatNum(stats, missingKey, 0) > 0) {
-    return cappedRes + readStatNum(stats, missingKey, 0);
+  if (hasStatNum(stats, missingKey)) {
+    const missing = readStatNum(stats, missingKey, 0);
+    if (missing > 0) {
+      return cappedRes + missing;
+    }
+    if (hasStatNum(stats, resKey) && (elem === "Chaos" || cappedRes >= 75)) {
+      return cappedRes;
+    }
   }
   if (overcap > 0 && hasStatNum(stats, resKey)) {
     return cappedRes;

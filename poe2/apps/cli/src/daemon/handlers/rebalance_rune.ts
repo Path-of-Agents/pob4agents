@@ -4,7 +4,6 @@ import path from "node:path";
 import {
   type AnalyzerWorker,
   appendRedTextGateWarningIfNeeded,
-  auditCampaignQuestRewards,
   type CraftSlotCandidateBundle,
   ensureSlotRedTextGate,
   evaluateInstillsLive,
@@ -28,7 +27,6 @@ import { normalizeSlotName, resolveGameDir } from "@pob4agents/lua-bridge";
 import {
   buildDeficitOptionsFromReservations,
   buildOfflineSpiritPackOptions,
-  CAMPAIGN_SPIRIT_QUESTS,
   detectDuplicateFreeSpiritGroups,
   filterCompatibleSpiritOptions,
   isUnknownArray,
@@ -42,6 +40,11 @@ import { loadCraftEngine, loadRuneInstillCatalog } from "../../assets/data_loade
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
 import { runLiveFixGaps } from "./live_rebalance.js";
+import {
+  buildSpiritAuditWarnings,
+  detectMainSkillDamageStyle,
+  extractCampaignSpiritFlags,
+} from "./spirit_live_helpers.js";
 import { runKeepingRev, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
 
 async function runOnSlot<T extends object>(
@@ -133,138 +136,6 @@ async function readAllocatedNodeIdsForSpirit(
   return undefined;
 }
 
-function extractCampaignSpiritFlags(
-  configPayload: Readonly<Record<string, unknown>>,
-  isWeGameImport: boolean,
-  charLevel: number | undefined,
-  engineDir?: string | undefined,
-): Readonly<Record<string, boolean>> {
-  const rawValues = new Map<string, unknown>();
-  if (isUnknownArray(configPayload.sections)) {
-    for (const sec of configPayload.sections) {
-      if (!isRecord(sec) || !isUnknownArray(sec.items)) continue;
-      for (const item of sec.items) {
-        if (!isRecord(item)) continue;
-        const varName = readNonBlankString(item, "var");
-        if (varName !== undefined && Object.hasOwn(item, "value")) {
-          rawValues.set(varName, item.value);
-        }
-      }
-    }
-  }
-  for (const bagKey of ["vars", "inputs"] as const) {
-    const bag = configPayload[bagKey];
-    if (isRecord(bag)) {
-      for (const [k, v] of Object.entries(bag)) {
-        rawValues.set(k, v);
-      }
-    }
-  }
-
-  const hasExplicitQuestState = CAMPAIGN_SPIRIT_QUESTS.some(([varName]) => rawValues.has(varName));
-  if (!hasExplicitQuestState && !(isWeGameImport && charLevel !== undefined && charLevel >= 65)) {
-    return {};
-  }
-
-  // Delegate customMods attribution to auditCampaignQuestRewards so users who already added
-  // `+100 to Spirit` in customMods are not falsely flagged as missing campaign Spirit quests.
-  const spiritQuestMeta = CAMPAIGN_SPIRIT_QUESTS.map(([key, label, gain]) => ({
-    key,
-    configKey: key,
-    act: label.split(":")[0]?.trim() ?? "Campaign",
-    area: label,
-    stat: `+${gain} to Spirit`,
-    useConfig: true,
-    isPermanent: true,
-  }));
-  const audited = auditCampaignQuestRewards(configPayload, {
-    engineDir,
-    questMetadata: spiritQuestMeta,
-  });
-  const missedSet = new Set(audited.missedRewards.map((r) => r.key));
-  const flags: Record<string, boolean> = {};
-  for (const [varName] of CAMPAIGN_SPIRIT_QUESTS) {
-    if (missedSet.has(varName) && (rawValues.get(varName) === false || isWeGameImport)) {
-      flags[varName] = false;
-    } else if (rawValues.get(varName) === true) {
-      flags[varName] = true;
-    }
-  }
-  return flags;
-}
-
-function buildSpiritAuditWarnings(params: {
-  readonly baseWarnings: readonly string[];
-  readonly breakdownProbeOk: boolean;
-  readonly emptyWithReserved: boolean;
-  readonly breakdownDegraded: boolean;
-  readonly isDeficit: boolean;
-  readonly hasDeficitOptions: boolean;
-  readonly spiritTotal: number;
-  readonly spiritReserved: number;
-  readonly spiritUnreserved: number;
-  readonly expectedDemanded: number;
-  readonly reservationsSum: number;
-  readonly unaccountedSpirit: number;
-}): string[] {
-  const warnings = [...params.baseWarnings];
-  if (!params.breakdownProbeOk) {
-    warnings.push(
-      "[spirit-breakdown-degraded] Engine get_spirit_breakdown probe failed or returned an invalid payload; active Spirit reservations could not be verified.",
-    );
-  } else if (params.emptyWithReserved) {
-    warnings.push(
-      `[spirit-breakdown-degraded] Engine reported reserved Spirit (${params.spiritReserved}/${params.spiritTotal}) but get_spirit_breakdown returned 0 active reservations (sum=${params.reservationsSum}); inspect enabled auras manually.`,
-    );
-  } else if (params.unaccountedSpirit !== 0) {
-    const deltaStr =
-      params.unaccountedSpirit > 0
-        ? `+${params.unaccountedSpirit}`
-        : String(params.unaccountedSpirit);
-    warnings.push(
-      `[spirit-breakdown-gap] Engine reports ${params.expectedDemanded} Spirit reserved (${params.spiritTotal} total, ${params.spiritUnreserved} unreserved), while listed active skills + Spirit supports sum to ${params.reservationsSum} Spirit (unaccounted delta: ${deltaStr} Spirit; inspect extra item/tree Spirit reservations or reservation-multiplier supports).`,
-    );
-  }
-  if (params.isDeficit && !params.hasDeficitOptions && !params.breakdownDegraded) {
-    warnings.push(
-      `[spirit-deficit-no-removable] Spirit is in deficit (${params.spiritUnreserved} unreserved) with no removable reservation entries detected; not recommending additional Spirit reservations.`,
-    );
-  }
-  return warnings;
-}
-
-function detectMainSkillDamageStyle(
-  groups: readonly Readonly<Record<string, unknown>>[],
-  mainIdx: number,
-): { readonly mainSkillIsAttack: boolean; readonly mainSkillIsSpell: boolean } {
-  let mainSkillIsAttack = false;
-  let mainSkillIsSpell = false;
-  const mainGroup = groups[mainIdx - 1];
-  if (mainGroup !== undefined && mainGroup.enabled !== false && isUnknownArray(mainGroup.gems)) {
-    for (const g of mainGroup.gems) {
-      if (!isRecord(g) || g.enabled === false || g.isSupport === true) {
-        continue;
-      }
-      const gName = readNonBlankString(g, "name") ?? readNonBlankString(g, "nameSpec") ?? "";
-      if (
-        /\b(?:slam|strike|shot|arrow|boneshatter|sunder|stampede|hammer|earthquake|whirling|flurry|shards|cleave|attack)\b/i.test(
-          gName,
-        )
-      ) {
-        mainSkillIsAttack = true;
-      }
-      if (
-        /\b(?:spark|arc|fireball|comet|frostbolt|ice nova|essence drain|contagion|detonate|hexblast|conduit|eye of winter|ball lightning|flame wall|ember|incinerate|cold snap|spell)\b/i.test(
-          gName,
-        )
-      ) {
-        mainSkillIsSpell = true;
-      }
-    }
-  }
-  return { mainSkillIsAttack, mainSkillIsSpell };
-}
-
 export interface LiveSpiritAuditOptions {
   readonly target: string;
   readonly metric: string;
@@ -353,7 +224,15 @@ export async function runLiveSpiritAudit(
 
   const groups = skills?.groups ?? [];
   const mainIdx = skills?.mainSocketGroup ?? 1;
-  const { mainSkillIsAttack, mainSkillIsSpell } = detectMainSkillDamageStyle(groups, mainIdx);
+  const { mainSkillIsAttack, mainSkillIsSpell } = detectMainSkillDamageStyle(
+    groups,
+    mainIdx,
+    skills?.activeSkillDetails,
+  );
+  const className = readNonBlankString(info, "className");
+  const ascendancy = readNonBlankString(info, "ascendClassName");
+  const evasion = readOptionalNumber(rawStats, "Evasion");
+  const armour = readOptionalNumber(rawStats, "Armour");
 
   const deficit = spiritDeficit(snap);
   const rawOptions = buildOfflineSpiritPackOptions(catalog.spiritSupports, metric);
@@ -362,9 +241,13 @@ export async function runLiveSpiritAudit(
     mana,
     life,
     energyShield,
+    ...(evasion !== undefined ? { evasion } : {}),
+    ...(armour !== undefined ? { armour } : {}),
     isCI,
     mainSkillIsAttack,
     mainSkillIsSpell,
+    ...(className !== undefined ? { className } : {}),
+    ...(ascendancy !== undefined ? { ascendancy } : {}),
     currentReservationNames: currentReservations.map((r) => r.name),
   });
 

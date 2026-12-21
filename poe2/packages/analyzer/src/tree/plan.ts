@@ -8,16 +8,11 @@ import {
   buildPoe2ProxyJewelTemplate,
   computeConcreteMetricDelta,
   computeTreeHealthHints,
-  DEFAULT_PRUNE_EVAL_CAP,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
-  enumeratePrunableBranches,
   evaluateJewelSocketTrafficLight,
   inferPoe2BuildProfile,
   type JewelSocketRoiResult,
   MAX_PRUNE_CLUSTER_SIZE,
-  type PrunableBranch,
-  prioritizePruneBranches,
-  rankEvaluatedPruneBranches,
   validateProtectedNodeIds,
 } from "@pob4agents/solvers";
 import { inspectEquippedItems } from "../inspect.js";
@@ -51,6 +46,7 @@ import type {
   TreePlanOptions,
   TreePlanResult,
 } from "./plan_types.js";
+import { evaluatePruneBranchesLive, preparePruneBranchInventory } from "./prune_pipeline.js";
 
 export async function rankTreeWheelsLive(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
@@ -206,35 +202,6 @@ function assembleSocketTrafficLight(
   return sockets;
 }
 
-async function evaluatePrunePlanSection(
-  worker: AnalyzerWorker,
-  params: {
-    readonly prunableAll: readonly PrunableBranch[];
-    readonly requiredPruneKeys: ReadonlySet<string>;
-    readonly limit: number;
-  },
-) {
-  const prunePool = prioritizePruneBranches(
-    params.prunableAll,
-    DEFAULT_PRUNE_EVAL_CAP,
-    params.requiredPruneKeys,
-  );
-  const pruneEval = await callEvalNodePaths(
-    worker,
-    {
-      candidates: prunePool.map((br) => ({ key: br.key, mode: "remove", nodeIds: br.nodeIds })),
-    },
-    60_000,
-  );
-  const pruneRanked = rankEvaluatedPruneBranches({
-    branches: prunePool,
-    baseStats: pruneEval.baseStats,
-    evalResultsByKey: new Map(pruneEval.results.map((r) => [r.key, r])),
-    limit: params.limit,
-  });
-  return { pruneEval, pruneRanked };
-}
-
 async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanOptions) {
   const treeState =
     options.treeStateOverride ??
@@ -303,24 +270,18 @@ export async function buildTreePlan(
   const validatedProtect = validateProtectedNodeIds(options.protectedNodeIds, graph, allocatedIds);
   warnings.push(...validatedProtect.warnings);
 
-  const alternateStartNodeIds =
-    treeState.alternateClassStartNodes !== undefined &&
-    treeState.alternateClassStartNodes.length > 0
-      ? new Set<number>(treeState.alternateClassStartNodes)
-      : undefined;
-  const prunableAll = enumeratePrunableBranches({
+  const inventory = preparePruneBranchInventory({
     graph,
-    allocatedIds,
+    treeState,
     characterLevel: charLevel,
-    occupiedSocketIds: socketOcc.occupiedSocketIds,
-    emptySocketIds: socketOcc.emptySocketIds,
+    socketOcc,
     protectedNodeIds:
       validatedProtect.validIds.length > 0 ? new Set(validatedProtect.validIds) : undefined,
     independentRootIds: options.independentRootIds,
-    ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
     maxClusterSize,
     includeLongOccupiedSocketDetours: true,
   });
+  const { alternateStartNodeIds, prunableAll } = inventory;
   const socketTargets = prepareSocketBenchmarkTargets(
     graph,
     allocatedIds,
@@ -336,17 +297,21 @@ export async function buildTreePlan(
     }
   }
 
-  const { pruneEval, pruneRanked } = await evaluatePrunePlanSection(worker, {
-    prunableAll,
+  const { pruneEval, pruneRanked } = await evaluatePruneBranchesLive(worker, {
+    graph,
+    inventory,
+    socketOcc,
     requiredPruneKeys,
     limit,
   });
   const baseStats = pruneEval.baseStats;
   const healthHints = computeTreeHealthHints({
     points: treeState.points,
+    charLevel,
     allocatedNodes: allocatedIds,
     graph,
     emptySocketIds: socketOcc.allocatedEmptyIds,
+    occupiedSocketIds: socketOcc.occupiedSocketIds,
     stats: baseStats,
     protectedNodeIds: collectProtectedHealthHintIds(pruneRanked.all),
     ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),

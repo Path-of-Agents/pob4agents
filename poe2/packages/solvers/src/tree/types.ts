@@ -107,10 +107,19 @@ export interface PrunableBranch {
   readonly notableNamesZh?: readonly string[] | undefined;
   readonly includesEmptySocketIds: readonly number[];
   readonly includesOccupiedSocketIds: readonly number[];
+  readonly lockedBridgeNodeIds?: readonly number[] | undefined;
   readonly goldRespecCost: number;
 }
 
-export type PruneProtectionReason = "attr" | "defense" | "spirit" | "reservation" | "dps";
+export type PruneProtectionReason =
+  | "attr"
+  | "defense"
+  | "spirit"
+  | "reservation"
+  | "dps"
+  | "bridge"
+  | "jewel"
+  | "red_text";
 
 export interface PruneGuardrailResult {
   readonly safe: boolean;

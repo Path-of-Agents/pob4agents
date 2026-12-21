@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readOptionalNumber } from "@pob4agents/core";
+import { findLoadBearingBridgeNodes } from "./prune_red_text.js";
 import type { TreeGraph, TreeNode } from "./types.js";
 
 export interface AttributeDeficitHint {
@@ -11,13 +12,18 @@ export interface AttributeDeficitHint {
 
 export interface TreeHealthHintsInput {
   readonly points?: Readonly<Record<string, unknown>> | undefined;
+  readonly charLevel?: number | undefined;
+  readonly questPoints?: number | undefined;
   readonly allocatedNodes: readonly number[];
   readonly graph?: TreeGraph | undefined;
   readonly emptySocketIds?: readonly number[] | undefined;
+  readonly occupiedSocketIds?: ReadonlySet<number> | undefined;
   readonly stats?: Readonly<Record<string, unknown>> | undefined;
   readonly protectedNodeIds?: ReadonlySet<number> | undefined;
   readonly alternateStartNodeIds?: ReadonlySet<number> | undefined;
 }
+
+const DEFAULT_MAX_QUEST_PASSIVE_POINTS = 24;
 
 export interface TreeHealthHints {
   readonly hasIssues: boolean;
@@ -65,6 +71,7 @@ function findSuspiciousTwigsAndBranches(
   allocatedNodes: readonly number[],
   protectedNodeIds?: ReadonlySet<number>,
   alternateStartNodeIds?: ReadonlySet<number>,
+  occupiedSocketIds?: ReadonlySet<number>,
 ): { readonly deadTwigIds: number[]; readonly longLeafBranchCount: number } {
   const allocSet = new Set<number>();
   for (const id of allocatedNodes) {
@@ -80,17 +87,25 @@ function findSuspiciousTwigsAndBranches(
   const effectiveSet = new Set<number>(allocSet);
   if (alternateStartNodeIds !== undefined) {
     for (const sid of alternateStartNodeIds) {
-      if (graph.nodes.get(sid)?.isClassStart === true) {
+      if (graph.nodes.has(sid)) {
         effectiveSet.add(sid);
       }
     }
   }
 
+  const bridgeNodes = findLoadBearingBridgeNodes({
+    graph,
+    allocatedIds: allocatedNodes,
+    alternateStartNodeIds,
+    occupiedSocketIds,
+    protectedNodeIds,
+  });
+
   const deadTwigIds: number[] = [];
   let longLeafBranchCount = 0;
 
   for (const id of [...allocSet].sort((a, b) => a - b)) {
-    if (protectedNodeIds?.has(id) === true) {
+    if (protectedNodeIds?.has(id) === true || bridgeNodes.has(id)) {
       continue;
     }
     const nd = graph.nodes.get(id);
@@ -158,8 +173,27 @@ export function computeTreeHealthHints(input: TreeHealthHintsInput): TreeHealthH
     const used = readOptionalNumber(input.points, "used");
     const usedMax =
       readOptionalNumber(input.points, "usedMax") ?? readOptionalNumber(input.points, "total");
-    if (used !== undefined && usedMax !== undefined && usedMax > used) {
-      unallocatedPoints = Math.trunc(usedMax - used);
+    const resolvedLevel =
+      input.charLevel ??
+      readOptionalNumber(input.points, "charLevel") ??
+      readOptionalNumber(input.points, "level") ??
+      (input.stats !== undefined ? readOptionalNumber(input.stats, "Level") : undefined);
+    if (
+      used !== undefined &&
+      usedMax !== undefined &&
+      resolvedLevel !== undefined &&
+      resolvedLevel >= 1
+    ) {
+      const clampedLevel = Math.min(100, Math.trunc(resolvedLevel));
+      const questPts =
+        input.questPoints !== undefined && Number.isFinite(input.questPoints)
+          ? Math.max(0, Math.trunc(input.questPoints))
+          : DEFAULT_MAX_QUEST_PASSIVE_POINTS;
+      const levelCap = Math.max(0, clampedLevel - 1) + questPts;
+      const effectiveMax = Math.min(usedMax, levelCap);
+      if (effectiveMax > used) {
+        unallocatedPoints = Math.trunc(effectiveMax - used);
+      }
     }
   }
 
@@ -171,6 +205,7 @@ export function computeTreeHealthHints(input: TreeHealthHintsInput): TreeHealthH
           input.allocatedNodes,
           input.protectedNodeIds,
           input.alternateStartNodeIds,
+          input.occupiedSocketIds,
         )
       : { deadTwigIds: [], longLeafBranchCount: 0 };
   const attributeDeficits = collectAttributeDeficits(input.stats);

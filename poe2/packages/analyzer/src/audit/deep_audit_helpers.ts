@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { isRecord, readStringOr } from "@pob4agents/core";
+import type { DiagnoseFinding, EngineDiagnostics } from "@pob4agents/schema";
+import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
+import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
+import { normalizeEngineDiagnostics } from "../inspect_slim.js";
+import { runAndAppendSquireAudit } from "../squire_worker.js";
+import { resolveTreeHealthHints } from "../tree/health_hints.js";
+import { inferPatchFromTreeVersion } from "../version_stamp.js";
+import { type AnalyzerWorker, readInteger, readRecord } from "../worker_adapter.js";
+import { runAndAppendAffinityAudit } from "./affinity_audit.js";
+import { runAndAppendDarknessRageAudit } from "./darkness_rage_audit.js";
+import type { parseEnemyEleResists } from "./enemy_resist_audit.js";
+import type { collectEquippedItemRecords } from "./res_override.js";
+
+export interface DeepAuditHelperOptions {
+  readonly engineDir?: string | undefined;
+  readonly enginePatch?: string | undefined;
+  readonly assetsDir?: string | undefined;
+  readonly charLevel?: number | undefined;
+  readonly notesText?: string | undefined;
+  readonly treePoints?: Readonly<Record<string, unknown>> | undefined;
+  readonly treeGraphOverride?: TreeGraph | undefined;
+}
+
+export async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
+  readonly diag: EngineDiagnostics;
+  readonly itemsPayload: Record<string, unknown>;
+  readonly skillsPayload: Record<string, unknown>;
+  readonly configPayload: Record<string, unknown>;
+  readonly configPayloadOk: boolean;
+  readonly statsPayload: Record<string, unknown>;
+  readonly treePayload: Record<string, unknown>;
+}> {
+  let diag: EngineDiagnostics = {};
+  try {
+    const rawDiag =
+      typeof worker.getEngineDiagnostics === "function"
+        ? await worker.getEngineDiagnostics()
+        : await worker.call("get_engine_diagnostics", {});
+    diag = normalizeEngineDiagnostics(rawDiag);
+  } catch {
+    diag = {};
+  }
+
+  const itemsPayload = await worker.call("list_items", {}).catch(() => ({}));
+  const skillsPayload = await worker.call("list_skills", {}).catch(() => ({}));
+  let configPayload: Record<string, unknown> = {};
+  let configPayloadOk = false;
+  try {
+    configPayload = await worker.call("list_config", {});
+    configPayloadOk = true;
+  } catch {
+    configPayload = {};
+  }
+  const statsPayload = await worker
+    .call("get_stats", {})
+    .then((sRes) => readRecord(sRes, "stats"))
+    .catch(() => ({}));
+  const treePayload = await worker.call("get_tree_state", {}).catch(() => ({}));
+
+  return {
+    diag,
+    itemsPayload,
+    skillsPayload,
+    configPayload,
+    configPayloadOk,
+    statsPayload,
+    treePayload,
+  };
+}
+
+export async function fetchNotesAndCharLevel(
+  worker: AnalyzerWorker,
+  options: Pick<DeepAuditHelperOptions, "notesText" | "charLevel">,
+): Promise<{ readonly notesText: string; readonly charLevel: number | undefined }> {
+  let notesText = options.notesText;
+  if (notesText === undefined) {
+    try {
+      const notesRes = await worker.call("get_notes", {});
+      notesText = readStringOr(notesRes, "text");
+    } catch {
+      notesText = "";
+    }
+  }
+  let charLevel = options.charLevel;
+  if (charLevel === undefined) {
+    try {
+      const infoRes = await worker.call("get_build_info", {});
+      const lvl = readInteger(infoRes, "level", 0);
+      if (lvl > 0) {
+        charLevel = lvl;
+      }
+    } catch {
+      charLevel = undefined;
+    }
+  }
+  return { notesText, charLevel };
+}
+
+export function extractAllocatedNodeIds(
+  treePayload: Readonly<Record<string, unknown>>,
+): number[] | undefined {
+  if (!Array.isArray(treePayload.allocatedNodes)) return undefined;
+  return treePayload.allocatedNodes
+    .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+    .map((n) => Math.trunc(n));
+}
+
+export function resolveAuditTreeHealthHints(
+  treePayload: Readonly<Record<string, unknown>>,
+  statsPayload: Readonly<Record<string, unknown>>,
+  probe: Readonly<Record<string, unknown>>,
+  worker: AnalyzerWorker,
+  options: DeepAuditHelperOptions,
+  charLevel?: number,
+): TreeHealthHints {
+  const allocatedNodes = extractAllocatedNodeIds(treePayload) ?? [];
+  const rawStats = isRecord(statsPayload.stats) ? statsPayload.stats : statsPayload;
+  const className =
+    readStringOr(treePayload, "className").trim() ||
+    readStringOr(probe, "className").trim() ||
+    undefined;
+  const ascendClassName =
+    readStringOr(treePayload, "ascendClassName").trim() ||
+    readStringOr(probe, "ascendClassName").trim() ||
+    readStringOr(readRecord(probe, "bondedRunes"), "ascendClassName").trim() ||
+    undefined;
+  const resolvedLevel = charLevel ?? options.charLevel;
+  return resolveTreeHealthHints({
+    treeState: treePayload,
+    allocatedNodes,
+    points: options.treePoints,
+    ...(resolvedLevel !== undefined && resolvedLevel > 0 ? { charLevel: resolvedLevel } : {}),
+    stats: rawStats,
+    className,
+    ascendClassName,
+    engineDir: options.engineDir ?? worker.engineDir,
+    treeVersion: readStringOr(probe, "treeVersion") || undefined,
+    graphOverride: options.treeGraphOverride,
+  });
+}
+
+export function resolveAuditAltGemQuality(
+  skillsPayload: Readonly<Record<string, unknown>>,
+  treePayload: Readonly<Record<string, unknown>>,
+  engineDir: string | undefined,
+  treeVer: string,
+  lang: string | undefined,
+): boolean {
+  try {
+    return (
+      resolveUseAltGemQualityFromPayloads({
+        skillsPayload,
+        treePayload,
+        engineDir,
+        treeVersion: treeVer || undefined,
+        lang,
+      }) ?? false
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function resolveAuditEngineContext(
+  diag: EngineDiagnostics,
+  probe: Readonly<Record<string, unknown>>,
+  worker: AnalyzerWorker,
+  options: DeepAuditHelperOptions,
+): {
+  readonly resolvedEngineDir: string | undefined;
+  readonly treeVer: string;
+  readonly effectiveEnginePatch: string | undefined;
+} {
+  const diagEngineDir =
+    readStringOr(diag, "engineDir").trim() || readStringOr(diag, "gameDir").trim() || undefined;
+  const resolvedEngineDir = options.engineDir ?? worker.engineDir ?? diagEngineDir;
+  const treeVer = readStringOr(probe, "treeVersion").trim();
+  const effectiveEnginePatch =
+    options.enginePatch ?? (treeVer.length > 0 ? inferPatchFromTreeVersion(treeVer) : undefined);
+  return { resolvedEngineDir, treeVer, effectiveEnginePatch };
+}
+
+export async function runDeepAuditSupplementalModules(
+  worker: AnalyzerWorker,
+  findings: DiagnoseFinding[],
+  ctx: {
+    readonly equippedItemDetails: Awaited<ReturnType<typeof collectEquippedItemRecords>>;
+    readonly skillGroups: readonly Readonly<Record<string, unknown>>[];
+    readonly mainSocketGroup: number;
+    readonly itemsPayload: Readonly<Record<string, unknown>>;
+    readonly skillsPayload: Readonly<Record<string, unknown>>;
+    readonly treePayload: Readonly<Record<string, unknown>>;
+    readonly statsPayload: Readonly<Record<string, unknown>>;
+    readonly configPayload: Readonly<Record<string, unknown>>;
+    readonly probe: Readonly<Record<string, unknown>>;
+    readonly enemyEleResists: ReturnType<typeof parseEnemyEleResists>;
+    readonly resolvedEngineDir: string | undefined;
+    readonly notesText: string;
+    readonly options: DeepAuditHelperOptions;
+  },
+) {
+  const affinityAudit = runAndAppendAffinityAudit(findings, {
+    equippedItems: ctx.equippedItemDetails,
+    skillGroups: ctx.skillGroups,
+    treePayload: ctx.treePayload,
+    probe: ctx.probe,
+    enemyEleResists: ctx.enemyEleResists,
+    assetsDir: ctx.options.assetsDir,
+  });
+  const darknessRageAudit = runAndAppendDarknessRageAudit(findings, {
+    equippedItems: ctx.equippedItemDetails,
+    skillGroups: ctx.skillGroups,
+    mainSocketGroup: ctx.mainSocketGroup,
+    treePayload: ctx.treePayload,
+    statsPayload: ctx.statsPayload,
+    configPayload: ctx.configPayload,
+    probe: ctx.probe,
+    engineDir: ctx.resolvedEngineDir,
+    assetsDir: ctx.options.assetsDir,
+  });
+  const squire = await runAndAppendSquireAudit(worker, findings, {
+    itemsPayload: ctx.itemsPayload,
+    skillsPayload: ctx.skillsPayload,
+    treePayload: ctx.treePayload,
+    notesText: ctx.notesText,
+  });
+  return { affinityAudit, darknessRageAudit, squire };
+}

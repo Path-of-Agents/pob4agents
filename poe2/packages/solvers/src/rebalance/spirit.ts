@@ -3,7 +3,18 @@ import { ownValue } from "@pob4agents/core";
 import type { SpiritSupportEntry } from "../rune/catalog.js";
 import { compareAscii } from "../shared/guards.js";
 import type { CurrentSpiritReservation, DuplicateSpiritGroupHint } from "./spirit_breakdown.js";
+import {
+  type ExcludedSpiritOption,
+  filterCompatibleSpiritOptions,
+  type SpiritCompatibilityContext,
+} from "./spirit_compat.js";
 import type { MissingSpiritQuest, SpiritKnapsackPlan, SpiritOption } from "./types.js";
+
+export {
+  type ExcludedSpiritOption,
+  filterCompatibleSpiritOptions,
+  type SpiritCompatibilityContext,
+};
 
 /**
  * Campaign permanent +Spirit boss rewards (30 + 30 + 40 = +100 Spirit).
@@ -222,6 +233,7 @@ export function solveForwardSpiritKnapsack(
 export function buildOfflineSpiritPackOptions(
   spiritSupports: readonly SpiritSupportEntry[] = [],
   metric = "CombinedDPS",
+  context?: SpiritCompatibilityContext | undefined,
 ): readonly SpiritOption[] {
   const isEhp = ["ehp", "def", "life", "surv"].some((k) => metric.toLowerCase().includes(k));
   const out: SpiritOption[] = [];
@@ -281,7 +293,7 @@ export function buildOfflineSpiritPackOptions(
       });
     }
   }
-  return out;
+  return context !== undefined ? filterCompatibleSpiritOptions(out, context).compatible : out;
 }
 
 export function detectMissingCampaignSpiritQuests(
@@ -316,126 +328,6 @@ export function detectMissingTreeSpiritQuestNodes(
     }
   }
   return out;
-}
-
-export interface SpiritCompatibilityContext {
-  readonly hasBloodMagic?: boolean | undefined;
-  /** Patch 1.0.0 keystone Embrace the Night: removes Spirit entirely (replaced by Nightguard). */
-  readonly hasEmbraceTheNight?: boolean | undefined;
-  readonly mana?: number | undefined;
-  readonly life?: number | undefined;
-  readonly energyShield?: number | undefined;
-  readonly isCI?: boolean | undefined;
-  readonly mainSkillIsAttack?: boolean | undefined;
-  readonly mainSkillIsSpell?: boolean | undefined;
-  readonly currentReservationNames?: readonly string[] | undefined;
-}
-
-export interface ExcludedSpiritOption {
-  readonly optionId: string;
-  readonly label: string;
-  readonly reason: string;
-}
-
-function normalizeSpiritOptionBaseName(label: string): string {
-  const trimmed = label.trim();
-  if (trimmed.endsWith(")")) {
-    const open = trimmed.lastIndexOf("(");
-    if (open >= 0) {
-      const inner = trimmed.slice(open + 1, -1);
-      if (
-        inner.length > "spirit".length &&
-        inner.charCodeAt(0) >= 48 &&
-        inner.charCodeAt(0) <= 57 &&
-        inner.slice(-"spirit".length).toLowerCase() === "spirit"
-      ) {
-        const digits = inner.slice(0, inner.length - "spirit".length).trimEnd();
-        if (digits.length > 0 && /^\d+$/.test(digits)) {
-          return trimmed.slice(0, open).trim().toLowerCase();
-        }
-      }
-    }
-  }
-  return trimmed.toLowerCase();
-}
-
-/**
- * Filter Spirit pack candidates against live build pools, keystones, main skill tags,
- * and already-active Spirit reservations.
- */
-export function filterCompatibleSpiritOptions(
-  options: readonly SpiritOption[],
-  context: SpiritCompatibilityContext,
-): {
-  readonly compatible: readonly SpiritOption[];
-  readonly excluded: readonly ExcludedSpiritOption[];
-} {
-  const noMana =
-    context.hasBloodMagic === true || (context.mana !== undefined && context.mana <= 0);
-  const noEs = context.energyShield !== undefined && context.energyShield <= 0;
-  const nonSpellAttack = context.mainSkillIsAttack === true && context.mainSkillIsSpell !== true;
-  const activeNames = new Set(
-    (context.currentReservationNames ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean),
-  );
-
-  const compatible: SpiritOption[] = [];
-  const excluded: ExcludedSpiritOption[] = [];
-
-  for (const opt of options) {
-    if (context.hasEmbraceTheNight === true && opt.spiritDelta > 0) {
-      excluded.push({
-        optionId: opt.optionId,
-        label: opt.label,
-        reason: "incompatible_embrace_the_night_zero_spirit",
-      });
-      continue;
-    }
-    const baseName = normalizeSpiritOptionBaseName(opt.label);
-    if (activeNames.has(baseName)) {
-      excluded.push({
-        optionId: opt.optionId,
-        label: opt.label,
-        reason: "already_active_reservation",
-      });
-      continue;
-    }
-    if (opt.optionId === "buff_archmage" || baseName === "archmage") {
-      if (noMana) {
-        excluded.push({
-          optionId: opt.optionId,
-          label: opt.label,
-          reason: context.hasBloodMagic ? "incompatible_blood_magic" : "incompatible_zero_mana",
-        });
-        continue;
-      }
-      if (nonSpellAttack) {
-        excluded.push({
-          optionId: opt.optionId,
-          label: opt.label,
-          reason: "incompatible_non_spell_main_skill",
-        });
-        continue;
-      }
-    }
-    if (noMana && (baseName.startsWith("clarity") || baseName === "mana remnants")) {
-      excluded.push({
-        optionId: opt.optionId,
-        label: opt.label,
-        reason: context.hasBloodMagic ? "incompatible_blood_magic" : "incompatible_zero_mana",
-      });
-      continue;
-    }
-    if (noEs && (opt.optionId === "buff_grim_feast" || baseName === "grim feast")) {
-      excluded.push({
-        optionId: opt.optionId,
-        label: opt.label,
-        reason: "incompatible_zero_energy_shield",
-      });
-      continue;
-    }
-    compatible.push(opt);
-  }
-  return { compatible, excluded };
 }
 
 export function buildDeficitOptionsFromReservations(

@@ -512,7 +512,7 @@ async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
   }
 
   const body = includeXml ? readStringOr(outPayload, "xml") : readStringOr(outPayload, "code");
-  return emitCommandOutput(ctx, outPayload, body);
+  return emitCommandOutput(ctx, outPayload, body, { bypassOutputValve: true });
 }
 
 async function handleNotesCommand(ctx: CliCommandContext): Promise<number> {

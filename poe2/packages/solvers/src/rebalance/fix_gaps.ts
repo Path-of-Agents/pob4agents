@@ -154,7 +154,7 @@ export function solveFixGaps(input: SolveFixGapsInput): FixGapsReport {
     policy: RESISTANCE_POLICY,
     overcapTarget,
     chaosTarget,
-    allHardFloorsMet: allHardFloorsMet(after, chaosTarget),
+    allHardFloorsMet: allHardFloorsMet(after, chaosTarget, overcapTarget),
     totalGoldCost: s1.goldCost,
     totalExCost: roundDecimals(s2.totalCostEx + s3.totalCostEx, 2),
     before: input.current,

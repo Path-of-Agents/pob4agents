@@ -398,11 +398,19 @@ function formatCompactEmptySlotsLine(
   return `${prefix}${kept.join(", ")}${omitted > 0 ? `, +${omitted} more` : ""}${suffix}`;
 }
 
+export interface FormatItemsMarkdownOptions {
+  readonly includeRaw?: boolean | undefined;
+  readonly full?: boolean | undefined;
+}
+
 export function formatItemsMarkdown(
   res: Readonly<Record<string, unknown>>,
   canonSlot?: string,
   lang = "en",
+  options: FormatItemsMarkdownOptions = {},
 ): string {
+  const showRaw = options.includeRaw === true || options.full === true;
+  const topLevelRaw = readStringOr(res, "raw").trim();
   const items: readonly unknown[] = isUnknownArray(res.items) ? res.items : [];
   const slots: readonly unknown[] = isUnknownArray(res.slots) ? res.slots : [];
   const itemsById = new Map<number, Readonly<Record<string, unknown>>>();
@@ -417,6 +425,7 @@ export function formatItemsMarkdown(
     readonly slotName: string;
     readonly id: number;
     readonly name: string;
+    readonly item: Readonly<Record<string, unknown>>;
   }> = [];
   const equippedBySlot = new Map<string, Readonly<Record<string, unknown>>>();
   for (const sl of slots) {
@@ -433,18 +442,27 @@ export function formatItemsMarkdown(
       lang,
       "Item",
     );
-    equippedRows.push({ slotName, id: selId, name: itemName });
+    equippedRows.push({ slotName, id: selId, name: itemName, item });
     equippedBySlot.set(slotName, item);
   }
   const lines = [
     `### Equipped PoE2 Items (slot=${canonSlot ?? "all"}, equipped=${equippedRows.length > 0 ? equippedRows.length : items.length})`,
   ];
   if (equippedRows.length > 0) {
-    for (const row of equippedRows.slice(0, 40)) {
+    const visibleRows = equippedRows.slice(0, 40);
+    for (const row of visibleRows) {
       lines.push(`- [${row.slotName}] #${row.id} ${row.name}`);
+      if (showRaw) {
+        const rawText =
+          readStringOr(row.item, "raw").trim() || (visibleRows.length === 1 ? topLevelRaw : "");
+        if (rawText.length > 0) {
+          lines.push("```text", rawText, "```");
+        }
+      }
     }
   } else {
-    for (const it of items.slice(0, 30)) {
+    const visibleItems = items.slice(0, 30);
+    for (const it of visibleItems) {
       if (!isRecord(it)) continue;
       const itemName = pickLocalizedField(
         it,
@@ -454,6 +472,13 @@ export function formatItemsMarkdown(
         "Item",
       );
       lines.push(`- #${String(it.id ?? "?")} ${itemName}`);
+      if (showRaw) {
+        const rawText =
+          readStringOr(it, "raw").trim() || (visibleItems.length === 1 ? topLevelRaw : "");
+        if (rawText.length > 0) {
+          lines.push("```text", rawText, "```");
+        }
+      }
     }
   }
 
@@ -505,6 +530,7 @@ export function formatItemsMarkdown(
 
   const squireSection = formatSquireItemsSectionMarkdown(res.squire, {
     dedicated: false,
+    includeRaw: showRaw,
     lang,
   });
   if (squireSection.length > 0) {

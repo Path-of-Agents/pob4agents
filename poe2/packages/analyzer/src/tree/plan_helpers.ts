@@ -30,6 +30,9 @@ const JEWEL_SLOT_NODE_RE = /^Jewel\s+(\d+)$/i;
 
 export interface SocketOccupancySummary {
   readonly occupiedSocketIds: ReadonlySet<number>;
+  readonly occupiedUniqueSocketIds: ReadonlySet<number>;
+  readonly splitPersonalitySocketIds: ReadonlySet<number>;
+  readonly occupiedSocketNames: ReadonlyMap<number, string>;
   readonly emptySocketIds: ReadonlySet<number>;
   readonly allocatedTotal: number;
   readonly allocatedOccupied: number;
@@ -110,8 +113,18 @@ export function detectSocketOccupancyFromItems(
     .filter((s) => allocSet.has(s.nodeId))
     .map((s) => s.nodeId);
   const occupied = new Set<number>();
+  const occupiedUnique = new Set<number>();
+  const splitPersonality = new Set<number>();
+  const occupiedNames = new Map<number, string>();
 
   if (itemsRes !== null) {
+    const itemsById = new Map<number, Readonly<Record<string, unknown>>>();
+    for (const it of itemsRes.items) {
+      const id = readOptionalNumber(it, "id");
+      if (id !== undefined && id > 0) {
+        itemsById.set(Math.trunc(id), it);
+      }
+    }
     for (const sl of itemsRes.slots) {
       if (sl.inactive === true) {
         continue;
@@ -127,6 +140,25 @@ export function detectSocketOccupancyFromItems(
         0;
       if (selId > 0) {
         occupied.add(socketNodeId);
+        const item = itemsById.get(Math.trunc(selId));
+        if (item !== undefined) {
+          const itemName =
+            readStringOr(item, "name").trim() || readStringOr(item, "baseName").trim();
+          const rarity = readStringOr(item, "rarity").trim().toUpperCase();
+          const raw = readStringOr(item, "raw");
+          if (itemName.length > 0) {
+            occupiedNames.set(socketNodeId, itemName);
+          }
+          if (rarity === "UNIQUE" || /^Rarity:\s*UNIQUE\b/im.test(raw)) {
+            occupiedUnique.add(socketNodeId);
+          }
+          if (
+            itemName.toLowerCase().includes("split personality") ||
+            /\bsplit personality\b/i.test(raw)
+          ) {
+            splitPersonality.add(socketNodeId);
+          }
+        }
       }
     }
   }
@@ -134,6 +166,9 @@ export function detectSocketOccupancyFromItems(
   const emptyIds = allocSockets.filter((id) => !occupied.has(id)).sort((a, b) => a - b);
   return {
     occupiedSocketIds: occupied,
+    occupiedUniqueSocketIds: occupiedUnique,
+    splitPersonalitySocketIds: splitPersonality,
+    occupiedSocketNames: occupiedNames,
     emptySocketIds: new Set<number>(emptyIds),
     allocatedTotal: allocSockets.length,
     allocatedOccupied: occupied.size,

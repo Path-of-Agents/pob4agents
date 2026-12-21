@@ -77,6 +77,64 @@ function formatModBullet(mod: InspectedMod): string {
   return `  - [T${mod.displayTier} ${mod.sourcePool}] ${mod.rawText}`;
 }
 
+function collectInspectRawHighlights(rep: ItemInspectionReport): {
+  readonly metadataParts: readonly string[];
+  readonly implicitLines: readonly string[];
+} {
+  const rawLines = rep.document.rawText
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .map((ln) => ln.trim())
+    .filter((ln) => ln.length > 0);
+
+  const metadataParts: string[] = [];
+  if (rep.quality > 0 || rep.catalystTag !== null) {
+    const catPart = rep.catalystTag !== null ? ` (${rep.catalystTag} Catalyst)` : "";
+    metadataParts.push(`Quality: +${rep.quality}%${catPart}`);
+  }
+  const runicWardMatch = rawLines
+    .map((ln) => /^Runic Ward:\s*(\d+)/i.exec(ln))
+    .find((m) => m?.[1] !== undefined);
+  if (runicWardMatch?.[1] !== undefined) {
+    metadataParts.push(`Runic Ward ${runicWardMatch[1]}`);
+  }
+  const hasTwiceCorrupted = rawLines.some((ln) => /^Twice Corrupted$/i.test(ln));
+  if (hasTwiceCorrupted) {
+    metadataParts.push("Twice Corrupted");
+  } else if (rep.corrupted) {
+    metadataParts.push("Corrupted");
+  }
+  if (rep.sanctified) {
+    metadataParts.push("Sanctified");
+  }
+  if (rawLines.some((ln) => /^Mirrored$/i.test(ln))) {
+    metadataParts.push("Mirrored");
+  }
+
+  const taggedImplicitLines = rawLines.filter((ln) => /^\{(?:enchant|rune)\}/i.test(ln));
+  const implicitLines: string[] = [];
+  const seenNorm = new Set<string>();
+  const norm = (s: string): string =>
+    s
+      .replace(/\{[^}]+\}/g, "")
+      .trim()
+      .toLowerCase();
+  for (const ln of taggedImplicitLines) {
+    implicitLines.push(ln);
+    seenNorm.add(norm(ln));
+  }
+  for (const imp of rep.implicits) {
+    const trimmed = imp.trim();
+    if (trimmed.length === 0) continue;
+    if (!seenNorm.has(norm(trimmed))) {
+      implicitLines.push(trimmed);
+      seenNorm.add(norm(trimmed));
+    }
+  }
+  return { metadataParts, implicitLines };
+}
+
 export function formatInspectMarkdown(
   rep: ItemInspectionReport,
   affinityAudit?: AffinityAuditResult | null,
@@ -102,11 +160,15 @@ export function formatInspectMarkdown(
     rep.openTotal > rep.openPrefixes + rep.openSuffixes
       ? `${rep.openPrefixes}P / ${rep.openSuffixes}S (${rep.openTotal} total open, ${rep.unknownAffixes.length} unknown-side)`
       : `${rep.openPrefixes}P / ${rep.openSuffixes}S`;
+  const highlights = collectInspectRawHighlights(rep);
   const lines: string[] = [
     `### PoE2 ${rep.patch} Item Inspection — ${rep.itemName} (${rep.baseType}, \`${rep.baseSlug}\`, ilvl ${rep.ilvl})`,
     `- Rarity: ${rep.rarity} | Open slots: ${openSlotsDisplay} | Legal(0.5.5+): ${rep.isLegal055}`,
     `- Crafted: ${rep.craftedModCount}/${rep.craftedSlot.max} | Desecrated: ${desecratedDisplay} | Fractured-Crafted lock: ${rep.fracturedCraftedLocked}`,
   ];
+  if (highlights.metadataParts.length > 0) {
+    lines.push(`- Properties: ${highlights.metadataParts.join(" | ")}`);
+  }
   if (rep.existingRunes.length > 0) {
     const boundSet = new Set(rep.socketBoundRunes.map((r) => r.toLowerCase()));
     const formattedRunes = rep.existingRunes.map((r) =>
@@ -115,6 +177,12 @@ export function formatInspectMarkdown(
     const replText =
       rep.replaceableRuneSockets !== null ? ` | 可替换孔: ${rep.replaceableRuneSockets}` : "";
     lines.push(`- Socketed Runes: ${formattedRunes.join(", ")}${replText}`);
+  }
+  if (highlights.implicitLines.length > 0) {
+    lines.push(`- Implicits (${highlights.implicitLines.length}):`);
+    for (const imp of highlights.implicitLines) {
+      lines.push(`  - ${imp}`);
+    }
   }
   if (rep.prefixes.length > 0) {
     lines.push("- Prefixes:");
