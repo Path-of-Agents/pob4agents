@@ -280,6 +280,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
           section: undefined,
           outPath: undefined,
           redTextAck: undefined,
+          autonomous: false,
           offline: true,
           quiet: false,
           help: false,

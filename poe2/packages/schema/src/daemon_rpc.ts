@@ -48,6 +48,9 @@ const idVal = z
   ])
   .nullish();
 const record = z.record(z.string(), z.unknown()).nullish();
+const configOverrides = z
+  .record(z.string(), z.union([z.boolean(), z.number().finite(), z.string()]))
+  .nullish();
 
 /** The slot an action works on; the daemon normalises the name. */
 const target = { target: str };
@@ -78,6 +81,7 @@ const EngineRpcParams = z.object({
   method: z.string(),
   params: record,
   red_text_ack: str,
+  autonomous: bool,
   timeoutMs: z
     .number()
     .int()
@@ -122,8 +126,15 @@ export const DAEMON_RPC_PARAMS = {
   export: z.object({ ...target, include_xml: bool, format: str }),
   notes: TargetOnly,
   summary: z.object({ ...target, full: bool }),
-  audit: z.object({ ...target, overcap: num, chaos_floor: num, all_red: bool }),
-  slot_red_text_gate: z.object({ ...target, red_text_ack: str }),
+  audit: z.object({
+    ...target,
+    overcap: num,
+    chaos_floor: num,
+    all_red: bool,
+    red_text_ack: str,
+    autonomous: bool,
+  }),
+  slot_red_text_gate: z.object({ ...target, red_text_ack: str, autonomous: bool }),
   diagnose: z.object({
     ...target,
     source: str,
@@ -137,6 +148,7 @@ export const DAEMON_RPC_PARAMS = {
     full: bool,
     offline: bool,
     red_text_ack: str,
+    autonomous: bool,
   }),
   compare: z.object({
     ...target,
@@ -170,7 +182,9 @@ export const DAEMON_RPC_PARAMS = {
     gem_level: z.number().int().min(1).max(MAX_GEM_LEVEL).nullish(),
     gem_quality: z.number().int().min(0).max(MAX_GEM_QUALITY).nullish(),
     realm: Trade2RealmSchema.nullish(),
+    config_overrides: configOverrides,
     red_text_ack: nonBlankStr,
+    autonomous: bool,
   }),
   config: z.object({ ...target, full: bool }),
   config_list: z.object({ ...target, full: bool }),
@@ -185,6 +199,7 @@ export const DAEMON_RPC_PARAMS = {
     commit: bool,
     apply: bool,
     red_text_ack: str,
+    autonomous: bool,
   }),
   tree_jewel_radar: z.object({
     ...target,
@@ -193,6 +208,8 @@ export const DAEMON_RPC_PARAMS = {
     topStage2: num,
     includeTimelessQuery: bool,
     mainSkillName: str,
+    red_text_ack: str,
+    autonomous: bool,
   }),
   tree_optimize: z.object({
     ...target,
@@ -213,6 +230,7 @@ export const DAEMON_RPC_PARAMS = {
     forbidNodeIds: z.array(z.number().int().positive()).readonly().nullish(),
     weaponSetEligibleOnly: bool,
     red_text_ack: str,
+    autonomous: bool,
   }),
   tree_apply: z.object({
     ...target,
@@ -233,6 +251,7 @@ export const DAEMON_RPC_PARAMS = {
     apply: bool,
     force: bool,
     red_text_ack: str,
+    autonomous: bool,
   }),
   // Every other key is the mutation spec, which the analyzer validates.
   what_if: z.looseObject({
@@ -240,6 +259,7 @@ export const DAEMON_RPC_PARAMS = {
     apply: bool,
     variants: z.array(z.unknown()).readonly().nullish(),
     red_text_ack: str,
+    autonomous: bool,
   }),
   item_ablate: z.object({ ...target, slot: str, raw_item_text: str, include_implicits: bool }),
   ablate: z.object({
@@ -251,7 +271,9 @@ export const DAEMON_RPC_PARAMS = {
     max_singles: num,
     pair_pool: num,
     dry_run: bool,
+    config_overrides: configOverrides,
     red_text_ack: str,
+    autonomous: bool,
   }),
   uniques: z.object({
     ...target,
@@ -282,6 +304,7 @@ export const DAEMON_RPC_PARAMS = {
     limit: num,
     top_live_eval: num,
     red_text_ack: str,
+    autonomous: bool,
   }),
   rank_instill: z.object({
     ...target,
@@ -291,6 +314,7 @@ export const DAEMON_RPC_PARAMS = {
     top_live_eval: num,
     ignore_corrupted: bool,
     red_text_ack: str,
+    autonomous: bool,
   }),
   fix_gaps: z.object({
     ...target,
@@ -298,6 +322,7 @@ export const DAEMON_RPC_PARAMS = {
     chaos_target: num,
     apply: bool,
     red_text_ack: str,
+    autonomous: bool,
   }),
   // `apply` is sent by `spirit --apply`; the handler does not act on it yet.
   spirit: z.object({ ...target, metric: str, full_repack: bool, apply: bool }),
@@ -310,6 +335,7 @@ export const DAEMON_RPC_PARAMS = {
     nSims: num,
     seed: num,
     red_text_ack: str,
+    autonomous: bool,
   }),
 } as const;
 

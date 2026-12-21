@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type RankSupportsMetric, rankBuildSupports } from "@pob4agents/analyzer";
+import {
+  type RankSupportsMetric,
+  rankBuildSupports,
+  validateConfigOverridesRecord,
+} from "@pob4agents/analyzer";
 import {
   AppError,
   EXIT_CODES,
@@ -100,6 +104,10 @@ export function registerSkillsSupportsHandler(
     const rank = parseRankMetric(readOptionalNonBlankParam(params, "rank"));
     const realm = parseRealm(readOptionalNonBlankParam(params, "realm"));
     const ack = readOptionalNonBlankParam(params, "red_text_ack");
+    const autonomous = readOptionalBoolean(params, "autonomous") === true;
+    const configOverrides = validateConfigOverridesRecord(params.config_overrides, "--config", {
+      allowCustomMods: false,
+    });
     const target = readNonBlankString(params, "target");
     const group = readOptionalNumber(params, "group");
     const replace = readOptionalNumber(params, "replace");
@@ -111,7 +119,7 @@ export function registerSkillsSupportsHandler(
     const includeUnobtainable = readOptionalBoolean(params, "include_unobtainable") === true;
     const includeRage = readOptionalBoolean(params, "include_rage") === true;
 
-    return runGated(target, ack, async (worker) =>
+    return runGated(target, { ack, autonomous }, async (worker) =>
       Object.fromEntries(
         Object.entries(
           await rankBuildSupports(worker, {
@@ -134,6 +142,7 @@ export function registerSkillsSupportsHandler(
             gemLevel,
             gemQuality,
             realm,
+            ...(configOverrides !== undefined ? { configOverrides } : {}),
             engineDir: options.engineDir,
             assetsDir: options.assetsDir,
           }),

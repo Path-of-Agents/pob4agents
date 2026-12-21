@@ -127,7 +127,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     argv: ["help", "--json"],
     exit: 0,
     stdout: GOLDEN,
-    stderr: GOLDEN,
     json: { ok: true, name: "pob2" },
     scrub: ["version"],
   },

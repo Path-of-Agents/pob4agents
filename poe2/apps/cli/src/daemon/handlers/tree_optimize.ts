@@ -2,11 +2,11 @@
 import {
   type AllocatedTreeResult,
   type AnalyzerWorker,
-  appendRedTextGateWarningIfNeeded,
   buildTreePlan,
   collectLockedTopologyNodeIds,
   discoverRuntimeTreeTopology,
   type EquippedItemsResult,
+  enforceSlotRedTextGate,
   ensureSlotRedTextGate,
   extractJewelSlotNodeId,
   findNodesInRadius,
@@ -14,9 +14,11 @@ import {
   inspectEquippedItems,
   normalizeJewelRadiusTierKey,
   normalizeTreeOptimizeMetric,
+  type RedTextGateDecision,
   rankTreeWheelsLive,
   resolveJewelRadius,
   resolveNodePowerStatsForMetric,
+  stampRedTextGateDecision,
   topologyToTreeGraph,
 } from "@pob4agents/analyzer";
 import {
@@ -24,6 +26,7 @@ import {
   EXIT_CODES,
   GAME_ID,
   readNonBlankString,
+  readOptionalBoolean,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
@@ -190,6 +193,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
   readonly allocSet: ReadonlySet<number>;
   readonly unlockContext: NodeUnlockContext;
   readonly lockedNodeIds: ReadonlySet<number>;
+  readonly gateDecision: RedTextGateDecision | undefined;
 }): Promise<Record<string, unknown>> {
   const needsLegacyNodePower =
     ctx.mode === "rank-wheels" ||
@@ -229,7 +233,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
       limit: ctx.limit,
       unlockContext: ctx.unlockContext,
     });
-    return {
+    const out: Record<string, unknown> = {
       ok: true,
       game: GAME_ID,
       mode: ctx.mode,
@@ -238,6 +242,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
       allocatedCount: ctx.allocatedIds.length,
       wheels,
     };
+    return ctx.gateDecision !== undefined ? stampRedTextGateDecision(out, ctx.gateDecision) : out;
   }
 
   if (ctx.mode === "prune") {
@@ -263,6 +268,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
       independentRootIds,
       itemsRes,
       pruneLossMap,
+      gateDecision: ctx.gateDecision,
     });
   }
 
@@ -304,7 +310,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
   }
 
   if (ctx.mode === "weapon-set") {
-    return handleLiveWeaponSetMode({
+    const wsOut = await handleLiveWeaponSetMode({
       worker: ctx.worker,
       treeState: ctx.treeState,
       graph,
@@ -321,6 +327,9 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
       explicitMaxPts: readOptionalNumber(ctx.params, "maxWeaponSetPoints"),
       topologySource: ctx.topology.source,
     });
+    return ctx.gateDecision !== undefined
+      ? stampRedTextGateDecision(wsOut, ctx.gateDecision)
+      : wsOut;
   }
 
   throw new AppError(
@@ -347,8 +356,19 @@ export async function handleTreeOptimizeRpc(
   const target = readNonBlankString(params, "target");
   const metric = normalizeTreeOptimizeMetric(readNonBlankString(params, "metric"));
   const limit = readOptionalNumber(params, "limit") ?? 20;
+  const isGatedMode =
+    mode === "plan" || mode === "rank-wheels" || mode === "prune" || mode === "weapon-set";
 
   return runAnalyzerOnSlot(host, target, async (worker) => {
+    let gateDecision: RedTextGateDecision | undefined;
+    if (isGatedMode) {
+      const rec = host.requireLoadedSlot(target);
+      const gate = await ensureSlotRedTextGate(rec, worker);
+      gateDecision = enforceSlotRedTextGate(rec, gate, {
+        ack: readNonBlankString(params, "red_text_ack"),
+        autonomous: readOptionalBoolean(params, "autonomous") === true,
+      });
+    }
     const treeState = await inspectAllocatedTree(worker, { includeHealthHints: false });
     const info = await worker.call("get_build_info", {}).catch(() => ({}));
     const charLevel = Math.max(
@@ -393,8 +413,6 @@ export async function handleTreeOptimizeRpc(
     const lockedNodeIds = collectLockedTopologyNodeIds(topology, unlockContext);
 
     if (mode === "plan") {
-      const rec = host.requireLoadedSlot(target);
-      const gate = await ensureSlotRedTextGate(rec, worker);
       const { roots: independentRootIds, itemsRes } = await discoverJumpRootsWithItems(
         worker,
         topology,
@@ -417,16 +435,13 @@ export async function handleTreeOptimizeRpc(
         buildInfoOverride: info,
         itemsOverride: itemsRes,
       });
-      return appendRedTextGateWarningIfNeeded(
-        rec,
-        gate,
-        readNonBlankString(params, "red_text_ack"),
-        { ...plan },
-      );
+      return gateDecision !== undefined
+        ? stampRedTextGateDecision({ ...plan }, gateDecision)
+        : { ...plan };
     }
 
     if (mode === "rank-wheels" && worker.getCaps().evalNodePaths === true) {
-      return rankTreeWheelsLive(worker, {
+      const ranked = await rankTreeWheelsLive(worker, {
         metric,
         maxPoints: readOptionalNumber(params, "maxPoints") ?? 12,
         limit,
@@ -436,6 +451,9 @@ export async function handleTreeOptimizeRpc(
         graphOverride: baseGraph,
         treeStateOverride: treeState,
       });
+      return gateDecision !== undefined
+        ? stampRedTextGateDecision({ ...ranked }, gateDecision)
+        : { ...ranked };
     }
 
     return dispatchSecondaryTreeOptimizeMode({
@@ -456,6 +474,7 @@ export async function handleTreeOptimizeRpc(
       allocSet,
       unlockContext,
       lockedNodeIds,
+      gateDecision,
     });
   });
 }

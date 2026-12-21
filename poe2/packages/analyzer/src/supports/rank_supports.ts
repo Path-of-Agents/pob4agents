@@ -18,6 +18,10 @@ import { MAX_GEM_LEVEL, MAX_GEM_QUALITY } from "@pob4agents/schema";
 import { stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
 import { attachVersionStamp } from "../version_stamp.js";
 import {
+  validateConfigOverridesRecord,
+  withShadowConfigOverrides,
+} from "../what_if/config_overrides.js";
+import {
   type AnalyzerWorker,
   ensureAnalyzerWorker,
   fetchBuildInfoOrEmpty,
@@ -37,22 +41,18 @@ import {
   findPrimaryActiveSkillQuery,
   resolveSupportMeta,
 } from "./rank_supports_conflicts.js";
-import {
-  resolveEffectiveSupportLocale,
-  resolveSupportRowLocalization,
-} from "./rank_supports_l10n.js";
+import { resolveEffectiveSupportLocale } from "./rank_supports_l10n.js";
 import {
   type OfflineSupportCandidate,
   selectCandidateEvaluationPool,
 } from "./rank_supports_pool.js";
+import { buildRankedSupportRows, buildRankSupportWarnings } from "./rank_supports_rows.js";
 import type {
   RankBuildSupportsOptions,
   RankBuildSupportsResult,
-  RankedSupportCandidateRow,
   RankSupportsBaselineSnapshot,
   RankSupportsMetric,
   SkippedSupportConflict,
-  SkippedSupportEval,
 } from "./rank_supports_types.js";
 
 const DEFAULT_MAX_CANDIDATES = 150;
@@ -165,175 +165,6 @@ function resolveTargetGroupAndReplace(
   return { targetGroup, replacedGemName };
 }
 
-function buildRankedRows(
-  luaRows: readonly Readonly<Record<string, unknown>>[],
-  candBySkillId: ReadonlyMap<string, OfflineSupportCandidate>,
-  candByName: ReadonlyMap<string, OfflineSupportCandidate>,
-  baseline: RankSupportsBaselineSnapshot,
-  defaultGemLevel: number,
-  defaultGemQuality: number,
-  rank: RankSupportsMetric,
-  top: number,
-  darknessActive: boolean,
-  workerLocale: "cn" | "tw" | null,
-  realm: "cn" | "tw" | "intl" | undefined,
-): {
-  readonly ranked: readonly RankedSupportCandidateRow[];
-  readonly evaluatedCount: number;
-  readonly metricHasPositiveDelta: boolean;
-  readonly allZeroTargetMetric: boolean;
-  readonly skippedEval: readonly SkippedSupportEval[];
-} {
-  const skippedEval: SkippedSupportEval[] = [];
-  const evaluatedRows: Array<Omit<RankedSupportCandidateRow, "rank">> = [];
-
-  for (const row of luaRows) {
-    const rowName = readStringOr(row, "name");
-    const rowSkillId = readStringOr(row, "grantedEffectId");
-    const skippedReason = readStringOr(row, "skippedReason").trim();
-    if (skippedReason.length > 0) {
-      skippedEval.push({ name: rowName, skillId: rowSkillId, reason: skippedReason });
-      continue;
-    }
-    const meta =
-      candBySkillId.get(rowSkillId.toLowerCase()) ?? candByName.get(rowName.toLowerCase());
-    const spiritUnreservedAfter = roundTo(
-      readFiniteNumber(row, "spiritUnreservedAfter", baseline.spiritUnreserved),
-      2,
-    );
-    const resolvedName = meta?.name ?? rowName;
-    const rowL10n = resolveSupportRowLocalization(row, resolvedName, meta, workerLocale, realm);
-    const resolvedGemId = meta?.gemId ?? readStringOr(row, "gemId");
-    const resolvedSkillId = meta?.skillId ?? rowSkillId;
-    const emotionConflict = darknessActive
-      ? buildSupportEmotionConflictInfo({
-          name: resolvedName,
-          gemId: resolvedGemId,
-          skillId: resolvedSkillId,
-        })
-      : undefined;
-    evaluatedRows.push({
-      name: resolvedName,
-      ...(rowL10n.nameZh !== undefined ? { nameZh: rowL10n.nameZh } : {}),
-      zhCn: rowL10n.zhCn,
-      zhTw: rowL10n.zhTw,
-      localizedName: rowL10n.localizedName,
-      gemId: resolvedGemId,
-      skillId: resolvedSkillId,
-      ...(meta?.tier !== undefined ? { tier: meta.tier } : {}),
-      isLineage: meta?.isLineage === true,
-      ...(meta?.gemFamily !== undefined ? { gemFamily: meta.gemFamily } : {}),
-      level: readInteger(row, "level", defaultGemLevel),
-      quality: readInteger(row, "quality", defaultGemQuality),
-      effective: readBooleanOr(row, "effective", false),
-      dps: roundTo(readFiniteNumber(row, "dps", baseline.dps), 2),
-      dpsDelta: roundTo(readFiniteNumber(row, "dpsDelta", 0), 2),
-      dpsPct: roundTo(readFiniteNumber(row, "dpsPct", 0), 1),
-      ehp: roundTo(readFiniteNumber(row, "ehp", baseline.ehp), 2),
-      ehpDelta: roundTo(readFiniteNumber(row, "ehpDelta", 0), 2),
-      ehpPct: roundTo(readFiniteNumber(row, "ehpPct", 0), 1),
-      spiritDelta: roundTo(readFiniteNumber(row, "spiritDelta", 0), 2),
-      spiritUnreservedAfter,
-      spiritOverflow: spiritUnreservedAfter < 0,
-      manaCostAfter: roundTo(readFiniteNumber(row, "manaCostAfter", baseline.manaCost), 2),
-      manaCostDelta: roundTo(readFiniteNumber(row, "manaCostDelta", 0), 2),
-      supportedPartIndices: meta?.supportedPartIndices ?? [1],
-      supportsAllParts: meta?.supportsAllParts ?? true,
-      ...(meta?.unlockedBy !== undefined ? { unlockedBy: meta.unlockedBy } : {}),
-      obtainable: meta?.obtainable ?? true,
-      ...(emotionConflict !== undefined ? { emotionConflict } : {}),
-    });
-  }
-
-  evaluatedRows.sort((a, b) => {
-    const conflictA = a.emotionConflict?.kind === "darkness_rage_conflict" ? 1 : 0;
-    const conflictB = b.emotionConflict?.kind === "darkness_rage_conflict" ? 1 : 0;
-    if (conflictA !== conflictB) {
-      return conflictA - conflictB;
-    }
-    const primaryA = rank === "ehp" ? a.ehpDelta : a.dpsDelta;
-    const primaryB = rank === "ehp" ? b.ehpDelta : b.dpsDelta;
-    if (primaryB !== primaryA) {
-      return primaryB - primaryA;
-    }
-    const secondaryA = rank === "ehp" ? a.dpsDelta : a.ehpDelta;
-    const secondaryB = rank === "ehp" ? b.dpsDelta : b.ehpDelta;
-    if (secondaryB !== secondaryA) {
-      return secondaryB - secondaryA;
-    }
-    if (a.effective !== b.effective) {
-      return Number(b.effective) - Number(a.effective);
-    }
-    return a.name.localeCompare(b.name);
-  });
-
-  const targetDelta = (row: Omit<RankedSupportCandidateRow, "rank">): number =>
-    rank === "ehp" ? row.ehpDelta : row.dpsDelta;
-  const metricHasPositiveDelta = evaluatedRows.some((row) => targetDelta(row) > 0);
-  const allZeroTargetMetric =
-    evaluatedRows.length > 0 && evaluatedRows.every((row) => targetDelta(row) === 0);
-
-  return {
-    ranked: evaluatedRows.slice(0, top).map((row, idx) => ({ rank: idx + 1, ...row })),
-    evaluatedCount: evaluatedRows.length,
-    metricHasPositiveDelta,
-    allZeroTargetMetric,
-    skippedEval,
-  };
-}
-
-function buildRankWarnings(input: {
-  readonly offlineWarnings: readonly string[];
-  readonly evalPoolCount: number;
-  readonly eligibleCount: number;
-  readonly truncatedCandidates: number;
-  readonly evaluatedCount: number;
-  readonly rank: RankSupportsMetric;
-  readonly metricHasPositiveDelta: boolean;
-  readonly allZeroTargetMetric: boolean;
-  readonly verified: boolean;
-  readonly drift: readonly string[];
-  readonly excludedRageNames: readonly string[];
-}): readonly string[] {
-  const warnings: string[] = [...input.offlineWarnings];
-  if (input.excludedRageNames.length > 0) {
-    warnings.push(
-      `Darkness build guardrail: excluded ${input.excludedRageNames.length} Rage-gaining support(s) (${input.excludedRageNames.join(", ")}) due to PoE2 1.0 Darkness/Rage mutual exclusion; pass --include-rage to evaluate them with conflict tags.`,
-    );
-  }
-  if (input.truncatedCandidates > 0) {
-    warnings.push(
-      `Evaluated ${input.evalPoolCount} of ${input.eligibleCount} eligible supports (${input.truncatedCandidates} truncated; pass --max-candidates ${Math.min(input.eligibleCount, HARD_MAX_CANDIDATES)} for a full scan or narrow with --part/--only-part/--only-require/--lineage/--tier).`,
-    );
-  }
-  if (input.evaluatedCount > 0 && !input.metricHasPositiveDelta) {
-    const metricLabel = input.rank === "ehp" ? "EHP" : "DPS";
-    const tieLabel = input.rank === "ehp" ? "DPS" : "EHP";
-    warnings.push(
-      input.allZeroTargetMetric
-        ? `No evaluated support improved ${metricLabel} (all ${metricLabel} deltas are 0); candidates are ordered by tie-breaker ${tieLabel}.`
-        : `No evaluated support improved ${metricLabel} (all ${metricLabel} deltas <= 0); candidates are ordered by ${metricLabel} delta then tie-breaker ${tieLabel}.`,
-    );
-  }
-  if (!input.verified) {
-    warnings.push(
-      `CoW baseline verification reported post-restore drift: ${input.drift.join("; ") || "unknown drift"}.`,
-    );
-  }
-  return warnings;
-}
-
-/**
- * Live build support-gem ranking (`pob2 skills supports`):
- * 1. Reuses Slice 1 `querySupportsForward` with the target group's active skill and
- *    existing supports (bounded `addSkillTypes` fixed point + Pass 2 re-check).
- * 2. Enforces PoE2 1.0 uniqueness constraints (same-group `gemFamily`, build-wide
- *    `isLineage` & global spirit reservation; allows standard supports across groups).
- * 3. Runs a single zero-residue CoW `rank_supports` Lua RPC over up to `maxCandidates`
- *    (stratified normal-first pool selection when truncated) and ranks results by
- *    `--rank dps|ehp` with `[Spirit Overflow]` tagging, zero-signal disclosure, and
- *    baseline zero-drift verification (`verified`).
- */
 function parseRankNumericOptions(options: RankBuildSupportsOptions): {
   readonly rank: RankSupportsMetric;
   readonly top: number;
@@ -523,76 +354,77 @@ export async function rankBuildSupports(
   });
 
   const darknessActive = await detectDarknessForSupportRanking(worker, groups, offlineRes.items);
-  const {
-    eligible,
-    evalPool,
-    skippedConflicts,
-    excludedRageNames,
-    truncated,
-    truncatedCandidates,
-  } = buildEligibleSupportPool(
+  const pool = buildEligibleSupportPool(
     offlineRes,
     equipped,
     spiritSupportNamesLow,
     maxCandidates,
     darknessActive && options.includeRage !== true,
   );
-  const candBySkillId = new Map(evalPool.map((c) => [c.skillId.toLowerCase(), c]));
-  const candByName = new Map(evalPool.map((c) => [c.name.toLowerCase(), c]));
+  const candBySkillId = new Map(pool.evalPool.map((c) => [c.skillId.toLowerCase(), c]));
+  const candByName = new Map(pool.evalPool.map((c) => [c.name.toLowerCase(), c]));
 
-  const luaRes = await worker.call(
-    "rank_supports",
-    {
-      groupIndex,
-      ...(options.replace !== undefined ? { replaceGemIndex: options.replace } : {}),
-      metric: rank,
-      ...(gemLevel !== undefined ? { gemLevel } : {}),
-      ...(gemQuality !== undefined ? { gemQuality } : {}),
-      candidates: evalPool.map((c) => ({
-        name: c.name,
-        gemId: c.gemId,
-        grantedEffectId: c.skillId,
-      })),
-    },
-    timeoutMs,
+  const shadowConfig = validateConfigOverridesRecord(options.configOverrides, "--config", {
+    allowCustomMods: false,
+  });
+  const shadowRun = await withShadowConfigOverrides(worker, shadowConfig, async (w) =>
+    w.call(
+      "rank_supports",
+      {
+        groupIndex,
+        ...(options.replace !== undefined ? { replaceGemIndex: options.replace } : {}),
+        metric: rank,
+        ...(gemLevel !== undefined ? { gemLevel } : {}),
+        ...(gemQuality !== undefined ? { gemQuality } : {}),
+        candidates: pool.evalPool.map((c) => ({
+          name: c.name,
+          gemId: c.gemId,
+          grantedEffectId: c.skillId,
+        })),
+      },
+      timeoutMs,
+    ),
   );
+  const luaRes = shadowRun.result;
 
   const baseline = readBaselineSnapshot(readRecord(luaRes, "baseline"));
   const postBaseline = readBaselineSnapshot(readRecord(luaRes, "postBaseline"));
-  const verified = readBooleanOr(luaRes, "verified", false);
-  const drift = readStringArray(luaRes, "drift");
+  const verified = readBooleanOr(luaRes, "verified", false) && shadowRun.shadowVerified;
+  const drift = [
+    ...readStringArray(luaRes, "drift"),
+    ...(shadowRun.shadowRestoreFallback !== undefined ? [shadowRun.shadowRestoreFallback] : []),
+  ];
   const defaultGemLevel = readInteger(luaRes, "defaultGemLevel", gemLevel ?? 20);
   const defaultGemQuality = readInteger(luaRes, "defaultGemQuality", gemQuality ?? 0);
   const elapsedMs = readInteger(luaRes, "elapsedMs", 0);
 
   const effectiveLocale = resolveEffectiveSupportLocale(luaRes, worker.getLocale?.());
-  const { ranked, evaluatedCount, metricHasPositiveDelta, allZeroTargetMetric, skippedEval } =
-    buildRankedRows(
-      readRecordArray(luaRes, "results"),
-      candBySkillId,
-      candByName,
-      baseline,
-      defaultGemLevel,
-      defaultGemQuality,
-      rank,
-      top,
-      darknessActive,
-      effectiveLocale,
-      options.realm,
-    );
-
-  const warnings = buildRankWarnings({
-    offlineWarnings: offlineRes.warnings,
-    evalPoolCount: evalPool.length,
-    eligibleCount: eligible.length,
-    truncatedCandidates,
-    evaluatedCount,
+  const rankedOut = buildRankedSupportRows(
+    readRecordArray(luaRes, "results"),
+    candBySkillId,
+    candByName,
+    baseline,
+    defaultGemLevel,
+    defaultGemQuality,
     rank,
-    metricHasPositiveDelta,
-    allZeroTargetMetric,
+    top,
+    darknessActive,
+    effectiveLocale,
+    options.realm,
+  );
+
+  const warnings = buildRankSupportWarnings({
+    offlineWarnings: offlineRes.warnings,
+    evalPoolCount: pool.evalPool.length,
+    eligibleCount: pool.eligible.length,
+    truncatedCandidates: pool.truncatedCandidates,
+    evaluatedCount: rankedOut.evaluatedCount,
+    rank,
+    metricHasPositiveDelta: rankedOut.metricHasPositiveDelta,
+    allZeroTargetMetric: rankedOut.allZeroTargetMetric,
     verified,
     drift,
-    excludedRageNames,
+    excludedRageNames: pool.excludedRageNames,
   });
 
   return attachVersionStamp(
@@ -619,19 +451,20 @@ export async function rankBuildSupports(
       verified,
       drift,
       totalOfflineCandidates: offlineRes.totalCount,
-      eligibleCandidates: eligible.length,
-      totalEligibleCandidateCount: eligible.length,
-      evaluatedCount,
-      evaluatedCandidateCount: evalPool.length,
-      truncated,
-      truncatedCandidates,
+      eligibleCandidates: pool.eligible.length,
+      totalEligibleCandidateCount: pool.eligible.length,
+      evaluatedCount: rankedOut.evaluatedCount,
+      evaluatedCandidateCount: pool.evalPool.length,
+      truncated: pool.truncated,
+      truncatedCandidates: pool.truncatedCandidates,
       maxCandidates,
-      metricHasPositiveDelta,
-      allZeroTargetMetric,
+      metricHasPositiveDelta: rankedOut.metricHasPositiveDelta,
+      allZeroTargetMetric: rankedOut.allZeroTargetMetric,
       top,
-      ranked,
-      skippedConflicts,
-      skippedEval,
+      ranked: rankedOut.ranked,
+      skippedConflicts: pool.skippedConflicts,
+      skippedEval: rankedOut.skippedEval,
+      ...(shadowConfig !== undefined ? { shadowConfig } : {}),
       warnings,
       elapsedMs,
     },

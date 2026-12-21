@@ -15,6 +15,7 @@ import {
   isAblateKind,
   isAblateMetric,
   runAblate,
+  validateConfigOverridesRecord,
 } from "@pob4agents/analyzer";
 import {
   AppError,
@@ -31,14 +32,19 @@ export interface AblateHandlerHost {
   ): void;
 }
 
+export interface GatedRunnerOptions {
+  readonly ack?: string | undefined;
+  readonly autonomous?: boolean | undefined;
+}
+
 /**
  * Runs `run` on the slot's worker behind the red-text gate and stamps the gate
- * warning onto the result. Supplied by `analysis.ts`, which owns the slot
+ * decision onto the result. Supplied by `analysis.ts`, which owns the slot
  * record and the gate helpers.
  */
 export type AblateGatedRunner = (
   rawTarget: string | undefined,
-  ack: string | undefined,
+  gateOpts: GatedRunnerOptions,
   run: (worker: AnalyzerWorker) => Promise<Record<string, unknown>>,
 ) => Promise<Record<string, unknown>>;
 
@@ -65,10 +71,16 @@ export function registerAblateHandler(host: AblateHandlerHost, runGated: AblateG
         },
       );
     }
+    const configOverrides = validateConfigOverridesRecord(params.config_overrides, "--config", {
+      allowCustomMods: false,
+    });
     const kind: AblateKind | "all" = rawKind === "all" ? "all" : rawKind;
     return runGated(
       readNonBlankString(params, "target"),
-      readNonBlankString(params, "red_text_ack"),
+      {
+        ack: readNonBlankString(params, "red_text_ack"),
+        autonomous: readOptionalBoolean(params, "autonomous") === true,
+      },
       async (worker) =>
         Object.fromEntries(
           Object.entries(
@@ -80,6 +92,7 @@ export function registerAblateHandler(host: AblateHandlerHost, runGated: AblateG
               maxSingles: readOptionalNumber(params, "max_singles"),
               pairPool: readOptionalNumber(params, "pair_pool"),
               dryRun: readOptionalBoolean(params, "dry_run"),
+              ...(configOverrides !== undefined ? { configOverrides } : {}),
             }),
           ),
         ),

@@ -227,6 +227,7 @@ async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): 
         ...(charLevel !== undefined ? { level: charLevel } : {}),
         ...(isShaman !== undefined ? { shaman: isShaman } : {}),
         ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+        ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       },
       {
         target,
@@ -465,6 +466,7 @@ async function handleInstillRank(ctx: CliCommandContext, args: readonly string[]
         top_live_eval: topLive,
         ...(ignoreCorrupted ? { ignore_corrupted: true } : {}),
         ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+        ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       },
       {
         target,

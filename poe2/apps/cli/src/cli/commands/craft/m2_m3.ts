@@ -362,6 +362,7 @@ export async function runCraftForSlotCommand(
           nSims,
           seed,
           ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+          ...(ctx.flags.autonomous ? { autonomous: true } : {}),
         },
         {
           runtimeDir: ctx.runtimeDir,
@@ -380,6 +381,9 @@ export async function runCraftForSlotCommand(
       ].join("\n");
       return emitCommandOutput(ctx, liveRes, liveMd);
     } catch (err) {
+      if (err instanceof AppError && err.code === "RED_TEXT_GATE_REQUIRED") {
+        throw err;
+      }
       if (explicitTarget !== undefined && isNoBuildError(err)) {
         throw err;
       }

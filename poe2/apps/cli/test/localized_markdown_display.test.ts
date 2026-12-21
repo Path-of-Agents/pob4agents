@@ -863,10 +863,13 @@ describe("localized Markdown display helper and formatters (zh-CN / zh-TW / en)"
         const treeRes = await captureCli(["tree"], { runtimeDir, env });
         assert.equal(treeRes.code, 0, treeRes.stdout + treeRes.stderr);
 
-        const wheelsRes = await captureCli(["tree", "rank-wheels"], { runtimeDir, env });
+        const wheelsRes = await captureCli(["tree", "rank-wheels", "--autonomous"], {
+          runtimeDir,
+          env,
+        });
         assert.equal(wheelsRes.code, 0, wheelsRes.stdout + wheelsRes.stderr);
 
-        const pruneRes = await captureCli(["tree", "prune"], { runtimeDir, env });
+        const pruneRes = await captureCli(["tree", "prune", "--autonomous"], { runtimeDir, env });
         assert.equal(pruneRes.code, 0, pruneRes.stdout + pruneRes.stderr);
 
         const spiritRes = await captureCli(["spirit"], { runtimeDir, env });
