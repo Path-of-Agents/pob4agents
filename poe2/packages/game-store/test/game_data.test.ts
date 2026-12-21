@@ -241,18 +241,34 @@ describe("@pob4agents/game-store game_data, ground (<15ms), #40 data, #20 compan
       ["頭部 先祖頭冠", "Ancestral Tiara", "Helmets_int"],
       ["頭部 卓越 先祖頭冠", "Ancestral Tiara", "Helmets_int"],
       ["卓越 頭部 先祖頭冠", "Ancestral Tiara", "Helmets_int"],
+      ["卓越生命藥劑", "Transcendent Life Flask", "Life_Flasks"],
       ["精良的 卓越生命藥劑", "Transcendent Life Flask", "Life_Flasks"],
+      ["高階生命藥劑", "Colossal Life Flask", "Life_Flasks"],
     ] as const) {
       assert.deepEqual(
         store.resolveBaseName(input),
         { canonicalEn: expectedEn, slug: expectedSlug },
         input,
       );
-      const qRes = queryGameData("base", input, { store });
+      const qRes = queryGameData("base", input, { store, limit: 20 });
       assert.equal(
-        qRes.items.some((item) => item.name === expectedEn),
-        true,
-        `queryGameData base '${input}' should resolve '${expectedEn}'`,
+        qRes.items[0]?.name,
+        expectedEn,
+        `queryGameData base '${input}' should rank '${expectedEn}' first`,
+      );
+    }
+    // Exact canonical base names whose leading chars overlap an active prefix must NOT be
+    // stripped into a broader substring query that pulls in unrelated sibling flasks.
+    for (const [flaskQuery, expectedFlask] of [
+      ["卓越生命藥劑", "Transcendent Life Flask"],
+      ["精良的 卓越生命藥劑", "Transcendent Life Flask"],
+      ["高階生命藥劑", "Colossal Life Flask"],
+    ] as const) {
+      const qRes = queryGameData("base", flaskQuery, { store, limit: 20 });
+      assert.deepEqual(
+        qRes.items.map((item) => item.name),
+        [expectedFlask],
+        `queryGameData base '${flaskQuery}' must not leak unrelated flasks`,
       );
     }
 

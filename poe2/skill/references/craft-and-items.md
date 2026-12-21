@@ -38,7 +38,7 @@ pob2 craft emulate <start|hover|apply|inspect> [--session path] [--base "<Base>"
 ## 3. PoE2 `1.0` Crafting Legality, Affix Shifts & Clipboard Guardrails
 - **Tier Order & Currency Floors (`0.2.1+`)**:
   - `T1` is the **strongest** tier (`0.2.1+` convention).
-  - Greater / Perfect orb minimum mod-level floors: Transmutation & Augmentation `55 / 70`; Regal, Exalted & Chaos `35 / 50`.
+  - Greater / Perfect orb minimum mod-level floors: Transmutation & Augmentation `44 / 70`; Regal, Exalted & Chaos `35 / 50`.
   - Orb of Alchemy accepts **Normal (white) items only** and upgrades directly to a 4-mod Rare.
 - **Hard Quality Cap (`50%`) & `Essence of the Breach`**:
   - The hard cap on item quality is now **`50%`** (previously `40%`), applying **only to quality on the item itself** (excluding external sources such as Gemling quality grants).

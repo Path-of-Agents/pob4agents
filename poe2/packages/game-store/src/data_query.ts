@@ -8,7 +8,6 @@ import {
   POE2_RUNE_RENAME_PAIRS,
   resolveTabletOrRelicBase,
   searchPoe2ClassOrAscendancyI18n,
-  stripActiveBasePrefixes,
   TABLET_BASES,
 } from "@pob4agents/game-data";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
@@ -22,6 +21,7 @@ import {
   type GameDataStoreOptions,
   getGameDataStore,
   type MissingTranslationEntry,
+  resolveBaseNameInCatalog,
 } from "./store.js";
 
 export type DataQueryKind =
@@ -90,14 +90,28 @@ function queryBases(
     warnings.push(stale.message);
   }
   const effectiveQuery = stale?.canonicalBase ?? rawQuery;
-  const strippedQuery = stripActiveBasePrefixes(effectiveQuery);
-  const needleLow = normalizeLookupKey(strippedQuery.length > 0 ? strippedQuery : effectiveQuery);
+  const l10n = store.getCraftL10n();
+  const candidates = expandActiveBasePrefixCandidates(effectiveQuery);
+  let resolvedDirect: { readonly canonicalEn: string; readonly slug: string } | null = null;
+  let matchedCandidate: string | null = null;
+  for (const cand of candidates) {
+    const hit = resolveBaseNameInCatalog(cand, l10n);
+    if (hit !== null) {
+      resolvedDirect = hit;
+      matchedCandidate = cand;
+      break;
+    }
+  }
+  const directTri = resolveTabletOrRelicBase(effectiveQuery);
+  const fuzzySource =
+    matchedCandidate ??
+    (directTri !== null ? effectiveQuery : (candidates[candidates.length - 1] ?? effectiveQuery));
+  const needleLow = normalizeLookupKey(fuzzySource);
   const needleFolded = foldHan(needleLow);
 
   const items: Record<string, unknown>[] = [];
   const seen = new Set<string>();
 
-  const directTri = resolveTabletOrRelicBase(effectiveQuery);
   if (directTri !== null) {
     seen.add(directTri.canonicalEn);
     items.push({
@@ -110,7 +124,6 @@ function queryBases(
     });
   }
 
-  const resolvedDirect = store.resolveBaseName(effectiveQuery);
   if (resolvedDirect !== null && !seen.has(resolvedDirect.canonicalEn)) {
     seen.add(resolvedDirect.canonicalEn);
     items.push({
@@ -119,8 +132,6 @@ function queryBases(
       ...(resolvedDirect.canonicalEn !== rawQuery.trim() ? { matchedFrom: rawQuery.trim() } : {}),
     });
   }
-
-  const l10n = store.getCraftL10n();
 
   for (const [enName, slug] of Object.entries(l10n.baseToSlug)) {
     if (items.length >= limit) {

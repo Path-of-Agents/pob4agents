@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, hasCjk, ownValue } from "@pob4agents/core";
-import { checkPoe1BaseHallucination, stripActiveBasePrefixes } from "@pob4agents/game-data";
+import {
+  checkPoe1BaseHallucination,
+  expandActiveBasePrefixCandidates,
+  stripActiveBasePrefixes,
+} from "@pob4agents/game-data";
 
 /**
  * Pure isomorphic CraftDataStore: lazy per-slug ModsView compilation, lever registry,
@@ -272,7 +276,14 @@ export class CraftDataStore {
   }
 
   private resolveAsciiFallback(rawEn: string): BaseResolutionResult | null {
-    const stale = detectStaleBasePrefix(rawEn);
+    let stale: ReturnType<typeof detectStaleBasePrefix> = null;
+    for (const candidate of expandActiveBasePrefixCandidates(rawEn)) {
+      const hit = detectStaleBasePrefix(candidate);
+      if (hit !== null) {
+        stale = hit;
+        break;
+      }
+    }
     const stripped = stripActiveBasePrefixes(stale !== null ? stale.strippedBase : rawEn.trim());
     const low = stripped.toLowerCase();
     const spec = ownValue(SPECIAL_BASE_SPECS, low);

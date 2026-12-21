@@ -390,6 +390,9 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
     const stackedStale = engine.resolveBaseDetailed("Superior Expert Hexer's Robe");
     assert.equal(stackedStale.base.name, "Hexer's Robe");
     assert.ok(stackedStale.staleBaseWarning !== null);
+    const stackedStaleSlug = engine.resolveBaseDetailed("Superior Expert Wands");
+    assert.equal(stackedStaleSlug.base.poe2dbSlug, "Wands");
+    assert.equal(stackedStaleSlug.staleBaseWarning?.deprecatedPrefix, "Expert");
     // Craft PoE1 base checks delegate to @pob4agents/game-data's CrossGameError (PoE2 1.0+ wording).
     assert.throws(
       () => engine.resolveBase("Vaal Regalia"),

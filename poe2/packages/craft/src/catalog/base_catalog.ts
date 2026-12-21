@@ -13,7 +13,6 @@ import type {
   StaleBaseWarning,
 } from "../types.js";
 
-export { EN_ACTIVE_BASE_PREFIXES, ZH_ACTIVE_BASE_PREFIXES } from "@pob4agents/game-data";
 export {
   buildStaticLevers,
   FALLBACK_BASE_SUGGESTIONS,

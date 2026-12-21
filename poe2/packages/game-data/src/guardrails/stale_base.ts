@@ -33,7 +33,7 @@ function splitStaleBasePrefix(trimmed: string): readonly [StaleBasePrefix, strin
   return [prefix, rest];
 }
 
-export const EN_ACTIVE_BASE_PREFIXES: readonly string[] = [
+const EN_ACTIVE_BASE_PREFIXES: readonly string[] = [
   "Superior ",
   "Exceptional ",
   "Runeforged ",
@@ -47,7 +47,7 @@ export const EN_ACTIVE_BASE_PREFIXES: readonly string[] = [
  * Includes TW/CN item quality (`精良`, `卓越`, `非凡`, `高品质`, `优越`), runecrafting
  * (`符文师匠`, `符文锻造`, `符文`, `高阶`), and TW slot header prefix (`頭部` -> `头部`).
  */
-export const ZH_ACTIVE_BASE_PREFIXES: readonly string[] = [
+const ZH_ACTIVE_BASE_PREFIXES: readonly string[] = [
   "精良的",
   "卓越的",
   "非凡的",

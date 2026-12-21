@@ -484,27 +484,6 @@ export class GameDataStore {
     return en;
   }
 
-  private lookupBaseNameCandidate(
-    candidate: string,
-    l10n: CraftL10nCatalog,
-  ): { readonly canonicalEn: string; readonly slug: string } | null {
-    const directSlug = ownValue(l10n.baseToSlug, candidate);
-    if (directSlug !== undefined) {
-      return { canonicalEn: candidate, slug: directSlug };
-    }
-    const zhEn = ownValue(l10n.zhToBase, candidate) ?? ownValue(l10n.zhToBase, foldHan(candidate));
-    if (zhEn !== undefined) {
-      return { canonicalEn: zhEn, slug: ownValue(l10n.baseToSlug, zhEn) ?? "" };
-    }
-    const norm = normalizeLookupKey(candidate);
-    for (const [enName, slug] of Object.entries(l10n.baseToSlug)) {
-      if (normalizeLookupKey(enName) === norm) {
-        return { canonicalEn: enName, slug };
-      }
-    }
-    return null;
-  }
-
   resolveBaseName(rawName: string): { readonly canonicalEn: string; readonly slug: string } | null {
     const trimmed = rawName.trim();
     if (trimmed.length === 0) {
@@ -512,13 +491,34 @@ export class GameDataStore {
     }
     const l10n = this.getCraftL10n();
     for (const candidate of expandActiveBasePrefixCandidates(trimmed)) {
-      const hit = this.lookupBaseNameCandidate(candidate, l10n);
+      const hit = resolveBaseNameInCatalog(candidate, l10n);
       if (hit !== null) {
         return hit;
       }
     }
     return null;
   }
+}
+
+export function resolveBaseNameInCatalog(
+  candidate: string,
+  l10n: CraftL10nCatalog,
+): { readonly canonicalEn: string; readonly slug: string } | null {
+  const directSlug = ownValue(l10n.baseToSlug, candidate);
+  if (directSlug !== undefined) {
+    return { canonicalEn: candidate, slug: directSlug };
+  }
+  const zhEn = ownValue(l10n.zhToBase, candidate) ?? ownValue(l10n.zhToBase, foldHan(candidate));
+  if (zhEn !== undefined) {
+    return { canonicalEn: zhEn, slug: ownValue(l10n.baseToSlug, zhEn) ?? "" };
+  }
+  const norm = normalizeLookupKey(candidate);
+  for (const [enName, slug] of Object.entries(l10n.baseToSlug)) {
+    if (normalizeLookupKey(enName) === norm) {
+      return { canonicalEn: enName, slug };
+    }
+  }
+  return null;
 }
 
 const STORE_CACHE = new Map<string, GameDataStore>();
