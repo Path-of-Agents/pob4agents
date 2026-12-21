@@ -157,7 +157,10 @@ export async function tryLiveRuneInstillRpc<A extends "rune_rank" | "rank_instil
     });
     return { data, note: null };
   } catch (err) {
-    if (err instanceof AppError && err.category === "CrossGameBlock") {
+    if (
+      err instanceof AppError &&
+      (err.category === "CrossGameBlock" || err.code === "RED_TEXT_GATE_REQUIRED")
+    ) {
       throw err;
     }
     if (opts.propagateNoBuild === true && isNoBuildError(err)) {

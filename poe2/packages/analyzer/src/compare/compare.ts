@@ -38,6 +38,8 @@ export interface ResolvedBuildSource {
   readonly code?: string | undefined;
   readonly sourceLabel: string;
   readonly sourceKind: string;
+  readonly warnings?: readonly string[] | undefined;
+  readonly stats?: Readonly<Record<string, number>> | undefined;
 }
 
 export interface BuildSourceResolver {

@@ -297,21 +297,44 @@ export function itemCandidates(items: unknown): readonly AblateCandidate[] {
 
 /**
  * Config switches that are currently on: a `true` boolean (flipped to `false`)
- * or a positive number (set to `0`). List-valued inputs are skipped: there is
- * no single value that "turns them off".
+ * or a positive number (set to `0`).
+ *
+ * Skips dropdown enum controls (`item.type === "list"` or `Array.isArray(item.list)`,
+ * such as `elementalConfluxElement`), text inputs, inactive/hidden dead controls
+ * (`visible === false` / `shown === false` / `active === false`), and keys pinned
+ * via shadow `--config` overrides.
  */
-export function configCandidates(config: unknown): readonly AblateCandidate[] {
+export function configCandidates(
+  config: unknown,
+  excludedKeys?: ReadonlySet<string>,
+): readonly AblateCandidate[] {
   const out: AblateCandidate[] = [];
+  const seen = new Set<string>();
   for (const section of recordArray(config, "sections")) {
     for (const item of recordArray(section, "items")) {
-      const varName = readStringOr(item, "var");
-      if (varName.length === 0) {
+      const varName = readStringOr(item, "var").trim();
+      if (varName.length === 0 || seen.has(varName)) {
         continue;
       }
-      const value = item.value;
+      if (excludedKeys?.has(varName)) {
+        continue;
+      }
+      if (
+        ownValue(item, "visible") === false ||
+        ownValue(item, "shown") === false ||
+        ownValue(item, "active") === false
+      ) {
+        continue;
+      }
+      const itemType = readStringOr(item, "type").trim().toLowerCase();
+      if (itemType === "list" || itemType === "text" || Array.isArray(ownValue(item, "list"))) {
+        continue;
+      }
+      const value = ownValue(item, "value");
       if (Array.isArray(value)) {
         continue;
       }
+      seen.add(varName);
       if (typeof value === "boolean" && value) {
         out.push({
           id: `config:${varName}`,
@@ -340,6 +363,7 @@ export interface AblateState {
   readonly skills?: unknown;
   readonly items?: unknown;
   readonly config?: unknown;
+  readonly excludedConfigKeys?: ReadonlySet<string> | undefined;
 }
 
 /** Candidates for one kind, or for every kind when `kind` is `all`. */
@@ -357,7 +381,7 @@ export function collectCandidates(
     } else if (current === "item") {
       out.push(...itemCandidates(state.items));
     } else {
-      out.push(...configCandidates(state.config));
+      out.push(...configCandidates(state.config, state.excludedConfigKeys));
     }
   }
   return out;

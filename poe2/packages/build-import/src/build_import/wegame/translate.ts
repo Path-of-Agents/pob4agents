@@ -9,7 +9,6 @@ import {
   resolvePassiveNameFromRichLinks,
   stripPassiveWrappersLinear,
   translateCompoundPrefixedStat,
-  trimTrailingColons,
 } from "./fallback_matchers.js";
 import {
   matchBuiltinStatPattern,
@@ -19,7 +18,6 @@ import {
 import {
   BUNDLED_COMMON_BASES,
   BUNDLED_COMMON_UNIQUES,
-  CATALYST_ZH_TO_EN,
   RUNE_CN_OVERRIDES,
   RUNE_CN_TO_TW_BRIDGES,
 } from "./tables.js";
@@ -34,9 +32,21 @@ import {
   registerDualKeyZh,
   stripShamanBondedPrefix,
 } from "./text_normalize.js";
+import {
+  BASE_PREFIX_BRIDGES,
+  formatWeGameQualityLine,
+  type GemCandidate,
+  type GemResolution,
+  RUNE_NAME_LIKE_RE,
+  type TranslateGemOptions,
+  type WeGameStatTemplateLayer,
+  type WeGameTranslatorCatalog,
+} from "./translate_types.js";
 
 export {
   cleanWeGameText,
+  type GemCandidate,
+  type GemResolution,
   HAS_CJK_RE,
   hasShamanBondedMarker,
   isProgressCounterStat,
@@ -45,77 +55,23 @@ export {
   parseLeadingInt,
   splitLeadingModTags,
   stripShamanBondedPrefix,
+  type TranslateGemOptions,
   WeGameStatTemplateIndex,
+  type WeGameStatTemplateLayer,
+  type WeGameTranslatorCatalog,
 };
 
-const CATALYST_PAREN_RE = /^品质\s*[（(]([^）)]+)[）)]$/;
 const SKILL_LEVEL_AFTER_RE = /^所有(.+?)技能等级\s*([+-]?\d+)$/;
 const SKILL_LEVEL_BEFORE_RE = /^([+-]?\d+)\s*所有(.+?)技能等级$/;
 const ALLOCATES_SPACED_RE = /^配置\s+(.+)$/;
 const ALLOCATES_PASSIVE_RE = /^配置\s*(.+)$/;
-
-const BASE_PREFIX_BRIDGES: ReadonlyArray<readonly [string, string]> = [
-  ["符文师匠", "Runemastered "],
-  ["符文锻造", "Runeforged "],
-  ["符文", "Runeforged "],
-];
-
-export interface GemCandidate {
-  readonly name: string;
-  readonly isSupport: boolean;
-  readonly gemId: string;
-  readonly gameId?: string | undefined;
-  readonly skillId: string;
-  readonly variantId: string;
-  readonly isItemGranted: boolean;
-  readonly baseTypeName?: string | undefined;
-  readonly baseTypeNameZhCn?: string | undefined;
-  readonly baseTypeNameZhTw?: string | undefined;
-  readonly zhCn?: string | undefined;
-  readonly zhTw?: string | undefined;
-}
-
-export interface TranslateGemOptions {
-  readonly preferItemGranted?: boolean | undefined;
-}
-
-export interface GemResolution {
-  readonly candidate: GemCandidate | null;
-  readonly ambiguous: boolean;
-  readonly warning: string | null;
-}
-
-export interface WeGameStatTemplateLayer {
-  readonly priority: number;
-  readonly entries: ReadonlyArray<readonly [string, string]>;
-  readonly preCleaned?: boolean | undefined;
-}
-
-export interface WeGameTranslatorCatalog {
-  readonly validBases?: readonly string[] | undefined;
-  readonly runes?:
-    | ReadonlyArray<{
-        readonly name: string;
-        readonly zhCn?: string | undefined;
-        readonly zhTw?: string | undefined;
-      }>
-    | undefined;
-  readonly gems?: readonly GemCandidate[] | undefined;
-  readonly zhToBase?: Readonly<Record<string, string>> | undefined;
-  readonly zhToUnique?: Readonly<Record<string, string>> | undefined;
-  readonly zhToInstill?: Readonly<Record<string, string>> | undefined;
-  readonly zhToPassive?: Readonly<Record<string, string>> | undefined;
-  readonly passiveByStringId?: Readonly<Record<string, string>> | undefined;
-  readonly zhStatsExact?: Readonly<Record<string, string>> | undefined;
-  readonly zhStatTemplates?: Readonly<Record<string, string>> | undefined;
-  readonly zhStatTemplateLayers?: readonly WeGameStatTemplateLayer[] | undefined;
-}
 
 /**
  * Pure CN/TW -> PoB2 EN reverse translator for WeGame build conversion.
  */
 export class WeGameTranslator {
   private readonly runesByZh = new Map<string, string>();
+  private readonly knownRuneNames = new Set<string>();
   private readonly itemsByZhExact = new Map<string, string>();
   private readonly itemsByZh = new Map<string, string>();
   private readonly uniquesByZhExact = new Map<string, string>();
@@ -142,6 +98,7 @@ export class WeGameTranslator {
     }
     for (const [zh, en] of Object.entries(RUNE_CN_OVERRIDES)) {
       this.runesByZh.set(normWeGameKey(zh), en);
+      this.knownRuneNames.add(en);
     }
     for (const [poe1Zh, alias] of Object.entries(POE1_ZH_TO_POE2_ALIAS)) {
       const [enCanonical, poe2Zh] = alias;
@@ -199,6 +156,7 @@ export class WeGameTranslator {
       this.statTemplates.register(zhTmpl, enTmpl, { priority: 30 });
     }
     for (const r of catalog.runes ?? []) {
+      this.knownRuneNames.add(r.name);
       this.runesByZh.set(r.name.toLowerCase(), r.name);
       if (r.zhTw !== undefined && r.zhTw.length > 0 && !this.runesByZh.has(normWeGameKey(r.zhTw))) {
         this.runesByZh.set(normWeGameKey(r.zhTw), r.name);
@@ -253,6 +211,7 @@ export class WeGameTranslator {
     if (!HAS_CJK_RE.test(cleaned)) {
       return { translated: cleaned, matched: true };
     }
+    const exactKey = normExactWeGameKey(cleaned);
     const key = normWeGameKey(cleaned);
     const hit = this.runesByZh.get(key);
     if (hit !== undefined) {
@@ -270,9 +229,22 @@ export class WeGameTranslator {
       }
     }
     const finalHit = this.runesByZh.get(bridged);
-    return finalHit !== undefined
-      ? { translated: finalHit, matched: true }
-      : { translated: cleaned, matched: false };
+    if (finalHit !== undefined) {
+      return { translated: finalHit, matched: true };
+    }
+    const itemOrUniqueHit =
+      this.itemsByZhExact.get(exactKey) ??
+      this.itemsByZh.get(key) ??
+      this.itemsByZh.get(bridged) ??
+      this.uniquesByZhExact.get(exactKey) ??
+      this.uniquesByZh.get(key);
+    if (
+      itemOrUniqueHit !== undefined &&
+      (this.knownRuneNames.has(itemOrUniqueHit) || RUNE_NAME_LIKE_RE.test(itemOrUniqueHit))
+    ) {
+      return { translated: itemOrUniqueHit, matched: true };
+    }
+    return { translated: cleaned, matched: false };
   }
 
   get maxMultilineLines(): number {
@@ -597,31 +569,11 @@ export class WeGameTranslator {
     return this.translateStatLineInternal(rawLine, 0);
   }
 
+  translatePassiveName(rawName: string): string | null {
+    return this.lookupPassiveName(rawName);
+  }
+
   formatQualityLine(rawName: string, rawVal: string): string | null {
-    const name = trimTrailingColons(cleanWeGameText(rawName).trim()).trim();
-    const val = rawVal.trim();
-    if (val.length === 0) {
-      return null;
-    }
-    if (name === "" || name === "Quality" || name === "品质" || name === "品質") {
-      const num = parseLeadingInt(val);
-      return num !== null ? `Quality: ${num}` : null;
-    }
-    if (name.startsWith("Quality (") && name.endsWith(" Modifiers)")) {
-      return `${name}: ${val}`;
-    }
-    const folded = normWeGameKey(name);
-    const m = CATALYST_PAREN_RE.exec(folded);
-    if (m?.[1] !== undefined) {
-      const inner = m[1]
-        .trim()
-        .replace(/(?:词缀|效果)$/, "")
-        .trim();
-      const enCat = ownValue(CATALYST_ZH_TO_EN, inner);
-      if (enCat !== undefined) {
-        return `Quality (${enCat} Modifiers): ${val}`;
-      }
-    }
-    return `Note: ${name}: ${val}`;
+    return formatWeGameQualityLine(rawName, rawVal);
   }
 }

@@ -6,6 +6,9 @@ export type PrimaryDamageType = "physical" | "fire" | "cold" | "lightning" | "ch
 export interface Poe2BuildProfile {
   readonly isEsPrimary: boolean;
   readonly isCi: boolean;
+  readonly isManaPrimary?: boolean | undefined;
+  readonly hasEldritchBattery?: boolean | undefined;
+  readonly hasMindOverMatter?: boolean | undefined;
   readonly isEvasionPrimary: boolean;
   readonly isArmourPrimary: boolean;
   readonly isBlockBuild: boolean;
@@ -26,8 +29,12 @@ export interface Poe2ProxyJewelTemplate {
 
 export interface BuildProfileHintInput {
   readonly baseStats: Readonly<Record<string, number>>;
+  readonly allocatedKeystones?: readonly string[] | undefined;
+  readonly hasEldritchBattery?: boolean | undefined;
+  readonly hasMindOverMatter?: boolean | undefined;
   readonly skillHints?:
     | {
+        readonly skillTypes?: readonly string[] | undefined;
         readonly isAttack?: boolean | undefined;
         readonly isSpell?: boolean | undefined;
         readonly isMinion?: boolean | undefined;
@@ -46,6 +53,7 @@ function readNum(stats: Readonly<Record<string, number>>, key: string): number {
 export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildProfile {
   const s = input.baseStats;
   const life = readNum(s, "Life");
+  const mana = readNum(s, "Mana");
   const es = readNum(s, "EnergyShield");
   const armour = readNum(s, "Armour");
   const evasion = readNum(s, "Evasion");
@@ -53,23 +61,68 @@ export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildPr
   const totalDps = readNum(s, "TotalDPS") || readNum(s, "CombinedDPS");
   const dotDps = readNum(s, "TotalDotDPS");
 
+  const keystonesLow = new Set(
+    (input.allocatedKeystones ?? []).map((k) => k.trim().toLowerCase()).filter((k) => k.length > 0),
+  );
+  const hasEldritchBattery =
+    input.hasEldritchBattery === true || keystonesLow.has("eldritch battery");
+  const hasMindOverMatter =
+    input.hasMindOverMatter === true || keystonesLow.has("mind over matter");
+
   const isCi = life <= 1 && es > 0;
   const isEsPrimary = isCi || (es >= life * 0.8 && es >= 500);
-  const isEvasionPrimary = !isEsPrimary && evasion >= armour && evasion >= 400;
-  const isArmourPrimary = !isEsPrimary && !isEvasionPrimary && armour >= 400;
+  const isManaPrimary =
+    hasEldritchBattery ||
+    hasMindOverMatter ||
+    (!isEsPrimary && es <= 0 && mana >= Math.max(800, life * 0.8));
+  const isEvasionPrimary = !isEsPrimary && !isManaPrimary && evasion >= armour && evasion >= 400;
+  const isArmourPrimary = !isEsPrimary && !isManaPrimary && !isEvasionPrimary && armour >= 400;
   const isBlockBuild = block >= 20;
 
   const hints = input.skillHints ?? {};
-  const isMinion = hints.isMinion === true;
+  const skillTypeSet = new Set(
+    (hints.skillTypes ?? []).map((t) => t.trim().toLowerCase()).filter((t) => t.length > 0),
+  );
+  const hasSpellType = skillTypeSet.has("spell") || skillTypeSet.has("areaspell");
+  const hasAttackType = skillTypeSet.has("attack") || skillTypeSet.has("melee");
+  const hasMinionType = skillTypeSet.has("minion");
+
+  const isMinion = hints.isMinion === true || hasMinionType;
   const isDot = hints.isDot ?? (totalDps > 0 && dotDps / totalDps >= 0.45);
-  const isAttack = hints.isAttack ?? !hints.isSpell;
-  const isSpell = hints.isSpell === true && !isAttack;
+
+  let isSpell: boolean;
+  let isAttack: boolean;
+  if (isMinion) {
+    isSpell = false;
+    isAttack = false;
+  } else if (hasSpellType && !hasAttackType) {
+    isSpell = true;
+    isAttack = false;
+  } else if (hasAttackType && !hasSpellType) {
+    isAttack = true;
+    isSpell = false;
+  } else if (hints.isSpell === true && hints.isAttack !== true) {
+    isSpell = true;
+    isAttack = false;
+  } else if (hints.isAttack === true && hints.isSpell !== true) {
+    isAttack = true;
+    isSpell = false;
+  } else if (isManaPrimary && hints.isAttack !== true) {
+    isSpell = true;
+    isAttack = false;
+  } else {
+    isAttack = hints.isAttack ?? !hints.isSpell;
+    isSpell = hints.isSpell === true && !isAttack;
+  }
   const isCrit = hints.isCrit ?? !isDot;
   const primaryDamageType: PrimaryDamageType = hints.primaryDamageType ?? "physical";
 
   return {
     isEsPrimary,
     isCi,
+    isManaPrimary,
+    hasEldritchBattery,
+    hasMindOverMatter,
     isEvasionPrimary,
     isArmourPrimary,
     isBlockBuild,
@@ -97,6 +150,10 @@ export function buildPoe2ProxyJewelTemplate(profile: Poe2BuildProfile): Poe2Prox
     defenseBase = "Sapphire";
     modLines.push("15% increased maximum Energy Shield");
     labels.push("15% ES");
+  } else if (profile.isManaPrimary || profile.hasEldritchBattery || profile.hasMindOverMatter) {
+    defenseBase = "Sapphire";
+    modLines.push("10% increased Mana Regeneration Rate");
+    labels.push("10% Mana Regen");
   } else if (profile.isEvasionPrimary) {
     defenseBase = "Emerald";
     modLines.push("15% increased Evasion Rating");

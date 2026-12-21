@@ -38,18 +38,21 @@ describe("ablate daemon handler", () => {
     assert.deepEqual([...handlers.keys()], ["ablate"]);
   });
 
-  it("passes the red-text ack to the gated runner", async () => {
+  it("passes the red-text ack and autonomous flag to the gated runner", async () => {
     const { handlers, host } = fakeHost();
-    const seen: Array<string | undefined> = [];
-    registerAblateHandler(host, async (_target, ack, run) => {
-      seen.push(ack);
+    const seen: Array<{
+      readonly ack?: string | undefined;
+      readonly autonomous?: boolean | undefined;
+    }> = [];
+    registerAblateHandler(host, async (_target, gateOpts, run) => {
+      seen.push(gateOpts);
       // The gated runner owns the engine call, so the handler only supplies it.
       return { gated: true, ranOnWorker: typeof run === "function" };
     });
     const handler = handlers.get("ablate");
     assert.ok(handler);
     const out = await handler({ target: "main", red_text_ack: "gate-1", kind: "node" });
-    assert.deepEqual(seen, ["gate-1"]);
+    assert.deepEqual(seen, [{ ack: "gate-1", autonomous: false }]);
     assert.deepEqual(out, { gated: true, ranOnWorker: true });
   });
 
@@ -258,6 +261,7 @@ describe("ablate daemon handler", () => {
           section: undefined,
           outPath: undefined,
           redTextAck: undefined,
+          autonomous: false,
           offline: true,
           quiet: true,
           help: false,

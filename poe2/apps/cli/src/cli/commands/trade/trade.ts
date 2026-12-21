@@ -17,6 +17,7 @@ import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "
 import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import { looksLikeTabletItemText } from "../craft/item.js";
 import {
   collectRedactedTradeWarnings,
@@ -203,6 +204,12 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
         "--target",
         "--meta-dir",
       ],
+      aliases: {
+        "--top": "--fetch",
+      },
+      flagSuggestions: {
+        "--limit": "Use '--top <n>' (alias for '--fetch <n>') instead of '--limit'.",
+      },
     },
     "trade search",
   );
@@ -476,57 +483,5 @@ async function handleTradeGroup(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerTradeCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "trade",
-    summary:
-      "PoE2 Instant Buyout (securable-locked) Trade2 suite: stats, link, shopping-list, appraise, search, price, recommend.",
-    usage: "<stats|link|shopping-list|appraise|search|price|recommend> [options]",
-    subcommands: [
-      {
-        name: "stats",
-        usage:
-          "<query> [--realm intl|tw|cn] [--type explicit|implicit|enchant|...] [--compound-only] [--all-types] [--limit 20] [--meta-dir <dir>]",
-        summary:
-          "Search Trade2 stat IDs (scalar, stat|option compound IDs, and value.option entries).",
-      },
-      {
-        name: "link",
-        usage:
-          "(--slot <S> | --type <B> | --name <U> | --query <json|@file> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency any|exalted|chaos|divine]",
-        summary: "Generate Instant Buyout (securable) Trade2 weighted or slot shortlink.",
-      },
-      {
-        name: "shopping-list",
-        usage:
-          "[--realm intl|tw|cn] [--league <L>] [--currency exalted|chaos|divine] [--max-level N] [--build-file <json>]",
-        summary:
-          "Zero-quota L0 build shopping list with stripped runes/emotions (0 Search API calls).",
-      },
-      {
-        name: "appraise",
-        usage:
-          "[--realm intl|tw|cn] [--league <L>] [--currency exalted|chaos|divine] [--build-file <json>]",
-        summary: "Zero-quota L0 build cost appraisal (consumables + uniques + rare links).",
-      },
-      {
-        name: "search",
-        usage:
-          "(--query <json|@file> | --type <B> | --name <U> | --slot <S> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--fetch 10]",
-        summary: "Dual-mode Auth/Guest L1 securable Trade2 search with graceful L0 degradation.",
-      },
-      {
-        name: "price",
-        usage:
-          "(--text <T> | --file <F> | --clipboard | --query <json> | --type <B>) [--realm intl|tw|cn]",
-        summary: "Single-item L1 securable pricing (1 Search + 1 Fetch <= 10 listings).",
-      },
-      {
-        name: "recommend",
-        usage:
-          "--slot <S> [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--fetch 20] [--limit 5] [--target main]",
-        summary: "Recommend PoB2-evaluated Instant Buyout upgrades for an equipped slot.",
-      },
-    ],
-    handler: handleTradeGroup,
-  });
+  registerCommandFromSpec(registry, "trade", handleTradeGroup);
 }

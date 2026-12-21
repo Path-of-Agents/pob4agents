@@ -249,6 +249,7 @@ function unwrapRpcReply(reply: HttpRpcReply): Record<string, unknown> {
       : `PoB2 daemon RPC failed (HTTP ${reply.statusCode}).`;
   const parsedCode = ErrorCodeSchema.safeParse(reply.body.code);
   const parsedKind = ErrorCategorySchema.safeParse(reply.body.errorKind);
+  const isGateErr = parsedCode.success && parsedCode.data === "RED_TEXT_GATE_REQUIRED";
   const isRequestErr =
     reply.statusCode === 400 ||
     reply.statusCode === 403 ||
@@ -260,9 +261,11 @@ function unwrapRpcReply(reply: HttpRpcReply): Record<string, unknown> {
       : "POE2-DAEMON-ERROR";
   const category = parsedKind.success
     ? parsedKind.data
-    : isRequestErr
-      ? "InvalidArgs"
-      : "DaemonError";
+    : isGateErr
+      ? "RedTextGateRequired"
+      : isRequestErr
+        ? "InvalidArgs"
+        : "DaemonError";
   const hint = typeof reply.body.hint === "string" ? reply.body.hint : undefined;
   const remediation =
     typeof reply.body.remediation === "string" ? reply.body.remediation : undefined;
@@ -271,7 +274,11 @@ function unwrapRpcReply(reply: HttpRpcReply): Record<string, unknown> {
   const ruleId = typeof reply.body.ruleId === "string" ? reply.body.ruleId : undefined;
   const details = isRecord(reply.body.details) ? reply.body.details : undefined;
   throw new AppError(code, category, msg, {
-    exitCode: isRequestErr ? EXIT_CODES.INVALID_ARGS : EXIT_CODES.ENGINE_UNAVAILABLE,
+    exitCode: isGateErr
+      ? EXIT_CODES.RED_TEXT_GATE_REQUIRED
+      : isRequestErr
+        ? EXIT_CODES.INVALID_ARGS
+        : EXIT_CODES.ENGINE_UNAVAILABLE,
     ...(hint !== undefined ? { hint } : {}),
     ...(remediation !== undefined ? { remediation } : {}),
     ...(equivalentCommand !== undefined ? { equivalentCommand } : {}),

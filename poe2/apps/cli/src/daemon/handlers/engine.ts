@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   clearSlotRedTextGate,
+  enforceSlotRedTextGate,
   ensureSlotRedTextGate,
+  evaluateRedTextGate,
   markSlotRedTextProbeDegraded,
   recordSlotRedTextAck,
-  resolveSlotRedTextGateWarning,
 } from "@pob4agents/analyzer";
 import {
   AppError,
@@ -226,6 +227,7 @@ export async function handleBridgeRpc(
   const exempt = BRIDGE_RPC_SLOT_EXEMPT_METHODS.has(method);
   const rec = exempt ? undefined : host.requireLoadedSlot(target);
   const ack = readOptionalString(params, "red_text_ack");
+  const autonomous = readOptionalBoolean(params, "autonomous") === true;
   const pool = requireBridgePool(host);
   const rpcParams = isRecord(params.params) ? params.params : {};
   const result = await pool.runOnSlot(target, async (client) => {
@@ -237,7 +239,11 @@ export async function handleBridgeRpc(
           return null;
         });
         if (gate !== null) {
-          recordSlotRedTextAck(rec, gate, ack);
+          if (method === "trade_generate_query") {
+            enforceSlotRedTextGate(rec, gate, { ack, autonomous });
+          } else {
+            recordSlotRedTextAck(rec, gate, ack);
+          }
         }
       }
     }
@@ -271,13 +277,24 @@ async function handleSlotRedTextGate(
     readOptionalString(params, "target") ?? host.getEnv()[POB2_ENV_KEYS.SLOT],
   );
   const ack = readOptionalString(params, "red_text_ack");
+  const autonomous = readOptionalBoolean(params, "autonomous") === true;
   if (!host.hasLoadedSlot(target)) {
     return {
       ok: true,
       game: GAME_ID,
       target,
       loaded: false,
-      gate: { required: false, coreCount: 0, gateKey: null },
+      state: "CLEAR",
+      allowed: true,
+      gate: {
+        required: false,
+        coreCount: 0,
+        gateKey: null,
+        state: "CLEAR",
+        acknowledged: false,
+        autonomous: false,
+      },
+      coreSuspects: [],
       ackedGateKey: null,
       warning: null,
     };
@@ -289,14 +306,11 @@ async function handleSlotRedTextGate(
     try {
       gate = await pool.runOnSlot(target, async (client) => {
         await host.ensureSlotRehydrated(target, client);
-        const summary = await ensureSlotRedTextGate(rec, client);
-        recordSlotRedTextAck(rec, summary, ack);
-        return summary;
+        return ensureSlotRedTextGate(rec, client);
       });
     } catch {
       if (rec.redTextGate !== undefined && rec.redTextGate.rev === rec.rev) {
         gate = rec.redTextGate.summary;
-        recordSlotRedTextAck(rec, gate, ack);
       } else {
         markSlotRedTextProbeDegraded(rec);
         gate = { required: false, coreCount: 0, gateKey: null };
@@ -307,17 +321,19 @@ async function handleSlotRedTextGate(
       rec.redTextGate?.rev === rec.rev
         ? rec.redTextGate.summary
         : { required: false, coreCount: 0, gateKey: null };
-    recordSlotRedTextAck(rec, gate, ack);
   }
-  const warning = resolveSlotRedTextGateWarning(rec, gate);
+  const decision = evaluateRedTextGate(rec, gate, { ack, autonomous });
   return {
     ok: true,
     game: GAME_ID,
     target,
     loaded: true,
-    gate,
+    state: decision.state,
+    allowed: decision.allowed,
+    gate: decision.summary,
+    coreSuspects: decision.coreSuspects,
     ackedGateKey: rec.ackedGateKey ?? null,
-    warning,
+    warning: decision.warning,
   };
 }
 

@@ -5,9 +5,9 @@ import path from "node:path";
 import { EXIT_CODES, isRecord, readOptionalString } from "@pob4agents/core";
 import type { GlobalCliFlags } from "./types.js";
 
-const READY_STAMP_PREFIX = ".ready-";
+export const READY_STAMP_FILENAME = ".ready-version";
 const WIN32_RENAME_RETRY_CODES: ReadonlySet<string> = new Set(["EBUSY", "EPERM", "EACCES"]);
-const MAX_RENAME_RETRIES = 4;
+const MAX_RENAME_RETRIES = 6;
 
 const CHANGELOG_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
   "--help",
@@ -47,27 +47,22 @@ const SKILL_SYNC_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
   "stop",
 ]);
 
-function sanitizeVersionTag(version: string): string {
-  const cleaned = version.trim().replace(/[^A-Za-z0-9._-]+/g, "_");
-  return cleaned.length > 0 ? cleaned : "unknown";
-}
-
-export function readyStampFilename(version: string): string {
-  return `${READY_STAMP_PREFIX}${sanitizeVersionTag(version)}`;
-}
-
-export function resolveReadyStampPath(runtimeDir: string, version: string): string {
-  return path.join(path.resolve(runtimeDir), readyStampFilename(version));
+export function resolveReadyStampPath(runtimeDir: string): string {
+  return path.join(path.resolve(runtimeDir), READY_STAMP_FILENAME);
 }
 
 /**
- * Single `fs.statSync` fast-path readiness probe (~0.05-0.1ms).
- * Returns `true` when this CLI version has already completed startup asset/changelog/skill checks
- * for `runtimeDir`.
+ * Single small-file fast-path readiness probe (~0.08ms).
+ * Returns `true` only when `<runtimeDir>/.ready-version` exists and its trimmed content matches
+ * `version.trim()` (ensuring A -> B -> A downgrades always re-run startup checks).
  */
 export function hasReadyStamp(runtimeDir: string, version: string): boolean {
+  const expected = version.trim();
+  if (expected.length === 0) {
+    return false;
+  }
   try {
-    return fs.statSync(resolveReadyStampPath(runtimeDir, version)).isFile();
+    return fs.readFileSync(resolveReadyStampPath(runtimeDir), "utf8").trim() === expected;
   } catch {
     return false;
   }
@@ -82,17 +77,21 @@ function pauseSyncMs(ms: number): void {
 }
 
 /**
- * Atomically write `<runtimeDir>/.ready-<version>` (`tmp + rename` with Win32 retry).
+ * Atomically write `<runtimeDir>/.ready-version` (`wx` unique temp file + `rename` with Win32 retry).
  * Returns `false` silently when `runtimeDir` is read-only or unwritable.
  */
 export function writeReadyStamp(runtimeDir: string, version: string): boolean {
-  const targetPath = resolveReadyStampPath(runtimeDir, version);
+  const normalized = version.trim();
+  if (normalized.length === 0) {
+    return false;
+  }
+  const targetPath = resolveReadyStampPath(runtimeDir);
   const dir = path.dirname(targetPath);
   const suffix = randomBytes(4).toString("hex");
   const tmpPath = `${targetPath}.tmp.${process.pid}.${suffix}`;
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(tmpPath, `${version.trim()}\n`, { encoding: "utf8", flag: "wx" });
+    fs.writeFileSync(tmpPath, `${normalized}\n`, { encoding: "utf8", flag: "wx" });
     for (let attempt = 0; attempt <= MAX_RENAME_RETRIES; attempt += 1) {
       try {
         fs.renameSync(tmpPath, targetPath);
@@ -125,31 +124,15 @@ export function writeReadyStamp(runtimeDir: string, version: string): boolean {
 }
 
 /**
- * Remove `.ready-<version>` (or all `.ready-*` stamps in `runtimeDir` when `version` is omitted).
+ * Remove only the single owned `<runtimeDir>/.ready-version` stamp file.
+ * Never scans `runtimeDir` or deletes unrelated `.ready-*` or concurrent `.tmp.*` files.
  * Best-effort: never throws on missing or read-only directories.
  */
-export function clearReadyStamp(runtimeDir: string, version?: string | undefined): void {
-  const resolvedDir = path.resolve(runtimeDir);
-  if (version !== undefined && version.trim().length > 0) {
-    try {
-      fs.rmSync(resolveReadyStampPath(resolvedDir, version), { force: true });
-    } catch {
-      // Best-effort cleanup.
-    }
-    return;
-  }
+export function clearReadyStamp(runtimeDir: string): void {
   try {
-    for (const name of fs.readdirSync(resolvedDir)) {
-      if (name.startsWith(READY_STAMP_PREFIX)) {
-        try {
-          fs.rmSync(path.join(resolvedDir, name), { force: true });
-        } catch {
-          // Best-effort cleanup.
-        }
-      }
-    }
+    fs.rmSync(resolveReadyStampPath(runtimeDir), { force: true });
   } catch {
-    // Missing or unreadable runtimeDir: nothing to clear.
+    // Best-effort cleanup.
   }
 }
 

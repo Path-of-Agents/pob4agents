@@ -84,8 +84,8 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
     const seenAcks: Array<string | undefined> = [];
     let workerCalls = 0;
 
-    registerSkillsSupportsHandler(host, async (_target, ack, run) => {
-      seenAcks.push(ack);
+    registerSkillsSupportsHandler(host, async (_target, gateOpts, run) => {
+      seenAcks.push(gateOpts.ack);
       workerCalls += 1;
       return { gated: true, hasRunner: typeof run === "function" };
     });

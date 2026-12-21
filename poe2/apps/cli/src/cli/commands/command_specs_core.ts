@@ -128,9 +128,9 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "build_io",
     name: "load",
     summary:
-      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
+      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
     usage:
-      "[<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]",
+      "[<source>] [--var <N>] [--strict] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]",
   },
   {
     group: "build_io",
@@ -165,9 +165,9 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "import_cmd",
     name: "import",
     summary:
-      "Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), d2core.com, WeGame, pobb.in/poe2db/poe.ninja/maxroll/solvedexile, XML, or share code.",
+      "Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), d2core.com, WeGame, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile, XML, or share code.",
     usage:
-      "[<source>] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]",
+      "[<source>] [--var <N>] [--strict] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]",
   },
 
   // inspect
@@ -207,7 +207,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "supports",
         usage:
-          "[--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--include-rage] [--replace <gemIdx>] [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]",
+          "[--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--include-rage] [--replace <gemIdx>] [--config key=val]... [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]",
         summary:
           "Zero-residue CoW batch ranking of compatible support gems for a build skill group.",
       },
@@ -331,9 +331,9 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "config",
         usage:
-          "[--level <n>] [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply]",
+          "[--level <n>] [--set key=val]... [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply]",
         summary:
-          "Test character level, Configuration toggles, or custom mods (zero Tribute drift).",
+          "Test character level, Configuration toggles (--set key=val), or custom mods (zero Tribute drift).",
       },
       {
         name: "set",
@@ -347,6 +347,12 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
         usage:
           "(--spec <json|@file> | --spec-file <path> | --ops <json|@file> | --variants <json|@file>) [--apply|--commit]",
         summary: "Execute atomic multi-domain CoW mutation or variant batch.",
+        examples: [
+          `pob2 what-if apply --ops '[{"config":{"enemyDistance":1,"enemyLightningResist":0}}]'`,
+          `pob2 what-if apply --ops '[{"tree":{"addNodes":[12345]}},{"skill":{"gemGroup":1,"gemIndex":2,"gemLevel":21}}]' --apply`,
+          `pob2 what-if apply --ops '[{"equip":{"slot":"Ring 1","unequip":true}}]'`,
+          "Supported --ops keys: config ({level, customMods, <configVar>}), equip ({slot, itemText, unequip, weaponSwap, modEdits}), tree ({treeNode, addNodes, removeNodes, treeAction, allocMode, attributeNode, attribute, replace}), skill ({gemGroup, gemIndex, gemLevel, gemQuality, gemEnabled, set1, set2, set3, mainSocketGroup, mainActiveSkill}).",
+        ],
       },
     ],
   },
@@ -390,6 +396,6 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     summary:
       "Rank what the build loses without each passive node, gem, item or config switch (self vs path contribution is labelled).",
     usage:
-      "[--kind all|node|gem|item|config] [--metric dps|ehp] [--top N] [--pairs K] [--max-singles N] [--pair-pool K] [--dry-run] [--target <slot>] [--json]",
+      "[--kind all|node|gem|item|config] [--metric dps|ehp] [--top N] [--pairs K] [--max-singles N] [--pair-pool K] [--config key=val]... [--dry-run] [--target <slot>] [--json]",
   },
 ];

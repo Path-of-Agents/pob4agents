@@ -219,4 +219,120 @@ describe("@pob4agents/lua-bridge tree_1_0 version-keyed v8.serialize graph cache
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("re-parses native tree.lua on equal-length mtime-preserving replacement without clearing memory cache", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tree-v8-eqlen-"));
+    const rt = path.join(tmpRoot, "rt");
+    const treeDir = path.join(tmpRoot, "engine", "PoE2", "TreeData", "1_0");
+    fs.mkdirSync(treeDir, { recursive: true });
+    const treeLuaPath = path.join(treeDir, "tree.lua");
+
+    const buildSyntheticTree = (notableName: string): string =>
+      [
+        "return {",
+        '  classes = { [1] = { name = "Witch", integerId = 1, ascendancies = {} } },',
+        "  jewelSlots = { [1] = 100 },",
+        "  groups = { [1] = { x = 10, y = 20 } },",
+        "  constants = { orbitRadii = { 0, 82 }, skillsPerOrbit = { 1, 6 } },",
+        "  nodes = {",
+        '    [1] = { name = "Witch Start", classesStart = { "Witch" }, group = 1, orbit = 0, orbitIndex = 0, connections = { { id = 200, orbit = 0 } }, stats = {} },',
+        `    [200] = { name = "${notableName}", isNotable = true, group = 1, orbit = 1, orbitIndex = 0, connections = {}, stats = { "+10 to Intelligence" } },`,
+        "  },",
+        "}",
+      ].join("\n");
+
+    const firstSource = buildSyntheticTree("AlphaNode");
+    const secondSource = buildSyntheticTree("BravoNode");
+    assert.equal(Buffer.byteLength(secondSource, "utf8"), Buffer.byteLength(firstSource, "utf8"));
+
+    try {
+      clearTreeGraphMemoryCache();
+      const fixedTime = new Date(1_700_000_000_000);
+      fs.writeFileSync(treeLuaPath, firstSource, "utf8");
+      fs.utimesSync(treeLuaPath, fixedTime, fixedTime);
+      const origStat = fs.statSync(treeLuaPath);
+
+      const firstLoad = loadParsedBundledOrEngineTree({
+        engineDir: path.join(tmpRoot, "engine"),
+        preferBundled: false,
+        runtimeDir: rt,
+        cliVersion: "0.2.22",
+      });
+      assert.ok(firstLoad !== null);
+      assert.equal(firstLoad.bundle.source, "engine_tree_lua");
+      assert.equal(firstLoad.cacheStatus, "disk_written");
+      assert.equal(firstLoad.bundle.nodes.find((n) => n.id === 200)?.name, "AlphaNode");
+
+      // Overwrite with identical byte length and restore exact atime/mtime without clearing memory cache.
+      fs.writeFileSync(treeLuaPath, secondSource, "utf8");
+      fs.utimesSync(treeLuaPath, fixedTime, fixedTime);
+      const replacedStat = fs.statSync(treeLuaPath);
+      assert.equal(replacedStat.size, origStat.size);
+      assert.equal(replacedStat.mtimeMs, origStat.mtimeMs);
+
+      const secondLoad = loadParsedBundledOrEngineTree({
+        engineDir: path.join(tmpRoot, "engine"),
+        preferBundled: false,
+        runtimeDir: rt,
+        cliVersion: "0.2.22",
+      });
+      assert.ok(secondLoad !== null);
+      assert.equal(secondLoad.cacheStatus, "disk_written");
+      assert.notEqual(secondLoad.bundle.sha256Prefix, firstLoad.bundle.sha256Prefix);
+      assert.equal(secondLoad.bundle.nodes.find((n) => n.id === 200)?.name, "BravoNode");
+
+      // Subsequent unchanged read hits memory cache with updated node.
+      const thirdLoad = loadParsedBundledOrEngineTree({
+        engineDir: path.join(tmpRoot, "engine"),
+        preferBundled: false,
+        runtimeDir: rt,
+        cliVersion: "0.2.22",
+      });
+      assert.ok(thirdLoad !== null);
+      assert.equal(thirdLoad.cacheStatus, "memory");
+      assert.equal(thirdLoad.bundle.nodes.find((n) => n.id === 200)?.name, "BravoNode");
+    } finally {
+      clearTreeGraphMemoryCache();
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("honors explicit caller runtimeDir even when process env sets POB2_RUNTIME_DIR and POB2_CACHE_DIR", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tree-v8-env-iso-"));
+    const dirA = path.join(tmpRoot, "ambient-A");
+    const dirB = path.join(tmpRoot, "caller-B");
+    fs.mkdirSync(dirA, { recursive: true });
+    fs.mkdirSync(dirB, { recursive: true });
+
+    const prevRuntime = process.env.POB2_RUNTIME_DIR;
+    const prevCache = process.env.POB2_CACHE_DIR;
+    process.env.POB2_RUNTIME_DIR = dirA;
+    process.env.POB2_CACHE_DIR = path.join(dirA, "env-cache");
+
+    try {
+      clearTreeGraphMemoryCache();
+      const loaded = loadParsedBundledOrEngineTree({
+        preferBundled: true,
+        runtimeDir: dirB,
+        cliVersion: "0.2.22",
+      });
+      assert.ok(loaded !== null);
+      assert.equal(loaded.cacheStatus, "disk_written");
+      assert.ok(loaded.cachePath.startsWith(path.join(dirB, "cache")));
+      assert.deepEqual(fs.readdirSync(dirA), []);
+    } finally {
+      clearTreeGraphMemoryCache();
+      if (prevRuntime === undefined) {
+        delete process.env.POB2_RUNTIME_DIR;
+      } else {
+        process.env.POB2_RUNTIME_DIR = prevRuntime;
+      }
+      if (prevCache === undefined) {
+        delete process.env.POB2_CACHE_DIR;
+      } else {
+        process.env.POB2_CACHE_DIR = prevCache;
+      }
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

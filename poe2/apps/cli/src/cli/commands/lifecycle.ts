@@ -22,6 +22,7 @@ import {
   refreshDeployedSkills,
 } from "../setup.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
+import { registerCommandFromSpec } from "./command_specs.js";
 
 async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
@@ -94,6 +95,11 @@ const UPDATE_RPC_TIMEOUT_MS = 15 * 60_000;
 
 function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
   try {
+    const invalidateStamps = (): void => {
+      // Dropped before the first skill write so even a partial post-update refresh forces a re-check (#359).
+      clearSkillSyncedVersion(ctx.runtimeDir);
+      clearReadyStamp(ctx.runtimeDir);
+    };
     const res = refreshDeployedSkills({
       runtimeDir: ctx.runtimeDir,
       homeDir: ctx.options.homeDir,
@@ -101,11 +107,10 @@ function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
       cwd: ctx.cwd,
       env: ctx.env,
       platform: ctx.options.platform,
+      onBeforeMutate: invalidateStamps,
     });
     if (refreshChangedSkills(res)) {
-      // The startup check runs again at the next start, whatever its version (#359).
-      clearSkillSyncedVersion(ctx.runtimeDir);
-      clearReadyStamp(ctx.runtimeDir);
+      invalidateStamps();
     }
     return {
       ok: res.ok,
@@ -487,49 +492,10 @@ async function runDaemonCommand(
 }
 
 export function registerLifecycleCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "bootstrap",
-    summary: "Install or seed the headless PoB2 Slim LuaJIT engine.",
-    usage:
-      "[--from-dir <dir>] [--target-dir <dir>] [--proxy <url>] [--mirror <url>] [--source <src>] [--engine-ref <branch>] [--force]",
-    handler: handleBootstrapCommand,
-  });
-
-  registry.register({
-    name: "update",
-    summary:
-      "Check for or apply PoB2 engine updates, or with '--check --cli' the CLI's own release.",
-    usage:
-      "[--check [--cli]] [--force] [--proxy <url>] [--mirror <url>] [--source <src>] [--engine-ref <branch>]",
-    handler: handleUpdateCommand,
-  });
-
-  registry.register({
-    name: "status",
-    summary: "Show PoB2 daemon status, capabilities, and loaded build slots.",
-    usage: "[--no-start] [--json]",
-    handler: handleStatusCommand,
-  });
-
-  registry.register({
-    name: "stop",
-    summary: "Stop the running local PoB2 daemon cleanly.",
-    usage: "[--json]",
-    handler: handleStopCommand,
-  });
-
-  registry.register({
-    name: "serve",
-    summary: "Run the PoB2 headless HTTP daemon in the foreground.",
-    usage: "[--runtime-dir <dir>] [--engine-dir <dir>] [--lua-dir <dir>] [--port <n>]",
-    handler: (ctx) => runDaemonCommand(ctx, true),
-  });
-
-  registry.register({
-    name: "_daemon",
-    summary: "Internal hidden persistent daemon entrypoint.",
-    usage: "--runtime-dir <dir> [--engine-dir <dir>] [--lua-dir <dir>] [--port <n>]",
-    hidden: true,
-    handler: (ctx) => runDaemonCommand(ctx, false),
-  });
+  registerCommandFromSpec(registry, "bootstrap", handleBootstrapCommand);
+  registerCommandFromSpec(registry, "update", handleUpdateCommand);
+  registerCommandFromSpec(registry, "status", handleStatusCommand);
+  registerCommandFromSpec(registry, "stop", handleStopCommand);
+  registerCommandFromSpec(registry, "serve", (ctx) => runDaemonCommand(ctx, true));
+  registerCommandFromSpec(registry, "_daemon", (ctx) => runDaemonCommand(ctx, false));
 }

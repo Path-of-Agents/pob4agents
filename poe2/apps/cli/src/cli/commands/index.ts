@@ -4,11 +4,10 @@ import { assertAllowedFlag } from "../global_args.js";
 import { emitCommandOutput, emitPlainText } from "../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 import {
-  CORE_AND_BUILD_COMMAND_SPECS,
+  ALL_COMMAND_SPECS,
   type CommandGroupId,
-  type LazyCommandSpec,
-} from "./command_specs_core.js";
-import { DOMAIN_COMMAND_SPECS } from "./command_specs_domain.js";
+  registerCommandFromSpec,
+} from "./command_specs.js";
 import { DefaultCommandRegistry } from "./registry.js";
 
 export { DefaultCommandRegistry } from "./registry.js";
@@ -37,11 +36,6 @@ const GROUP_LOADERS: Readonly<Record<CommandGroupId, () => Promise<GroupRegistra
   knowledge: async () => (await import("./knowledge.js")).registerKnowledgeCommands,
   cookbook: async () => (await import("./cookbook.js")).registerCookbookCommands,
 };
-
-const ALL_COMMAND_SPECS: readonly LazyCommandSpec[] = [
-  ...CORE_AND_BUILD_COMMAND_SPECS,
-  ...DOMAIN_COMMAND_SPECS,
-];
 
 function handleVersionInline(ctx: CliCommandContext): number {
   const payload = {
@@ -189,14 +183,7 @@ export function createDefaultCommandRegistry(): CliCommandRegistry {
               }
               return target.handler(ctx);
             };
-    registry.register({
-      name: spec.name,
-      summary: spec.summary,
-      usage: spec.usage,
-      ...(spec.subcommands !== undefined ? { subcommands: spec.subcommands } : {}),
-      ...(spec.hidden === true ? { hidden: true } : {}),
-      handler,
-    });
+    registerCommandFromSpec(registry, spec.name, handler);
   }
 
   return registry;

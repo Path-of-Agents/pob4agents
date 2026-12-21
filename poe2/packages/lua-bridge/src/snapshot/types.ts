@@ -49,12 +49,21 @@ export interface BuildDigest {
   readonly skillFlags?: Readonly<Record<string, unknown>> | undefined;
 }
 
+export interface HeadlineOffenceDigest {
+  readonly averageDamage: number | string;
+  readonly speed: number | string;
+  readonly manaCost: number | string;
+}
+
 export interface HeadlineDigest {
   readonly primaryDpsKey: string;
   readonly primaryDps: number | string;
   readonly totalEhp: number | string;
   readonly life: number | string;
+  readonly mana: number | string;
   readonly spirit: number | string;
+  readonly spiritUnreserved: number | string;
+  readonly offence: HeadlineOffenceDigest;
   readonly points: Readonly<Record<string, unknown>>;
 }
 

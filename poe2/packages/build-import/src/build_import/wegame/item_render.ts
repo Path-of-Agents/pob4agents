@@ -18,6 +18,7 @@ import {
   type ParsedWeGameMod,
   renderParsedModLines,
   SPECIAL_MOD_FIELDS,
+  type WeGameModFidelityCounter,
 } from "./mod_extract.js";
 import {
   cleanWeGameText,
@@ -31,6 +32,7 @@ export {
   extractWeGameItemMods,
   type ParsedWeGameMod,
   SPECIAL_MOD_FIELDS,
+  type WeGameModFidelityCounter,
 };
 
 const RARITY_MAP: Readonly<Record<number, string>> = {
@@ -223,6 +225,8 @@ export function renderWeGameItemText(
   translator: WeGameTranslator,
   warnings: Set<string>,
   isShaman: boolean,
+  fidelity?: WeGameModFidelityCounter | undefined,
+  resolvedRawRunes?: Set<string> | undefined,
 ): string {
   const frameType = readOptionalNumber(item, "frameType") ?? 2;
   const rarity = RARITY_MAP[Math.trunc(frameType)] ?? "RARE";
@@ -313,7 +317,12 @@ export function renderWeGameItemText(
     lines.push(`Radius: ${radiusLabel}`);
   }
 
-  const partitionedSockets = partitionEquipmentSockets(item, translator, warnings);
+  const partitionedSockets = partitionEquipmentSockets(
+    item,
+    translator,
+    warnings,
+    resolvedRawRunes,
+  );
   if (partitionedSockets.runeSocketCount > 0) {
     lines.push(`Sockets: ${Array<string>(partitionedSockets.runeSocketCount).fill("S").join(" ")}`);
     for (const runeName of partitionedSockets.runeNames) {
@@ -332,16 +341,23 @@ export function renderWeGameItemText(
     translator,
     warnings,
     isShaman,
+    fidelity,
   ).flatMap((m) => renderParsedModLines(m, "enchantMods"));
-  const runeLines = extractWeGameItemMods(item, "runeMods", translator, warnings, isShaman).flatMap(
-    (m) => renderParsedModLines(m, "runeMods"),
-  );
+  const runeLines = extractWeGameItemMods(
+    item,
+    "runeMods",
+    translator,
+    warnings,
+    isShaman,
+    fidelity,
+  ).flatMap((m) => renderParsedModLines(m, "runeMods"));
   const implicitLines = extractWeGameItemMods(
     item,
     "implicitMods",
     translator,
     warnings,
     isShaman,
+    fidelity,
   ).flatMap((m) => renderParsedModLines(m, "implicitMods"));
   const existingGrantedNames = new Set<string>();
   for (const ln of implicitLines) {
@@ -370,10 +386,17 @@ export function renderWeGameItemText(
   lines.push(`Implicits: ${allImplicits.length}`);
   lines.push(...allImplicits);
 
-  for (const m of extractWeGameItemMods(item, "utilityMods", translator, warnings, isShaman)) {
+  for (const m of extractWeGameItemMods(
+    item,
+    "utilityMods",
+    translator,
+    warnings,
+    isShaman,
+    fidelity,
+  )) {
     lines.push(...renderParsedModLines(m, "utilityMods"));
   }
-  for (const m of collectWeGameExplicitMods(item, translator, warnings, isShaman)) {
+  for (const m of collectWeGameExplicitMods(item, translator, warnings, isShaman, fidelity)) {
     lines.push(...renderParsedModLines(m, "explicitMods"));
   }
   // PoB2 Item.lua:433-444 & 1590-1600 recognizes Mirrored / Sanctified / Twice Corrupted / Corrupted

@@ -9,14 +9,16 @@ Global Options:
   --fields <paths>    Comma-separated case-insensitive dot-path projection
   --section <names>   Comma-separated top-level section filter
   --out, -o <file>    Write output to file instead of stdout
+  --red-text-ack <k>  Acknowledge core red-text gateKey after user confirmation
+  --autonomous        Allow autonomous optimization past red-text gate (keeps NEEDS-IN-GAME-CHECK boundary)
   --offline           Skip network update and live market checks
   --quiet, -q         Suppress startup changelog notices
   -V, --version       Show CLI version
   -h, --help          Show help message
 
 Build I/O & Daemon Lifecycle:
-  load          Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).
-  import        Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), d2core.com, WeGame, pobb.in/poe2db/poe.ninja/maxroll/solvedexile, XML, or share code.
+  load          Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).
+  import        Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), d2core.com, WeGame, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile, XML, or share code.
   export        Export the active PoE2 build slot as a PoB2 share code, XML, or PoE2DB share link.
   notes         Show loaded build Notes (daemon) or read full d2core.com PoE2 guide & comments directly without starting the engine.
   undo          Undo the last committed edit on the target PoE2 build slot.

@@ -7,12 +7,20 @@
  * report always says how complete the run was: a partial ranking is labelled,
  * never presented as the full picture.
  */
-import { ABLATE_KINDS, type AblateKind, isAblateKind, isAblateMetric } from "@pob4agents/analyzer";
+import {
+  ABLATE_KINDS,
+  type AblateKind,
+  isAblateKind,
+  isAblateMetric,
+  parseKeyValueConfigOverrides,
+  type ShadowConfigOverrides,
+} from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, isRecord, readStringOr } from "@pob4agents/core";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 
 type AblateMetricFlag = "dps" | "ehp";
 
@@ -24,6 +32,7 @@ interface AblateFlags {
   readonly maxSingles: number | undefined;
   readonly pairPool: number | undefined;
   readonly dryRun: boolean;
+  readonly configOverrides: ShadowConfigOverrides | undefined;
   readonly target: string;
 }
 
@@ -32,6 +41,7 @@ function parseFlags(ctx: CliCommandContext, args: readonly string[]): AblateFlag
     args,
     {
       booleans: ["--dry-run"],
+      multiples: ["--config"],
       strings: [
         "--kind",
         "--metric",
@@ -62,6 +72,11 @@ function parseFlags(ctx: CliCommandContext, args: readonly string[]): AblateFlag
       { exitCode: EXIT_CODES.INVALID_ARGS, details: { metric: rawMetric } },
     );
   }
+  const rawConfigs = parsed.multiples.get("--config") ?? [];
+  const configOverrides =
+    rawConfigs.length > 0
+      ? parseKeyValueConfigOverrides(rawConfigs, "--config", { allowCustomMods: false })
+      : undefined;
   return {
     kind: rawKind === "all" ? "all" : rawKind,
     metric: rawMetric,
@@ -70,6 +85,7 @@ function parseFlags(ctx: CliCommandContext, args: readonly string[]): AblateFlag
     maxSingles: parseIntFlag(parsed.strings.get("--max-singles"), "--max-singles", { min: 1 }),
     pairPool: parseIntFlag(parsed.strings.get("--pair-pool"), "--pair-pool", { min: 2 }),
     dryRun: parsed.booleans.get("--dry-run") === true,
+    configOverrides,
     target: resolveTargetSlot(parsed.strings.get("--target"), ctx.env),
   };
 }
@@ -93,6 +109,12 @@ function formatAblateMarkdown(res: Readonly<Record<string, unknown>>): string {
     `### PoE2 Ablate (kind=${kind} | metric=${metric})`,
     `- candidates: ${total}, measured: ${evaluated}, complete=${String(complete)}, qualityComplete=${String(quality)}`,
   ];
+  if (isRecord(res.shadowConfig) && Object.keys(res.shadowConfig).length > 0) {
+    const pairsStr = Object.entries(res.shadowConfig)
+      .map(([k, v]) => `${k}=${String(v)}`)
+      .join(", ");
+    lines.push(`- shadow config (zero-residue): ${pairsStr}`);
+  }
   if (isRecord(res.baseline)) {
     const baseDps = numberOrNull(res.baseline.dps);
     const baseEhp = numberOrNull(res.baseline.ehp);
@@ -152,6 +174,15 @@ function formatAblateMarkdown(res: Readonly<Record<string, unknown>>): string {
       }
     }
   }
+  const warnings = Array.isArray(res.warnings)
+    ? res.warnings.filter((w): w is string => typeof w === "string" && w.trim().length > 0)
+    : [];
+  if (warnings.length > 0) {
+    lines.push("", "Warnings:");
+    for (const w of warnings) {
+      lines.push(`- ${w}`);
+    }
+  }
   return lines.join("\n");
 }
 
@@ -168,7 +199,9 @@ async function handleAblate(ctx: CliCommandContext): Promise<number> {
       ...(flags.maxSingles === undefined ? {} : { max_singles: flags.maxSingles }),
       ...(flags.pairPool === undefined ? {} : { pair_pool: flags.pairPool }),
       dry_run: flags.dryRun,
+      ...(flags.configOverrides !== undefined ? { config_overrides: flags.configOverrides } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     {
       runtimeDir: ctx.runtimeDir,
@@ -181,12 +214,5 @@ async function handleAblate(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerAblateCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "ablate",
-    summary:
-      "Rank what the build loses without each passive node, gem, item or config switch (self vs path contribution is labelled).",
-    usage:
-      "[--kind all|node|gem|item|config] [--metric dps|ehp] [--top N] [--pairs K] [--max-singles N] [--pair-pool K] [--dry-run] [--target <slot>] [--json]",
-    handler: handleAblate,
-  });
+  registerCommandFromSpec(registry, "ablate", handleAblate);
 }

@@ -340,12 +340,14 @@ local function handle_red_text_probe(_params)
 	local asc_name, tree_ver = tostring((build.spec and build.spec.curAscendClassName) or ""), tostring((build.spec and build.spec.treeVersion) or "")
 	local item_hits, active_items = scan_items_and_jewels(build, mod_db, output, active_ws)
 	local charm_core, passive_hl = collect_passives_summary(build, active_ws)
+	local unsim = USP.scan_unsimulated_skills(build, env, active_ws)
+	for _, bf_hit in ipairs(USP.scan_missing_base_flags(build, env)) do unsim[#unsim + 1] = bf_hit end
 	return {
 		game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws,
 		ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = charm_core,
 		canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = passive_hl,
 		items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build),
-		unsimulatedSkills = USP.scan_unsimulated_skills(build, env, active_ws),
+		unsimulatedSkills = unsim,
 		foxIdolUnsimulated = scan_fox_idol_unsimulated(build, can_use_bonded), elapsedMs = now_ms() - t0,
 	}
 end

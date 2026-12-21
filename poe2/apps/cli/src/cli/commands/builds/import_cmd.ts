@@ -15,11 +15,13 @@ import {
 import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { callDaemon } from "../../../daemon/index.js";
-import { parseFloatFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
+import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";
 import { normalizeLocalizedBuildClassFields, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
+import { applyD2CoreVariantFlag } from "./build_io_format.js";
 
 export function localizeClassName(enName: string, lang: string, zhName?: string): string {
   const locale = resolvePoe2ClassLocale(lang);
@@ -68,12 +70,60 @@ function formatLocalListMarkdown(
   return lines.join("\n");
 }
 
+function formatImportSummaryMarkdown(params: {
+  readonly sourceKind: string;
+  readonly sourceLabel: string;
+  readonly lang: string;
+  readonly xmlBytes: number;
+  readonly codeLength: number;
+  readonly extracted: ReturnType<typeof extractXmlImportSummaryAndStats>;
+  readonly mergedStats: Readonly<Record<string, number | string>>;
+  readonly statsSource: string;
+  readonly writtenXmlPath: string | null;
+  readonly warnings: readonly string[];
+  readonly loadedResult: Record<string, unknown> | undefined;
+}): string {
+  const isTwLocale = resolvePoe2ClassLocale(params.lang) === "tw";
+  const loadedBuildInfo =
+    params.loadedResult !== undefined && isRecord(params.loadedResult.buildInfo)
+      ? params.loadedResult.buildInfo
+      : undefined;
+  const engineClsZh =
+    loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "classNameZh").trim() : "";
+  const engineAscZh =
+    loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "ascendClassNameZh").trim() : "";
+  const payloadClsZh = engineClsZh || (isTwLocale ? "" : params.extracted.summary.classNameZh);
+  const payloadAscZh =
+    engineAscZh || (isTwLocale ? "" : params.extracted.summary.ascendClassNameZh);
+  const displayCls = localizeClassName(
+    params.extracted.summary.className,
+    params.lang,
+    payloadClsZh,
+  );
+  const displayAsc = params.extracted.summary.ascendClassName
+    ? localizeClassName(params.extracted.summary.ascendClassName, params.lang, payloadAscZh)
+    : "None";
+  const lines: string[] = [
+    `### Imported PoE2 Build (${params.sourceKind}: ${params.sourceLabel})`,
+    `- Class: ${displayCls} / ${displayAsc} | Lv${params.extracted.summary.level} | tree=${params.extracted.summary.treeVersion}`,
+    `- Main Skill: ${params.extracted.summary.mainSkillLabel || `Group #${params.extracted.summary.mainSocketGroup}`} | Nodes: ${params.extracted.summary.allocatedNodesCount} | Equipped: ${params.extracted.summary.equippedItemsCount} | Skill Groups: ${params.extracted.summary.skillGroupsCount}`,
+    `- XML: ${params.xmlBytes} bytes | Share code: ${params.codeLength} chars | PlayerStats: ${Object.keys(params.mergedStats).length} (${params.statsSource})`,
+  ];
+  if (params.writtenXmlPath !== null) {
+    lines.push(`- Written XML: ${params.writtenXmlPath}`);
+  }
+  for (const w of params.warnings) {
+    lines.push(`- [warning] ${w}`);
+  }
+  return lines.join("\n");
+}
+
 async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
       positionals: 1,
-      booleans: ["--clipboard", "--list-local", "--load"],
+      booleans: ["--clipboard", "--list-local", "--load", "--strict"],
       strings: [
         "--builds-dir",
         "--format",
@@ -82,6 +132,7 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
         "--target",
         "--slot",
         "--timeout",
+        "--var",
       ],
     },
     "import",
@@ -118,6 +169,8 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
   });
 
   const timeoutSec = parseFloatFlag(parsed.strings.get("--timeout"), "--timeout", { min: 1 });
+  const strictImport = parsed.booleans.get("--strict") === true;
+  const variantFlag = parseIntFlag(parsed.strings.get("--var"), "--var", { min: 1 });
   const engineDir = resolveEngineRoot(ctx.runtimeDir, {
     env: ctx.env,
     platform: ctx.options.platform,
@@ -128,20 +181,30 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     (lowerSourceLabel.endsWith(".json") || lowerSourceLabel.endsWith(".build")) &&
     fs.existsSync(resolvedInput.sourceLabel);
 
+  if (isJsonFile && variantFlag !== undefined) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Flag --var on 'import' is only supported for d2core.com PoE2 planner URLs (e.g. 'https://www.d2core.com/poe2/planner?bd=<id>').",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const effectiveSource = isJsonFile
+    ? resolvedInput.sourceLabel
+    : applyD2CoreVariantFlag(resolvedInput.content, variantFlag, "import");
+
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
   let resolved: Awaited<ReturnType<typeof resolveFullPoe2BuildSource>>;
   try {
-    resolved = await resolveFullPoe2BuildSource(
-      isJsonFile ? resolvedInput.sourceLabel : resolvedInput.content,
-      {
-        engineDir,
-        buildsDirs,
-        env: ctx.env,
-        offline: isOffline ? true : undefined,
-        platform: ctx.options.platform,
-        timeoutMs: timeoutSec !== undefined ? Math.round(timeoutSec * 1000) : undefined,
-      },
-    );
+    resolved = await resolveFullPoe2BuildSource(effectiveSource, {
+      engineDir,
+      buildsDirs,
+      env: ctx.env,
+      offline: isOffline ? true : undefined,
+      strict: strictImport ? true : undefined,
+      platform: ctx.options.platform,
+      timeoutMs: timeoutSec !== undefined ? Math.round(timeoutSec * 1000) : undefined,
+    });
   } catch (err) {
     if (resolvedInput.fromClipboard && err instanceof AppError) {
       throw sanitizeClipboardBuildImportError(err);
@@ -234,42 +297,25 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     return emitCommandOutput(ctx, payload, resolved.code);
   }
 
-  const loadedBuildInfo =
-    loadedResult !== undefined && isRecord(loadedResult.buildInfo)
-      ? loadedResult.buildInfo
-      : undefined;
-  const engineClsZh =
-    loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "classNameZh").trim() : "";
-  const engineAscZh =
-    loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "ascendClassNameZh").trim() : "";
-  const payloadClsZh = engineClsZh || (isTwLocale ? "" : extracted.summary.classNameZh);
-  const payloadAscZh = engineAscZh || (isTwLocale ? "" : extracted.summary.ascendClassNameZh);
-  const displayCls = localizeClassName(extracted.summary.className, lang, payloadClsZh);
-  const displayAsc = extracted.summary.ascendClassName
-    ? localizeClassName(extracted.summary.ascendClassName, lang, payloadAscZh)
-    : "None";
-  const lines: string[] = [
-    `### Imported PoE2 Build (${resolved.sourceKind}: ${resolved.sourceLabel})`,
-    `- Class: ${displayCls} / ${displayAsc} | Lv${extracted.summary.level} | tree=${extracted.summary.treeVersion}`,
-    `- Main Skill: ${extracted.summary.mainSkillLabel || `Group #${extracted.summary.mainSocketGroup}`} | Nodes: ${extracted.summary.allocatedNodesCount} | Equipped: ${extracted.summary.equippedItemsCount} | Skill Groups: ${extracted.summary.skillGroupsCount}`,
-    `- XML: ${Buffer.byteLength(resolved.xml, "utf8")} bytes | Share code: ${resolved.code.length} chars | PlayerStats: ${Object.keys(mergedStats).length} (${statsSource})`,
-  ];
-  if (writtenXmlPath !== null) {
-    lines.push(`- Written XML: ${writtenXmlPath}`);
-  }
-  for (const w of resolved.warnings) {
-    lines.push(`- [warning] ${w}`);
-  }
-  return emitCommandOutput(ctx, payload, lines.join("\n"));
+  return emitCommandOutput(
+    ctx,
+    payload,
+    formatImportSummaryMarkdown({
+      sourceKind: resolved.sourceKind,
+      sourceLabel: resolved.sourceLabel,
+      lang,
+      xmlBytes: Buffer.byteLength(resolved.xml, "utf8"),
+      codeLength: resolved.code.length,
+      extracted,
+      mergedStats,
+      statsSource,
+      writtenXmlPath,
+      warnings: resolved.warnings,
+      loadedResult,
+    }),
+  );
 }
 
 export function registerImportCommand(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "import",
-    summary:
-      "Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), d2core.com, WeGame, pobb.in/poe2db/poe.ninja/maxroll/solvedexile, XML, or share code.",
-    usage:
-      "[<source>] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]",
-    handler: handleImportCommand,
-  });
+  registerCommandFromSpec(registry, "import", handleImportCommand);
 }

@@ -302,6 +302,8 @@ function getPassiveTreeCatalog(store: GameDataStore): PassiveTreeCatalog | null 
   const loaded = loadParsedBundledOrEngineTree({
     engineDir: store.engineDir,
     dataDir: store.dataDir,
+    runtimeDir: store.runtimeDir,
+    env: store.env,
     preferBundled: false,
   });
   if (loaded !== null) {
@@ -313,6 +315,8 @@ function getPassiveTreeCatalog(store: GameDataStore): PassiveTreeCatalog | null 
     if (loaded.bundle.source === "engine_tree_lua") {
       const bundled = loadParsedBundledOrEngineTree({
         dataDir: store.dataDir,
+        runtimeDir: store.runtimeDir,
+        env: store.env,
         preferBundled: true,
       });
       if (bundled !== null) {

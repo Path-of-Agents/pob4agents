@@ -7,12 +7,14 @@ import {
   APP_DIR_NAME,
   AppError,
   CLI_NAME,
+  compareSemver,
   EXIT_CODES,
   echoArg,
   GAME_ID,
   isTruthyEnv,
   ownValue,
   POB2_ENV_KEYS,
+  parseSemverTuple,
   redactSecrets,
   resolveSchemaErrorCode,
 } from "@pob4agents/core";
@@ -200,9 +202,10 @@ async function runStartupReadinessNotices(params: {
 
   const changelogDisabled = isTruthyEnv(env.POB2_NO_CHANGELOG_NOTICE);
   const skillSyncDisabled = isTruthyEnv(env[POB2_ENV_KEYS.NO_SKILL_SYNC]);
+  const normalizedVersion = version.trim();
 
-  // Single `fs.statSync` fast path (~0.1ms) when this version already passed startup readiness.
-  if (!changelogDisabled && !skillSyncDisabled && hasReadyStamp(runtimeDir, version)) {
+  // Single `.ready-version` fast path (~0.08ms) when this version already passed startup readiness.
+  if (!changelogDisabled && !skillSyncDisabled && hasReadyStamp(runtimeDir, normalizedVersion)) {
     return;
   }
 
@@ -220,7 +223,13 @@ async function runStartupReadinessNotices(params: {
         // stderr, so stdout carries the command's answer and nothing else (#359).
         io.stderr(`${redactSecrets(notice)}\n`);
       }
-      changelogSettled = changelogMod.readSeenVersion(runtimeDir) === version.trim();
+      const seenAfter = changelogMod.readSeenVersion(runtimeDir);
+      changelogSettled =
+        seenAfter !== null &&
+        (seenAfter === normalizedVersion ||
+          (parseSemverTuple(normalizedVersion) !== null &&
+            parseSemverTuple(seenAfter) !== null &&
+            compareSemver(normalizedVersion, seenAfter) <= 0));
     }
   }
 
@@ -249,7 +258,7 @@ async function runStartupReadinessNotices(params: {
         io.stderr(`${redactSecrets(skillNotice)}\n`);
       }
       const { readSkillSyncedVersion } = await import("../skill/skill_sync_stamp.js");
-      skillSyncSettled = readSkillSyncedVersion(runtimeDir) === version;
+      skillSyncSettled = readSkillSyncedVersion(runtimeDir) === normalizedVersion;
     }
   }
 
@@ -266,7 +275,7 @@ async function runStartupReadinessNotices(params: {
       }).ssotAssetsReady;
     }
     if (assetsReady) {
-      writeReadyStamp(runtimeDir, version);
+      writeReadyStamp(runtimeDir, normalizedVersion);
     }
   }
 }
@@ -295,6 +304,7 @@ export async function runCli(
         section: undefined,
         outPath: undefined,
         redTextAck: undefined,
+        autonomous: false,
         offline: false,
         quiet: false,
         help: false,
@@ -318,6 +328,7 @@ export async function runCli(
         section: undefined,
         outPath: undefined,
         redTextAck: undefined,
+        autonomous: false,
         offline: false,
         quiet: false,
         help: false,

@@ -7,6 +7,16 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import { CLASS_SPECS, type ClassSpec, resolveClassSpecPure } from "../wegame/tables.js";
+import {
+  buildVariantNodeMap,
+  resolveD2CoreVariantOverrideEffectId,
+  type TreeVariantNodeSpec,
+} from "../wegame/variant_nodes.js";
+
+export interface D2CoreVariantOverride {
+  readonly nodeId: number;
+  readonly effectId: number;
+}
 
 export interface ParsedD2CorePassives {
   readonly classSpec: ClassSpec | null;
@@ -19,6 +29,7 @@ export interface ParsedD2CorePassives {
     readonly dex: readonly number[];
     readonly int: readonly number[];
   };
+  readonly variantOverrides: readonly D2CoreVariantOverride[];
   readonly jewels: ReadonlyMap<number, Readonly<Record<string, unknown>>>;
   readonly treeVersionHint?: string | undefined;
 }
@@ -216,6 +227,7 @@ export function parseD2CorePassives(
   fallbackCharClass: string | undefined,
   fallbackAscendancy: string | undefined,
   extraSpecs: readonly ClassSpec[] = [],
+  variantNodes?: readonly TreeVariantNodeSpec[] | undefined,
 ): ParsedD2CorePassives {
   let parsed: unknown = rawPassives;
   if (typeof parsed === "string") {
@@ -238,6 +250,7 @@ export function parseD2CorePassives(
     ws2: [],
     ws3: [],
     attrNodes: { str: [], dex: [], int: [] },
+    variantOverrides: [],
     jewels: new Map(),
   };
   if (!isRecord(parsed)) {
@@ -275,11 +288,21 @@ export function parseD2CorePassives(
   const strNodes: number[] = [];
   const dexNodes: number[] = [];
   const intNodes: number[] = [];
+  const variantOverrideMap = new Map<number, number>();
+  const variantNodesById = buildVariantNodeMap(variantNodes);
   if (isRecord(activeRaw.attributes)) {
     for (const [rawNodeId, rawChoice] of Object.entries(activeRaw.attributes)) {
       if (!/^\d+$/.test(rawNodeId) || typeof rawChoice !== "number") continue;
       const nid = Number.parseInt(rawNodeId, 10);
       if (allocated.size > 0 && !allocated.has(nid)) continue;
+      const variantSpec = variantNodesById.get(nid);
+      if (variantSpec !== undefined) {
+        const effectId = resolveD2CoreVariantOverrideEffectId(rawChoice, variantSpec);
+        if (effectId !== null) {
+          variantOverrideMap.set(nid, effectId);
+        }
+        continue;
+      }
       if (rawChoice === 0) strNodes.push(nid);
       else if (rawChoice === 1) dexNodes.push(nid);
       else if (rawChoice === 2) intNodes.push(nid);
@@ -288,6 +311,9 @@ export function parseD2CorePassives(
   strNodes.sort((a, b) => a - b);
   dexNodes.sort((a, b) => a - b);
   intNodes.sort((a, b) => a - b);
+  const variantOverrides: D2CoreVariantOverride[] = [...variantOverrideMap.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([nodeId, effectId]) => ({ nodeId, effectId }));
 
   const jewels = new Map<number, Readonly<Record<string, unknown>>>();
   if (isRecord(activeRaw.jewels)) {
@@ -304,6 +330,7 @@ export function parseD2CorePassives(
     ws2: replayed.ws2,
     ws3: replayed.ws3,
     attrNodes: { str: strNodes, dex: dexNodes, int: intNodes },
+    variantOverrides,
     jewels,
     ...(treeVersionHint !== undefined ? { treeVersionHint } : {}),
   };

@@ -18,17 +18,13 @@ import {
 } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, isRecord } from "@pob4agents/core";
 import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
-import {
-  MAX_GEM_LEVEL,
-  MAX_GEM_QUALITY,
-  MAX_NODE_ALLOC_MODE,
-  NODE_ALLOC_MODES,
-} from "@pob4agents/schema";
+import { MAX_GEM_LEVEL, MAX_GEM_QUALITY, MAX_NODE_ALLOC_MODE } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 
 const DOMAINS: ReadonlySet<string> = new Set(["item", "tree", "gem", "config"]);
 
@@ -416,6 +412,7 @@ async function handleVerify(ctx: CliCommandContext, args: readonly string[]): Pr
       target,
       apply: false,
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       ...run.spec,
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
@@ -469,33 +466,5 @@ async function handleVerify(ctx: CliCommandContext, args: readonly string[]): Pr
 }
 
 export function registerVerifyCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "verify",
-    summary:
-      "Assert a predicted change (--expect up|down|flat) on an item, tree node, gem or config, with rollback proof.",
-    usage: "<item|tree|gem|config> [options] --expect up|down|flat [--fail-on-mismatch] [--json]",
-    subcommands: [
-      {
-        name: "item",
-        usage: "--slot S (--text T | --file F | --clipboard) [--expect e]",
-        summary: "Compare equipping an item against the current slot.",
-      },
-      {
-        name: "tree",
-        usage: `--node N [--deallocate] | --attribute-node N --attribute str|dex|int | --alloc-mode ${NODE_ALLOC_MODES.join("|")}`,
-        summary: "Compare allocating or removing a passive node.",
-      },
-      {
-        name: "gem",
-        usage: "[--group G] [--gem-index I] (--gem-level L | --gem-quality Q | --gem-enabled b)",
-        summary: "Compare a gem level, quality or enabled change.",
-      },
-      {
-        name: "config",
-        usage: "(--config-key K --config-value V | --custom-mods TEXT)",
-        summary: "Compare a Config-tab or custom-mods change.",
-      },
-    ],
-    handler: (ctx) => handleVerify(ctx, ctx.subArgs),
-  });
+  registerCommandFromSpec(registry, "verify", (ctx) => handleVerify(ctx, ctx.subArgs));
 }

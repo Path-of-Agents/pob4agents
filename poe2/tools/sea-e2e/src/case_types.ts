@@ -104,10 +104,10 @@ export const SEEN_WATERMARK = "rt/changelog_seen.txt";
 export const SKILL_SYNC_STAMP = "rt/skill_synced_version.txt";
 
 /**
- * The fast-path readiness stamp written once per CLI version after startup changelog, skill sync,
- * and SEA asset checks complete cleanly.
+ * The single-file fast-path readiness stamp written after startup changelog, skill sync,
+ * and SEA asset checks complete cleanly for the current CLI version.
  */
-export const READY_STAMP = "rt/.ready-*";
+export const READY_STAMP = "rt/.ready-version";
 
 /** Version-keyed `v8.serialize` parsed passive tree cache written under `rt/cache/`. */
 export const TREE_V8_CACHE = "rt/cache/tree_1_0.*.v8";

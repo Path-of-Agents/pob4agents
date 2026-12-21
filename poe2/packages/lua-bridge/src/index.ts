@@ -115,11 +115,9 @@ export {
 } from "./tree/runtime.js";
 export {
   clearTreeGraphMemoryCache,
-  type LoadParsedTreeResult,
   type ParsedTreeBundle,
   type ParsedTreeGroupCoord,
   resolveTreeGraphCachePath,
-  type TreeGraphCacheLocationOptions,
 } from "./tree/tree_graph_cache.js";
 export { resolveKoffiAddonPath } from "./win/koffi_loader.js";
 export { runLuaHostCli } from "./win/lua_host.js";

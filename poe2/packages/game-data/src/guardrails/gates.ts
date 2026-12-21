@@ -259,14 +259,6 @@ export const URL_GATE_RULES: readonly UrlGateRule[] = [
     sourceRef: "PoE2/Modules/BuildSiteTools.lua",
   },
   {
-    ruleId: "URL_POE1_POBCODES",
-    belongsTo: "poe1",
-    pattern: /^(?:https?:\/\/)?(?:api\.)?pob\.codes(?=[/?#:]|$)/i,
-    label: "pob.codes (PoE1-only share site)",
-    counterpartHint: "Use pobb.in, poe2db.tw/pob, poe.ninja/poe2/pob, or WeGame share URLs.",
-    sourceRef: "PoE2/Modules/BuildSiteTools.lua",
-  },
-  {
     ruleId: "URL_POE1_PASSIVE_TREE",
     belongsTo: "poe1",
     pattern:

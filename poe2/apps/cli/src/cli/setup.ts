@@ -185,6 +185,8 @@ export interface RefreshSkillsOptions {
   readonly platform?: NodeJS.Platform | undefined;
   /** Holds `backups/skills/`; resolved as `runCli` resolves it when absent. */
   readonly runtimeDir?: string | undefined;
+  /** Invoked once right before the first skill file write or cleanup mutation. */
+  readonly onBeforeMutate?: (() => void) | undefined;
 }
 
 function resolveSkillRuntimeDir(options: {
@@ -390,6 +392,7 @@ export function refreshDeployedSkills(
     sourceDir: bundle.sourceDir,
     env: options.env,
     platform: options.platform,
+    ...(options.onBeforeMutate !== undefined ? { onBeforeMutate: options.onBeforeMutate } : {}),
   });
   return {
     ok: sync.ok,
@@ -486,6 +489,11 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
+    const invalidateStamps = (): void => {
+      // Dropped before the first skill write so even a partial refresh makes the next start re-check (#359).
+      clearSkillSyncedVersion(ctx.runtimeDir);
+      clearReadyStamp(ctx.runtimeDir);
+    };
     const refreshPayload = refreshDeployedSkills({
       runtimeDir: ctx.runtimeDir,
       workspaceDir: parsed.strings.get("--workspace"),
@@ -494,11 +502,10 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
       cwd: ctx.cwd,
       env: ctx.env,
       platform: ctx.options.platform,
+      onBeforeMutate: invalidateStamps,
     });
     if (refreshChangedSkills(refreshPayload)) {
-      // The startup check runs again at the next start, whatever its version (#359).
-      clearSkillSyncedVersion(ctx.runtimeDir);
-      clearReadyStamp(ctx.runtimeDir);
+      invalidateStamps();
     }
     return emitCommandOutput(
       ctx,

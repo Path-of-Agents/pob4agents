@@ -82,6 +82,8 @@ export interface GameDataStoreOptions {
   readonly assetsDir?: string | undefined;
   readonly dataDir?: string | undefined;
   readonly engineDir?: string | undefined;
+  readonly runtimeDir?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly l10nDir?: string | undefined;
   readonly spectresLuaPath?: string | undefined;
   readonly questRewardsLuaPath?: string | undefined;
@@ -132,6 +134,8 @@ export class GameDataStore {
   readonly assets: Poe2AssetLocations | null;
   private readonly isBundledSsot: boolean;
   readonly engineDir: string | undefined;
+  readonly runtimeDir: string | undefined;
+  readonly env: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly l10nDir: string | undefined;
   private readonly spectresLuaPath: string | undefined;
   private readonly questRewardsLuaPath: string | undefined;
@@ -173,6 +177,8 @@ export class GameDataStore {
     }
     this.isBundledSsot = isBundledSsotDataDir(this.dataDir, this.assets);
     this.engineDir = options.engineDir;
+    this.runtimeDir = options.runtimeDir;
+    this.env = options.env;
     this.l10nDir = options.l10nDir;
     this.spectresLuaPath = options.spectresLuaPath;
     this.questRewardsLuaPath = options.questRewardsLuaPath;
@@ -579,6 +585,10 @@ export function getGameDataStore(options: GameDataStoreOptions = {}): GameDataSt
     options.assetsDir ?? "",
     options.dataDir ?? "",
     options.engineDir ?? "",
+    options.runtimeDir ?? "",
+    options.env?.POB2_CACHE_DIR ?? "",
+    options.env?.POB2_RUNTIME_DIR ?? "",
+    options.env?.POB2_HOME ?? "",
     options.l10nDir ?? "",
     options.spectresLuaPath ?? "",
     options.questRewardsLuaPath ?? "",

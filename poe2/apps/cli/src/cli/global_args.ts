@@ -67,6 +67,7 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
   let section: string | undefined;
   let outPath: string | undefined;
   let redTextAck: string | undefined;
+  let autonomous = false;
   let offline = false;
   let quiet = false;
   let help = false;
@@ -117,6 +118,10 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
     }
     if (token === "--offline") {
       offline = true;
+      continue;
+    }
+    if (token === "--autonomous") {
+      autonomous = true;
       continue;
     }
     if (
@@ -200,6 +205,7 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
       section,
       outPath,
       redTextAck,
+      autonomous,
       offline,
       quiet,
       help,

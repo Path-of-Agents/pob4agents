@@ -20,6 +20,7 @@ import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "
 import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import {
   parseTrade2CurrencyFlag,
   parseTrade2RealmFlag,
@@ -102,6 +103,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
       maxClusterSize,
       ...(protectedNodeIds.length > 0 ? { protectedNodeIds } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
   );
@@ -170,7 +172,15 @@ async function handleTreeRankWheels(
   );
   const res = await callDaemon(
     "tree_optimize",
-    { mode: "rank-wheels", target, metric, maxPoints, limit },
+    {
+      mode: "rank-wheels",
+      target,
+      metric,
+      maxPoints,
+      limit,
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
+    },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
   return emitCommandOutput(
@@ -276,6 +286,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
         ? { includeOccupiedSockets: true }
         : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
@@ -318,6 +329,7 @@ async function handleTreeWeaponSetClear(
       weaponSet,
       apply,
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
@@ -390,6 +402,8 @@ async function handleTreeWeaponSet(
       target,
       ...(explicitMaxPts !== undefined ? { maxWeaponSetPoints: explicitMaxPts } : {}),
       metric,
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
@@ -445,6 +459,8 @@ async function handleTreeJewelRadar(
       ...(parsed.strings.get("--main-skill") !== undefined
         ? { mainSkillName: parsed.strings.get("--main-skill") }
         : {}),
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
   );
@@ -527,65 +543,5 @@ async function handleTreeGroup(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerTreeCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "tree",
-    summary:
-      "Inspect allocated passive tree, rank wheels, prune nodes, solve Steiner paths, plan WS1/WS2/WS3 weapon-set splits, and run Special Jewel Radar.",
-    usage: "[inspect|plan|rank-wheels|prune|steiner|route|weapon-set|jewel-radar] [options]",
-    subcommands: [
-      {
-        name: "inspect",
-        usage: "[--target main|compare]",
-        summary: "Inspect allocated PoE2 passive tree nodes, overrides, and weapon-set state.",
-      },
-      {
-        name: "plan",
-        usage:
-          "[--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8] [--max-cluster 14] [--protect <ids>]",
-        summary:
-          "One-stop PoE2 tree planner: safe prune, distance-tiered global notables, wheel ROI & proxy jewel socket traffic light.",
-      },
-      {
-        name: "rank-wheels",
-        usage: "[--target main] [--metric CombinedDPS] [--max-points 12] [--graph-file <json>]",
-        summary: "Rank reachable unallocated passive wheels by gain-per-point (#29).",
-      },
-      {
-        name: "prune",
-        usage:
-          "[--target main] [--metric CombinedDPS] [--max-cluster 14] [--protect <ids>] [--include-unsafe]",
-        summary:
-          "Identify safe multi-dim prunable passive branches (empty sockets, dead twigs, low-ROI detours) with PoE2 guardrails.",
-      },
-      {
-        name: "steiner",
-        usage:
-          "--targets <id1,id2,...> [--from <ids|class>] [--forbid <ids>] [--weapon-set-eligible] [--spec <json|@file>] [--target main] [--graph-file <json>]",
-        summary:
-          "Solve shortest Steiner tree path connecting target passive nodes (offline or live).",
-      },
-      {
-        name: "route",
-        usage:
-          "[--class <name|id>] [--ascendancy <name>] [--from <ids>] [--shared <ids>] [--ws1 <ids>] [--ws2 <ids>] [--ws3 <ids>] [--ws-cap 24|30] [--forbid <ids>] [--auto-promote-bridges] [--validate] [--xml-snippet] [--spec <json|@file>] [--spec-title <title>] [--live] [--apply [--target <slot>] [--spec-index <n> | --create-spec] [--active-spec <n>] [--force]] [--engine-dir <dir>]",
-        summary:
-          "Daemon-free constrained Shared + WS1/WS2/WS3 passive tree router, offline PoB2 validator (rc=1 on failure), and atomic --apply committer. --spec accepts strict JSON (no unknown keys): single stage {title?,class?,ascendancy?,from?,shared?,ws1?,ws2?,ws3?,forbid?,wsCap?,autoPromoteBridges?,validate?} or batch {class?,ascendancy?,forbid?,wsCap?,autoPromoteBridges?,validate?,activeSpec?,stages:[...]}.",
-      },
-      {
-        name: "weapon-set",
-        usage:
-          "[clear <1|2|3> [--apply] [--target main]] | [--target main] [--max-points <N>] [--level 90] [--metric CombinedDPS|TotalEHP|balanced] [--graph-file <json>]",
-        summary:
-          "Plan WS1/WS2/WS3 weapon-set split allocations (auto-detects 2-set 24-pt vs 3-set 30-pt caps) or clear a weapon set.",
-      },
-      {
-        name: "jewel-radar",
-        usage:
-          "[--target main] [--families <csv>] [--radius large] [--include-timeless] [--trade [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency exalted|chaos|divine]]",
-        summary:
-          "Dynamic anti-1.0 Special Jewel Radar across runtime jewel sockets (#14) with optional --trade securable search (#21).",
-      },
-    ],
-    handler: handleTreeGroup,
-  });
+  registerCommandFromSpec(registry, "tree", handleTreeGroup);
 }

@@ -17,6 +17,7 @@ import { resolveCliInput } from "../../clipboard.js";
 import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import { formatAuditMarkdown, formatRedTextBanner } from "./audit_format.js";
 import {
   appendReviewBoundaryLine,
@@ -81,7 +82,14 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
   const allRed = parsed.booleans.get("--all-red") === true;
   const res = await callDaemon(
     "audit",
-    { target, overcap, chaos_floor: chaosFloor, ...(allRed ? { all_red: true } : {}) },
+    {
+      target,
+      overcap,
+      chaos_floor: chaosFloor,
+      ...(allRed ? { all_red: true } : {}),
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
+    },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
   return emitCommandOutput(
@@ -131,6 +139,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     ...(full ? { full: true } : {}),
     ...(isOffline ? { offline: true } : {}),
     ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+    ...(ctx.flags.autonomous ? { autonomous: true } : {}),
   };
 
   if (useClipboard || fileFlag !== undefined || inlinePos !== undefined) {
@@ -425,57 +434,10 @@ async function handleConfigCommand(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerInspectCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "summary",
-    summary: "Show PoE2 build headline summary (DPS, EHP, Life, Spirit, Resists, version stamp).",
-    usage: "[--target main|compare] [--full]",
-    handler: handleSummaryCommand,
-  });
-
-  registry.register({
-    name: "diagnose",
-    summary:
-      "One-shot PoE2 build diagnosis (optional <source>/--clipboard load + summary + deep audit + notes).",
-    usage:
-      "[<source>] [--clipboard] [--target main|compare] [--overcap 15] [--chaos-floor 0] [--node-power] [--all-red] [--full]",
-    handler: handleDiagnoseCommand,
-  });
-
-  registry.register({
-    name: "audit",
-    summary:
-      "Run PoE2 deep audit (4-dim dehydration, red-text/unsimulated triage, QuestRewards, Lineage conflicts, OOM curve, Vaal limbs).",
-    usage: "[--target main|compare] [--overcap 15] [--chaos-floor 0] [--all-red]",
-    handler: handleAuditCommand,
-  });
-
-  registry.register({
-    name: "items",
-    summary: "Inspect equipped PoE2 items and slots (use --squire for Knight Squire 6-slot gear).",
-    usage: "[--squire] [--slot <slot>] [--include-raw] [--full] [--target main|compare]",
-    handler: handleItemsCommand,
-  });
-
-  registry.register({
-    name: "skills",
-    summary: "Inspect PoE2 skill groups, gems, weapon-set bindings, and live CoW support ranking.",
-    usage: "[supports ...] [--target main|compare] [--full]",
-    subcommands: [
-      {
-        name: "supports",
-        usage:
-          "[--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--include-rage] [--replace <gemIdx>] [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]",
-        summary:
-          "Zero-residue CoW batch ranking of compatible support gems for a build skill group.",
-      },
-    ],
-    handler: handleSkillsCommand,
-  });
-
-  registry.register({
-    name: "config",
-    summary: "Inspect PoB2 Configuration toggles and custom modifiers.",
-    usage: "[--target main|compare] [--full]",
-    handler: handleConfigCommand,
-  });
+  registerCommandFromSpec(registry, "summary", handleSummaryCommand);
+  registerCommandFromSpec(registry, "diagnose", handleDiagnoseCommand);
+  registerCommandFromSpec(registry, "audit", handleAuditCommand);
+  registerCommandFromSpec(registry, "items", handleItemsCommand);
+  registerCommandFromSpec(registry, "skills", handleSkillsCommand);
+  registerCommandFromSpec(registry, "config", handleConfigCommand);
 }

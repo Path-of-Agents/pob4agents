@@ -2,3 +2,4 @@
 - Class: Witch / Infernalist | Lv92 | tree=0_5
 - Main Skill: Group #1 | Nodes: 3 | Equipped: 0 | Skill Groups: 0
 - XML: 397 bytes | Share code: 368 chars | PlayerStats: 0 (none)
+- [warning] [stale-pre-1.0-build] Imported build appears to target pre-1.0 PoE2 (legacy treeVersion='0_5'). Tree nodes, quest rewards, and gem setups may be outdated for PoE2 1.0.

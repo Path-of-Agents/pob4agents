@@ -216,13 +216,19 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
     }
   });
 
-  it("writes and hits .ready-<CLI_VERSION> once per version, clears on setup, and skips under --offline", async () => {
+  it("writes and hits single .ready-version, handles A->B->A downgrade, preserves unrelated files, and survives concurrency", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ready-stamp-"));
     const homeDir = path.join(tmp, "home");
     const runtimeDir = path.join(tmp, "rt");
     const skillDir = path.join(homeDir, ".agents", "skills", "pob2");
     fs.mkdirSync(skillDir, { recursive: true });
+    fs.mkdirSync(runtimeDir, { recursive: true });
     fs.writeFileSync(path.join(skillDir, "SKILL.md"), "# stale\n", "utf8");
+
+    const userNotesPath = path.join(runtimeDir, ".ready-notes");
+    const peerTmpPath = path.join(runtimeDir, ".ready-version.tmp.99999.abcd");
+    fs.writeFileSync(userNotesPath, "keep-user-notes\n", "utf8");
+    fs.writeFileSync(peerTmpPath, "peer-in-flight\n", "utf8");
 
     try {
       // Offline run creates no readiness stamp and touches no skills.
@@ -237,21 +243,22 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), false);
       assert.equal(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# stale\n");
 
-      // First online text run refreshes skills and creates .ready-0.2.99.
+      // First online text run (A = 0.2.99) refreshes skills and writes .ready-version.
       const first = await captureCli(["lang"], {
         homeDir,
         runtimeDir,
         cwd: tmp,
-        version: "0.2.99",
+        version: " 0.2.99 ",
         env: { POB2_RUNTIME_DIR: runtimeDir },
       });
       assert.equal(first.code, 0, first.stderr);
       assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), true);
-      assert.equal(fs.existsSync(resolveReadyStampPath(runtimeDir, "0.2.99")), true);
+      assert.equal(hasReadyStamp(runtimeDir, " 0.2.99 "), true);
+      assert.equal(fs.readFileSync(resolveReadyStampPath(runtimeDir), "utf8"), "0.2.99\n");
       assert.notEqual(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# stale\n");
 
-      // Second run with same version hits .ready-0.2.99 fast-path without re-scanning skills.
-      fs.writeFileSync(path.join(skillDir, "SKILL.md"), "# manual-edit\n", "utf8");
+      // Second run with same version hits .ready-version fast-path without re-scanning skills.
+      fs.writeFileSync(path.join(skillDir, "SKILL.md"), "# manual-edit-A\n", "utf8");
       const second = await captureCli(["lang"], {
         homeDir,
         runtimeDir,
@@ -261,9 +268,9 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       });
       assert.equal(second.code, 0, second.stderr);
       assert.equal(second.stderr, "");
-      assert.equal(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# manual-edit\n");
+      assert.equal(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# manual-edit-A\n");
 
-      // Version bump misses old stamp, re-checks, and writes .ready-0.3.0.
+      // Upgrade A -> B (0.3.0) misses old stamp content, re-checks, and overwrites .ready-version.
       const upgraded = await captureCli(["lang"], {
         homeDir,
         runtimeDir,
@@ -273,18 +280,70 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       });
       assert.equal(upgraded.code, 0, upgraded.stderr);
       assert.equal(hasReadyStamp(runtimeDir, "0.3.0"), true);
-      assert.notEqual(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# manual-edit\n");
+      assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), false);
+      assert.notEqual(
+        fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"),
+        "# manual-edit-A\n",
+      );
 
-      // Explicit setup clears readiness stamps.
+      // Downgrade B -> A (0.2.99) MUST re-sync skills instead of hitting a stale per-version stamp.
+      fs.writeFileSync(path.join(skillDir, "SKILL.md"), "# drifted-on-B\n", "utf8");
+      const downgraded = await captureCli(["lang"], {
+        homeDir,
+        runtimeDir,
+        cwd: tmp,
+        version: "0.2.99",
+        env: { POB2_RUNTIME_DIR: runtimeDir },
+      });
+      assert.equal(downgraded.code, 0, downgraded.stderr);
+      assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), true);
+      assert.equal(hasReadyStamp(runtimeDir, "0.3.0"), false);
+      assert.notEqual(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# drifted-on-B\n");
+
+      // Explicit setup clears only .ready-version and NEVER deletes .ready-notes or peer .tmp.* files.
       const setupRun = await captureCli(["setup", "--workspace", path.join(tmp, "ws"), "--json"], {
         homeDir,
         runtimeDir,
         cwd: tmp,
-        version: "0.3.0",
+        version: "0.2.99",
         env: { POB2_RUNTIME_DIR: runtimeDir },
       });
       assert.equal(setupRun.code, 0, setupRun.stderr);
-      assert.equal(hasReadyStamp(runtimeDir, "0.3.0"), false);
+      assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), false);
+      assert.equal(fs.readFileSync(userNotesPath, "utf8"), "keep-user-notes\n");
+      assert.equal(fs.readFileSync(peerTmpPath, "utf8"), "peer-in-flight\n");
+
+      // Direct clearReadyStamp also leaves unrelated files untouched.
+      assert.equal(writeReadyStamp(runtimeDir, "0.3.1"), true);
+      clearReadyStamp(runtimeDir);
+      assert.equal(hasReadyStamp(runtimeDir, "0.3.1"), false);
+      assert.equal(fs.readFileSync(userNotesPath, "utf8"), "keep-user-notes\n");
+      assert.equal(fs.readFileSync(peerTmpPath, "utf8"), "peer-in-flight\n");
+
+      // Concurrent stamp writes and setup runs do not throw.
+      const concurrentResults = await Promise.all([
+        Promise.resolve(writeReadyStamp(runtimeDir, "0.3.2")),
+        Promise.resolve(writeReadyStamp(runtimeDir, "0.3.2")),
+        Promise.resolve(writeReadyStamp(runtimeDir, "0.3.2")),
+        captureCli(["setup", "--workspace", path.join(tmp, "ws-c1"), "--json"], {
+          homeDir,
+          runtimeDir,
+          cwd: tmp,
+          version: "0.3.2",
+          env: { POB2_RUNTIME_DIR: runtimeDir },
+        }),
+        captureCli(["setup", "--workspace", path.join(tmp, "ws-c2"), "--json"], {
+          homeDir,
+          runtimeDir,
+          cwd: tmp,
+          version: "0.3.2",
+          env: { POB2_RUNTIME_DIR: runtimeDir },
+        }),
+      ]);
+      assert.equal(concurrentResults[3].code, 0, concurrentResults[3].stderr);
+      assert.equal(concurrentResults[4].code, 0, concurrentResults[4].stderr);
+      assert.equal(fs.readFileSync(userNotesPath, "utf8"), "keep-user-notes\n");
+      assert.equal(fs.readFileSync(peerTmpPath, "utf8"), "peer-in-flight\n");
 
       // Unwritable stamp target degrades silently to false.
       const blocker = path.join(tmp, "not-a-dir");
@@ -292,6 +351,56 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       assert.equal(writeReadyStamp(blocker, "0.3.0"), false);
       clearReadyStamp(blocker);
     } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("writes tree_1_0 v8 cache only into caller runtimeDir without leaking into process POB2_RUNTIME_DIR", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tree-rt-iso-"));
+    const dirA = path.join(tmp, "ambient-rt-A");
+    const dirB = path.join(tmp, "caller-rt-B");
+    fs.mkdirSync(dirA, { recursive: true });
+    fs.mkdirSync(dirB, { recursive: true });
+
+    const prevRuntime = process.env.POB2_RUNTIME_DIR;
+    const prevCache = process.env.POB2_CACHE_DIR;
+    process.env.POB2_RUNTIME_DIR = dirA;
+    delete process.env.POB2_CACHE_DIR;
+
+    try {
+      const dataTreeRes = await captureCli(["data", "tree", "Chaos Inoculation", "--json"], {
+        runtimeDir: dirB,
+        cwd: tmp,
+        env: { POB2_OFFLINE: "1" },
+      });
+      assert.equal(dataTreeRes.code, 0, dataTreeRes.stderr);
+
+      const routeRes = await captureCli(
+        ["tree", "route", "--class", "Witch", "--validate", "--json"],
+        {
+          runtimeDir: dirB,
+          cwd: tmp,
+          env: { POB2_OFFLINE: "1" },
+        },
+      );
+      assert.equal(routeRes.code, 0, routeRes.stderr);
+
+      const dirBCache = path.join(dirB, "cache");
+      assert.equal(fs.existsSync(dirBCache), true);
+      const dirBV8Files = fs.readdirSync(dirBCache).filter((name) => name.endsWith(".v8"));
+      assert.ok(dirBV8Files.length >= 1, `expected .v8 cache file in ${dirBCache}`);
+      assert.deepEqual(fs.readdirSync(dirA), []);
+    } finally {
+      if (prevRuntime === undefined) {
+        delete process.env.POB2_RUNTIME_DIR;
+      } else {
+        process.env.POB2_RUNTIME_DIR = prevRuntime;
+      }
+      if (prevCache === undefined) {
+        delete process.env.POB2_CACHE_DIR;
+      } else {
+        process.env.POB2_CACHE_DIR = prevCache;
+      }
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

@@ -55,6 +55,7 @@ export const ERROR_CODES = [
   "POE2-MEMORY-INVALID",
   "POE2-EXPECT-MISMATCH",
   "POE2-ABLATE-INCOMPLETE",
+  "RED_TEXT_GATE_REQUIRED",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -89,6 +90,7 @@ export const ERROR_CATEGORIES = [
   "SecurityBlock",
   "SchemaValidationError",
   "ProtocolError",
+  "RedTextGateRequired",
 ] as const;
 
 export type ErrorCategory = (typeof ERROR_CATEGORIES)[number];

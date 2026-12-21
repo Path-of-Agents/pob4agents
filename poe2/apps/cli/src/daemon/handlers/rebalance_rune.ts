@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   type AnalyzerWorker,
-  appendRedTextGateWarningIfNeeded,
   type CraftSlotCandidateBundle,
+  enforceSlotRedTextGate,
   ensureSlotRedTextGate,
   evaluateInstillsLive,
   evaluateRunesLive,
@@ -12,6 +12,7 @@ import {
   markSlotRedTextProbeDegraded,
   optimizeCraftForSlot,
   refreshSlotRedTextGate,
+  stampRedTextGateDecision,
 } from "@pob4agents/analyzer";
 import {
   AppError,
@@ -381,9 +382,11 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
     const target = readNonBlankString(params, "target");
     const rec = host.requireLoadedSlot(target);
     const ack = readNonBlankString(params, "red_text_ack");
+    const autonomous = readOptionalBoolean(params, "autonomous") === true;
     const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
     const report = await runOnSlot(host, target, async (worker) => {
       const gate = await ensureSlotRedTextGate(rec, worker);
+      const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous });
       const out = await evaluateRunesLive(worker, {
         catalog,
         slot: readNonBlankString(params, "slot"),
@@ -396,12 +399,15 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
         limit: readOptionalNumber(params, "limit") ?? 12,
         topLiveEval: readOptionalNumber(params, "top_live_eval") ?? 28,
       });
-      return appendRedTextGateWarningIfNeeded(rec, gate, ack, {
-        ...out,
-        ok: true,
-        game: GAME_ID,
-        patch: catalog.version,
-      });
+      return stampRedTextGateDecision(
+        {
+          ...out,
+          ok: true,
+          game: GAME_ID,
+          patch: catalog.version,
+        },
+        decision,
+      );
     });
     return report;
   });
@@ -410,9 +416,11 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
     const target = readNonBlankString(params, "target");
     const rec = host.requireLoadedSlot(target);
     const ack = readNonBlankString(params, "red_text_ack");
+    const autonomous = readOptionalBoolean(params, "autonomous") === true;
     const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
     return runOnSlot(host, target, async (worker) => {
       const gate = await ensureSlotRedTextGate(rec, worker);
+      const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous });
       const out = await evaluateInstillsLive(worker, {
         catalog,
         metric: readNonBlankString(params, "metric") ?? "CombinedDPS",
@@ -422,12 +430,15 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
         ignoreCorrupted: readOptionalBoolean(params, "ignore_corrupted") === true,
         engineDir: host.engineDir,
       });
-      return appendRedTextGateWarningIfNeeded(rec, gate, ack, {
-        ...out,
-        ok: true,
-        game: GAME_ID,
-        patch: catalog.version,
-      });
+      return stampRedTextGateDecision(
+        {
+          ...out,
+          ok: true,
+          game: GAME_ID,
+          patch: catalog.version,
+        },
+        decision,
+      );
     });
   });
 
@@ -435,6 +446,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
     const target = readNonBlankString(params, "target");
     const rec = host.requireLoadedSlot(target);
     const ack = readNonBlankString(params, "red_text_ack");
+    const autonomous = readOptionalBoolean(params, "autonomous") === true;
     const overcapTarget = readOptionalNumber(params, "overcap") ?? 20;
     const chaosTarget = readOptionalNumber(params, "chaos_target") ?? 0;
     const apply = readOptionalBoolean(params, "apply") === true;
@@ -443,9 +455,10 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
     return runOnSlot(host, target, async (worker) => {
       const gateRev = rec.rev;
       const gate = await ensureSlotRedTextGate(rec, worker);
+      const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous, expectedRev: gateRev });
       const run = () => runLiveFixGaps(worker, catalog, { overcapTarget, chaosTarget, apply });
       const res = await (apply ? run() : runKeepingRev(rec, run));
-      const stamped = appendRedTextGateWarningIfNeeded(rec, gate, ack, { ...res }, gateRev);
+      const stamped = stampRedTextGateDecision({ ...res }, decision);
       if (apply) {
         await refreshSlotRedTextGate(rec, worker).catch(() => markSlotRedTextProbeDegraded(rec));
       }
@@ -459,6 +472,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
     const target = readNonBlankString(params, "target");
     const rec = host.requireLoadedSlot(target);
     const ack = readNonBlankString(params, "red_text_ack");
+    const autonomous = readOptionalBoolean(params, "autonomous") === true;
     const slot = readNonBlankString(params, "slot");
     const budgetEx = readOptionalNumber(params, "budgetEx");
     if (slot === undefined || budgetEx === undefined || budgetEx <= 0) {
@@ -476,6 +490,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
 
     return runOnSlot(host, target, async (worker) => {
       const gate = await ensureSlotRedTextGate(rec, worker);
+      const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous });
       const out = await optimizeCraftForSlot({
         slot,
         budgetEx,
@@ -486,7 +501,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
         nSims: readOptionalNumber(params, "nSims"),
         seed: readOptionalNumber(params, "seed"),
       });
-      return appendRedTextGateWarningIfNeeded(rec, gate, ack, { ...out });
+      return stampRedTextGateDecision({ ...out }, decision);
     });
   });
 }

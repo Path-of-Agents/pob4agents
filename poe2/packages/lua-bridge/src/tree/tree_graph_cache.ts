@@ -74,8 +74,8 @@ export interface LoadParsedTreeResult {
 }
 
 interface MemoryCacheEntry {
-  readonly mtimeMs: number;
   readonly size: number;
+  readonly sha256Prefix: string;
   readonly bundle: ParsedTreeBundle;
   readonly cachePath: string;
 }
@@ -92,8 +92,16 @@ function resolveEffectiveCacheDir(options: TreeGraphCacheLocationOptions): strin
   if (explicitCache !== undefined && explicitCache.length > 0) {
     return path.resolve(explicitCache);
   }
+  const explicitEnvCache = (options.env?.POB2_CACHE_DIR ?? "").trim();
+  if (explicitEnvCache.length > 0) {
+    return path.resolve(explicitEnvCache);
+  }
+  const explicitRuntime = options.runtimeDir?.trim();
+  if (explicitRuntime !== undefined && explicitRuntime.length > 0) {
+    return path.join(path.resolve(explicitRuntime), "cache");
+  }
   const env = options.env ?? process.env;
-  return resolveCacheDir(options.runtimeDir, env);
+  return resolveCacheDir(undefined, env);
 }
 
 /**
@@ -335,13 +343,6 @@ export function loadParsedTreeFromSource(params: {
     return null;
   }
 
-  const cacheOpts = params.cacheOptions ?? {};
-  const memKey = `${params.filePath}::${params.treeVersion}::${resolveEffectiveCacheDir(cacheOpts)}::${cacheOpts.cliVersion ?? PACKAGE_VERSION}::${cacheOpts.v8Version ?? process.versions.v8}`;
-  const memHit = parsedTreeMemoryCache.get(memKey);
-  if (memHit !== undefined && memHit.mtimeMs === st.mtimeMs && memHit.size === st.size) {
-    return { bundle: memHit.bundle, cacheStatus: "memory", cachePath: memHit.cachePath };
-  }
-
   let rawFileBuf: Buffer;
   try {
     rawFileBuf = fs.readFileSync(params.filePath);
@@ -356,6 +357,17 @@ export function loadParsedTreeFromSource(params: {
   }
 
   const sha256Prefix = createHash("sha256").update(rawFileBuf).digest("hex").slice(0, 12);
+  const cacheOpts = params.cacheOptions ?? {};
+  const memKey = `${params.filePath}::${params.source}::${params.treeVersion}::${resolveEffectiveCacheDir(cacheOpts)}::${cacheOpts.cliVersion ?? PACKAGE_VERSION}::${cacheOpts.v8Version ?? process.versions.v8}`;
+  const memHit = parsedTreeMemoryCache.get(memKey);
+  if (
+    memHit !== undefined &&
+    memHit.size === rawFileBuf.byteLength &&
+    memHit.sha256Prefix === sha256Prefix
+  ) {
+    return { bundle: memHit.bundle, cacheStatus: "memory", cachePath: memHit.cachePath };
+  }
+
   const cachePath = resolveTreeGraphCachePath(params.treeVersion, sha256Prefix, cacheOpts);
 
   const diskHit = readDiskCachePayload(cachePath, params.treeVersion, sha256Prefix);
@@ -365,7 +377,12 @@ export function loadParsedTreeFromSource(params: {
       source: params.source,
       filePath: params.filePath,
     };
-    storeInMemoryCache(memKey, { mtimeMs: st.mtimeMs, size: st.size, bundle, cachePath });
+    storeInMemoryCache(memKey, {
+      size: rawFileBuf.byteLength,
+      sha256Prefix,
+      bundle,
+      cachePath,
+    });
     return { bundle, cacheStatus: "disk_hit", cachePath };
   }
 
@@ -399,7 +416,12 @@ export function loadParsedTreeFromSource(params: {
     source: params.source,
     filePath: params.filePath,
   };
-  storeInMemoryCache(memKey, { mtimeMs: st.mtimeMs, size: st.size, bundle, cachePath });
+  storeInMemoryCache(memKey, {
+    size: rawFileBuf.byteLength,
+    sha256Prefix,
+    bundle,
+    cachePath,
+  });
   return {
     bundle,
     cacheStatus: wrote ? "disk_written" : "disk_unwritable",

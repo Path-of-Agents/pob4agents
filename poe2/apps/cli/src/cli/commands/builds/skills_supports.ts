@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { parseKeyValueConfigOverrides } from "@pob4agents/analyzer";
 import {
   AppError,
   EXIT_CODES,
@@ -80,6 +81,12 @@ export function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknow
     `- **Baseline**: ${dpsKey}=${baseDps.toFixed(1)} | TotalEHP=${baseEhp.toFixed(1)} | SpiritUnreserved=${baseSpirit.toFixed(0)} | ManaCost=${baseMana.toFixed(1)} | defaultGem=L${readNumberOr(res, "defaultGemLevel", 20)}/Q${readNumberOr(res, "defaultGemQuality", 0)}`,
     `- **Pool**: offline=${readNumberOr(res, "totalOfflineCandidates", 0)} | eligible=${totalEligible} | evaluated=${readNumberOr(res, "evaluatedCount", 0)} | truncated=${truncatedCount} | elapsed=${readNumberOr(res, "elapsedMs", 0)}ms`,
   ];
+  if (isRecord(res.shadowConfig) && Object.keys(res.shadowConfig).length > 0) {
+    const pairsStr = Object.entries(res.shadowConfig)
+      .map(([k, v]) => `${k}=${String(v)}`)
+      .join(", ");
+    lines.push(`- **Shadow Config** (zero-residue): ${pairsStr}`);
+  }
 
   if (isTruncated) {
     const suggestedCap = Math.min(totalEligible, 400);
@@ -183,6 +190,7 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
         "--include-unobtainable",
         "--include-rage",
       ],
+      multiples: ["--config"],
       strings: [
         "--group",
         "--part",
@@ -202,6 +210,9 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
         "--target",
         "--slot",
       ],
+      flagSuggestions: {
+        "--limit": "Use '--top <n>' instead of '--limit'.",
+      },
     },
     "skills supports",
   );
@@ -260,6 +271,11 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
     parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
     ctx.env,
   );
+  const rawConfigs = parsed.multiples.get("--config") ?? [];
+  const configOverrides =
+    rawConfigs.length > 0
+      ? parseKeyValueConfigOverrides(rawConfigs, "--config", { allowCustomMods: false })
+      : undefined;
 
   const res = await callDaemon(
     "skills_supports",
@@ -285,7 +301,9 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
       ...(gemLevel !== undefined ? { gem_level: gemLevel } : {}),
       ...(gemQuality !== undefined ? { gem_quality: gemQuality } : {}),
       ...(realm !== undefined ? { realm } : {}),
+      ...(configOverrides !== undefined ? { config_overrides: configOverrides } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
     {
       runtimeDir: ctx.runtimeDir,
