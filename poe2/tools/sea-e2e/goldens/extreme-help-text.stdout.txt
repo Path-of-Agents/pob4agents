@@ -1,0 +1,7 @@
+WARNING: EXPERIMENTAL: consumes extreme tokens/quota; recommended only before a quota reset.
+注意：高度实验性功能：会狂爆消耗 Token / 额度，建议仅在额度重置前使用。
+
+pob2 extreme — [EXPERIMENTAL] Native 7-phase CoW Pareto optimizer & 7-gate veto auditor (EXPERIMENTAL: consumes extreme tokens/quota; recommended only before a quota reset.)
+
+Usage:
+  pob2 extreme [--target <slot>] [--autonomous] [--profile <budget|balanced|endgame|boss|all>] [--budget-div <n>] [--overcap <n>] [--chaos-floor <n>] [--max-rounds <n>] [--max-seconds <n>] [--inject-allocates <slot:n1,n2>]... [--override-json <file|json>] [--allow-in-game-unverified] [--out-dir <path>] [--json]

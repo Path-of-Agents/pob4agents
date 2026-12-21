@@ -1,5 +1,5 @@
 ### PoE2 Skill Setup Complete (source: sea-embedded, ssotAssetsReady=true)
-- Files deployed (7): SKILL.md, references/audit-and-whatif.md, references/campaign-leveling.md, references/craft-and-items.md, references/craft-playbook.md, references/knowledge-and-verify.md, references/trade-and-tablets.md
+- Files deployed (8): SKILL.md, references/audit-and-whatif.md, references/campaign-leveling.md, references/craft-and-items.md, references/craft-playbook.md, references/extreme-mode.md, references/knowledge-and-verify.md, references/trade-and-tablets.md
 - [workspace] <ROOM>/cwd/ws/.claude/skills/pob2
 - [workspace] <ROOM>/cwd/ws/.dsh/skills/pob2
 - [workspace] <ROOM>/cwd/ws/.agents/skills/pob2

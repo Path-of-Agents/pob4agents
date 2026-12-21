@@ -3,6 +3,33 @@ import { AppError, err, ok, type Result } from "@pob4agents/core";
 import { reconstructRelicPlacements, solveRelicPool } from "./relic/exact_cover.js";
 import type { RelicPackRequest, RelicPlacement, RelicSolver } from "./types.js";
 
+export {
+  type AscendancyLockRule,
+  applyInjectAllocatesToXml,
+  type CandidateVetoEvaluation,
+  checkAscendancyLockViolation,
+  checkPoolExclusionViolation,
+  classMaxWeaponSets,
+  detectAndStripCloneSkillGroups,
+  type ExtremeCandidateInput,
+  type ExtremeVetoContext,
+  evaluateCandidateSevenGates,
+  evaluateCandidateTrueDps,
+  evaluateTriggerModel,
+  inspectXmlHygiene,
+  type ModPoolExclusionRule,
+  type ParsedXmlHygieneSummary,
+  POE2_ASCENDANCY_LOCK_RULES,
+  POE2_POOL_EXCLUSION_RULES,
+  parseInjectAllocatesSpecs,
+  resolveKnownMinUseTime,
+  resolveTargetTiers,
+  runJointStackingLoop,
+  type StackingInput,
+  type StackingOutput,
+  type TriggerModelInput,
+  type TrueDpsCandidateAudit,
+} from "./extreme/index.js";
 export { solveFixGaps } from "./rebalance/fix_gaps.js";
 export { statSnapshotFromPobStats, stripReplaceableRunesFromItemRaw } from "./rebalance/net_gap.js";
 export { inspectAugmentSideEffects } from "./rebalance/rune_effects.js";

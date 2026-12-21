@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "InvalidArgs",
+  "code": "POE2-INVALID-ARGS",
+  "error": "Invalid --profile 'invalid_tier'; expected one of: budget, balanced, endgame, boss, all."
+}

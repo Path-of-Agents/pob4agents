@@ -23,6 +23,7 @@ import { resolveEffectiveAssetsDir } from "../assets/ssot_assets.js";
 import { getActiveLang } from "../locale/locale_cfg.js";
 import { registerAnalysisRpcHandlers } from "./handlers/analysis.js";
 import { handleBridgeRpc, registerEngineRpcHandlers } from "./handlers/engine.js";
+import { registerExtremeRpcHandler } from "./handlers/extreme.js";
 import { registerRebalanceRuneRpcHandlers } from "./handlers/rebalance_rune.js";
 import {
   removeDaemonStateIfOwned,
@@ -155,6 +156,7 @@ export class DaemonManager implements DaemonRpcHost {
 
     registerEngineRpcHandlers(this);
     registerAnalysisRpcHandlers(this);
+    registerExtremeRpcHandler(this);
     registerRebalanceRuneRpcHandlers(this);
     // The action table promises a handler for each action; fail at start, not on first use.
     const unhandled = Object.keys(DAEMON_RPC_PARAMS).filter(

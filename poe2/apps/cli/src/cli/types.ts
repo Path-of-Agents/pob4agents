@@ -78,6 +78,7 @@ export interface CliCommandDef {
   readonly name: string;
   readonly summary: string;
   readonly usage: string;
+  readonly helpNotice?: string | undefined;
   readonly subcommands?: readonly CliSubcommandSummary[] | undefined;
   readonly hidden?: boolean | undefined;
   readonly handler: (ctx: CliCommandContext) => Promise<number> | number;

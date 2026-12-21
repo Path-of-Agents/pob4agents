@@ -7,6 +7,7 @@
  * refused. `null` counts as absent, as the handlers' readers treat it.
  */
 import { z } from "zod";
+import { ExtremeProfileSchema, ExtremeUserOverridesSchema } from "./extreme.js";
 import { MAX_GEM_LEVEL, MAX_GEM_QUALITY, WEAPON_SET_POINTS_CEILING } from "./game_rules.js";
 import { Trade2RealmSchema } from "./trade.js";
 import { TreeOptimizeMetricSchema } from "./tree_eval.js";
@@ -334,6 +335,22 @@ export const DAEMON_RPC_PARAMS = {
     realm: str,
     nSims: num,
     seed: num,
+    red_text_ack: str,
+    autonomous: bool,
+  }),
+  extreme: z.object({
+    ...target,
+    profile: ExtremeProfileSchema.nullish(),
+    budget_div: num,
+    overcap: num,
+    chaos_floor: num,
+    max_rounds: z.number().int().min(1).max(10).nullish(),
+    max_seconds: z.number().min(5).max(3600).nullish(),
+    inject_allocates: z.array(z.string()).readonly().nullish(),
+    user_overrides: ExtremeUserOverridesSchema.nullish(),
+    allow_in_game_unverified: bool,
+    out_dir: str,
+    offline: bool,
     red_text_ack: str,
     autonomous: bool,
   }),
