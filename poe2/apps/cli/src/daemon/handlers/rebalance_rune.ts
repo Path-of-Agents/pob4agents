@@ -224,11 +224,8 @@ export async function runLiveSpiritAudit(
 
   const groups = skills?.groups ?? [];
   const mainIdx = skills?.mainSocketGroup ?? 1;
-  const { mainSkillIsAttack, mainSkillIsSpell } = detectMainSkillDamageStyle(
-    groups,
-    mainIdx,
-    skills?.activeSkillDetails,
-  );
+  const { mainSkillIsAttack, mainSkillIsSpell, mainSkillTags, mainSkillName } =
+    detectMainSkillDamageStyle(groups, mainIdx, skills?.activeSkillDetails);
   const className = readNonBlankString(info, "className");
   const ascendancy = readNonBlankString(info, "ascendClassName");
   const evasion = readOptionalNumber(rawStats, "Evasion");
@@ -246,6 +243,8 @@ export async function runLiveSpiritAudit(
     isCI,
     mainSkillIsAttack,
     mainSkillIsSpell,
+    ...(mainSkillTags.length > 0 ? { mainSkillTags } : {}),
+    ...(mainSkillName !== undefined ? { mainSkillName } : {}),
     ...(className !== undefined ? { className } : {}),
     ...(ascendancy !== undefined ? { ascendancy } : {}),
     currentReservationNames: currentReservations.map((r) => r.name),

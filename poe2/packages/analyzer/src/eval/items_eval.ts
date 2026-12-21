@@ -115,6 +115,7 @@ export interface AblationVariantSpec {
   readonly lineText: string;
   readonly section: "implicit" | "explicit";
   readonly ablatedRaw: string;
+  readonly warning?: string | undefined;
 }
 
 export interface AffixAblationRow {
@@ -157,6 +158,7 @@ export interface AblateItemAffixesResult extends VersionStampMeta {
   readonly affixCount: number;
   readonly ablations: readonly AffixAblationRow[];
   readonly sacrificeAnalysis?: ItemSacrificeAnalysis | undefined;
+  readonly warnings?: readonly string[] | undefined;
 }
 
 export function generateItemAblationVariants(
@@ -231,18 +233,23 @@ export function generateItemAblationVariants(
     }
 
     const deleteIndices: number[] = [i];
+    let warning: string | undefined;
     const runeOrd = runeModOrdByIndex.get(i);
     if (runeOrd !== undefined && runeHeaderIndices.length > 0 && runeModIndices.length > 0) {
-      const headerOrd =
-        runeHeaderIndices.length === runeModIndices.length
-          ? runeOrd
-          : Math.min(
-              runeHeaderIndices.length - 1,
-              Math.floor((runeOrd * runeHeaderIndices.length) / runeModIndices.length),
-            );
-      const matchedHeaderIdx = runeHeaderIndices[headerOrd];
-      if (matchedHeaderIdx !== undefined && matchedHeaderIdx !== i) {
-        deleteIndices.push(matchedHeaderIdx);
+      if (runeHeaderIndices.length === 1) {
+        const onlyHeaderIdx = runeHeaderIndices[0];
+        if (onlyHeaderIdx !== undefined && onlyHeaderIdx !== i) {
+          deleteIndices.push(onlyHeaderIdx);
+        }
+      } else if (runeHeaderIndices.length === runeModIndices.length) {
+        const matchedHeaderIdx = runeHeaderIndices[runeOrd];
+        if (matchedHeaderIdx !== undefined && matchedHeaderIdx !== i) {
+          deleteIndices.push(matchedHeaderIdx);
+        }
+      } else {
+        // Multi-header non-1:1 rune mapping (e.g., multi-line rune or merged duplicate lines):
+        // do not guess and delete a wrong Rune: header; keep headers intact and warn clearly.
+        warning = `Skipped removing Rune: header for '${trimmed}' because ${runeHeaderIndices.length} Rune headers do not map 1:1 to ${runeModIndices.length} {rune} mod lines; PoB2 may regenerate rune stats during ablation.`;
       }
     }
 
@@ -256,6 +263,7 @@ export function generateItemAblationVariants(
       lineText: trimmed,
       section: isImplicit ? "implicit" : "explicit",
       ablatedRaw: cloned.join("\n"),
+      ...(warning !== undefined ? { warning } : {}),
     });
   }
   return variants;
@@ -480,6 +488,9 @@ export async function ablateItemAffixes(
     affixHints: options.affixHints,
   });
   const ablations: readonly AffixAblationRow[] = enriched.rows;
+  const warnings = [
+    ...new Set(variants.map((v) => v.warning).filter((w): w is string => w !== undefined)),
+  ];
 
   return attachVersionStamp(
     {
@@ -496,6 +507,7 @@ export async function ablateItemAffixes(
       affixCount: ablations.length,
       ablations,
       sacrificeAnalysis: enriched.analysis,
+      ...(warnings.length > 0 ? { warnings } : {}),
     },
     workerStampOptions(worker, baseDigest.buildInfo),
   );

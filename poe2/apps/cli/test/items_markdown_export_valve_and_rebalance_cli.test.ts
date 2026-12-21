@@ -7,13 +7,15 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { AnalyzerWorker } from "@pob4agents/analyzer";
 import { inspectItemText } from "@pob4agents/craft";
-import { buildTreeGraph, MANIFOLD_MASTER_NODE_ID } from "@pob4agents/solvers";
+import { allHardFloorsMet, buildTreeGraph, MANIFOLD_MASTER_NODE_ID } from "@pob4agents/solvers";
 import { loadCraftEngine, loadRuneInstillCatalog } from "../src/assets/data_loader.js";
 import { formatItemsMarkdown } from "../src/cli/commands/builds/inspect_format.js";
+import { statSnapshotFromBuildSummary } from "../src/cli/commands/builds/rebalance_xml.js";
 import { formatInspectMarkdown } from "../src/cli/commands/craft/format.js";
 import { emitCommandOutput } from "../src/cli/output.js";
 import type { CliCommandContext } from "../src/cli/types.js";
 import { runLiveSpiritAudit } from "../src/daemon/handlers/rebalance_rune.js";
+import { detectMainSkillDamageStyle } from "../src/daemon/handlers/spirit_live_helpers.js";
 import { resolveBuildWeaponSetBudget } from "../src/daemon/handlers/tree_weapon_set_live.js";
 import { captureCli } from "./support/cli.js";
 
@@ -79,6 +81,24 @@ describe("items --full/--include-raw and item inspect Markdown fidelity", () => 
     assert.ok(md.includes("{enchant}Allocates Pure Power"), md);
     assert.ok(md.includes("Twice Corrupted"), md);
     assert.ok(md.includes("Implicits (2)"), md);
+  });
+
+  it("keeps an untagged base implicit when a {rune}/{enchant} line has identical stat text", () => {
+    const rawRing = [
+      "Rarity: RARE",
+      "Ember Band",
+      "Ruby Ring",
+      "Item Level: 80",
+      "Implicits: 2",
+      "{enchant}{rune}+20% to Fire Resistance",
+      "+20% to Fire Resistance",
+      "+60 to maximum Life",
+    ].join("\n");
+    const rep = inspectItemText(rawRing, craftEngine);
+    const md = formatInspectMarkdown(rep);
+    assert.ok(md.includes("Implicits (2)"), md);
+    assert.ok(md.includes("  - {enchant}{rune}+20% to Fire Resistance"), md);
+    assert.ok(md.includes("  - +20% to Fire Resistance"), md);
   });
 });
 
@@ -179,6 +199,146 @@ describe("CLI fix-gaps --build-summary, live spirit archetype filtering, and Tit
     }
   });
 
+  it("does not double-add overcap on top-level PascalCase FireResistTotal or nested camelCase fireTotal", () => {
+    const topPascalSnap = statSnapshotFromBuildSummary({
+      FireResistTotal: 83,
+      FireResistOverCap: 8,
+      ColdResistTotal: 96,
+      ColdResistOverCap: 21,
+      LightningResistTotal: 54,
+      LightningResistOverCap: 0,
+      ChaosResistTotal: 15,
+    });
+    assert.equal(topPascalSnap.fireTotal, 83);
+    assert.equal(topPascalSnap.coldTotal, 96);
+    assert.equal(topPascalSnap.lightningTotal, 54);
+    assert.equal(allHardFloorsMet(topPascalSnap, 0, 20), false);
+
+    const nestedCamelSnap = statSnapshotFromBuildSummary({
+      defence: {
+        fireTotal: 83,
+        fireOvercap: 8,
+        coldResist: 75,
+        coldOvercap: 8,
+        lightningTotal: 95,
+        lightningOvercap: 20,
+      },
+    });
+    assert.equal(nestedCamelSnap.fireTotal, 83);
+    assert.equal(nestedCamelSnap.coldTotal, 83);
+    assert.equal(nestedCamelSnap.lightningTotal, 95);
+  });
+
+  it("prevents custom group label 'Spell' on Titan Earthshatter from leaking Archmage and passes build-summary context in CLI spirit", async () => {
+    // 1. detectMainSkillDamageStyle layered precedence: structured tags -> gem names -> label fallback.
+    const withTags = detectMainSkillDamageStyle(
+      [
+        {
+          label: "Spell",
+          enabled: true,
+          gems: [{ name: "Earthshatter", enabled: true, support: false }],
+        },
+      ],
+      1,
+      [{ groupIndex: 1, name: "Earthshatter", skillTypes: ["Attack", "Melee", "Slam"] }],
+    );
+    assert.equal(withTags.mainSkillIsAttack, true);
+    assert.equal(withTags.mainSkillIsSpell, false);
+    assert.deepEqual(withTags.mainSkillTags, ["Attack", "Melee", "Slam"]);
+
+    const withGemNameOnly = detectMainSkillDamageStyle(
+      [
+        {
+          label: "Spell",
+          enabled: true,
+          gems: [{ name: "Earthshatter", enabled: true, support: false }],
+        },
+      ],
+      1,
+    );
+    assert.equal(withGemNameOnly.mainSkillIsAttack, true);
+    assert.equal(withGemNameOnly.mainSkillIsSpell, false);
+
+    const labelFallbackOnly = detectMainSkillDamageStyle(
+      [{ label: "Spark", enabled: true, gems: [] }],
+      1,
+    );
+    assert.equal(labelFallbackOnly.mainSkillIsSpell, true);
+
+    // 2. Offline CLI `spirit --build-summary` excludes Archmage for Titan and allows it for Stormweaver.
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-spirit-ctx-"));
+    try {
+      const titanSummary = JSON.stringify({
+        summary: {
+          build: { level: 93, className: "Warrior", ascendClassName: "Titan" },
+          defence: {
+            Life: 3600,
+            Mana: 320,
+            EnergyShield: 0,
+            Evasion: 0,
+            Armour: 8000,
+            Spirit: 160,
+            SpiritUnreserved: 160,
+          },
+        },
+      });
+      const titanRes = await captureCli(["spirit", "--build-summary", titanSummary, "--json"], {
+        env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      });
+      assert.equal(titanRes.code, 0, titanRes.stderr);
+      const titanParsed: unknown = JSON.parse(titanRes.stdout);
+      assert.ok(
+        typeof titanParsed === "object" && titanParsed !== null && "selected" in titanParsed,
+      );
+      const titanSel = Array.isArray(titanParsed.selected) ? titanParsed.selected : [];
+      assert.equal(
+        titanSel.some(
+          (s) =>
+            typeof s === "object" &&
+            s !== null &&
+            "optionId" in s &&
+            s.optionId === "buff_archmage",
+        ),
+        false,
+      );
+
+      const casterSummary = JSON.stringify({
+        summary: {
+          build: { level: 93, className: "Sorceress", ascendClassName: "Stormweaver" },
+          defence: {
+            Life: 1100,
+            Mana: 4200,
+            EnergyShield: 3000,
+            Spirit: 160,
+            SpiritUnreserved: 160,
+          },
+          mainSkillIsSpell: true,
+        },
+      });
+      const casterRes = await captureCli(["spirit", "--build-summary", casterSummary, "--json"], {
+        env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      });
+      assert.equal(casterRes.code, 0, casterRes.stderr);
+      const casterParsed: unknown = JSON.parse(casterRes.stdout);
+      assert.ok(
+        typeof casterParsed === "object" && casterParsed !== null && "selected" in casterParsed,
+      );
+      const casterSel = Array.isArray(casterParsed.selected) ? casterParsed.selected : [];
+      assert.equal(
+        casterSel.some(
+          (s) =>
+            typeof s === "object" &&
+            s !== null &&
+            "optionId" in s &&
+            s.optionId === "buff_archmage",
+        ),
+        true,
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("excludes Archmage in live spirit --full-repack for Warrior/Titan Earthshatter while allowing it for Stormweaver Spark", async () => {
     const catalog = loadRuneInstillCatalog({ assetsDir: ASSETS_DIR });
 
@@ -186,6 +346,7 @@ describe("CLI fix-gaps --build-summary, live spirit archetype filtering, and Tit
       readonly className: string;
       readonly ascendClassName: string;
       readonly skillName: string;
+      readonly groupLabel?: string | undefined;
       readonly life: number;
       readonly mana: number;
       readonly es: number;
@@ -225,7 +386,7 @@ describe("CLI fix-gaps --build-summary, live spirit archetype filtering, and Tit
             mainSocketGroup: 1,
             groups: [
               {
-                label: cfg.skillName,
+                label: cfg.groupLabel ?? cfg.skillName,
                 enabled: true,
                 gems: [
                   { name: cfg.skillName, nameSpec: cfg.skillName, enabled: true, support: false },
@@ -247,6 +408,7 @@ describe("CLI fix-gaps --build-summary, live spirit archetype filtering, and Tit
         className: "Warrior",
         ascendClassName: "Titan",
         skillName: "Earthshatter",
+        groupLabel: "Spell",
         life: 3600,
         mana: 320,
         es: 0,

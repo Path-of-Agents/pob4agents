@@ -4,7 +4,9 @@ import {
   buildOfflineSpiritPackOptions,
   type FixGapsReport,
   isUnknownArray,
+  type SpiritCompatibilityContext,
   type SpiritKnapsackPlan,
+  type StatSnapshot,
   solveFixGaps,
   solveSpiritPlan,
   spiritDeficit,
@@ -18,9 +20,79 @@ import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import {
   extractOfflineFixGapsFromXml,
   loadOfflineBuildInput,
+  pickOptionalSummaryNum,
   pickSummaryNum,
   statSnapshotFromBuildSummary,
 } from "./rebalance_xml.js";
+
+function spiritCompatContextFromBuildSummary(
+  raw: unknown,
+  snap: StatSnapshot,
+): SpiritCompatibilityContext {
+  const root = isRecord(raw) && isRecord(raw.summary) ? raw.summary : isRecord(raw) ? raw : {};
+  const build = isRecord(root.build) ? root.build : undefined;
+  const def = isRecord(root.defence) ? root.defence : undefined;
+  const core = isRecord(root.coreStats)
+    ? root.coreStats
+    : isRecord(root.stats)
+      ? root.stats
+      : undefined;
+  const mergedDef: Record<string, unknown> = { ...(core ?? {}), ...(def ?? {}) };
+
+  const className =
+    typeof root.className === "string" && root.className.trim().length > 0
+      ? root.className.trim()
+      : typeof build?.className === "string" && build.className.trim().length > 0
+        ? build.className.trim()
+        : undefined;
+  const ascendancy = snap.ascendancy.trim().length > 0 ? snap.ascendancy.trim() : undefined;
+  const life = pickOptionalSummaryNum(root, mergedDef, ["life", "Life"]);
+  const mana = pickOptionalSummaryNum(root, mergedDef, ["mana", "Mana"]);
+  const energyShield = pickOptionalSummaryNum(root, mergedDef, [
+    "energyShield",
+    "EnergyShield",
+    "es",
+  ]);
+  const evasion = pickOptionalSummaryNum(root, mergedDef, ["evasion", "Evasion"]);
+  const armour = pickOptionalSummaryNum(root, mergedDef, ["armour", "Armour"]);
+  const hasBloodMagic =
+    root.hasBloodMagic === true ||
+    mergedDef.hasBloodMagic === true ||
+    (mana !== undefined && mana <= 0);
+  const isCI =
+    root.isCI === true ||
+    mergedDef.isCI === true ||
+    (life !== undefined && life <= 1 && energyShield !== undefined && energyShield > 0);
+  const mainSkillName =
+    typeof root.mainSkillName === "string" && root.mainSkillName.trim().length > 0
+      ? root.mainSkillName.trim()
+      : typeof root.mainSkill === "string" && root.mainSkill.trim().length > 0
+        ? root.mainSkill.trim()
+        : undefined;
+  const mainSkillTags = isUnknownArray(root.mainSkillTags)
+    ? root.mainSkillTags.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+    : undefined;
+
+  return {
+    ...(className !== undefined ? { className } : {}),
+    ...(ascendancy !== undefined ? { ascendancy } : {}),
+    ...(life !== undefined ? { life } : {}),
+    ...(mana !== undefined ? { mana } : {}),
+    ...(energyShield !== undefined ? { energyShield } : {}),
+    ...(evasion !== undefined ? { evasion } : {}),
+    ...(armour !== undefined ? { armour } : {}),
+    hasBloodMagic,
+    isCI,
+    ...(mainSkillName !== undefined ? { mainSkillName } : {}),
+    ...(mainSkillTags !== undefined && mainSkillTags.length > 0 ? { mainSkillTags } : {}),
+    ...(typeof root.mainSkillIsAttack === "boolean"
+      ? { mainSkillIsAttack: root.mainSkillIsAttack }
+      : {}),
+    ...(typeof root.mainSkillIsSpell === "boolean"
+      ? { mainSkillIsSpell: root.mainSkillIsSpell }
+      : {}),
+  };
+}
 
 function formatFixGapsMarkdown(rep: FixGapsReport): string {
   const after = rep.afterEstimated;
@@ -417,7 +489,8 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
       env: ctx.env,
     });
     const deficit = spiritDeficit(snap);
-    const options = buildOfflineSpiritPackOptions(catalog.spiritSupports, metric);
+    const spiritCtx = spiritCompatContextFromBuildSummary(rawDoc, snap);
+    const options = buildOfflineSpiritPackOptions(catalog.spiritSupports, metric, spiritCtx);
     const plan = solveSpiritPlan({
       mode: deficit > 0 ? "rescue" : "pack",
       targetSpirit: deficit > 0 ? deficit : Math.max(0, Math.floor(snap.spiritTotal)),

@@ -2,12 +2,6 @@
 import { ownValue } from "@pob4agents/core";
 import { collectLockedNodeIds, isWeaponSetEligible } from "@pob4agents/game-data";
 import { MAX_WEAPON_SET_POINTS } from "@pob4agents/schema";
-import {
-  auditResistances,
-  effectiveAttrDeficits,
-  RESISTANCE_POLICY,
-  spiritDeficit,
-} from "../rebalance/types.js";
 import { roundDecimals } from "../shared/guards.js";
 import { computeGoldRespecCost, isSubgraphConnectedToRoots } from "./optimizers.js";
 import { isNodeAnointOnly } from "./route_validate.js";
@@ -19,11 +13,9 @@ import type {
   WeaponSetCandidateNode,
   WeaponSetPlanInput,
   WeaponSetPlanResult,
-  WeaponSwapAuditOptions,
-  WeaponSwapGapFinding,
-  WeaponSwapSurvivalAudit,
 } from "./types.js";
 
+export { auditWeaponSwapSurvival } from "./weapon_set_audit.js";
 // Defined once in schema's game_rules; re-exported for the callers that import it from solvers.
 export { MAX_WEAPON_SET_POINTS };
 
@@ -111,6 +103,7 @@ function pruneDisconnectedWeaponSetNodes(params: {
   readonly sharedSet: ReadonlySet<number>;
   readonly wsSet: Set<number>;
   readonly preferredSet: 1 | 2 | 3;
+  readonly gainByNode: ReadonlyMap<number, number>;
   readonly assignments: WeaponSetAssignedNode[];
   readonly rejectedNodeIds: number[];
   readonly warnings: string[];
@@ -156,12 +149,13 @@ function pruneDisconnectedWeaponSetNodes(params: {
     );
   }
 
-  const totalGain = roundDecimals(
-    params.assignments
-      .filter((a) => a.weaponSet === params.preferredSet)
-      .reduce((acc, a) => acc + a.metricGain, 0),
-    4,
-  );
+  // Sum deduplicated gains over every surviving node in this weapon set (including pass-through
+  // candidate nodes pulled along a path to a higher-gain target).
+  let rawGain = 0;
+  for (const id of params.wsSet) {
+    rawGain += params.gainByNode.get(id) ?? 0;
+  }
+  const totalGain = roundDecimals(rawGain, 4);
   const finalUnion = new Set<number>([...params.sharedSet, ...params.wsSet]);
   const fullConnected = isSubgraphConnectedToRoots(params.graph, finalUnion);
   const wsConnected =
@@ -235,7 +229,8 @@ function allocateSingleWeaponSet(params: {
   readonly graph: TreeGraph;
   readonly preferredSet: 1 | 2 | 3;
   readonly maxPts: number;
-  readonly sharedSet: ReadonlySet<number>;
+  readonly allSharedSet: ReadonlySet<number>;
+  readonly attachmentSharedSet: ReadonlySet<number>;
   readonly lockedSet: ReadonlySet<number>;
   readonly ownSet: Set<number>;
   readonly otherSets: readonly ReadonlySet<number>[];
@@ -243,19 +238,27 @@ function allocateSingleWeaponSet(params: {
   readonly rejectedNodeIds: number[];
   readonly warnings: string[];
   readonly assignments: WeaponSetAssignedNode[];
-}): number {
-  let totalGain = 0.0;
+}): ReadonlyMap<number, number> {
   const gainByNode = new Map<number, number>();
   const setCands: WeaponSetCandidateNode[] = [];
   for (const c of params.sortedCandidates) {
     if (c.preferredSet === params.preferredSet) {
       setCands.push(c);
-      gainByNode.set(c.nodeId, c.metricGain);
+      if (!gainByNode.has(c.nodeId)) {
+        gainByNode.set(c.nodeId, c.metricGain);
+      }
+    }
+  }
+
+  const unrootedShared: number[] = [];
+  for (const id of params.allSharedSet) {
+    if (!params.attachmentSharedSet.has(id)) {
+      unrootedShared.push(id);
     }
   }
 
   for (const cand of setCands) {
-    if (params.sharedSet.has(cand.nodeId) || params.ownSet.has(cand.nodeId)) {
+    if (params.allSharedSet.has(cand.nodeId) || params.ownSet.has(cand.nodeId)) {
       continue;
     }
     if (!isWeaponSetEligibleNode(params.graph, cand.nodeId) || params.lockedSet.has(cand.nodeId)) {
@@ -269,8 +272,11 @@ function allocateSingleWeaponSet(params: {
       );
       continue;
     }
-    const pool = new Set<number>([...params.sharedSet, ...params.ownSet]);
+    const pool = new Set<number>([...params.attachmentSharedSet, ...params.ownSet]);
     const blocked = new Set<number>(params.lockedSet);
+    for (const id of unrootedShared) {
+      blocked.add(id);
+    }
     for (const other of params.otherSets) {
       for (const id of other) {
         blocked.add(id);
@@ -288,7 +294,6 @@ function allocateSingleWeaponSet(params: {
     }
     for (const pid of path) {
       params.ownSet.add(pid);
-      totalGain += gainByNode.get(pid) ?? 0.0;
     }
     const nd = params.graph.nodes.get(cand.nodeId);
     const reason = cand.reason ?? cand.roleTag;
@@ -306,7 +311,7 @@ function allocateSingleWeaponSet(params: {
       ...(reason !== undefined && reason.length > 0 ? { reason } : {}),
     });
   }
-  return roundDecimals(totalGain, 4);
+  return gainByNode;
 }
 
 function buildWeaponSetBudgetSummaries(params: {
@@ -398,39 +403,42 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
   const commonAlloc = {
     graph: input.graph,
     maxPts,
-    sharedSet: attachmentShared,
+    allSharedSet: sharedSet,
+    attachmentSharedSet: attachmentShared,
     lockedSet,
     sortedCandidates,
     rejectedNodeIds,
     warnings,
     assignments,
   };
-  allocateSingleWeaponSet({
+  const ws1GainByNode = allocateSingleWeaponSet({
     ...commonAlloc,
     preferredSet: 1,
     ownSet: ws1Set,
     otherSets: [ws2Set, ws3Set],
   });
-  allocateSingleWeaponSet({
+  const ws2GainByNode = allocateSingleWeaponSet({
     ...commonAlloc,
     preferredSet: 2,
     ownSet: ws2Set,
     otherSets: [ws1Set, ws3Set],
   });
-  if (weaponSetCount === 3) {
-    allocateSingleWeaponSet({
-      ...commonAlloc,
-      preferredSet: 3,
-      ownSet: ws3Set,
-      otherSets: [ws1Set, ws2Set],
-    });
-  }
+  const ws3GainByNode =
+    weaponSetCount === 3
+      ? allocateSingleWeaponSet({
+          ...commonAlloc,
+          preferredSet: 3,
+          ownSet: ws3Set,
+          otherSets: [ws1Set, ws2Set],
+        })
+      : new Map<number, number>();
 
   const ws1Check = pruneDisconnectedWeaponSetNodes({
     graph: input.graph,
     sharedSet,
     wsSet: ws1Set,
     preferredSet: 1,
+    gainByNode: ws1GainByNode,
     assignments,
     rejectedNodeIds,
     warnings,
@@ -440,6 +448,7 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
     sharedSet,
     wsSet: ws2Set,
     preferredSet: 2,
+    gainByNode: ws2GainByNode,
     assignments,
     rejectedNodeIds,
     warnings,
@@ -451,6 +460,7 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
           sharedSet,
           wsSet: ws3Set,
           preferredSet: 3,
+          gainByNode: ws3GainByNode,
           assignments,
           rejectedNodeIds,
           warnings,
@@ -530,102 +540,5 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
     respecGoldCost: respec.totalGold,
     rejectedNodeIds: rejectedNodeIds.sort((a, b) => a - b),
     warnings,
-  };
-}
-
-export function auditWeaponSwapSurvival(opts: WeaponSwapAuditOptions): WeaponSwapSurvivalAudit {
-  const overcapTarget = opts.overcapTargetPct ?? 15;
-  const chaosFloor = opts.chaosFloorPct ?? 0;
-  const maxEhpDropPct = opts.maxAcceptableEhpDropPct ?? 20;
-
-  const findings: WeaponSwapGapFinding[] = [];
-  const resWs1 = auditResistances(opts.ws1, overcapTarget, chaosFloor);
-  const resWs2 = auditResistances(opts.ws2, overcapTarget, chaosFloor);
-
-  for (let i = 0; i < resWs2.elements.length; i += 1) {
-    const e2 = resWs2.elements[i];
-    const e1 = resWs1.elements[i];
-    if (e2 === undefined || e1 === undefined) {
-      continue;
-    }
-    if (e2.element === "chaos") {
-      if (!e2.capped) {
-        findings.push({
-          severity: "critical",
-          code: "SWAP_CHAOS_RES_DROP",
-          message: `Weapon Set 2 Chaos resistance drops to ${e2.total}% (below floor ${chaosFloor}%, WS1=${e1.total}%).`,
-        });
-      }
-      continue;
-    }
-    if (!e2.capped) {
-      findings.push({
-        severity: "critical",
-        code: "SWAP_RESISTANCE_CAP_DROP",
-        message: `Weapon Set 2 ${e2.element} resistance drops below cap (${e2.total}%/${e2.maxCap}%, WS1=${e1.total}%/${e1.maxCap}%).`,
-      });
-    } else if (e1.overcapMet && !e2.overcapMet) {
-      findings.push({
-        severity: "warning",
-        code: "SWAP_RESISTANCE_OVERCAP_DROP",
-        message: `Weapon Set 2 ${e2.element} overcap drops to +${e2.overcap}% (target +${overcapTarget}%, WS1=+${e1.overcap}%).`,
-      });
-    }
-  }
-
-  const ws2Attrs = effectiveAttrDeficits({
-    ...opts.ws2,
-    ws2StrVal: null,
-    ws2DexVal: null,
-    ws2IntVal: null,
-  });
-  for (const key of ["str", "dex", "int"] as const) {
-    if (ws2Attrs[key] > 0) {
-      findings.push({
-        severity: "critical",
-        code: "SWAP_ATTRIBUTE_SHORTFALL",
-        message: `Weapon Set 2 has ${key.toUpperCase()} deficit of ${ws2Attrs[key]} (gear/gems will disable on swap).`,
-      });
-    }
-  }
-
-  const spDefWs2 = spiritDeficit(opts.ws2);
-  if (spDefWs2 > 0) {
-    findings.push({
-      severity: "critical",
-      code: "SWAP_SPIRIT_OVER_RESERVED",
-      message: `Weapon Set 2 over-reserves Spirit by ${spDefWs2} (persistent buffs will deactivate on swap).`,
-    });
-  }
-
-  const ehpDropPct =
-    opts.ws1.totalEhp > 0
-      ? roundDecimals(((opts.ws1.totalEhp - opts.ws2.totalEhp) / opts.ws1.totalEhp) * 100.0, 2)
-      : 0.0;
-  if (ehpDropPct > maxEhpDropPct) {
-    findings.push({
-      severity: "warning",
-      code: "SWAP_EHP_DROP",
-      message: `Weapon Set 2 TotalEHP drops by ${ehpDropPct}% (${opts.ws1.totalEhp.toFixed(0)} -> ${opts.ws2.totalEhp.toFixed(0)}, threshold ${maxEhpDropPct}%).`,
-    });
-  }
-
-  const hasCritical = findings.some((f) => f.severity === "critical");
-  return {
-    ok: true,
-    policy: RESISTANCE_POLICY,
-    swapSafe: !hasCritical,
-    overcapTargetPct: overcapTarget,
-    chaosFloorPct: chaosFloor,
-    ehpDropPct,
-    findings,
-    ws1Summary: {
-      spiritUnreserved: opts.ws1.spiritUnreserved,
-      totalEhp: opts.ws1.totalEhp,
-    },
-    ws2Summary: {
-      spiritUnreserved: opts.ws2.spiritUnreserved,
-      totalEhp: opts.ws2.totalEhp,
-    },
   };
 }

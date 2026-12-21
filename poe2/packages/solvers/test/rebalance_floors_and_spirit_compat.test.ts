@@ -326,4 +326,23 @@ describe("Spirit offline preset compatibility filtering (attack vs spell builds)
       true,
     );
   });
+
+  it("lets structured mainSkillTags override a polluted mainSkillIsSpell=true flag", () => {
+    const rawOpts = buildOfflineSpiritPackOptions(catalog.spiritSupports, "CombinedDPS");
+    const { compatible, excluded } = filterCompatibleSpiritOptions(rawOpts, {
+      className: "Warrior",
+      ascendancy: "Titan",
+      life: 3200,
+      mana: 1200,
+      energyShield: 0,
+      mainSkillIsAttack: true,
+      mainSkillIsSpell: true,
+      mainSkillTags: ["Attack", "Melee", "Slam"],
+    });
+    assert.equal(
+      compatible.some((o) => o.optionId === "buff_archmage"),
+      false,
+    );
+    assert.ok(excluded.some((e) => e.optionId === "buff_archmage"));
+  });
 });

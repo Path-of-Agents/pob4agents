@@ -187,13 +187,19 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
   const enumerated = inventory.prunableAll;
 
   if (enumerated.length > 0 && worker.getCaps().evalNodePaths === true) {
-    const { pruneEval: evalRes, pruneRanked: ranked } = await evaluatePruneBranchesLive(worker, {
+    const {
+      pruneEval: evalRes,
+      pruneRanked: ranked,
+      pruneWarnings,
+      redTextProtectionDegraded,
+    } = await evaluatePruneBranchesLive(worker, {
       graph,
       inventory,
       socketOcc,
       limit: clampedLimit,
       evalCap: DEFAULT_PRUNE_EVAL_CAP,
     });
+    const allWarnings = [...protectWarnings, ...pruneWarnings];
     const byKey = new Map(evalRes.results.map((r) => [r.key, r]));
     const safeRows = ranked.safe.map((b) =>
       toCompatPruneRow(b, metric, evalRes.baseStats, byKey.get(b.key)?.outputStats),
@@ -231,7 +237,8 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       safeCandidates: safeRows,
       protectedCandidates: protectedRows,
       candidates: includeUnsafe ? [...safeRows, ...protectedRows] : safeRows,
-      ...(protectWarnings.length > 0 ? { warnings: [...protectWarnings] } : {}),
+      ...(redTextProtectionDegraded ? { redTextProtectionDegraded: true } : {}),
+      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
     });
   }
 

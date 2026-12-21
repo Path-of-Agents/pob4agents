@@ -103,8 +103,13 @@ export function filterCompatibleSpiritOptions(
   );
   const tagHasSpell = normTags.has("spell");
   const tagHasNonSpell = [...normTags].some((t) => NON_SPELL_MAIN_SKILL_TAGS.has(t));
-  const isSpellMain = context.mainSkillIsSpell === true || tagHasSpell;
-  const nonSpellAttack = !isSpellMain && (context.mainSkillIsAttack === true || tagHasNonSpell);
+  const hasStructuredStyle = tagHasSpell || tagHasNonSpell;
+  // Structured skill tags take strict precedence over heuristic name/label booleans
+  // so a user-renamed group label ("Spell") cannot override an Attack/Slam skill.
+  const isSpellMain = hasStructuredStyle ? tagHasSpell : context.mainSkillIsSpell === true;
+  const nonSpellAttack = hasStructuredStyle
+    ? !tagHasSpell && tagHasNonSpell
+    : !isSpellMain && context.mainSkillIsAttack === true;
   const clsLow = (context.className ?? "").trim().toLowerCase();
   const ascLow = (context.ascendancy ?? "").trim().toLowerCase();
   const isPureMartialNonSpell =

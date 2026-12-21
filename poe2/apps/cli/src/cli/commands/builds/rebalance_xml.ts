@@ -407,25 +407,35 @@ export function extractOfflineFixGapsFromXml(
   };
 }
 
-export function pickSummaryNum(
+export function pickOptionalSummaryNum(
   root: Readonly<Record<string, unknown>>,
   nested: Readonly<Record<string, unknown>> | undefined,
   keys: readonly string[],
-  fallback: number,
-): number {
+): number | undefined {
   for (const key of keys) {
-    const a = root[key];
-    if (typeof a === "number" && Number.isFinite(a)) {
-      return a;
+    if (Object.hasOwn(root, key)) {
+      const a = root[key];
+      if (typeof a === "number" && Number.isFinite(a)) {
+        return a;
+      }
     }
-    if (nested !== undefined) {
+    if (nested !== undefined && Object.hasOwn(nested, key)) {
       const b = nested[key];
       if (typeof b === "number" && Number.isFinite(b)) {
         return b;
       }
     }
   }
-  return fallback;
+  return undefined;
+}
+
+export function pickSummaryNum(
+  root: Readonly<Record<string, unknown>>,
+  nested: Readonly<Record<string, unknown>> | undefined,
+  keys: readonly string[],
+  fallback: number,
+): number {
+  return pickOptionalSummaryNum(root, nested, keys) ?? fallback;
 }
 
 export function statSnapshotFromBuildSummary(raw: unknown): StatSnapshot {
@@ -476,50 +486,51 @@ export function statSnapshotFromBuildSummary(raw: unknown): StatSnapshot {
     readAuditElem("Chaos", "cap") ??
     pickSummaryNum(root, mergedDef, ["chaosMax", "ChaosResistMax"], 75);
 
-  const fireRes = pickSummaryNum(
-    root,
-    mergedDef,
-    ["fireTotal", "FireResistTotal", "FireResist"],
-    75,
-  );
-  const fireOvercap = pickSummaryNum(root, mergedDef, ["FireResistOverCap", "FireOvercap"], 0);
-  const coldRes = pickSummaryNum(
-    root,
-    mergedDef,
-    ["coldTotal", "ColdResistTotal", "ColdResist"],
-    75,
-  );
-  const coldOvercap = pickSummaryNum(root, mergedDef, ["ColdResistOverCap", "ColdOvercap"], 0);
-  const lightRes = pickSummaryNum(
-    root,
-    mergedDef,
-    ["lightningTotal", "LightningResistTotal", "LightningResist"],
-    75,
-  );
-  const lightOvercap = pickSummaryNum(
-    root,
-    mergedDef,
-    ["LightningResistOverCap", "LightningOvercap"],
-    0,
-  );
+  const resolveElemTotal = (
+    elem: "Fire" | "Cold" | "Lightning",
+    totalKeys: readonly string[],
+    cappedKeys: readonly string[],
+    overcapKeys: readonly string[],
+  ): number => {
+    const fromAudit = readAuditElem(elem, "total");
+    if (fromAudit !== undefined) {
+      return fromAudit;
+    }
+    const directTotal = pickOptionalSummaryNum(root, mergedDef, totalKeys);
+    if (directTotal !== undefined) {
+      return directTotal;
+    }
+    const capped = pickOptionalSummaryNum(root, mergedDef, cappedKeys) ?? 75;
+    const overcap = pickOptionalSummaryNum(root, mergedDef, overcapKeys) ?? 0;
+    return capped + Math.max(0, overcap);
+  };
 
-  const hasFireTotal =
-    typeof root.fireTotal === "number" || typeof mergedDef.FireResistTotal === "number";
-  const hasColdTotal =
-    typeof root.coldTotal === "number" || typeof mergedDef.ColdResistTotal === "number";
-  const hasLightTotal =
-    typeof root.lightningTotal === "number" || typeof mergedDef.LightningResistTotal === "number";
-
-  const fireTotal =
-    readAuditElem("Fire", "total") ?? (hasFireTotal ? fireRes : fireRes + Math.max(0, fireOvercap));
-  const coldTotal =
-    readAuditElem("Cold", "total") ?? (hasColdTotal ? coldRes : coldRes + Math.max(0, coldOvercap));
-  const lightningTotal =
-    readAuditElem("Lightning", "total") ??
-    (hasLightTotal ? lightRes : lightRes + Math.max(0, lightOvercap));
+  const fireTotal = resolveElemTotal(
+    "Fire",
+    ["fireTotal", "FireResistTotal"],
+    ["fireResist", "FireResist", "fire"],
+    ["fireOvercap", "FireResistOverCap", "FireOvercap"],
+  );
+  const coldTotal = resolveElemTotal(
+    "Cold",
+    ["coldTotal", "ColdResistTotal"],
+    ["coldResist", "ColdResist", "cold"],
+    ["coldOvercap", "ColdResistOverCap", "ColdOvercap"],
+  );
+  const lightningTotal = resolveElemTotal(
+    "Lightning",
+    ["lightningTotal", "LightningResistTotal"],
+    ["lightningResist", "LightningResist", "lightning"],
+    ["lightningOvercap", "LightningResistOverCap", "LightningOvercap"],
+  );
   const chaosTotal =
     readAuditElem("Chaos", "total") ??
-    pickSummaryNum(root, mergedDef, ["chaosTotal", "ChaosResistTotal", "ChaosResist"], 0);
+    pickSummaryNum(
+      root,
+      mergedDef,
+      ["chaosTotal", "ChaosResistTotal", "chaosResist", "ChaosResist"],
+      0,
+    );
 
   const spiritTotal = pickSummaryNum(root, mergedDef, ["spiritTotal", "Spirit", "spirit"], 100);
   const spiritReserved = pickSummaryNum(root, mergedDef, ["spiritReserved", "SpiritReserved"], 0);

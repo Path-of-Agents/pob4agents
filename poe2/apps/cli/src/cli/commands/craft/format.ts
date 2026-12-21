@@ -114,23 +114,25 @@ function collectInspectRawHighlights(rep: ItemInspectionReport): {
 
   const taggedImplicitLines = rawLines.filter((ln) => /^\{(?:enchant|rune)\}/i.test(ln));
   const implicitLines: string[] = [];
-  const seenNorm = new Set<string>();
-  const norm = (s: string): string =>
-    s
-      .replace(/\{[^}]+\}/g, "")
-      .trim()
-      .toLowerCase();
+  // Keep `{enchant}`/`{rune}` tags in the deduplication key and count occurrences so an
+  // untagged base implicit with identical stat text is never suppressed by a rune/enchant line.
+  const exactKey = (s: string): string => s.trim().toLowerCase();
+  const taggedCounts = new Map<string, number>();
   for (const ln of taggedImplicitLines) {
     implicitLines.push(ln);
-    seenNorm.add(norm(ln));
+    const k = exactKey(ln);
+    taggedCounts.set(k, (taggedCounts.get(k) ?? 0) + 1);
   }
   for (const imp of rep.implicits) {
     const trimmed = imp.trim();
     if (trimmed.length === 0) continue;
-    if (!seenNorm.has(norm(trimmed))) {
-      implicitLines.push(trimmed);
-      seenNorm.add(norm(trimmed));
+    const k = exactKey(trimmed);
+    const remaining = taggedCounts.get(k) ?? 0;
+    if (remaining > 0) {
+      taggedCounts.set(k, remaining - 1);
+      continue;
     }
+    implicitLines.push(trimmed);
   }
   return { metadataParts, implicitLines };
 }

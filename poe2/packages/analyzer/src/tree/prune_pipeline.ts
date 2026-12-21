@@ -76,6 +76,16 @@ export function preparePruneBranchInventory(
 export interface RedTextPruneProtectionContext {
   readonly activeRedTextTags: ReadonlySet<string>;
   readonly redTextProtectedNodeIds: ReadonlySet<number>;
+  readonly degraded: boolean;
+  readonly warnings: readonly string[];
+}
+
+function sanitizeProbeError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  return raw
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .trim()
+    .slice(0, 160);
 }
 
 function collectRedTextSignalsFromProbe(
@@ -123,21 +133,34 @@ async function resolveActiveRedTextPruneContext(
 ): Promise<RedTextPruneProtectionContext> {
   const lines: string[] = [...(explicitLines ?? [])];
   const nodeIds = new Set<number>(explicitNodeIds ?? []);
+  const warnings: string[] = [];
+  let degraded = false;
 
   if (explicitLines === undefined) {
     try {
       const probe = await worker.call("red_text_probe", {}, 20_000);
       if (isRecord(probe)) {
         collectRedTextSignalsFromProbe(probe, lines, nodeIds);
+      } else {
+        degraded = true;
+        warnings.push(
+          "[red-text-prune-degraded] red_text_probe returned an invalid payload; active red-text/unsimulated mechanic protection could not be verified for prune candidates.",
+        );
       }
-    } catch {
-      // Best-effort red-text probe; keep pure graph + unique-jewel guardrails intact.
+    } catch (err) {
+      degraded = true;
+      const reason = sanitizeProbeError(err);
+      warnings.push(
+        `[red-text-prune-degraded] red_text_probe failed (${reason || "unknown error"}); active red-text/unsimulated mechanic protection could not be verified for prune candidates.`,
+      );
     }
   }
 
   return {
     activeRedTextTags: extractRedTextMechanicTags(lines),
     redTextProtectedNodeIds: nodeIds,
+    degraded,
+    warnings,
   };
 }
 
@@ -188,5 +211,11 @@ export async function evaluatePruneBranchesLive(
     activeRedTextTags: redTextCtx.activeRedTextTags,
     redTextProtectedNodeIds: redTextCtx.redTextProtectedNodeIds,
   });
-  return { prunePool, pruneEval, pruneRanked };
+  return {
+    prunePool,
+    pruneEval,
+    pruneRanked,
+    pruneWarnings: redTextCtx.warnings,
+    redTextProtectionDegraded: redTextCtx.degraded,
+  };
 }

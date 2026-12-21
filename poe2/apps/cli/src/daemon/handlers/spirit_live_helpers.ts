@@ -109,47 +109,144 @@ export function buildSpiritAuditWarnings(params: {
   return warnings;
 }
 
+const NON_SPELL_STRUCTURED_TAGS: ReadonlySet<string> = new Set([
+  "attack",
+  "melee",
+  "slam",
+  "strike",
+  "mace",
+  "bow",
+  "crossbow",
+  "spear",
+  "quarterstaff",
+  "warcry",
+  "totem",
+  "minion",
+  "shapeshift",
+]);
+
+function readStringArrayField(rec: Readonly<Record<string, unknown>>, key: string): string[] {
+  const raw = Object.hasOwn(rec, key) ? rec[key] : undefined;
+  if (!isUnknownArray(raw)) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string" && entry.trim().length > 0) {
+      out.push(entry.trim());
+    }
+  }
+  return out;
+}
+
+export interface MainSkillDamageStyleResult {
+  readonly mainSkillIsAttack: boolean;
+  readonly mainSkillIsSpell: boolean;
+  readonly mainSkillTags: readonly string[];
+  readonly mainSkillName?: string | undefined;
+}
+
+/**
+ * Classify main skill archetype in strict precedence order:
+ *   1. Structured skill tags (`skillTypes` / `tags` on active skills)
+ *   2. Active gem / skill names
+ *   3. Group label ONLY as fallback when neither structured tags nor active skill names exist
+ *
+ * This prevents a user-renamed group label (e.g. `"Spell"` on a Titan Earthshatter group)
+ * from overriding an Attack/Slam skill and leaking Spell-only Spirit buffs like Archmage.
+ */
 export function detectMainSkillDamageStyle(
   groups: readonly Readonly<Record<string, unknown>>[],
   mainIdx: number,
-  activeSkillDetails?: readonly Readonly<{ readonly groupIndex: number; readonly name: string }>[],
-): { readonly mainSkillIsAttack: boolean; readonly mainSkillIsSpell: boolean } {
-  let mainSkillIsAttack = false;
-  let mainSkillIsSpell = false;
-  const candidateNames: string[] = [];
+  activeSkillDetails?: readonly Readonly<{
+    readonly groupIndex: number;
+    readonly name: string;
+    readonly skillTypes?: readonly string[] | undefined;
+  }>[],
+): MainSkillDamageStyleResult {
+  const structuredTags: string[] = [];
+  const activeSkillNames: string[] = [];
+  let grpLabel: string | undefined;
+
   const mainGroup = groups[mainIdx - 1];
   if (mainGroup !== undefined && mainGroup.enabled !== false) {
-    const grpLabel =
+    grpLabel =
       readNonBlankString(mainGroup, "label") ?? readNonBlankString(mainGroup, "displayLabel");
-    if (grpLabel !== undefined) {
-      candidateNames.push(grpLabel);
-    }
     if (isUnknownArray(mainGroup.gems)) {
       for (const g of mainGroup.gems) {
         if (!isRecord(g) || g.enabled === false || g.support === true || g.isSupport === true) {
           continue;
         }
+        for (const t of readStringArrayField(g, "skillTypes")) {
+          structuredTags.push(t);
+        }
+        for (const t of readStringArrayField(g, "tags")) {
+          structuredTags.push(t);
+        }
         const gName = readNonBlankString(g, "name") ?? readNonBlankString(g, "nameSpec") ?? "";
         if (gName.length > 0) {
-          candidateNames.push(gName);
+          activeSkillNames.push(gName);
         }
       }
     }
   }
   if (activeSkillDetails !== undefined) {
     for (const det of activeSkillDetails) {
-      if (det.groupIndex === mainIdx && det.name.trim().length > 0) {
-        candidateNames.push(det.name.trim());
+      if (det.groupIndex !== mainIdx) continue;
+      if (det.name.trim().length > 0) {
+        activeSkillNames.push(det.name.trim());
+      }
+      if (det.skillTypes !== undefined) {
+        for (const t of det.skillTypes) {
+          if (t.trim().length > 0) {
+            structuredTags.push(t.trim());
+          }
+        }
       }
     }
   }
-  for (const name of candidateNames) {
-    if (ATTACK_SKILL_NAME_RE.test(name)) {
-      mainSkillIsAttack = true;
-    }
-    if (SPELL_SKILL_NAME_RE.test(name)) {
-      mainSkillIsSpell = true;
-    }
+
+  const dedupedTags = [...new Set(structuredTags)];
+  const mainSkillName = activeSkillNames[0];
+
+  // Layer 1: Structured skill tags (authoritative when attack/spell tags are present).
+  const normTags = new Set(dedupedTags.map((t) => t.toLowerCase()));
+  const tagHasSpell = normTags.has("spell");
+  const tagHasNonSpell = [...normTags].some((t) => NON_SPELL_STRUCTURED_TAGS.has(t));
+  if (tagHasSpell || tagHasNonSpell) {
+    return {
+      mainSkillIsAttack: tagHasNonSpell,
+      mainSkillIsSpell: tagHasSpell,
+      mainSkillTags: dedupedTags,
+      ...(mainSkillName !== undefined ? { mainSkillName } : {}),
+    };
   }
-  return { mainSkillIsAttack, mainSkillIsSpell };
+
+  // Layer 2: Active gem / skill names (never overridden by user group label).
+  if (activeSkillNames.length > 0) {
+    let mainSkillIsAttack = false;
+    let mainSkillIsSpell = false;
+    for (const name of activeSkillNames) {
+      if (ATTACK_SKILL_NAME_RE.test(name)) {
+        mainSkillIsAttack = true;
+      }
+      if (SPELL_SKILL_NAME_RE.test(name)) {
+        mainSkillIsSpell = true;
+      }
+    }
+    return {
+      mainSkillIsAttack,
+      mainSkillIsSpell,
+      mainSkillTags: dedupedTags,
+      ...(mainSkillName !== undefined ? { mainSkillName } : {}),
+    };
+  }
+
+  // Layer 3: Group label fallback only when no structured tags and no active skill names exist.
+  const fallbackLabel = grpLabel ?? "";
+  return {
+    mainSkillIsAttack: fallbackLabel.length > 0 && ATTACK_SKILL_NAME_RE.test(fallbackLabel),
+    mainSkillIsSpell: fallbackLabel.length > 0 && SPELL_SKILL_NAME_RE.test(fallbackLabel),
+    mainSkillTags: dedupedTags,
+  };
 }

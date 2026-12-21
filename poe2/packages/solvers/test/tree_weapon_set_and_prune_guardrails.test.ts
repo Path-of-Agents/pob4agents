@@ -127,6 +127,60 @@ describe("Weapon-set 2-set ascendancy cap and Shared U WS_k connectivity", () =>
     assert.ok(plan.rejectedNodeIds.includes(901));
     assert.equal(plan.ws1Connected, true);
   });
+
+  it("blocks unrooted Shared nodes from being traversed or overwritten by weapon sets (strict Shared vs WS disjointness)", () => {
+    // Line graph: root(1) - A(2) - B(3) - C(4), Shared = {1, 3} (B is unrooted Shared).
+    // WS1 candidate C(4) must NOT pass through B(3) or overwrite allocModes[3] from 0 to 1.
+    const graph = buildTreeGraph([
+      makeNode(1, "Start", [2], { kind: "start", isClassStart: true }),
+      makeNode(2, "Node A", [1, 3]),
+      makeNode(3, "Unrooted Shared B", [2, 4]),
+      makeNode(4, "Candidate C", [3], { kind: "notable" }),
+    ]);
+
+    const plan = planWeaponSetAllocation({
+      graph,
+      sharedNodeIds: [1, 3],
+      candidates: [{ nodeId: 4, preferredSet: 1, metricGain: 15, metricName: "CombinedDPS" }],
+      characterLevel: 93,
+      unlockContext: { ascendancyName: "Titan", allocatedNodeIds: new Set([1, 3]) },
+    });
+
+    assert.equal(plan.allocModes[3], 0);
+    assert.equal(plan.ws1NodeIds.includes(3), false);
+    assert.equal(plan.ws1NodeIds.includes(4), false);
+    assert.ok(plan.rejectedNodeIds.includes(4));
+    for (const sid of plan.sharedNodeIds) {
+      assert.equal(plan.ws1NodeIds.includes(sid), false);
+      assert.equal(plan.ws2NodeIds.includes(sid), false);
+    }
+  });
+
+  it("sums deduplicated metricGain across surviving path pass-through candidate nodes in both top-level and weaponSets summaries", () => {
+    // Line graph: root(1) - A(2) - B(3); WS1 candidates A=2 and B=10.
+    // B is chosen first and pulls A along its path, so surviving WS1 nodes {2, 3} must sum to 12.
+    const graph = buildTreeGraph([
+      makeNode(1, "Start", [2], { kind: "start", isClassStart: true }),
+      makeNode(2, "Pass-Through A", [1, 3]),
+      makeNode(3, "Target Notable B", [2], { kind: "notable" }),
+    ]);
+
+    const plan = planWeaponSetAllocation({
+      graph,
+      sharedNodeIds: [1],
+      candidates: [
+        { nodeId: 2, preferredSet: 1, metricGain: 2, metricName: "CombinedDPS" },
+        { nodeId: 3, preferredSet: 1, metricGain: 10, metricName: "CombinedDPS" },
+      ],
+      characterLevel: 93,
+      unlockContext: { ascendancyName: "Titan", allocatedNodeIds: new Set([1]) },
+    });
+
+    assert.deepEqual(plan.ws1NodeIds, [2, 3]);
+    assert.equal(plan.ws1TotalGain, 12);
+    assert.equal(plan.weaponSets[0]?.totalGain, 12);
+    assert.equal(plan.weaponSets[0]?.used, 2);
+  });
 });
 
 describe("Tree prune LOCKED_BRIDGE, occupied unique jewel, red-text notable, and attribute-req guardrails", () => {

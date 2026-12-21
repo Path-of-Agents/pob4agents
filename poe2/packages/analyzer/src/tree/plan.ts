@@ -297,13 +297,14 @@ export async function buildTreePlan(
     }
   }
 
-  const { pruneEval, pruneRanked } = await evaluatePruneBranchesLive(worker, {
+  const { pruneEval, pruneRanked, pruneWarnings } = await evaluatePruneBranchesLive(worker, {
     graph,
     inventory,
     socketOcc,
     requiredPruneKeys,
     limit,
   });
+  warnings.push(...pruneWarnings);
   const baseStats = pruneEval.baseStats;
   const healthHints = computeTreeHealthHints({
     points: treeState.points,
