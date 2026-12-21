@@ -42,6 +42,30 @@ const LEGACY_TOP_LEVEL_MIGRATIONS: Readonly<Record<string, LegacyMigrationRule>>
 
 export { CLI_VERSION };
 
+const MIN_SUPPORTED_NODE_MAJOR = 26;
+
+export function checkSupportedNodeVersion(
+  nodeVersion: string = process.versions.node,
+  isSea: boolean = isRunningAsSea(),
+): AppError | null {
+  if (isSea) {
+    return null;
+  }
+  const major = Number.parseInt(nodeVersion, 10);
+  if (Number.isFinite(major) && major >= MIN_SUPPORTED_NODE_MAJOR) {
+    return null;
+  }
+  return new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `pob2 requires Node.js >= ${MIN_SUPPORTED_NODE_MAJOR} when running from source (detected v${nodeVersion}).`,
+    {
+      exitCode: EXIT_CODES.INVALID_ARGS,
+      hint: `Upgrade Node.js to >= ${MIN_SUPPORTED_NODE_MAJOR} LTS or use the standalone pob2 SEA binary.`,
+    },
+  );
+}
+
 const DEFAULT_IO: CliIo = {
   stdout: (text) => {
     process.stdout.write(text);
@@ -60,6 +84,27 @@ export async function runCli(
   const first = argv[0];
   if (first === "_lua-host") {
     return runLuaHostCli(argv.slice(1));
+  }
+
+  const nodeErr = checkSupportedNodeVersion();
+  if (nodeErr !== null) {
+    const wantsJson = argv.includes("--json");
+    const compact = argv.includes("--compact");
+    return emitCliError(nodeErr, {
+      flags: {
+        json: wantsJson,
+        compact,
+        fields: undefined,
+        section: undefined,
+        outPath: undefined,
+        redTextAck: undefined,
+        offline: false,
+        quiet: false,
+        help: false,
+        version: false,
+      },
+      io,
+    });
   }
 
   const effectiveRegistry =

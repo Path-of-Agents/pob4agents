@@ -225,39 +225,22 @@ jobs:
           assemble_engine "pinned" "$PINNED_REF"
           assemble_engine "candidate" "$CANDIDATE_SHA"
 
-      - name: Run 22 live RPC tests on pinned and candidate engines
+      - name: Run all auto-discovered live RPC tests on pinned and candidate engines
         shell: bash
         run: |
           set -euo pipefail
           luajit_bin="$HOME/.cache/pob2-live-ci/runtime/bin/luajit"
-          rpc_tests=(
-            packages/lua-bridge/dist/test/live_engine_rpcs.test.js
-            packages/lua-bridge/dist/test/eval_node_paths.test.js
-            packages/lua-bridge/dist/test/eval_unallocated_notables.test.js
-            packages/lua-bridge/dist/test/tree_unlock_constraint_live.test.js
-            packages/lua-bridge/dist/test/pob2_025_dual_abi.test.js
-            packages/lua-bridge/dist/test/corpse_explosion_and_main_skill_shield.test.js
-            packages/lua-bridge/dist/test/headless_virtual_screen.test.js
-            packages/lua-bridge/dist/test/slot_eviction_and_cn_load.test.js
-            packages/lua-bridge/dist/test/unique_rank_determinism.test.js
-            packages/game-store/dist/test/gem_obtainability.test.js
-            packages/analyzer/dist/test/ascendancy_1_0_red_text.test.js
-            packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js
-            packages/analyzer/dist/test/live_nightguard_audit.test.js
-            packages/analyzer/dist/test/live_squire_engine.test.js
-            packages/analyzer/dist/test/ablate_live_engine.test.js
-            packages/analyzer/dist/test/instill_rune_batch_eval.test.js
-            apps/cli/dist/test/tree_plan_cli_and_live_engine.test.js
-            apps/cli/dist/test/tree_live_alloc_mode_and_gate.test.js
-            apps/cli/dist/test/skills_supports.test.js
-            apps/cli/dist/test/trade_rare_slot_live.test.js
-            apps/cli/dist/test/tree_route_cli.test.js
-            apps/cli/dist/test/what_if_skill_set3_and_compare_slot_live.test.js
-          )
+          # wegame_engine_coverage_gate requires PobTools-zh Data/poe2/{zh-rCN,zh-rTW}/stats.json (covered in ci-ts.yml); canary only clones upstream PoB2.
           env -u POB2_ROOT POB2_ENGINE_DIR="$RUNNER_TEMP/engines/pinned" POB2_LUAJIT="$luajit_bin" \
-            node --test --test-reporter=tap "${rpc_tests[@]}" > "$RUNNER_TEMP/pinned-rpc.tap" || true
+            node scripts/run-live-engine-tests.mjs \
+              --exclude wegame_engine_coverage_gate.test.js \
+              --tap-out "$RUNNER_TEMP/pinned-rpc.tap" \
+              --no-stdout --allow-failure
           env -u POB2_ROOT POB2_ENGINE_DIR="$RUNNER_TEMP/engines/candidate" POB2_LUAJIT="$luajit_bin" \
-            node --test --test-reporter=tap "${rpc_tests[@]}" > "$RUNNER_TEMP/candidate-rpc.tap" || true
+            node scripts/run-live-engine-tests.mjs \
+              --exclude wegame_engine_coverage_gate.test.js \
+              --tap-out "$RUNNER_TEMP/candidate-rpc.tap" \
+              --no-stdout --allow-failure
 
       - name: Run 6-build corpus diff and fact_card_probes comparison
         id: diff

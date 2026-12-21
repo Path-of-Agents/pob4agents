@@ -163,6 +163,9 @@ jobs:
       - name: Run the pack-engine-bundles self-test
         run: node apps/cli/scripts/pack-engine-bundles.mjs --self-test
 
+      - name: Run the run-live-engine-tests self-test
+        run: node scripts/run-live-engine-tests.mjs --self-test
+
   # Fast unit tests start immediately in parallel with static gates (~1.5 min on routine PRs).
   test:
     name: TS unit tests (${{ matrix.label }})
@@ -200,6 +203,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run unit tests
+        env:
+          POB2_TEST_PERF_SLACK: ${{ runner.os == 'Linux' && '2' || '4' }}
         run: pnpm test
 
   # Full 3-OS SEA packaging, the sea-e2e black-box suite, installer checks, and macOS unit tests.
@@ -247,6 +252,8 @@ jobs:
 
       - name: Run unit tests (macOS)
         if: runner.os == 'macOS'
+        env:
+          POB2_TEST_PERF_SLACK: "4"
         run: pnpm test
 
       - name: Build the single-file binary
@@ -362,11 +369,11 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pob2-live-ci/engine-rt
-          key: pob2-live-engine-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('poe2/packages/updater/src/engine/manifest.ts', 'poe2/apps/cli/scripts/build-posix-runtime.sh') }}
+          key: pob2-live-engine-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('poe2/apps/cli/engine-upstream.json', 'poe2/packages/updater/src/engine/manifest.ts', 'poe2/apps/cli/scripts/build-posix-runtime.sh') }}
           restore-keys: |
-            pob2-live-engine-v1-${{ runner.os }}-${{ runner.arch }}-
+            pob2-live-engine-v2-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Bootstrap slim PoB2 engine for live RPC tests
+      - name: Bootstrap pinned slim PoB2 engine for live RPC tests
         shell: bash
         env:
           ENGINE_CACHE_HIT: ${{ steps.engine-cache.outputs.cache-hit }}
@@ -376,6 +383,16 @@ jobs:
           eng_dir="$rt_dir/engine"
           luajit_bin="$HOME/.cache/pob2-live-ci/runtime/bin/luajit"
           chmod +x "$luajit_bin" "$(dirname "$luajit_bin")/lua-utf8.so"
+          pin_ref="$(node -e '
+            const fs = require("node:fs");
+            const cfg = JSON.parse(fs.readFileSync("apps/cli/engine-upstream.json", "utf8"));
+            if (!cfg || typeof cfg.ref !== "string" || !cfg.ref.trim()) {
+              console.error("Missing ref in apps/cli/engine-upstream.json");
+              process.exit(1);
+            }
+            process.stdout.write(cfg.ref.trim());
+          ')"
+          echo "Using pinned PoB2 engine ref from engine-upstream.json: $pin_ref"
           has_complete_engine() {
             [ -s "$eng_dir/PoE2/Launch.lua" ] \
               && [ -s "$eng_dir/PoE2/manifest.xml" ] \
@@ -393,13 +410,13 @@ jobs:
               ' "$eng_dir/PoE2"
           }
           if [ "$ENGINE_CACHE_HIT" = "true" ] && has_complete_engine; then
-            # Refresh the cached slim engine via ETag-aware `pob2 update --json` (304 fast-path
-            # when upstream PoB2 is unchanged; incremental download when upstream bumps).
-            echo "Refreshing cached slim PoB2 engine at $eng_dir via pob2 update --json..."
+            # Refresh the cached slim engine against the pinned engine-upstream.json ref via
+            # ETag-aware `pob2 update --engine-ref` (bypasses old bucket release bundles).
+            echo "Refreshing cached slim PoB2 engine at $eng_dir via pob2 update --engine-ref $pin_ref --json..."
             upd_json="$RUNNER_TEMP/pob2-live-update.json"
             if env -u POB2_ENGINE_DIR -u POB2_ROOT -u POB2_OFFLINE \
               POB2_RUNTIME_DIR="$rt_dir" POB2_LUAJIT="$luajit_bin" \
-              node apps/cli/dist/src/cli/index.js update --json > "$upd_json"; then
+              node apps/cli/dist/src/cli/index.js update --engine-ref "$pin_ref" --json > "$upd_json"; then
               cat "$upd_json"
               upd_status="$(node -e '
                 const fs = require("node:fs");
@@ -421,14 +438,14 @@ jobs:
                 exit 0
               fi
             fi
-            echo "::warning::Cached slim PoB2 engine refresh did not succeed or local slim files are incomplete; falling back to bootstrap --force."
+            echo "::warning::Cached slim PoB2 engine refresh did not succeed or local slim files are incomplete; falling back to bootstrap --force --engine-ref $pin_ref."
           fi
           mkdir -p "$rt_dir"
           boot_json="$RUNNER_TEMP/pob2-live-bootstrap.json"
           for attempt in 1 2 3; do
             if env -u POB2_ENGINE_DIR -u POB2_ROOT -u POB2_OFFLINE \
               POB2_RUNTIME_DIR="$rt_dir" POB2_LUAJIT="$luajit_bin" \
-              node apps/cli/dist/src/cli/index.js bootstrap --force --json > "$boot_json" \
+              node apps/cli/dist/src/cli/index.js bootstrap --force --engine-ref "$pin_ref" --json > "$boot_json" \
               && node -e '
                 const fs = require("node:fs");
                 const raw = fs.readFileSync(process.argv[1], "utf8").trim();
@@ -444,7 +461,7 @@ jobs:
               break
             fi
             if [ "$attempt" -eq 3 ]; then
-              echo "::error::PoB2 live engine bootstrap --force failed after $attempt attempts"
+              echo "::error::PoB2 live engine bootstrap --force --engine-ref $pin_ref failed after $attempt attempts"
               [ -f "$boot_json" ] && cat "$boot_json"
               exit 1
             fi
@@ -452,7 +469,7 @@ jobs:
             sleep $((attempt * 20))
           done
 
-      - name: Run live LuaJIT engine RPC tests (require 0 skips)
+      - name: Run all auto-discovered live LuaJIT engine RPC tests (require 0 skips)
         shell: bash
         run: |
           set -euo pipefail
@@ -461,43 +478,11 @@ jobs:
           [ -f "$eng_dir/PoE2/Launch.lua" ] || { echo "::error::Missing $eng_dir/PoE2/Launch.lua"; exit 1; }
           [ -f "$eng_dir/Data/bridge/bridge.lua" ] || { echo "::error::Missing $eng_dir/Data/bridge/bridge.lua"; exit 1; }
           [ -x "$luajit_bin" ] || { echo "::error::Missing executable $luajit_bin"; exit 1; }
-          tap_log="$RUNNER_TEMP/live-engine-rpcs.tap"
           env -u POB2_ROOT POB2_ENGINE_DIR="$eng_dir" POB2_LUAJIT="$luajit_bin" \
-            node --test --test-reporter=tap \
-              packages/lua-bridge/dist/test/live_engine_rpcs.test.js \
-              packages/lua-bridge/dist/test/eval_node_paths.test.js \
-              packages/lua-bridge/dist/test/eval_unallocated_notables.test.js \
-              packages/lua-bridge/dist/test/tree_unlock_constraint_live.test.js \
-              packages/lua-bridge/dist/test/pob2_025_dual_abi.test.js \
-              packages/lua-bridge/dist/test/corpse_explosion_and_main_skill_shield.test.js \
-              packages/lua-bridge/dist/test/headless_virtual_screen.test.js \
-              packages/lua-bridge/dist/test/slot_eviction_and_cn_load.test.js \
-              packages/lua-bridge/dist/test/unique_rank_determinism.test.js \
-              packages/game-store/dist/test/gem_obtainability.test.js \
-              packages/analyzer/dist/test/ascendancy_1_0_red_text.test.js \
-              packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js \
-              packages/analyzer/dist/test/live_nightguard_audit.test.js \
-              packages/analyzer/dist/test/live_squire_engine.test.js \
-              packages/analyzer/dist/test/ablate_live_engine.test.js \
-              packages/analyzer/dist/test/instill_rune_batch_eval.test.js \
-              apps/cli/dist/test/tree_plan_cli_and_live_engine.test.js \
-              apps/cli/dist/test/tree_live_alloc_mode_and_gate.test.js \
-              apps/cli/dist/test/skills_supports.test.js \
-              apps/cli/dist/test/trade_rare_slot_live.test.js \
-              apps/cli/dist/test/tree_route_cli.test.js \
-              apps/cli/dist/test/what_if_skill_set3_and_compare_slot_live.test.js | tee "$tap_log"
-          node -e '
-            const fs = require("node:fs");
-            const tap = fs.readFileSync(process.argv[1], "utf8");
-            const pass = Number((/^# pass (\d+)$/m.exec(tap) || [])[1] ?? -1);
-            const fail = Number((/^# fail (\d+)$/m.exec(tap) || [])[1] ?? -1);
-            const skipped = Number((/^# skipped (\d+)$/m.exec(tap) || [])[1] ?? -1);
-            console.log(`Live PoB2 engine RPC summary: pass=${pass}, fail=${fail}, skipped=${skipped}`);
-            if (!(pass >= 1) || fail !== 0 || skipped !== 0) {
-              console.error(`Live engine RPC gate failed: expected pass>=1, fail=0, skipped=0; got pass=${pass}, fail=${fail}, skipped=${skipped}`);
-              process.exit(1);
-            }
-          ' "$tap_log"
+            node scripts/run-live-engine-tests.mjs \
+              --exclude wegame_engine_coverage_gate.test.js \
+              --tap-out "$RUNNER_TEMP/live-engine-rpcs.tap" \
+              --require-zero-skips
 
       - name: Run WeGame full-corpus engine coverage gate (require 0 skips)
         shell: bash

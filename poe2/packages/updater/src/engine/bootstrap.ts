@@ -38,6 +38,8 @@ import {
 import { bootstrapEngineFromGitCode, checkAndApplyGitCodeUpdates } from "./gitcode_bundle.js";
 import { bootstrapEngineFromGitHub } from "./github_bootstrap.js";
 import { checkAndApplyGithubUpdates } from "./github_update.js";
+import { type PobManifest, parsePobManifest } from "./manifest.js";
+import { collectManagedOrphanRelPaths } from "./orphan_cleanup.js";
 import { ensurePosixPermissions } from "./posix_runtime.js";
 import {
   applyStagedFilesWithGate,
@@ -204,7 +206,26 @@ export async function bootstrapEngine(
       fs.mkdirSync(stagingDir, { recursive: true });
       seedFromLocalDir(options.fromDir, stagingDir, { env, platform: plat });
       const staged = collectFilesMap(stagingDir);
+      let seedManifest: PobManifest | null = null;
+      const stagedManifestPath = staged.get("PoE2/manifest.xml");
+      if (stagedManifestPath !== undefined) {
+        try {
+          seedManifest = parsePobManifest(fs.readFileSync(stagedManifestPath, "utf8"), {
+            includeWin32Runtime: plat === "win32",
+            slim: true,
+          });
+        } catch {
+          seedManifest = null;
+        }
+      }
+      const deletedRelPaths = collectManagedOrphanRelPaths({
+        engDir,
+        staged,
+        newManifest: seedManifest,
+        includeWin32Runtime: plat === "win32",
+      });
       const applyRes = await applyStagedFilesWithGate(engDir, staged, {
+        deletedRelPaths,
         probeFn: options.probeFn,
       });
       if (!applyRes.ok) {
@@ -222,6 +243,7 @@ export async function bootstrapEngine(
         ...(vers.upstreamCommit ? { upstreamCommit: vers.upstreamCommit } : {}),
         ...(vers.latestTreeVersion ? { latestTreeVersion: vers.latestTreeVersion } : {}),
         updatedFilesCount: staged.size,
+        deletedFilesCount: deletedRelPaths.length,
         signatureVerified: localSig.verified,
         ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
       });
@@ -333,6 +355,7 @@ export async function bootstrapEngine(
       fetcher,
       mirror: options.mirror,
       engineRef: options.engineRef,
+      force: options.force,
       includeZh: options.includeZh,
       rawDirectProbe: options.rawDirectProbe,
       rawDirectProbeUrl: options.rawDirectProbeUrl,
@@ -409,6 +432,7 @@ export async function checkAndApplyUpdates(
       mirror: options.mirror,
       source: options.source,
       engineRef: options.engineRef,
+      force: options.force,
       includeZh: options.includeZh,
       releaseTag: options.releaseTag,
       useReleaseBundles: options.useReleaseBundles,

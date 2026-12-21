@@ -7,6 +7,7 @@ import { getGameDataStore } from "@pob4agents/game-store";
 import {
   loadQuestKeysFromLua,
   loadQuestRewardNodesFromTree,
+  loadQuestRewardsDualAbi,
   type QuestRewardKeys,
   type TreeQuestRewardNode,
 } from "@pob4agents/lua-bridge";
@@ -198,15 +199,53 @@ function classifyLegacyQuestKey(key: string, kind: "boolean" | "option"): Campai
 }
 
 function resolveQuestSpecs(options: AuditQuestRewardsOptions): {
-  readonly source: "QuestRewards.lua" | "skipped";
+  readonly source: "QuestRewards.lua" | "tree_nodes" | "skipped";
   readonly skipReason?: string | undefined;
   readonly specs: readonly CampaignQuestRewardSpec[];
+  readonly treeNodes?: readonly TreeQuestRewardNode[] | undefined;
   readonly expectedQuestPointsFromLua?: number | undefined;
 } {
+  if (options.treeQuestNodes !== undefined && options.treeQuestNodes.length > 0) {
+    return {
+      source: "tree_nodes",
+      specs: [],
+      treeNodes: options.treeQuestNodes,
+    };
+  }
+
   let structured: readonly StructuredQuestRewardMetadata[] = [];
+  const hasExplicitQuestOverride =
+    (options.questMetadata !== undefined && options.questMetadata.length > 0) ||
+    options.questKeysOverride !== undefined;
+
   if (options.questMetadata !== undefined && options.questMetadata.length > 0) {
     structured = options.questMetadata;
-  } else if (options.engineDir !== undefined && options.engineDir.trim().length > 0) {
+  } else if (
+    !hasExplicitQuestOverride &&
+    options.engineDir !== undefined &&
+    options.engineDir.trim().length > 0
+  ) {
+    // Dual-ABI v0.27.0+ priority: native TreeData isQuestReward nodes or manifest.xml >= 0.27.0
+    // always take precedence over an orphaned Data/QuestRewards.lua left by an in-place upgrade.
+    const dual = loadQuestRewardsDualAbi(options.engineDir, {
+      treeVersion: options.treeVersion,
+      allowBundledFallback: false,
+    });
+    if (dual?.mode === "tree_nodes") {
+      const resolvedNodes =
+        dual.treeNodes !== undefined && dual.treeNodes.length > 0
+          ? dual.treeNodes
+          : (loadQuestRewardNodesFromTree(options.engineDir, {
+              treeVersion: options.treeVersion,
+              allowBundledFallback: !isExplicitLegacyZeroXTree(options.treeVersion),
+            })?.nodes ?? []);
+      return {
+        source: "tree_nodes",
+        specs: [],
+        treeNodes: resolvedNodes,
+      };
+    }
+
     try {
       const store = getGameDataStore({ engineDir: options.engineDir });
       const fromLua = store.getQuestRewards().filter((record) => record.sourceAbi !== "tree_nodes");
@@ -284,6 +323,41 @@ function isExplicitLegacyZeroXTree(treeVersion: string | undefined): boolean {
   return tuple !== null && tuple[0] === 0;
 }
 
+function auditTreeNodesResult(
+  configPayload: Readonly<Record<string, unknown>>,
+  options: AuditQuestRewardsOptions,
+  treeNodes: readonly TreeQuestRewardNode[],
+): CampaignQuestRewardsAudit {
+  if (options.allocatedNodeIds === undefined) {
+    return {
+      source: "skipped",
+      skipped: true,
+      skipReason:
+        "Passive tree state unavailable; cannot verify tree-node quest rewards without allocatedNodeIds.",
+      checkedCount: 0,
+      missedRewards: [],
+      missingSpiritTotal: 0,
+      missingSkillPointsTotal: 0,
+      missingResists: {},
+      catalystJewelGuard: CATALYST_JEWEL_GUARD,
+    };
+  }
+  const treeAudit = auditTreeNodeQuestRewards({
+    configPayload,
+    treeNodes,
+    allocatedNodeIds: options.allocatedNodeIds,
+    importedQuestStats: options.importedQuestStats,
+    expectedCampaignSkillPoints: options.expectedCampaignSkillPoints,
+    reportedCampaignSkillPoints: options.reportedCampaignSkillPoints,
+  });
+  return {
+    source: "tree_nodes",
+    skipped: false,
+    ...treeAudit,
+    catalystJewelGuard: CATALYST_JEWEL_GUARD,
+  };
+}
+
 function auditSkippedOrTreeNodeFallback(
   configPayload: Readonly<Record<string, unknown>>,
   options: AuditQuestRewardsOptions,
@@ -304,34 +378,7 @@ function auditSkippedOrTreeNodeFallback(
           })?.nodes ?? [])
         : [];
   if (treeNodes.length > 0) {
-    if (options.allocatedNodeIds === undefined) {
-      return {
-        source: "skipped",
-        skipped: true,
-        skipReason:
-          "Passive tree state unavailable; cannot verify tree-node quest rewards without allocatedNodeIds.",
-        checkedCount: 0,
-        missedRewards: [],
-        missingSpiritTotal: 0,
-        missingSkillPointsTotal: 0,
-        missingResists: {},
-        catalystJewelGuard: CATALYST_JEWEL_GUARD,
-      };
-    }
-    const treeAudit = auditTreeNodeQuestRewards({
-      configPayload,
-      treeNodes,
-      allocatedNodeIds: options.allocatedNodeIds,
-      importedQuestStats: options.importedQuestStats,
-      expectedCampaignSkillPoints: options.expectedCampaignSkillPoints,
-      reportedCampaignSkillPoints: options.reportedCampaignSkillPoints,
-    });
-    return {
-      source: "tree_nodes",
-      skipped: false,
-      ...treeAudit,
-      catalystJewelGuard: CATALYST_JEWEL_GUARD,
-    };
+    return auditTreeNodesResult(configPayload, options, treeNodes);
   }
   return {
     source: "skipped",
@@ -365,6 +412,24 @@ export function auditCampaignQuestRewards(
     };
   }
   const resolved = resolveQuestSpecs(options);
+  if (resolved.source === "tree_nodes") {
+    const nodes = resolved.treeNodes ?? [];
+    if (nodes.length > 0) {
+      return auditTreeNodesResult(configPayload, options, nodes);
+    }
+    return {
+      source: "skipped",
+      skipped: true,
+      skipReason:
+        "Engine uses tree_nodes quest reward ABI (v0.27.0+), but no tree quest reward nodes were available.",
+      checkedCount: 0,
+      missedRewards: [],
+      missingSpiritTotal: 0,
+      missingSkillPointsTotal: 0,
+      missingResists: {},
+      catalystJewelGuard: CATALYST_JEWEL_GUARD,
+    };
+  }
   if (resolved.source === "skipped") {
     return auditSkippedOrTreeNodeFallback(configPayload, options, resolved.skipReason);
   }
