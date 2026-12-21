@@ -108,6 +108,11 @@ interface PoolWorkerWaiter {
   readonly reject: (err: unknown) => void;
 }
 
+interface ExclusiveBarrierWaiter {
+  readonly resolve: () => void;
+  readonly reject: (err: unknown) => void;
+}
+
 export class BridgePool {
   private readonly factory: BridgeClientFactory;
   private readonly maxWorkers: number;
@@ -121,10 +126,11 @@ export class BridgePool {
   private readonly poolWorkers: PoolWorkerEntry[] = [];
   private readonly poolWaiters: PoolWorkerWaiter[] = [];
   private readonly poolDrainWaiters: Array<() => void> = [];
+  private readonly exclusiveWaiters: ExclusiveBarrierWaiter[] = [];
   private slotUseSeq = 0;
   private workerSeq = 0;
   private closed = false;
-  private exclusive: Promise<void> | null = null;
+  private exclusiveActive = false;
 
   constructor(options: BridgePoolOptions) {
     if (options.clientFactory !== undefined) {
@@ -204,8 +210,29 @@ export class BridgePool {
     }
   }
 
+  private waitNextExclusiveRelease(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      this.exclusiveWaiters.push({ resolve, reject });
+    });
+  }
+
+  private releaseExclusiveBarrier(): void {
+    this.exclusiveActive = false;
+    while (this.exclusiveWaiters.length > 0) {
+      const waiter = this.exclusiveWaiters.shift();
+      waiter?.resolve();
+    }
+  }
+
+  private rejectAllExclusiveWaiters(err: AppError): void {
+    while (this.exclusiveWaiters.length > 0) {
+      const waiter = this.exclusiveWaiters.shift();
+      waiter?.reject(err);
+    }
+  }
+
   private dispatchIdleWorkersToWaiters(): void {
-    if (this.closed || this.exclusive !== null) {
+    if (this.closed || this.exclusiveActive) {
       return;
     }
     for (const entry of this.poolWorkers) {
@@ -373,14 +400,11 @@ export class BridgePool {
    */
   async runExclusive<T>(fn: () => Promise<T>): Promise<T> {
     this.assertOpen();
-    while (this.exclusive !== null) {
-      await this.exclusive;
+    while (this.exclusiveActive) {
+      await this.waitNextExclusiveRelease();
       this.assertOpen();
     }
-    let open = (): void => undefined;
-    this.exclusive = new Promise<void>((resolve) => {
-      open = resolve;
-    });
+    this.exclusiveActive = true;
     const releases: Array<() => void> = [];
     try {
       // Every slot an action has started on already has a mutex, even
@@ -388,8 +412,8 @@ export class BridgePool {
       for (const name of [...this.slotMutexes.keys()].sort()) {
         releases.push(await this.getSlotMutex(name).acquire());
       }
-      // Wait for all currently leased pooled workers to finish; while `this.exclusive`
-      // is set, neither new acquireWorker() calls nor queued poolWaiters can claim one.
+      // Wait for all currently leased pooled workers to finish; while `this.exclusiveActive`
+      // is true, neither new acquireWorker() calls nor queued poolWaiters can claim one.
       while (this.hasBusyPoolWorker()) {
         await new Promise<void>((resolve) => {
           this.poolDrainWaiters.push(resolve);
@@ -401,8 +425,7 @@ export class BridgePool {
       for (const release of releases.reverse()) {
         release();
       }
-      this.exclusive = null;
-      open();
+      this.releaseExclusiveBarrier();
       this.dispatchIdleWorkersToWaiters();
     }
   }
@@ -410,8 +433,8 @@ export class BridgePool {
   async runOnSlot<T>(slot: string, fn: (client: BridgeClient) => Promise<T>): Promise<T> {
     this.assertOpen();
     // No await between this check and taking the slot mutex below.
-    while (this.exclusive !== null) {
-      await this.exclusive;
+    while (this.exclusiveActive) {
+      await this.waitNextExclusiveRelease();
       this.assertOpen();
     }
     const norm = normalizeSlotName(slot);
@@ -438,8 +461,8 @@ export class BridgePool {
     fn: (clientA: BridgeClient, clientB: BridgeClient) => Promise<T>,
   ): Promise<T> {
     this.assertOpen();
-    while (this.exclusive !== null) {
-      await this.exclusive;
+    while (this.exclusiveActive) {
+      await this.waitNextExclusiveRelease();
       this.assertOpen();
     }
     const normA = normalizeSlotName(slotA);
@@ -480,8 +503,8 @@ export class BridgePool {
 
   async acquireWorker(): Promise<PooledWorkerLease> {
     this.assertOpen();
-    while (this.exclusive !== null) {
-      await this.exclusive;
+    while (this.exclusiveActive) {
+      await this.waitNextExclusiveRelease();
       this.assertOpen();
     }
     for (const entry of this.poolWorkers) {
@@ -527,7 +550,7 @@ export class BridgePool {
           this.notifyPoolDrainedIfIdle();
           return;
         }
-        if (this.exclusive !== null) {
+        if (this.exclusiveActive) {
           entry.busy = false;
           this.notifyPoolDrainedIfIdle();
           return;
@@ -568,7 +591,9 @@ export class BridgePool {
 
   async closeAll(): Promise<void> {
     this.closed = true;
-    this.rejectAllPoolWaiters(this.createClosedError());
+    const closedErr = this.createClosedError();
+    this.rejectAllExclusiveWaiters(closedErr);
+    this.rejectAllPoolWaiters(closedErr);
     const closers: Array<Promise<void>> = [];
     for (const client of this.namedSlots.values()) {
       closers.push(client.close());

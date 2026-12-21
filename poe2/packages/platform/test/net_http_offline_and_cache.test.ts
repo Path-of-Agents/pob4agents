@@ -319,4 +319,113 @@ describe("@pob4agents/platform HTTP client", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("rejects bad gzip, maxBytes overflow, invalid URL, and custom AppError even with stale cache, while timing out falls back", async () => {
+    const tmp = makeTempDir("pob2-http-strict-stale-");
+    try {
+      let mode: "ok" | "bad_gzip" | "oversize" | "stall" = "ok";
+      const stalledResponses: http.ServerResponse[] = [];
+      await withLoopbackServer(
+        (_req, res) => {
+          if (mode === "ok") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ value: 99 }));
+          } else if (mode === "bad_gzip") {
+            res.writeHead(200, { "Content-Type": "application/json", "Content-Encoding": "gzip" });
+            res.end(Buffer.from("not-valid-gzip-bytes", "utf8"));
+          } else if (mode === "oversize") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ pad: "x".repeat(256) }));
+          } else {
+            stalledResponses.push(res);
+          }
+        },
+        async (baseUrl) => {
+          const client = createNetHttpClient({ cacheDir: tmp, offline: false });
+          const seeded = await client.getCachedJson({
+            url: `${baseUrl}/strict.json`,
+            cacheKey: "strict_stale_cache",
+            ttlMs: 1_000,
+            nowMs: 10_000,
+          });
+          assert.deepEqual(seeded.data, { value: 99 });
+
+          mode = "bad_gzip";
+          await assert.rejects(
+            () =>
+              client.getCachedJson({
+                url: `${baseUrl}/strict.json`,
+                cacheKey: "strict_stale_cache",
+                ttlMs: 1_000,
+                nowMs: 20_000,
+              }),
+            (err: unknown) => err instanceof AppError && err.code === "POE2-IMPORT-ERROR",
+          );
+
+          mode = "oversize";
+          await assert.rejects(
+            () =>
+              client.getCachedJson({
+                url: `${baseUrl}/strict.json`,
+                cacheKey: "strict_stale_cache",
+                ttlMs: 1_000,
+                maxBytes: 32,
+                nowMs: 30_000,
+              }),
+            (err: unknown) => err instanceof AppError && /exceeded max size/i.test(err.message),
+          );
+
+          await assert.rejects(
+            () =>
+              client.getCachedJson({
+                url: "not-a-valid-url",
+                cacheKey: "strict_stale_cache",
+                ttlMs: 1_000,
+                nowMs: 40_000,
+              }),
+            (err: unknown) => err instanceof AppError && /Invalid HTTP URL/i.test(err.message),
+          );
+
+          const customErrClient = createNetHttpClient({
+            cacheDir: tmp,
+            offline: false,
+            transport: async () => {
+              throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", "Session expired", {
+                cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }),
+              });
+            },
+          });
+          await assert.rejects(
+            () =>
+              customErrClient.getCachedJson({
+                url: `${baseUrl}/strict.json`,
+                cacheKey: "strict_stale_cache",
+                ttlMs: 1_000,
+                nowMs: 50_000,
+              }),
+            (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+          );
+
+          mode = "stall";
+          const timedOut = await client.getCachedJson({
+            url: `${baseUrl}/strict.json`,
+            cacheKey: "strict_stale_cache",
+            ttlMs: 1_000,
+            timeoutMs: 40,
+            nowMs: 60_000,
+          });
+          assert.equal(timedOut.fromCache, true);
+          assert.equal(timedOut.stale, true);
+          assert.match(timedOut.staleReason ?? "", /timed out/i);
+          assert.deepEqual(timedOut.data, { value: 99 });
+
+          for (const res of stalledResponses) {
+            res.destroy();
+          }
+        },
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

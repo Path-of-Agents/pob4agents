@@ -793,6 +793,47 @@ describe("@pob4agents/lua-bridge BridgePool & AsyncMutex", () => {
       (err: unknown) => err instanceof AppError && err.code === "POE2-BRIDGE-ERROR",
     );
   });
+
+  it("rejects acquireWorker waiters blocked at the exclusive barrier immediately on closeAll", async () => {
+    const pool = new BridgePool({
+      maxWorkers: 1,
+      clientFactory: (slotName) =>
+        new BridgeClient({
+          slotName,
+          engineDir: os.tmpdir(),
+          runtimeDir: os.tmpdir(),
+          launchSpecOverride: makeFakeLaunchSpec(),
+        }),
+    });
+
+    let enteredExclusive = (): void => undefined;
+    const exclusiveEntered = new Promise<void>((resolve) => {
+      enteredExclusive = resolve;
+    });
+    let releaseExclusive = (): void => undefined;
+    const exclusiveDone = pool.runExclusive(async () => {
+      enteredExclusive();
+      await new Promise<void>((resolve) => {
+        releaseExclusive = resolve;
+      });
+    });
+
+    await exclusiveEntered;
+
+    // Waiter enters while runExclusive callback is actively blocked on releaseExclusive.
+    const barrierWaiter = pool.acquireWorker();
+    const barrierRejected = assert.rejects(
+      barrierWaiter,
+      (err: unknown) => err instanceof AppError && err.code === "POE2-BRIDGE-ERROR",
+    );
+
+    await pool.closeAll();
+    // Must reject immediately BEFORE releaseExclusive() is ever called.
+    await barrierRejected;
+
+    releaseExclusive();
+    await exclusiveDone;
+  });
 });
 
 describe("@pob4agents/lua-bridge parseEngineCaps", () => {

@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { decodeXmlEntities } from "@pob4agents/build-import";
 import { auditLineageSupportConflicts } from "../src/audit/l2_quest_lineage.js";
 import { detectQualityBreakpoints } from "../src/audit/quality_breakpoints.js";
 import { auditCampaignQuestRewards } from "../src/audit/quest_rewards.js";
 import { spliceDimensionXml } from "../src/xml_splice.js";
-import { findXmlTagBlocks, parseXmlAttributes, setTagAttribute } from "../src/xml_utils.js";
+import {
+  findXmlTagBlocks,
+  parseXmlAttributes,
+  removeTagAttribute,
+  setTagAttribute,
+} from "../src/xml_utils.js";
 
 describe("@pob4agents/analyzer linear audit and XML attribute parsing", () => {
   it("strips Support suffix linearly in lineage and quality breakpoint audits", () => {
@@ -343,5 +349,105 @@ Implicits: 0
     );
     assert.equal(skillsAfterItems[0]?.source, "Item:6:Inferno Pillar, Ashen Staff");
     assert.equal(skillsAfterItems[1]?.source, undefined);
+  });
+
+  it("converts self-closing Skill tags to paired tags when splicing gems", () => {
+    const selfClosingMain = `<PathOfBuilding2>
+  <Build level="90" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1"/>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+    const refWithGems = `<PathOfBuilding2>
+  <Build level="95" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Comet" skillId="CometPlayer" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Controlled Destruction" skillId="SupportControlledDestructionPlayer" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+
+    const splicedMainSkill = spliceDimensionXml(selfClosingMain, refWithGems, "main_skill");
+    assert.equal(splicedMainSkill.includes("/>\n<Gem"), false);
+    const parsedSkills = findXmlTagBlocks(splicedMainSkill, "Skill");
+    assert.equal(parsedSkills.length, 1);
+    assert.equal(parsedSkills[0]?.selfClosing, false);
+    const parsedGems = findXmlTagBlocks(parsedSkills[0]?.inner ?? "", "Gem").map(
+      (g) => parseXmlAttributes(g.header).nameSpec,
+    );
+    assert.deepEqual(parsedGems, ["Comet"]);
+  });
+
+  it("handles quote boundaries, entity-encoded item names, and Build attribute escaping cleanly", () => {
+    // 1. Mixed-quote attribute value containing fake `source='...'` must not be modified or stripped.
+    const trickySkill = `<Skill enabled="true" label="keep source='Item:9:Fake'" source="Item:1:Real">`;
+    const updatedSkill = setTagAttribute(trickySkill, "source", "Item:6:New & Improved");
+    const updatedAttrs = parseXmlAttributes(updatedSkill);
+    assert.equal(updatedAttrs.label, "keep source='Item:9:Fake'");
+    assert.equal(decodeXmlEntities(updatedAttrs.source ?? ""), "Item:6:New & Improved");
+
+    const removedSkill = removeTagAttribute(trickySkill, "source");
+    const removedAttrs = parseXmlAttributes(removedSkill);
+    assert.equal(removedAttrs.label, "keep source='Item:9:Fake'");
+    assert.equal(removedAttrs.source, undefined);
+
+    const noRealSource = `<Skill enabled="true" label="keep source='Item:9:Fake'">`;
+    assert.equal(removeTagAttribute(noRealSource, "source"), noRealSource);
+
+    // 2. Item name containing `&amp;` must match decoded old source and avoid `&amp;amp;` double-escape.
+    const mainEntityXml = `<PathOfBuilding2>
+  <Build level="90" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+Fire &amp; Ice
+Ashen Staff
+    </Item>
+    <ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" label="note source='Item:99:Decoy'" slot="Weapon 1" source="Item:1:Fire &amp; Ice, Ashen Staff">
+        <Gem nameSpec="Controlled Destruction" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+
+    const refEntityXml = `<PathOfBuilding2>
+  <Build level='95' className='Witch "Alt"' ascendClassName='Blood &amp; Bone' mainSocketGroup='1'/>
+  <Tree activeSpec='1'><Spec treeVersion='1_0' nodes='10'/></Tree>
+  <Items activeItemSet="1">
+    <Item id="6">
+Rarity: RARE
+Fire &amp; Ice
+Ashen Staff
+    </Item>
+    <ItemSet id="1"><Slot name="Weapon 1" itemId="6"/></ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+
+    const splicedItems = spliceDimensionXml(mainEntityXml, refEntityXml, "items");
+    assert.equal(splicedItems.includes("&amp;amp;"), false);
+    const skillBlock = findXmlTagBlocks(splicedItems, "Skill")[0];
+    assert.ok(skillBlock !== undefined);
+    const skillAttrs = parseXmlAttributes(skillBlock.header);
+    assert.equal(skillAttrs.label, "note source='Item:99:Decoy'");
+    assert.equal(decodeXmlEntities(skillAttrs.source ?? ""), "Item:6:Fire & Ice, Ashen Staff");
+
+    // 3. Single-quoted Build attribute containing unescaped `"` and `&amp;` re-escapes cleanly.
+    const splicedTree = spliceDimensionXml(mainEntityXml, refEntityXml, "tree");
+    assert.equal(splicedTree.includes("&amp;amp;"), false);
+    const buildBlock = findXmlTagBlocks(splicedTree, "Build")[0];
+    assert.ok(buildBlock !== undefined);
+    const buildAttrs = parseXmlAttributes(buildBlock.header);
+    assert.equal(decodeXmlEntities(buildAttrs.className ?? ""), 'Witch "Alt"');
+    assert.equal(decodeXmlEntities(buildAttrs.ascendClassName ?? ""), "Blood & Bone");
+    assert.equal(buildAttrs.level, "95");
   });
 });

@@ -246,5 +246,30 @@ describe("@pob4agents/platform HTTP client transient network retry", () => {
     );
     assert.equal(timedOutCalls, 1);
     assert.deepEqual(timedOutSleeps, []);
+
+    // 4. Plain Error passed as AbortController.abort(reason) is recognized as AbortError
+    const plainReason = new Error("caller stopped");
+    const plainCtrl = new AbortController();
+    plainCtrl.abort(plainReason);
+    let plainAbortCalls = 0;
+    const plainAbortClient = createNetHttpClient({
+      transport: async () => {
+        plainAbortCalls += 1;
+        return { status: 200, headers: {}, body: Buffer.from("ok", "utf8") };
+      },
+    });
+    await assert.rejects(
+      plainAbortClient.request({
+        method: "GET",
+        url: "https://pobb.in/demo/raw",
+        signal: plainCtrl.signal,
+      }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.cause instanceof Error &&
+        err.cause.name === "AbortError" &&
+        err.cause.cause === plainReason,
+    );
+    assert.equal(plainAbortCalls, 0);
   });
 });

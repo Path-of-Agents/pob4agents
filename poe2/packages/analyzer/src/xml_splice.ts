@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { decodeXmlEntities } from "@pob4agents/build-import";
+import { decodeXmlEntities, escapeXmlText } from "@pob4agents/build-import";
 import type { CatalogGemEntry } from "@pob4agents/game-data";
 import { type GameDataStore, getGameDataStore } from "@pob4agents/game-store";
 import { removeTagWithIndentLine } from "./xml_spec_helpers.js";
@@ -7,6 +7,7 @@ import {
   findFirstXmlTag,
   findXmlTagBlocks,
   parseXmlAttributes,
+  removeTagAttribute,
   setTagAttribute,
   type XmlTagBlock,
 } from "./xml_utils.js";
@@ -67,19 +68,6 @@ function replaceXmlSection(mainXml: string, refXml: string, tagName: string): st
     return `${mainXml.slice(0, rootCloseIdx)}${refBlock.full}${mainXml.slice(rootCloseIdx)}`;
   }
   return mainXml;
-}
-
-function removeTagAttribute(openTag: string, attrName: string): string {
-  const re = new RegExp(`\\s+${attrName}\\s*=\\s*(?:"[^"]*"|'[^']*')`);
-  return openTag.replace(re, "");
-}
-
-function escapeXmlAttrValue(raw: string): string {
-  return raw
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
 }
 
 function parsePositiveInt(raw: string | undefined): number {
@@ -249,7 +237,7 @@ function extractItemDisplayName(rawItemText: string): string {
     headerLines.push(line);
     if (headerLines.length >= 2) break;
   }
-  return headerLines.join(", ");
+  return decodeXmlEntities(headerLines.join(", "));
 }
 
 function parseItemCatalogFromXml(xml: string): ParsedItemCatalog {
@@ -423,7 +411,7 @@ function reconcileSkillItemSources(xml: string, refItems: ParsedItemCatalog): st
       (refItem.grantsSkill || (oldItemName.length > 0 && refItem.name === oldItemName))
     ) {
       const nextSource = `Item:${refItem.id}:${refItem.name}`;
-      newOpen = setTagAttribute(origOpen, "source", escapeXmlAttrValue(nextSource));
+      newOpen = setTagAttribute(origOpen, "source", escapeXmlText(nextSource));
     } else {
       newOpen = removeTagAttribute(origOpen, "source");
     }
@@ -505,7 +493,7 @@ export function spliceDimensionXml(
       for (const attr of ["className", "ascendClassName", "level"] as const) {
         const val = rAttrs[attr];
         if (val !== undefined && val.length > 0) {
-          newOpen = setTagAttribute(newOpen, attr, val);
+          newOpen = setTagAttribute(newOpen, attr, escapeXmlText(decodeXmlEntities(val)));
         }
       }
       const rebuilt = `${newOpen}${mBuild.full.slice(openEnd)}`;
@@ -537,10 +525,20 @@ export function spliceDimensionXml(
   if (dimension === "main_skill") {
     const rMainActive = parseXmlAttributes(rLoc.block.header).mainActiveSkill;
     if (rMainActive !== undefined && rMainActive.length > 0) {
-      newOpen = setTagAttribute(newOpen, "mainActiveSkill", rMainActive);
+      newOpen = setTagAttribute(
+        newOpen,
+        "mainActiveSkill",
+        escapeXmlText(decodeXmlEntities(rMainActive)),
+      );
     }
   }
-  const newSkillXml = `${newOpen}\n${newGems.map((g) => g.full).join("\n")}\n</Skill>`;
+  let newSkillXml: string;
+  if (newGems.length === 0) {
+    newSkillXml = mLoc.block.selfClosing ? newOpen : `${newOpen}</Skill>`;
+  } else {
+    const pairedOpen = newOpen.endsWith("/>") ? `${newOpen.slice(0, -2)}>` : newOpen;
+    newSkillXml = `${pairedOpen}\n${newGems.map((g) => g.full).join("\n")}\n</Skill>`;
+  }
   const absStart = mLoc.offsetInRoot + mLoc.block.start;
   const absEnd = mLoc.offsetInRoot + mLoc.block.end;
   return `${mainXml.slice(0, absStart)}${newSkillXml}${mainXml.slice(absEnd)}`;
