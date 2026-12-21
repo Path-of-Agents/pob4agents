@@ -190,6 +190,7 @@ async function runRemediationRound(params: {
   readonly lastStats: MeasuredBuildState;
   readonly spentDiv: number;
   readonly protectedSocketsBySlot: Map<string, Set<number>>;
+  readonly tempExcludedSocketsBySlot: Map<string, Set<number>>;
   readonly triedCandidateIds: Set<string>;
   readonly seenLedgerKey: Set<string>;
   readonly appliedCandidates: ExtremeCandidateResult[];
@@ -224,6 +225,7 @@ async function runRemediationRound(params: {
       overcap: params.input.baseContext.overcapTarget,
       chaosFloor: params.input.baseContext.chaosFloor,
       protectedSocketsBySlot: params.protectedSocketsBySlot,
+      tempExcludedSocketsBySlot: params.tempExcludedSocketsBySlot,
       triedCandidateIds: params.triedCandidateIds,
       assetsDir: params.input.assetsDir,
     });
@@ -297,9 +299,9 @@ async function runRemediationRound(params: {
     if (!improved || hardRegression !== null || nextEhpPct <= -15) {
       await params.w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
       if (hardRegression !== null) {
-        // Removing the existing rune in this socket broke attributes/spirit; avoid retrying other runes in it.
+        // Temporarily skip this socket under the current state only; cleared after any committed change.
         markProtectedSocket(
-          params.protectedSocketsBySlot,
+          params.tempExcludedSocketsBySlot,
           proposal.slotKey,
           proposal.targetSocketIndex,
         );
@@ -321,6 +323,9 @@ async function runRemediationRound(params: {
       proposal.slotKey,
       proposal.targetSocketIndex,
     );
+    // Build state changed: clear temporary exclusions so previously reverted sockets may be retried.
+    params.tempExcludedSocketsBySlot.clear();
+    params.triedCandidateIds.clear();
     const stepDpsPct = pctDelta(nextStats.dps, lastStats.dps);
     const stepEhpPct = pctDelta(nextStats.ehp, lastStats.ehp);
     spentDiv = roundTo(spentDiv + (proposal.candidate.estimatedCostDiv ?? 0), 4);
@@ -363,6 +368,7 @@ async function executeSingleTierInCow(
   const tierVetoEntries: ExtremeVetoEntry[] = [];
   const notes = [...selection.remediationNotes];
   const protectedSocketsBySlot = new Map<string, Set<number>>();
+  const tempExcludedSocketsBySlot = new Map<string, Set<number>>();
   const triedCandidateIds = new Set<string>();
   const isTimedOut = (): boolean => input.elapsedSecondsFn() >= input.maxSeconds;
   let lastStats = await readCurrentStatsAndSnap(w, input.p1);
@@ -450,6 +456,7 @@ async function executeSingleTierInCow(
       lastStats,
       spentDiv,
       protectedSocketsBySlot,
+      tempExcludedSocketsBySlot,
       triedCandidateIds,
       seenLedgerKey,
       appliedCandidates,

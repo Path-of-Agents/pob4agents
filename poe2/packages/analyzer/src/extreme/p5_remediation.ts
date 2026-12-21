@@ -92,6 +92,7 @@ export async function buildIncrementalRemediationCandidate(params: {
   readonly overcap: number;
   readonly chaosFloor: number;
   readonly protectedSocketsBySlot: ReadonlyMap<string, ReadonlySet<number>>;
+  readonly tempExcludedSocketsBySlot?: ReadonlyMap<string, ReadonlySet<number>> | undefined;
   readonly triedCandidateIds: ReadonlySet<string>;
   readonly assetsDir?: string | undefined;
 }): Promise<IncrementalRemediationProposal | null> {
@@ -154,10 +155,15 @@ export async function buildIncrementalRemediationCandidate(params: {
         socketBoundNames: catalog.socketBoundNames,
       });
       const protectedSet = params.protectedSocketsBySlot.get(slotLow);
+      const tempExcludedSet = params.tempExcludedSocketsBySlot?.get(slotLow);
+      const blockedSockets =
+        tempExcludedSet !== undefined && tempExcludedSet.size > 0
+          ? new Set<number>([...(protectedSet ?? []), ...tempExcludedSet])
+          : protectedSet;
       const immutableFlag = detectImmutableItemFlag(rawText) ?? undefined;
 
       for (const rune of matchingRunes) {
-        const plan = buildSingleSocketRunePlan(parity, rune.name, protectedSet);
+        const plan = buildSingleSocketRunePlan(parity, rune.name, blockedSockets);
         if (plan === null) {
           continue;
         }

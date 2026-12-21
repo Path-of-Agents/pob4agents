@@ -81,6 +81,7 @@ interface StatefulChestWorkerOpts {
   readonly baseChaosRes?: number;
   readonly baseStr?: number;
   readonly ironRuneProvidesStr?: number;
+  readonly bootsDesertProvidesStr?: number;
   readonly failTooltipEval?: boolean;
   readonly failAddItem?: boolean;
   readonly boostNonIronRune?: boolean;
@@ -106,7 +107,10 @@ function computeChestStatsFromXml(
   const coldRes = opts.baseColdRes + glacialCount * 12;
   const lightRes = (opts.baseLightningRes ?? 95) + stormCount * 12;
   const chaosRes = opts.baseChaosRes ?? 75;
-  const strVal = (opts.baseStr ?? 380) + ironCount * (opts.ironRuneProvidesStr ?? 0);
+  const strVal =
+    (opts.baseStr ?? 380) +
+    ironCount * (opts.ironRuneProvidesStr ?? 0) +
+    countRuneLines(bootsRaw, "Desert Rune") * (opts.bootsDesertProvidesStr ?? 0);
   const dps =
     400_000 +
     (hasConc ? 40_000 : 0) +
@@ -861,5 +865,73 @@ describe("extreme single-socket rune mining, degraded heuristic quarantine, incr
     assert.equal(tier.roundCount, 1);
     assert.equal(tier.converged, false);
     assert.equal(parsed.convergence.stoppedReason, "max_seconds");
+  });
+
+  it("retries a previously reverted socket once another slot commits attribute headroom", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-extreme-temp-excl-"));
+    try {
+      const assets = locatePoe2Assets({});
+      const fullChest = [
+        "Rarity: RARE",
+        "Test Plate",
+        "Steel Plate",
+        "Sockets: S",
+        "Rune: Iron Rune",
+        "Implicits: 1",
+        "{enchant}{rune}20% increased Armour, Evasion and Energy Shield",
+        "+80 to maximum Life",
+      ].join("\n");
+      const openBoots = [
+        "Rarity: RARE",
+        "Test Greaves",
+        "Steel Greaves",
+        "Sockets: S",
+        "Implicits: 0",
+        "+50 to maximum Life",
+      ].join("\n");
+
+      // Both Fire (65) and Cold (65) are below 75%.
+      // Pass 1: Body Armour socket #0 swap fails due to Str deficit (320 -> 290), enters tempExcludedSockets;
+      // Boots socket #0 then commits Desert Rune (+12% Fire, +40 Str -> 360) and clears tempExcludedSockets.
+      // Pass 2: Body Armour socket #0 is retried with Glacial Rune (Str 330 >= 300, Cold 77 >= 75) and succeeds!
+      const mock = createStatefulChestWorker({
+        initialChestRaw: fullChest,
+        initialBootsRaw: openBoots,
+        baseFireRes: 65,
+        baseColdRes: 65,
+        baseStr: 290,
+        ironRuneProvidesStr: 30,
+        bootsDesertProvidesStr: 40,
+        failTooltipEval: true,
+      });
+
+      const output = await runExtremePipeline(mock.worker, {
+        targetSlot: "main",
+        profile: "budget",
+        overcap: 0,
+        chaosFloor: 75,
+        maxRounds: 3,
+        maxSeconds: 60,
+        outDir: tmpDir,
+        offline: true,
+        autonomous: true,
+        assetsDir: assets.assetsRoot,
+      });
+
+      const parsed = ExtremeOutputSchema.parse(output);
+      const tier = parsed.tiers[0];
+      assert.ok(tier !== undefined);
+      assert.ok(tier.cliffRemediationNotes.some((n) => n.includes("Str deficit 0 -> 10")));
+      assert.equal(tier.selectedCandidates.length, 2);
+      assert.equal(tier.selectedCandidates[0]?.slot, "Boots");
+      assert.equal(tier.selectedCandidates[1]?.slot, "Body Armour");
+      assert.equal(tier.hardFloorsMet, true);
+
+      const exportedXml = fs.readFileSync(tier.exportXmlPath ?? "", "utf8");
+      assert.equal(countRuneLines(extractItemRawById(exportedXml, "2"), "Desert Rune"), 1);
+      assert.equal(countRuneLines(extractItemRawById(exportedXml, "1"), "Glacial Rune"), 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
