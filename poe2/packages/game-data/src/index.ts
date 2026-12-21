@@ -236,6 +236,7 @@ export {
 export {
   type AffinityCatalogIndex,
   createAffinityCatalogIndex,
+  formatAffinityIgnoreResMutualExclusionNote,
   isPaleSovereignItem,
   looksLikeAffinityGrantLine,
   normalizeAffinityLookupText,

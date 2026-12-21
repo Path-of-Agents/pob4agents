@@ -195,6 +195,7 @@ export function createAffinityCatalogIndex(catalog: AffinityCatalog): AffinityCa
       entry.grantTextEn,
       entry.grantTextCn,
       entry.grantTextTw,
+      `获得 ${entry.nameEn}`,
     ];
     for (const alias of aliases) {
       const norm = normalizeAffinityLookupText(alias);
@@ -246,4 +247,27 @@ export function toItemAffinityModInfo(
     thresholds: entry.thresholds.map((t) => ({ ...t })),
     conflictFlags: [...entry.conflictFlags],
   };
+}
+
+/** Return explicit mutual-exclusion notice for ignore-resistance Affinity tier 5 effects (or `null`). */
+export function formatAffinityIgnoreResMutualExclusionNote(
+  effectEn: string,
+  style: "full" | "compact" = "full",
+): string | null {
+  const low = effectEn.toLowerCase();
+  const elemZh = low.includes("ignore enemy lightning resistance")
+    ? "闪电"
+    : low.includes("ignore enemy fire resistance")
+      ? "火焰"
+      : low.includes("ignore enemy cold resistance")
+        ? "冰霜"
+        : null;
+  if (elemZh === null) {
+    return null;
+  }
+  if (style === "compact") {
+    return `互斥提醒: 令${elemZh}/元素穿透归零，与抗性反转互斥`;
+  }
+  const rakiataHint = elemZh === "闪电" ? "（如 Rakiata's Flow）" : "";
+  return `互斥提醒：无视敌方${elemZh}抗性（视作 0%）会令${elemZh}/元素穿透归零，并与抗性反转${rakiataHint}互斥`;
 }

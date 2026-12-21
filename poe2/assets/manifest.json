@@ -30,8 +30,8 @@
   "files": [
     {
       "file": "lua/affinity_engine_probe.lua",
-      "bytes": 5265,
-      "sha256": "0dba3ee636fcda28fdae33e2c59c5d78cd91620450b87a25c3c061b35a23f1c7"
+      "bytes": 5634,
+      "sha256": "42a7d18d77c15821de286b4e4f03eca67dfe454b093873408466b756c66e2c70"
     },
     {
       "file": "lua/agent_probes.lua",
@@ -215,8 +215,8 @@
     },
     {
       "file": "data/affinity_catalog.json.gz",
-      "bytes": 16640,
-      "sha256": "f58ba86ad96d391d95fc58b68e736c4beb50fab9cb76cca0d63dc8362e52eabf"
+      "bytes": 16657,
+      "sha256": "c3892e23c09e907f8745ef501e87c2ef05ddd7112356b4ccde646de5ae058c29"
     },
     {
       "file": "data/CHANGELOG.md",

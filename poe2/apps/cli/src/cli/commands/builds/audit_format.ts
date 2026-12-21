@@ -7,6 +7,7 @@ import {
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
+import { formatAffinityIgnoreResMutualExclusionNote } from "@pob4agents/game-data";
 import { isZhDisplayLang, pickLocalizedField } from "../../display_lang.js";
 import { escapeMdTableCell } from "../../output.js";
 import { DEFAULT_COOKBOOK_BASE_URL } from "../cookbook.js";
@@ -274,20 +275,6 @@ function formatEnemyEleResistsMarkdown(raw: unknown): string {
   return `- Enemy Ele Resists (${metaParts.join(", ")}): ${body}`;
 }
 
-function formatAffinityIgnoreResNote(effectEn: string): string {
-  const low = effectEn.toLowerCase();
-  if (low.includes("ignore enemy lightning resistance")) {
-    return " *(互斥提醒: 令闪电/元素穿透归零，与抗性反转互斥)*";
-  }
-  if (low.includes("ignore enemy fire resistance")) {
-    return " *(互斥提醒: 令火焰/元素穿透归零，与抗性反转互斥)*";
-  }
-  if (low.includes("ignore enemy cold resistance")) {
-    return " *(互斥提醒: 令冰霜/元素穿透归零，与抗性反转互斥)*";
-  }
-  return "";
-}
-
 function formatAffinityAuditMarkdown(raw: unknown, lang = "en"): string {
   if (!isRecord(raw) || raw.hasPaleSovereign !== true) {
     return "";
@@ -359,7 +346,8 @@ function formatAffinityAuditMarkdown(raw: unknown, lang = "en"): string {
           : unsettledSet.has(minItems)
             ? " [未结算 · NEEDS-IN-GAME-CHECK]"
             : "";
-        const mutexNote = formatAffinityIgnoreResNote(effEn);
+        const rawMutex = formatAffinityIgnoreResMutualExclusionNote(effEn, "compact");
+        const mutexNote = rawMutex !== null ? ` *(${rawMutex})*` : "";
         lines.push(`    - [${minItems}] ${effText}${statusBadge}${mutexNote}`);
       }
     }

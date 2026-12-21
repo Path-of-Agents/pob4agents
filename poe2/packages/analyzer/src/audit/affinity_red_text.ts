@@ -7,6 +7,7 @@
 import { readBooleanOr, readNumberOr, readStringOr } from "@pob4agents/core";
 import {
   type AffinityCatalogIndex,
+  formatAffinityIgnoreResMutualExclusionNote,
   isPaleSovereignItem,
   looksLikeAffinityGrantLine,
   normalizeAffinityLookupText,
@@ -20,9 +21,9 @@ import type {
   AffinityEvaluatedEntry,
 } from "@pob4agents/schema";
 import { readRecordArray } from "../worker_adapter.js";
+import { selectActiveAffinityEquippedItems } from "./affinity_tags.js";
 import type { EquippedItemDetail } from "./flask_synergy.js";
-import { isPatch10CoreMechanicLine } from "./red_text_patch10.js";
-import { CORE_MECHANIC_VERB_RE, makeRedTextEntry } from "./red_text_rules.js";
+import { isCoreMechanicLine, makeRedTextEntry } from "./red_text_rules.js";
 
 export interface AffinityEngineThresholdProbe {
   readonly minItems: number;
@@ -194,25 +195,10 @@ export function isCoreAffinityThresholdEffect(
   if (minItems === 1 && conflictFlags.includes("spell_life_cost_at_1")) {
     return true;
   }
-  if (CORE_MECHANIC_VERB_RE.test(effectEn) || isPatch10CoreMechanicLine(effectEn)) {
+  if (isCoreMechanicLine(effectEn)) {
     return true;
   }
   return AFFINITY_CORE_EFFECT_PATTERNS.some((re) => re.test(effectEn));
-}
-
-/** Return explicit mutual-exclusion notice for ignore-resistance tier 5 effects (or `null`). */
-export function formatIgnoreResMutualExclusionNote(effectEn: string): string | null {
-  const low = effectEn.toLowerCase();
-  if (low.includes("ignore enemy lightning resistance")) {
-    return "互斥提醒：无视敌方闪电抗性（视作 0%）会令闪电/元素穿透归零，并与抗性反转（如 Rakiata's Flow）互斥";
-  }
-  if (low.includes("ignore enemy fire resistance")) {
-    return "互斥提醒：无视敌方火焰抗性（视作 0%）会令火焰/元素穿透归零，并与抗性反转互斥";
-  }
-  if (low.includes("ignore enemy cold resistance")) {
-    return "互斥提醒：无视敌方冰霜抗性（视作 0%）会令冰霜/元素穿透归零，并与抗性反转互斥";
-  }
-  return null;
 }
 
 export interface UnsettledAffinityCoreBuildResult {
@@ -253,9 +239,16 @@ export function buildUnsettledAffinityCoreEntries(params: {
 
   const entries: ReturnType<typeof makeRedTextEntry>[] = [];
   for (const aff of affinityAudit.affinities) {
+    const normName = normalizeAffinityLookupText(aff.nameEn);
     const settlement =
       aff.engineSettlement ?? computeAffinityEngineSettlement(aff, statusMap, unparsedNames);
-    if (settlement === undefined || settlement.unsettledThresholds.length === 0) {
+    if (settlement === undefined) {
+      continue;
+    }
+    if (settlement.unsettledThresholds.length === 0) {
+      if (settlement.engineHasAffinities) {
+        handledAffinityNames.add(normName);
+      }
       continue;
     }
     const catEntry = catalog?.lookupByStatId(aff.statId) ?? null;
@@ -270,7 +263,6 @@ export function buildUnsettledAffinityCoreEntries(params: {
       continue;
     }
 
-    const normName = normalizeAffinityLookupText(aff.nameEn);
     handledAffinityNames.add(normName);
 
     const status = statusMap.get(normName);
@@ -283,7 +275,7 @@ export function buildUnsettledAffinityCoreEntries(params: {
         ? `PoB2 v0.27.0 引擎仅识别到 ${settlement.engineTagCount}/${aff.matchedSlotCount} 件带 {tags:...} 标记装备（常见于 WeGame 导入无 tag 文本），对应档位未原生结算`
         : "PoB2 v0.27.0 ModParser 暂未解析该亲和档位词条";
     const mutexNotes = coreUnsettled
-      .map((t) => formatIgnoreResMutualExclusionNote(t.effectEn))
+      .map((t) => formatAffinityIgnoreResMutualExclusionNote(t.effectEn))
       .filter((note): note is string => note !== null);
     const mutexSuffix = mutexNotes.length > 0 ? `；${mutexNotes.join("；")}` : "";
     const displayAff = aff.nameCn !== aff.nameEn ? `${aff.nameCn} (${aff.nameEn})` : aff.nameEn;
@@ -308,6 +300,47 @@ export function buildUnsettledAffinityCoreEntries(params: {
   }
 
   return { entries, handledAffinityNames };
+}
+
+/**
+ * True when every Affinity signaled by `probe.affinityEngineStatus` or unparsed `probe.items`
+ * was reconstructed into `affinityAudit` without missing equipped-item raw text.
+ */
+export function isAffinityProbeReconstructed(
+  probe: Readonly<Record<string, unknown>>,
+  affinityAudit: AffinityAuditResult | null,
+  equippedItems?: readonly EquippedItemDetail[] | undefined,
+): boolean {
+  const expectedKeys = new Set<string>([
+    ...parseAffinityEngineStatusMap(probe).keys(),
+    ...collectUnparsedAffinityNamesFromProbeItems(probe),
+  ]);
+  if (expectedKeys.size === 0) {
+    return true;
+  }
+  if (affinityAudit === null || !affinityAudit.hasPaleSovereign) {
+    return false;
+  }
+  if (
+    equippedItems !== undefined &&
+    selectActiveAffinityEquippedItems(equippedItems).some(
+      (item) => item.rawText.trim().length === 0,
+    )
+  ) {
+    return false;
+  }
+  const auditedKeys = new Set<string>(
+    affinityAudit.affinities.map((aff) => normalizeAffinityLookupText(aff.nameEn)),
+  );
+  const unresolvedKeys = new Set<string>(
+    affinityAudit.unresolvedAffinityLines.map((line) => normalizeAffinityLookupText(line)),
+  );
+  for (const key of expectedKeys) {
+    if (!auditedKeys.has(key) && !unresolvedKeys.has(key)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Fast check used before loading affinity catalog inside red-text triage. */

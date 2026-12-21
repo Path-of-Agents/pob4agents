@@ -8,7 +8,6 @@ export {
   type AffinityConflictAlert,
   type AffinityConflictFlag,
   type AffinityEngineSettlement,
-  AffinityEngineSettlementSchema,
   type AffinityEvaluatedEntry,
   type AffinityMatchedSlot,
   type AffinityTag,

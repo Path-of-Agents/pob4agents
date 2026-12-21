@@ -27,6 +27,11 @@ import { computeTotalDataDirBytes, DATA_BUDGET_SCOPE, readGzJsonFile } from "./s
 export { makeAffinityKey, parsePoe2DbAffinityPage };
 
 export const AFFINITY_CATALOG_FILE = "affinity_catalog.json.gz";
+const HAS_CJK_RE = /[\u4e00-\u9fff]/;
+
+function hasCjk(text: string | undefined): boolean {
+  return text !== undefined && HAS_CJK_RE.test(text);
+}
 
 export const PipelineAffinityCatalogSchema = z.strictObject({
   version: z.string().min(1),
@@ -91,6 +96,7 @@ export function buildAffinityCatalogFromSources(input: BuildAffinityCatalogInput
   const twPage = parsePoe2DbAffinityPage(input.poe2dbTwHtml);
 
   const usByName = new Map(usPage.cards.map((c) => [c.name, c]));
+  const usIndexByName = new Map(usPage.cards.map((c, idx) => [c.name, idx]));
   const cnByName = new Map(cnPage.cards.map((c) => [c.name, c]));
   const twByName = new Map(twPage.cards.map((c) => [c.name, c]));
 
@@ -106,12 +112,31 @@ export function buildAffinityCatalogFromSources(input: BuildAffinityCatalogInput
     const derivedCnName = grantTextCnRaw?.replace(/^获得\s*/, "").trim();
     const derivedTwName = grantTextTwRaw?.replace(/^賦予\s*/, "").trim();
     const usCard = usByName.get(nameEn);
+    const usIdx = usIndexByName.get(nameEn);
+    const cnPositional =
+      usCard !== undefined && usIdx !== undefined && cnPage.cards.length === usPage.cards.length
+        ? cnPage.cards[usIdx]
+        : undefined;
     const cnCard =
       (derivedCnName !== undefined ? cnByName.get(derivedCnName) : undefined) ??
-      cnByName.get(nameEn);
+      cnByName.get(nameEn) ??
+      (cnPositional !== undefined &&
+      usCard !== undefined &&
+      cnPositional.thresholds.length === usCard.thresholds.length
+        ? cnPositional
+        : undefined);
+    const twPositional =
+      usCard !== undefined && usIdx !== undefined && twPage.cards.length === usPage.cards.length
+        ? twPage.cards[usIdx]
+        : undefined;
     const twCard =
       (derivedTwName !== undefined ? twByName.get(derivedTwName) : undefined) ??
-      twByName.get(nameEn);
+      twByName.get(nameEn) ??
+      (twPositional !== undefined &&
+      usCard !== undefined &&
+      twPositional.thresholds.length === usCard.thresholds.length
+        ? twPositional
+        : undefined);
     if (usCard === undefined || cnCard === undefined) {
       throw new Error(
         `Missing poe2db US/CN card for official affinity '${nameEn}' (${intlEnt.id}).`,
@@ -132,13 +157,28 @@ export function buildAffinityCatalogFromSources(input: BuildAffinityCatalogInput
       );
     }
     const nameCn =
-      derivedCnName !== undefined && derivedCnName.length > 0 ? derivedCnName : cnCard.name;
+      derivedCnName !== undefined && hasCjk(derivedCnName)
+        ? derivedCnName
+        : hasCjk(cnCard.name)
+          ? cnCard.name
+          : derivedCnName !== undefined && derivedCnName.length > 0
+            ? derivedCnName
+            : cnCard.name;
     const nameTw =
-      derivedTwName !== undefined && derivedTwName.length > 0
+      derivedTwName !== undefined && hasCjk(derivedTwName)
         ? derivedTwName
-        : (twCard?.name ?? nameEn);
-    const grantTextCn = grantTextCnRaw ?? `获得 ${nameCn}`;
-    const grantTextTw = grantTextTwRaw ?? `賦予${nameTw}`;
+        : twCard !== undefined && hasCjk(twCard.name)
+          ? twCard.name
+          : derivedTwName !== undefined && derivedTwName.length > 0
+            ? derivedTwName
+            : (twCard?.name ?? nameEn);
+    const grantTextCn = `获得 ${nameCn}`;
+    const grantTextTw =
+      derivedTwName !== undefined && hasCjk(derivedTwName)
+        ? (grantTextTwRaw ?? `賦予${nameTw}`)
+        : hasCjk(nameTw)
+          ? `賦予${nameTw}`
+          : (grantTextTwRaw ?? `賦予${nameTw}`);
     entries.push({
       statId: intlEnt.id,
       tier,
@@ -295,15 +335,25 @@ export function verifyAffinityCatalogOffline(
   let cnMatchedCount = 0;
   let twMatchedCount = 0;
   for (const e of catalog.entries) {
+    const expectedGrantCn = `获得 ${e.nameCn}`;
+    if (e.grantTextCn !== expectedGrantCn) {
+      violations.push(
+        `Entry '${e.statId}' grantTextCn '${e.grantTextCn}' disagrees with nameCn '${e.nameCn}' (expected '${expectedGrantCn}')`,
+      );
+    }
     if (intlMap.get(e.statId) === e.grantTextEn) {
       intlMatchedCount += 1;
     } else {
       violations.push(`intl_stats.json missing or mismatched '${e.statId}' (${e.grantTextEn})`);
     }
-    if (cnMap.get(e.statId) === e.grantTextCn) {
+    const cnText = cnMap.get(e.statId);
+    const legacyMixedCn = `获得 ${e.nameEn}`;
+    if (cnText === e.grantTextCn || cnText === legacyMixedCn) {
       cnMatchedCount += 1;
     } else {
-      violations.push(`cn_stats.json missing or mismatched '${e.statId}' (${e.grantTextCn})`);
+      violations.push(
+        `cn_stats.json missing or mismatched '${e.statId}' (expected '${e.grantTextCn}' or '${legacyMixedCn}')`,
+      );
     }
     const twText = twMap.get(e.statId);
     if (twText !== undefined) {

@@ -40,6 +40,18 @@ local function format_item_line(ml)
 	return fold_line(raw)
 end
 
+local function lookup_affinity(tbl, norm_name)
+	if type(tbl) ~= "table" or type(norm_name) ~= "string" then return nil end
+	local direct = tbl[norm_name]
+	if type(direct) == "table" then return direct end
+	for k, v in pairs(tbl) do
+		if type(k) == "string" and type(v) == "table" and k:lower() == norm_name then
+			return v
+		end
+	end
+	return nil
+end
+
 function M.scan_affinity_engine_status(build, env, active_ws)
 	local itab = build and build.itemsTab
 	if type(itab) ~= "table" or type(itab.items) ~= "table" then return {} end
@@ -61,7 +73,7 @@ function M.scan_affinity_engine_status(build, env, active_ws)
 					local dedup = j_sn .. "\0" .. aff_name
 					if not seen[dedup] then
 						seen[dedup] = true
-						local aff = has_aff and data.affinities[aff_name] or nil
+						local aff = has_aff and lookup_affinity(data.affinities, aff_name) or nil
 						local tag = (type(aff) == "table" and type(aff.tag) == "string") and aff.tag or ""
 						local eng_cnt = 0
 						if tag ~= "" and type(mod_db) == "table" and type(mod_db.GetMultiplier) == "function" then

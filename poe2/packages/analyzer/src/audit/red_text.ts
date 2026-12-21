@@ -11,6 +11,7 @@ import { auditBuildAffinities } from "./affinity_audit.js";
 import {
   buildUnsettledAffinityCoreEntries,
   hasAffinityRedTextSignal,
+  isAffinityProbeReconstructed,
 } from "./affinity_red_text.js";
 import type { NativeConfigOptionMeta } from "./config_options.js";
 import {
@@ -57,6 +58,7 @@ export interface RedTextWithCookbookResult {
   readonly audit: UnsupportedModsAudit;
   readonly cookbookNotes: readonly DiagnoseCookbookNote[];
   readonly cookbookWarnings: readonly string[];
+  readonly affinityReconstructed?: boolean | undefined;
 }
 
 export function triageRedTextWithCookbook(
@@ -108,6 +110,11 @@ export function triageRedTextWithCookbook(
     affinityAudit: resolvedAffinityAudit,
     assetsDir: options.assetsDir,
   });
+  const affinityReconstructed = isAffinityProbeReconstructed(
+    probe,
+    resolvedAffinityAudit,
+    options.equippedItemDetails,
+  );
 
   const foxIndex = ingestFoxIdol(probe, buckets);
   ingestItems(
@@ -139,6 +146,7 @@ export function triageRedTextWithCookbook(
     audit: finalizeRedTextAudit(buckets, options),
     cookbookNotes: cookbook.notes,
     cookbookWarnings: cookbook.warnings,
+    affinityReconstructed,
   };
 }
 
@@ -180,9 +188,18 @@ export async function probeAndTriageRedText(
       lang: effectiveLang,
     });
     let equippedItemDetails = options.equippedItemDetails;
-    if (equippedItemDetails === undefined && hasAffinityRedTextSignal(probe, undefined)) {
-      const itemsPayload = await worker.call("list_items", {}).catch(() => ({}));
-      equippedItemDetails = await collectEquippedItemRecords(worker, itemsPayload).catch(() => []);
+    let affinityItemsFetchFailed = false;
+    const hasAffinitySignal = hasAffinityRedTextSignal(probe, equippedItemDetails);
+    if (equippedItemDetails === undefined && hasAffinitySignal) {
+      try {
+        const itemsPayload = await worker.call("list_items", {});
+        equippedItemDetails = await collectEquippedItemRecords(worker, itemsPayload, {
+          strict: true,
+        });
+      } catch {
+        affinityItemsFetchFailed = true;
+        equippedItemDetails = undefined;
+      }
     }
     const effectiveOpts: RedTextTriageOptions = {
       ...options,
@@ -195,11 +212,13 @@ export async function probeAndTriageRedText(
       enginePatch: ctx.enginePatch,
     };
     const triaged = triageRedTextWithCookbook(probe, effectiveOpts);
+    const probeOk =
+      !affinityItemsFetchFailed && (!hasAffinitySignal || triaged.affinityReconstructed !== false);
     return {
       audit: triaged.audit,
       cookbookNotes: triaged.cookbookNotes,
       cookbookWarnings: triaged.cookbookWarnings,
-      probeOk: true,
+      probeOk,
       hasFoxIdol: readRecordArray(probe, "foxIdolUnsimulated").length > 0,
       rawProbe: probe,
     };

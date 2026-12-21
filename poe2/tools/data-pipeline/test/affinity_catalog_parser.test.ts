@@ -9,10 +9,12 @@ import { fileURLToPath } from "node:url";
 import { isRecord } from "@pob4agents/core";
 import {
   AFFINITY_CATALOG_FILE,
+  buildAffinityCatalogFromSources,
   makeAffinityKey,
   type PipelineAffinityCatalog,
   PipelineAffinityCatalogSchema,
   parsePoe2DbAffinityPage,
+  verifyAffinityCatalogOffline,
 } from "../src/assets/affinity_catalog.js";
 import {
   crossCheckAffinityCatalogWithLua,
@@ -21,6 +23,7 @@ import {
 } from "../src/assets/affinity_lua.js";
 import { resolveDefaultSsotDataDir } from "../src/assets/emit_ssot.js";
 import { readGzJsonFile } from "../src/assets/ssot_staging.js";
+import { resolveDefaultTrade2MetaDir } from "../src/assets/trade2_meta_dirs.js";
 import { parseWithSchema } from "../src/schemas.js";
 
 describe("poe2db Pale Sovereign Affinity HTML parser resilience", () => {
@@ -270,5 +273,150 @@ describe("poe2db Pale Sovereign Affinity HTML parser resilience", () => {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("keeps all 97 shipped affinity entries aligned across nameCn, grantTextCn, and wegame_cn_stat_patch", () => {
+    const dataDir = resolveDefaultSsotDataDir();
+    const trade2MetaDir = resolveDefaultTrade2MetaDir();
+    const offline = verifyAffinityCatalogOffline(dataDir, trade2MetaDir);
+    assert.equal(offline.ok, true, offline.violations.join("; "));
+    assert.equal(offline.entryCount, 97);
+    assert.equal(offline.intlMatchedCount, 97);
+    assert.equal(offline.cnMatchedCount, 97);
+
+    const shipped = parseWithSchema(
+      PipelineAffinityCatalogSchema,
+      readGzJsonFile(path.join(dataDir, AFFINITY_CATALOG_FILE), AFFINITY_CATALOG_FILE),
+      AFFINITY_CATALOG_FILE,
+    );
+    const statPatchRaw = readGzJsonFile(
+      path.join(dataDir, "wegame_cn_stat_patch.json.gz"),
+      "wegame_cn_stat_patch.json.gz",
+    );
+    assert.ok(isRecord(statPatchRaw) && isRecord(statPatchRaw.templates));
+    const templates = statPatchRaw.templates;
+
+    for (const entry of shipped.entries) {
+      assert.match(entry.nameCn, /[\u4e00-\u9fff]/, `${entry.statId} nameCn must contain CJK`);
+      assert.equal(
+        entry.grantTextCn,
+        `获得 ${entry.nameCn}`,
+        `${entry.statId} grantTextCn must match canonical Chinese nameCn`,
+      );
+      assert.equal(
+        templates[entry.grantTextCn],
+        entry.grantTextEn,
+        `${entry.statId} grantTextCn '${entry.grantTextCn}' must map to '${entry.grantTextEn}' in wegame_cn_stat_patch`,
+      );
+    }
+  });
+
+  it("rebuilds identical Chinese nameCn and grantTextCn from both Chinese and legacy mixed Trade2 CN stats", () => {
+    const intlStatsDoc = {
+      result: [
+        {
+          id: "explicit",
+          entries: [
+            {
+              id: "explicit.stat_1867001943|1",
+              text: "Grants Lesser Molten Affinity",
+              type: "explicit",
+            },
+          ],
+        },
+      ],
+    };
+    const twStatsDoc = {
+      result: [
+        {
+          id: "explicit",
+          entries: [
+            {
+              id: "explicit.stat_1867001943|1",
+              text: "賦予低階熔火親和",
+              type: "explicit",
+            },
+          ],
+        },
+      ],
+    };
+    const poe2dbUsHtml = [
+      '<div class="keyword-body">Rule EN</div></div>',
+      '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">Lesser Molten Affinity',
+      '<div><span class="text-secondary">Tag:</span> Fire</div>',
+      '<div><span class="text-secondary">1:</span> +15% to Fire Resistance</div>',
+      '<div><span class="text-secondary">2:</span> 25% reduced Ignite Duration on you</div>',
+      '<div><span class="text-secondary">3:</span> +1% to Maximum Fire Resistance</div>',
+      "</div></div>",
+    ].join("");
+    const poe2dbCnHtml = [
+      '<div class="keyword-body">规则 CN</div></div>',
+      '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低阶熔火亲和',
+      '<div><span class="text-secondary">Tag:</span> 火焰</div>',
+      '<div><span class="text-secondary">1:</span> +15% 火焰抗性</div>',
+      '<div><span class="text-secondary">2:</span> 你身上的点燃持续时间缩短 25%</div>',
+      '<div><span class="text-secondary">3:</span> +1% 最大火焰抗性</div>',
+      "</div></div>",
+    ].join("");
+    const poe2dbTwHtml = [
+      '<div class="keyword-body">規則 TW</div></div>',
+      '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低階熔火親和',
+      '<div><span class="text-secondary">Tag:</span> 火焰</div>',
+      '<div><span class="text-secondary">1:</span> +15% 火焰抗性</div>',
+      '<div><span class="text-secondary">2:</span> 你身上的點燃持續時間縮短 25%</div>',
+      '<div><span class="text-secondary">3:</span> +1% 最大火焰抗性</div>',
+      "</div></div>",
+    ].join("");
+
+    const cnOfficial = buildAffinityCatalogFromSources({
+      patch: "1.0.0",
+      intlStatsDoc,
+      cnStatsDoc: {
+        result: [
+          {
+            id: "explicit",
+            entries: [
+              {
+                id: "explicit.stat_1867001943|1",
+                text: "获得 低阶熔火亲和",
+                type: "explicit",
+              },
+            ],
+          },
+        ],
+      },
+      twStatsDoc,
+      poe2dbUsHtml,
+      poe2dbCnHtml,
+      poe2dbTwHtml,
+    });
+    const cnLegacyMixed = buildAffinityCatalogFromSources({
+      patch: "1.0.0",
+      intlStatsDoc,
+      cnStatsDoc: {
+        result: [
+          {
+            id: "explicit",
+            entries: [
+              {
+                id: "explicit.stat_1867001943|1",
+                text: "获得 Lesser Molten Affinity",
+                type: "explicit",
+              },
+            ],
+          },
+        ],
+      },
+      twStatsDoc,
+      poe2dbUsHtml,
+      poe2dbCnHtml,
+      poe2dbTwHtml,
+    });
+
+    assert.equal(cnOfficial.catalog.entries[0]?.nameCn, "低阶熔火亲和");
+    assert.equal(cnOfficial.catalog.entries[0]?.grantTextCn, "获得 低阶熔火亲和");
+    assert.equal(cnLegacyMixed.catalog.entries[0]?.nameCn, "低阶熔火亲和");
+    assert.equal(cnLegacyMixed.catalog.entries[0]?.grantTextCn, "获得 低阶熔火亲和");
+    assert.deepEqual(cnLegacyMixed.catalog.entries[0], cnOfficial.catalog.entries[0]);
   });
 });
