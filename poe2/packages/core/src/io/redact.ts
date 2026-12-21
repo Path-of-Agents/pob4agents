@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord } from "../guards.js";
+import { isPrototypePollutionKey, isRecord } from "../guards.js";
 import { escapeRegExp } from "../text.js";
 
 const URL_USERINFO_SECRET_RE = /:\/\/[^/?#\s]+@/g;
@@ -184,6 +184,9 @@ export function redactJsonValue(value: unknown, depth = 0): unknown {
   if (isRecord(value)) {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
+      if (isPrototypePollutionKey(k)) {
+        continue;
+      }
       if (isSensitiveSecretKey(k)) {
         if (typeof v === "string") {
           out[k] = v.length > 0 ? "<REDACTED>" : "";

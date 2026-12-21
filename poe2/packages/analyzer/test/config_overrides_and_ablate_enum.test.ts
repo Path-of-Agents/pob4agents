@@ -10,6 +10,7 @@ import {
   NEEDS_IN_GAME_CHECK_TAG,
   parseKeyValueConfigOverrides,
   type RedTextGateSlotState,
+  runAblate,
   stampRedTextGateDecision,
   updateSlotRedTextGate,
   validateConfigOverridesRecord,
@@ -148,6 +149,133 @@ describe("shadow config override parsing, validation & zero-residue CoW restorat
       /boom/,
     );
     assert.equal(liveConfig.enemyLightningResist, 50);
+  });
+
+  it("runAblate rejects on unverified shadow restore drift and propagates shadowRestoreFallback warning on reload recovery", async () => {
+    const makeShadowAblateWorker = (
+      mode: "drift_fail" | "fallback_recover",
+    ): {
+      readonly worker: AnalyzerWorker;
+      readonly getResist: () => number;
+    } => {
+      let resist = 50;
+      let shocked = true;
+      let driftedAfterRestore = false;
+      let savedTokens = 0;
+
+      const worker: AnalyzerWorker = {
+        slotName: "main",
+        lastGoodCode: "ORIG_CODE",
+        hasLoadedBuild: true,
+        isAlive: () => true,
+        getGeneration: () => 1,
+        getRequestCount: () => 1,
+        call: async (method, params) => {
+          const raw: unknown = params;
+          if (method === "get_build_info") {
+            return { className: "Witch", ascendClassName: "Stormweaver", treeVersion: "0_5" };
+          }
+          if (method === "export_code") {
+            return { code: resist === 50 ? "ORIG_CODE" : "SHADOW_CODE" };
+          }
+          if (method === "cow_snapshot") {
+            savedTokens += 1;
+            return { snapId: `snap_${savedTokens}` };
+          }
+          if (method === "cow_restore") {
+            if (isRecord(raw) && raw.snapId === "snap_1") {
+              // Simulate outer CoW restore failing to cleanly revert resist.
+              driftedAfterRestore = true;
+              resist = 15;
+            } else {
+              shocked = true;
+            }
+            return { ok: true };
+          }
+          if (method === "cow_drop") {
+            return { ok: true };
+          }
+          if (method === "import_code") {
+            const code = isRecord(raw) && typeof raw.code === "string" ? raw.code : "";
+            if (code === "ORIG_CODE" && mode === "fallback_recover") {
+              resist = 50;
+              shocked = true;
+              driftedAfterRestore = false;
+            } else if (code === "SHADOW_CODE") {
+              resist = 0;
+              shocked = true;
+            }
+            return { ok: true };
+          }
+          if (method === "set_config" && isRecord(raw)) {
+            if (raw.var === "enemyLightningResist" && typeof raw.value === "number") {
+              resist = raw.value;
+            }
+            if (raw.var === "conditionShocked" && typeof raw.value === "boolean") {
+              shocked = raw.value;
+            }
+            return { ok: true };
+          }
+          if (method === "list_config") {
+            return {
+              sections: [
+                {
+                  name: "Combat",
+                  items: [
+                    { var: "enemyLightningResist", type: "integer", value: resist, visible: true },
+                    { var: "conditionShocked", type: "check", value: shocked, visible: true },
+                  ],
+                },
+              ],
+            };
+          }
+          if (method === "get_stats") {
+            const base = driftedAfterRestore ? 1200 : resist === 0 ? 1500 : 1000;
+            const dps = shocked ? base : base * 0.8;
+            return { stats: { CombinedDPS: dps, TotalEHP: 5000, Life: 2000, EnergyShield: 500 } };
+          }
+          if (method === "red_text_probe") {
+            return { activeWeaponSet: 1, canUseBonded: false };
+          }
+          return { ok: true };
+        },
+        callBatch: async () => [],
+        getCaps: () => ({ cowSnapshot: true }),
+      };
+      return { worker, getResist: () => resist };
+    };
+
+    // 1. Unverified drift after outer shadow restore must throw BridgeError (exit 5), never return dirty state silently.
+    const failing = makeShadowAblateWorker("drift_fail");
+    await assert.rejects(
+      () =>
+        runAblate(failing.worker, {
+          kind: "config",
+          configOverrides: { enemyLightningResist: 0 },
+        }),
+      (err: unknown) =>
+        isRecord(err) &&
+        err.code === "POE2-BRIDGE-ERROR" &&
+        err.exitCode === 5 &&
+        typeof err.message === "string" &&
+        err.message.includes("Shadow --config restore verification failed"),
+    );
+
+    // 2. Fallback reload recovery succeeds, attaches shadowRestoreFallback + warning, and restores source slot config.
+    const recovering = makeShadowAblateWorker("fallback_recover");
+    const report = await runAblate(recovering.worker, {
+      kind: "config",
+      configOverrides: { enemyLightningResist: 0 },
+    });
+    assert.equal(report.ok, true);
+    assert.equal(recovering.getResist(), 50);
+    assert.ok(
+      typeof report.shadowRestoreFallback === "string" && report.shadowRestoreFallback.length > 0,
+    );
+    assert.ok(
+      Array.isArray(report.warnings) &&
+        report.warnings.some((w) => w.startsWith("[shadow-config-restore-fallback]")),
+    );
   });
 });
 

@@ -334,7 +334,6 @@ export {
   type RedTextGateCoreItem,
   RedTextGateCoreItemSchema,
   type RedTextGateState,
-  RedTextGateStateSchema,
   type RedTextGateSummary,
   RedTextGateSummarySchema,
   type RedTextModEntry,

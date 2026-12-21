@@ -9,7 +9,14 @@
  * that skips more than half its candidates fails loudly instead of returning a
  * ranking it cannot stand behind.
  */
-import { AppError, type BridgeTransport, GAME_ID, isRecord, readStringOr } from "@pob4agents/core";
+import {
+  AppError,
+  type BridgeTransport,
+  EXIT_CODES,
+  GAME_ID,
+  isRecord,
+  readStringOr,
+} from "@pob4agents/core";
 import type { UnsupportedModsAudit } from "@pob4agents/schema";
 import { probeAndTriageRedText } from "../audit/red_text.js";
 import { discoverRuntimeTreeTopology } from "../jewel/topology.js";
@@ -103,6 +110,8 @@ export interface AblateReport extends VersionStampMeta {
     readonly pairPool: number;
   };
   readonly shadowConfig?: ShadowConfigOverrides | undefined;
+  readonly shadowRestoreFallback?: string | undefined;
+  readonly warnings?: readonly string[] | undefined;
   readonly limitations: readonly string[];
 }
 
@@ -527,6 +536,30 @@ export async function runAblate(
     const shadowRun = await withShadowConfigOverrides(worker, shadowConfig, (w) =>
       executeAblateOnWorker(w, runParams),
     );
+    if (!shadowRun.shadowVerified) {
+      throw new AppError(
+        "POE2-BRIDGE-ERROR",
+        "BridgeError",
+        "Shadow --config restore verification failed after ablate; build slot state may have drifted.",
+        {
+          exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+          details: {
+            shadowConfig,
+            ...(shadowRun.shadowRestoreFallback !== undefined
+              ? { shadowRestoreFallback: shadowRun.shadowRestoreFallback }
+              : {}),
+          },
+        },
+      );
+    }
+    if (shadowRun.shadowRestoreFallback !== undefined) {
+      const fallbackWarning = `[shadow-config-restore-fallback] ${shadowRun.shadowRestoreFallback}`;
+      return {
+        ...shadowRun.result,
+        shadowRestoreFallback: shadowRun.shadowRestoreFallback,
+        warnings: [...(shadowRun.result.warnings ?? []), fallbackWarning],
+      };
+    }
     return shadowRun.result;
   }
   return executeAblateOnWorker(worker, runParams);

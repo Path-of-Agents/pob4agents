@@ -226,4 +226,73 @@ function M.scan_unsimulated_skills(build, env, active_ws)
 	return hits
 end
 
+function M.scan_missing_base_flags(build, env)
+	local list = (type(env) == "table" and type(env.player) == "table" and env.player.activeSkillList) or {}
+	local sgs = (build and build.skillsTab and build.skillsTab.socketGroupList) or {}
+	local idx, main_g, hits, seen = {}, (build and build.mainSocketGroup) or 1, {}, {}
+	for gi, g in ipairs(sgs) do idx[g] = gi end
+	if type(SkillType) ~= "table" then return hits end
+	for _, sk in ipairs(list) do
+		local ae = type(sk) == "table" and sk.activeEffect or nil
+		local ge = type(ae) == "table" and ae.grantedEffect or nil
+		local grp = type(sk) == "table" and sk.socketGroup or nil
+		local sf = type(sk) == "table" and type(sk.skillFlags) == "table" and sk.skillFlags or nil
+		if type(ge) == "table" and not ge.support and not (sf and sf.disable) and (not grp or grp.enabled ~= false) then
+			local st = (type(sk.skillTypes) == "table" and sk.skillTypes) or ge.skillTypes or {}
+			local ss = (type(ae.statSet) == "table" and (ae.statSet.statSet or ae.statSet))
+				or (type(ge.statSets) == "table" and ge.statSets[1]) or nil
+			if type(ss) == "table" and not st[SkillType.Minion] then
+				local bf = type(ss.baseFlags) == "table" and ss.baseFlags or {}
+				local sp_dmg, ar_dmg, no_dmg = false, false, false
+				for _, sn in ipairs(type(ss.stats) == "table" and ss.stats or {}) do
+					if type(sn) == "string" then
+						if sn == "base_deal_no_damage" then no_dmg = true end
+						if sn:match("^spell_minimum_base_.*_damage$") or sn:match("^spell_base_.*_damage") then
+							sp_dmg = true
+						end
+						if sn == "is_area_damage" then ar_dmg = true end
+					end
+				end
+				for _, cs in ipairs(type(ss.constantStats) == "table" and ss.constantStats or {}) do
+					if type(cs) == "table" and cs[1] == "base_deal_no_damage" then no_dmg = true end
+				end
+				if not no_dmg then
+					local lr = type(ge.levels) == "table" and (ge.levels[ae.level or 1] or ge.levels[1]) or nil
+					local ml_dmg = (type(lr) == "table" and lr.baseMultiplier ~= nil)
+						or (type(ge.weaponTypes) == "table" and next(ge.weaponTypes) ~= nil and st[SkillType.Hit] == true)
+					local miss = {}
+					if st[SkillType.Spell] and sp_dmg and bf.spell ~= true and not (sf and sf.spell) then
+						miss[#miss + 1] = "spell"
+					end
+					if st[SkillType.Melee] and st[SkillType.Attack] and ml_dmg and bf.melee ~= true and not (sf and sf.melee) then
+						miss[#miss + 1] = "melee"
+					end
+					if st[SkillType.Area] and ar_dmg and bf.area ~= true and not (sf and sf.area) then
+						miss[#miss + 1] = "area"
+					end
+					if #miss > 0 then
+						local nm = tostring(ge.name or (ae.srcInstance and ae.srcInstance.nameSpec) or ge.id or "Skill")
+						local mstr = table.concat(miss, ", ")
+						local k = nm .. "|" .. tostring(ss.label or "") .. "|" .. mstr
+						if not seen[k] then
+							seen[k] = true
+							local gi = grp and idx[grp] or nil
+							local lbl = (type(ss.label) == "string" and ss.label ~= "" and ss.label ~= nm)
+								and (nm .. " [" .. ss.label .. "]") or nm
+							hits[#hits + 1] = {
+								tag = "[PoB2未模拟]", severity = "core", issue = "missing_base_flags",
+								skillName = nm, skillNameZh = gem_tr_zh(ae.srcInstance, nm),
+								groupIndex = gi, isMainGroup = (gi ~= nil and gi == main_g),
+								label = lbl, missingBaseFlags = miss,
+								reason = lbl .. " statSet.baseFlags missing: " .. mstr .. " (PoB2 drops matching modifiers; self-retiring probe).",
+							}
+						end
+					end
+				end
+			end
+		end
+	end
+	return hits
+end
+
 return M

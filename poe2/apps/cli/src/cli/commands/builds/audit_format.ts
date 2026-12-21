@@ -113,7 +113,12 @@ export function formatCookbookNotesMarkdown(rawNotes: unknown, lang: string, max
   return lines.length > 1 ? lines.join("\n") : "";
 }
 
-function formatUnsupportedModsMarkdown(raw: unknown, lang: string, verbose = false): string {
+function formatUnsupportedModsMarkdown(
+  raw: unknown,
+  lang: string,
+  verbose = false,
+  acknowledged = false,
+): string {
   if (!isRecord(raw)) {
     return "";
   }
@@ -158,10 +163,12 @@ function formatUnsupportedModsMarkdown(raw: unknown, lang: string, verbose = fal
   } else if (lowCount > 0) {
     lines.push(`- 另有 ${lowCount} 条非激活武器组低相关词条已折叠（传 \`--all-red\` 展开）。`);
   }
-  const prompts = isUnknownArray(raw.confirmPrompts) ? raw.confirmPrompts : [];
-  for (const p of prompts) {
-    if (typeof p === "string" && p.length > 0) {
-      lines.push(`- [待确认] ${p}`);
+  if (!acknowledged) {
+    const prompts = isUnknownArray(raw.confirmPrompts) ? raw.confirmPrompts : [];
+    for (const p of prompts) {
+      if (typeof p === "string" && p.length > 0) {
+        lines.push(`- [待确认] ${p}`);
+      }
     }
   }
   const guardrail = readStringOr(raw, "guardrailNotice");
@@ -416,7 +423,15 @@ export function formatAuditMarkdown(
   if (squireSection.length > 0) {
     blocks.push(squireSection);
   }
-  const redTextSection = formatUnsupportedModsMarkdown(res.unsupportedMods, lang, verbose);
+  const gateAcknowledged =
+    isRecord(res.redTextGate) &&
+    (res.redTextGate.state === "ACKNOWLEDGED" || res.redTextGate.acknowledged === true);
+  const redTextSection = formatUnsupportedModsMarkdown(
+    res.unsupportedMods,
+    lang,
+    verbose,
+    gateAcknowledged,
+  );
   if (redTextSection.length > 0) {
     blocks.push(redTextSection);
   }

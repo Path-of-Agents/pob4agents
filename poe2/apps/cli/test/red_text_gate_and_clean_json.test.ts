@@ -397,17 +397,33 @@ describe("CLI red-text gate coverage, --autonomous, --set/--config, and clean --
       assert.equal(wiObj.before.offence.manaCost, 48);
       assert.equal(wiObj.after.primaryDps, 150000);
 
-      // 4. audit / diagnose with valid --red-text-ack downgrade banner to [RED-TEXT-GATE: ACKNOWLEDGED].
+      // 4. Unacked audit Markdown shows [待确认]; valid --red-text-ack downgrades banner to
+      //    [RED-TEXT-GATE: ACKNOWLEDGED] and omits [待确认] in Markdown while keeping JSON confirmPrompts intact.
+      const unackedAuditMd = await captureCli(["audit"], cliOpts);
+      assert.equal(unackedAuditMd.code, 0, unackedAuditMd.stderr);
+      assert.ok(unackedAuditMd.stdout.includes("[待确认]"));
+
       for (const cmd of ["audit", "diagnose"] as const) {
         const mdCap = await captureCli(["--red-text-ack", gateKey, cmd], cliOpts);
         assert.equal(mdCap.code, 0, mdCap.stderr);
         assert.ok(mdCap.stdout.includes("[RED-TEXT-GATE: ACKNOWLEDGED]"));
         assert.equal(mdCap.stdout.includes("未获用户明确回复前严禁跑下游优化"), false);
+        assert.equal(mdCap.stdout.includes("[待确认]"), false);
 
         const jsonCap = await captureCli(["--red-text-ack", gateKey, cmd, "--json"], cliOpts);
         assert.equal(jsonCap.code, 0, jsonCap.stderr);
         assert.equal(jsonCap.stderr, "");
         const jsonObj = parseObj(jsonCap.stdout);
+        const unsup =
+          cmd === "diagnose" && isRecord(jsonObj.audit) && isRecord(jsonObj.audit.unsupportedMods)
+            ? jsonObj.audit.unsupportedMods
+            : isRecord(jsonObj.unsupportedMods)
+              ? jsonObj.unsupportedMods
+              : {};
+        assert.ok(
+          Array.isArray(unsup.confirmPrompts) && unsup.confirmPrompts.length > 0,
+          `${cmd} --json must preserve unsupportedMods.confirmPrompts even when ACKNOWLEDGED`,
+        );
         assert.ok(isRecord(jsonObj.redTextGate));
         assert.equal(jsonObj.redTextGate.state, "ACKNOWLEDGED");
         assert.equal(jsonObj.redTextGate.acknowledged, true);

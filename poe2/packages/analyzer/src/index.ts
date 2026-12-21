@@ -117,20 +117,15 @@ export {
   enforceSlotRedTextGate,
   ensureSlotRedTextGate,
   evaluateRedTextGate,
-  formatAutonomousGateWarning,
   markSlotRedTextProbeDegraded,
   NEEDS_IN_GAME_CHECK_TAG,
   RED_TEXT_PROBE_DEGRADED_PREFIX,
   RED_TEXT_PROBE_DEGRADED_WARNING,
   type RedTextGateDecision,
-  type RedTextGateEvaluationOptions,
   type RedTextGateSlotState,
   recordSlotRedTextAck,
   refreshSlotRedTextGate,
-  resolveSlotCoreSuspects,
-  resolveSlotRedTextGateWarning,
   stampRedTextGateDecision,
-  toRedTextGateCoreItems,
   updateSlotRedTextGate,
 } from "./audit/red_text_gate.js";
 export { detectWorkerResOverrideLines } from "./audit/res_override.js";
@@ -165,11 +160,8 @@ export { evaluateInstillsLive } from "./eval/live_instill_eval.js";
 // ============================================================================
 
 export {
-  type ParseConfigOverridesOptions,
   parseKeyValueConfigOverrides,
   type ShadowConfigOverrides,
-  type ShadowConfigOverrideValue,
-  type ShadowConfigRunResult,
   validateConfigOverridesRecord,
   withShadowConfigOverrides,
 } from "./what_if/config_overrides.js";

@@ -131,6 +131,17 @@ describe("@pob4agents/core foundation (han_fold, share_codec, token-guard)", () 
       redactJsonValue({ a: ["Cookie: POESESSID=TOK_LEAF", 3, null], b: { c: true } }),
       { a: ["Cookie: POESESSID=<REDACTED>", 3, null], b: { c: true } },
     );
+    // Prototype-pollution keys (__proto__, constructor, prototype) are dropped safely without polluting Object.prototype.
+    const protoParsed: unknown = JSON.parse(
+      '{"__proto__":{"polluted":true},"constructor":{"bad":1},"hideout_token":"secret-tok","ok":1}',
+    );
+    const protoRedacted = redactJsonValue(protoParsed);
+    assert.ok(typeof protoRedacted === "object" && protoRedacted !== null);
+    assert.equal(Object.hasOwn(protoRedacted, "__proto__"), false);
+    assert.equal(Object.hasOwn(protoRedacted, "constructor"), false);
+    assert.equal(Object.getPrototypeOf(protoRedacted), Object.prototype);
+    assert.equal(Object.hasOwn(Object.prototype, "polluted"), false);
+    assert.deepEqual(protoRedacted, { hideout_token: "<REDACTED>", ok: 1 });
     let deep: unknown = "x";
     for (let i = 0; i < 40; i += 1) {
       deep = [deep];

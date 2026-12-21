@@ -26,6 +26,33 @@ function resolveLiveEngineDir(): string {
   return "";
 }
 
+/**
+ * Inspect the installed PoB2 engine's skill definition to determine whether statSet #1
+ * still omits a given `baseFlags` key (so tests stay resilient when upstream PoB2 fixes it).
+ */
+function engineSkillStatSet1HasBaseFlag(
+  engineDir: string,
+  relSkillFile: string,
+  skillId: string,
+  flagName: string,
+): boolean {
+  const fullPath = path.join(engineDir, "PoE2", "Data", "Skills", relSkillFile);
+  if (!fs.existsSync(fullPath)) {
+    return false;
+  }
+  const src = fs.readFileSync(fullPath, "utf8");
+  const start = src.indexOf(`skills["${skillId}"]`);
+  if (start < 0) {
+    return false;
+  }
+  const slice = src.slice(start, start + 6000);
+  const bfMatch = /baseFlags\s*=\s*\{([^}]*)\}/.exec(slice);
+  if (bfMatch === null || bfMatch[1] === undefined) {
+    return false;
+  }
+  return new RegExp(`\\b${flagName}\\s*=\\s*true\\b`).test(bfMatch[1]);
+}
+
 function makeSkillBuildXml(skillName: string, extraAttrs = "", extraWeapon = ""): string {
   const itemBlock =
     extraWeapon.length > 0
@@ -67,10 +94,26 @@ Implicits: 0
 Adds 40 to 80 Physical Damage
 `;
 
+const SPEAR_ITEM = `Rarity: RARE
+Test Spear
+Winged Spear
+Quality: 20
+Implicits: 0
+Adds 40 to 80 Physical Damage
+`;
+
+const QUARTERSTAFF_ITEM = `Rarity: RARE
+Test Quarterstaff
+Gothic Quarterstaff
+Quality: 20
+Implicits: 0
+Adds 40 to 80 Cold Damage
+`;
+
 describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shadow config", () => {
   const engineDir = resolveLiveEngineDir();
 
-  it("emits [CORE] missing_base_flags on Storm Caster and Bloodied Blade while staying silent on healthy Spark", {
+  it("matches upstream baseFlags status on Storm Caster / Bloodied Blade and stays silent on base_deal_no_damage (Elemental Sundering, Frozen Locus) & Spark", {
     skip:
       engineDir.length === 0
         ? "Set POB2_ENGINE_DIR to a valid local PoB2 engine checkout to run live engine verification"
@@ -91,7 +134,14 @@ describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shad
     const worker = createBridgeClientWorkerAdapter(client, { engineDir });
 
     try {
-      // 1. Storm Caster (upstream 1.0 missing baseFlags.spell / area): probe emits core red-text if upstream still lacks flags.
+      // 1. Storm Caster: assert dynamically against the installed engine's actual baseFlags.spell
+      //    so upstream PoB2 fixes retire cleanly without breaking CI.
+      const stormHasSpellFlag = engineSkillStatSet1HasBaseFlag(
+        engineDir,
+        "other.lua",
+        "ByrnabasTornadoColdPlayer",
+        "spell",
+      );
       await client.call(
         "import_code",
         {
@@ -110,26 +160,40 @@ describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shad
         ? stormRaw.unsimulatedSkills
         : [];
       const stormMissing = stormUnsim.find((u) => isRecord(u) && u.issue === "missing_base_flags");
-      assert.ok(
-        isRecord(stormMissing),
-        `Expected missing_base_flags for Storm Caster, got: ${JSON.stringify(stormUnsim)}`,
-      );
-      assert.equal(stormMissing.severity, "core");
-      assert.ok(
-        Array.isArray(stormMissing.missingBaseFlags) &&
-          stormMissing.missingBaseFlags.includes("spell"),
-      );
+      if (!stormHasSpellFlag) {
+        assert.ok(
+          isRecord(stormMissing),
+          `Expected missing_base_flags for Storm Caster, got: ${JSON.stringify(stormUnsim)}`,
+        );
+        assert.equal(stormMissing.severity, "core");
+        assert.ok(
+          Array.isArray(stormMissing.missingBaseFlags) &&
+            stormMissing.missingBaseFlags.includes("spell"),
+        );
+        const stormTriage = await probeAndTriageRedText(worker);
+        const stormGate = await ensureSlotRedTextGate({ rev: 1 }, worker);
+        assert.equal(stormGate.required, true);
+        assert.ok(
+          stormTriage.audit.coreSuspects.some(
+            (s) => s.line.includes("baseFlags") && s.line.includes("spell"),
+          ),
+        );
+      } else {
+        assert.equal(
+          isRecord(stormMissing) &&
+            Array.isArray(stormMissing.missingBaseFlags) &&
+            stormMissing.missingBaseFlags.includes("spell"),
+          false,
+        );
+      }
 
-      const stormTriage = await probeAndTriageRedText(worker);
-      const stormGate = await ensureSlotRedTextGate({ rev: 1 }, worker);
-      assert.equal(stormGate.required, true);
-      assert.ok(
-        stormTriage.audit.coreSuspects.some(
-          (s) => s.line.includes("baseFlags") && s.line.includes("spell"),
-        ),
+      // 2. Bloodied Blade: assert dynamically against the installed engine's actual baseFlags.melee.
+      const bladeHasMeleeFlag = engineSkillStatSet1HasBaseFlag(
+        engineDir,
+        "act_str.lua",
+        "ChannelledBloodiedBladePlayer",
+        "melee",
       );
-
-      // 2. Bloodied Blade (upstream 1.0 missing baseFlags.melee): probe emits core red-text naming melee.
       await client.call(
         "import_code",
         {
@@ -149,31 +213,62 @@ describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shad
         ? bladeRaw.unsimulatedSkills
         : [];
       const bladeMissing = bladeUnsim.find((u) => isRecord(u) && u.issue === "missing_base_flags");
-      assert.ok(
-        isRecord(bladeMissing),
-        `Expected missing_base_flags for Bloodied Blade, got: ${JSON.stringify(bladeUnsim)}`,
-      );
-      assert.equal(bladeMissing.severity, "core");
-      assert.ok(
-        Array.isArray(bladeMissing.missingBaseFlags) &&
-          bladeMissing.missingBaseFlags.includes("melee"),
-      );
+      if (!bladeHasMeleeFlag) {
+        assert.ok(
+          isRecord(bladeMissing),
+          `Expected missing_base_flags for Bloodied Blade, got: ${JSON.stringify(bladeUnsim)}`,
+        );
+        assert.equal(bladeMissing.severity, "core");
+        assert.ok(
+          Array.isArray(bladeMissing.missingBaseFlags) &&
+            bladeMissing.missingBaseFlags.includes("melee"),
+        );
+      } else {
+        assert.equal(
+          isRecord(bladeMissing) &&
+            Array.isArray(bladeMissing.missingBaseFlags) &&
+            bladeMissing.missingBaseFlags.includes("melee"),
+          false,
+        );
+      }
 
-      // 3. Healthy Spark (baseFlags.spell = true): self-retiring probe stays completely silent!
-      await client.call(
-        "import_code",
-        { code: xmlToShareCode(makeSkillBuildXml("Spark")), mode: "replace" },
-        30_000,
-      );
-      const sparkRaw = await client.call("red_text_probe", {}, 20_000);
-      const sparkUnsim = Array.isArray(sparkRaw.unsimulatedSkills)
-        ? sparkRaw.unsimulatedSkills
-        : [];
-      assert.equal(
-        sparkUnsim.some((u) => isRecord(u) && u.issue === "missing_base_flags"),
-        false,
-        `Healthy Spark must not trigger missing_base_flags: ${JSON.stringify(sparkUnsim)}`,
-      );
+      // 3. Non-damage utility statSets with base_deal_no_damage (Elemental Sundering Pulse & Frozen Locus Crystal)
+      //    MUST emit 0 missing_base_flags false positives!
+      for (const control of [
+        {
+          name: "Elemental Sundering",
+          attrs:
+            'gemId="Metadata/Items/Gems/SkillGemElementalSundering" variantId="ElementalSundering" skillId="ElementalSunderingPlayer"',
+          weapon: SPEAR_ITEM,
+        },
+        {
+          name: "Frozen Locus",
+          attrs:
+            'gemId="Metadata/Items/Gems/SkillGemFrozenLocus" variantId="FrozenLocus" skillId="FrozenLocusPlayer"',
+          weapon: QUARTERSTAFF_ITEM,
+        },
+        {
+          name: "Spark",
+          attrs: "",
+          weapon: "",
+        },
+      ] as const) {
+        await client.call(
+          "import_code",
+          {
+            code: xmlToShareCode(makeSkillBuildXml(control.name, control.attrs, control.weapon)),
+            mode: "replace",
+          },
+          30_000,
+        );
+        const ctrlRaw = await client.call("red_text_probe", {}, 20_000);
+        const ctrlUnsim = Array.isArray(ctrlRaw.unsimulatedSkills) ? ctrlRaw.unsimulatedSkills : [];
+        assert.equal(
+          ctrlUnsim.some((u) => isRecord(u) && u.issue === "missing_base_flags"),
+          false,
+          `${control.name} must not trigger missing_base_flags: ${JSON.stringify(ctrlUnsim)}`,
+        );
+      }
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

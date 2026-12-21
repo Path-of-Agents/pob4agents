@@ -50,7 +50,7 @@ export const RED_TEXT_PROBE_DEGRADED_WARNING_MCP =
 export const NEEDS_IN_GAME_CHECK_TAG = "NEEDS-IN-GAME-CHECK" as const;
 
 export function toRedTextGateCoreItems(
-  entries: readonly RedTextModEntry[] | undefined,
+  entries: readonly (RedTextGateCoreItem | RedTextModEntry)[] | undefined,
 ): readonly RedTextGateCoreItem[] {
   if (entries === undefined || entries.length === 0) {
     return [];
@@ -111,16 +111,7 @@ export function updateSlotRedTextGate(
 ): void {
   const coreItems =
     coreSuspects !== undefined
-      ? coreSuspects.map((e) => ({
-          sourceKind: e.sourceKind,
-          ...(e.slot !== undefined && e.slot.length > 0 ? { slot: e.slot } : {}),
-          sourceName: e.sourceName,
-          ...(e.sourceNameZh !== undefined && e.sourceNameZh.length > 0
-            ? { sourceNameZh: e.sourceNameZh }
-            : {}),
-          line: e.line,
-          impactSummary: e.impactSummary,
-        }))
+      ? toRedTextGateCoreItems(coreSuspects)
       : rec.redTextGate?.summary.gateKey === summary.gateKey
         ? rec.redTextGate.coreSuspects
         : undefined;
