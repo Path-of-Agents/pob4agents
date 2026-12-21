@@ -5,17 +5,16 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { GameDataStore } from "@pob4agents/game-store";
+import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
+import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
+import { renderWeGameItemText } from "../src/build_import/wegame/item_render.js";
+import { BUNDLED_COMMON_UNIQUES, CATALYST_ZH_TO_EN } from "../src/build_import/wegame/tables.js";
 import {
-  BUNDLED_COMMON_UNIQUES,
-  CATALYST_ZH_TO_EN,
   cleanWeGameText,
-  convertWeGameBundleToPob2Xml,
   HAS_CJK_RE,
-  renderWeGameItemText,
   WeGameStatTemplateIndex,
   WeGameTranslator,
-} from "@pob4agents/importers/pure";
-import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
+} from "../src/build_import/wegame/translate.js";
 
 describe("WeGame stat template index collision, polarity, slot separation, and dynamic entities", () => {
   it("prevents literal templates from overwriting parameterized templates and supports coexisting literal constraints", () => {

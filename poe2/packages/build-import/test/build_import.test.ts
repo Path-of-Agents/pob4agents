@@ -5,26 +5,25 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { AppError, xmlToShareCode } from "@pob4agents/core";
 import {
   applyPostLoadFixups,
-  fetchWeGameShare,
   importLocalPob2Build,
-  parseBuildMetaFromXml,
   resolvePoe2BuildSource,
   scanLocalPob2Builds,
-} from "@pob4agents/importers";
+} from "@pob4agents/build-import";
+import { decodeXmlEntities, scanResOverrideLinesInItems } from "@pob4agents/build-import/pure";
+import { AppError, xmlToShareCode } from "@pob4agents/core";
 import {
   classifyImportInput,
-  convertWeGameBundleToPob2Xml,
   decodeBuildPayloadPure,
-  decodeXmlEntities,
   extractActiveSpecNodeIds,
-  sanitizeWeGameResponses,
-  scanResOverrideLinesInItems,
-  stripBondedLinesFromItemRaw,
-  WeGameTranslator,
-} from "@pob4agents/importers/pure";
+} from "../src/build_import/classify.js";
+import { stripBondedLinesFromItemRaw } from "../src/build_import/fixups/res_override.js";
+import { parseBuildMetaFromXml } from "../src/build_import/fixups/scan.js";
+import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
+import { fetchWeGameShare } from "../src/build_import/wegame/fetch.js";
+import { sanitizeWeGameResponses } from "../src/build_import/wegame/sanitize.js";
+import { WeGameTranslator } from "../src/build_import/wegame/translate.js";
 
 const VALID_POE2_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
@@ -62,7 +61,7 @@ async function withLoopbackServer(
   }
 }
 
-describe("@pob4agents/importers build importers, loopback override, WeGame, res_override, #32 Builds/*.xml", () => {
+describe("@pob4agents/build-import build importers, loopback override, WeGame, res_override, #32 Builds/*.xml", () => {
   it("decodes PoB2 share codes & XML while hard-blocking PoE1 <PathOfBuilding> with POE2-CROSS-GAME-BLOCK", () => {
     const code = xmlToShareCode(VALID_POE2_XML);
     const decoded = decodeBuildPayloadPure(code, "pob_code");

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { applyPostLoadFixups, extractEquippedItemsFromXml } from "@pob4agents/build-import";
+import { findDisconnectedPassiveNodes, parseTreeGraphFromLua } from "@pob4agents/lua-bridge";
 import {
   analyzeBuildXmlPostLoadWarnings,
-  applyPostLoadFixups,
-  extractEquippedItemsFromXml,
   scanNonShamanBondedInXml,
-} from "@pob4agents/importers";
-import { findDisconnectedPassiveNodes, parseTreeGraphFromLua } from "@pob4agents/lua-bridge";
+} from "../src/build_import/fixups/scan.js";
 
 const MINI_TREE_LUA = `
 return {
@@ -124,7 +123,7 @@ Implicits: 3
   <Notes>WeGame PoE2 CN Import</Notes>
 </PathOfBuilding2>`;
 
-describe("@pob4agents/importers P1-3 full post-load fixup warnings (tree-disconnected, #2536, bonded-non-shaman)", () => {
+describe("@pob4agents/build-import P1-3 full post-load fixup warnings (tree-disconnected, #2536, bonded-non-shaman)", () => {
   it("detects all 3 warnings + disconnectedNodesDropped + droppedNodeIds via live worker save_xml & get_tree_state", async () => {
     const mockWorker = {
       caps: { deepAuditProbe: true },

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+import { decodeXmlEntities } from "@pob4agents/build-import";
 import {
   type BridgeTransport,
   GAME_ID,
@@ -14,7 +16,6 @@ import {
   resolveLocalizedPoe2ClassName,
   resolvePoe2ClassLocale,
 } from "@pob4agents/game-data";
-import { decodeXmlEntities } from "@pob4agents/importers";
 import {
   captureDigest,
   cleanPointsRecord,

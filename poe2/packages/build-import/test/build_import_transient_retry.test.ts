@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
+import { resolvePoe2BuildSource } from "@pob4agents/build-import";
 import { AppError } from "@pob4agents/core";
-import { resolvePoe2BuildSource } from "@pob4agents/importers";
 import { createNetHttpClient } from "@pob4agents/platform";
 
 const SAMPLE_POE2_XML = [
@@ -40,7 +40,7 @@ async function startLoopbackServer(
   };
 }
 
-describe("@pob4agents/importers transient network retry on build load/import", () => {
+describe("@pob4agents/build-import transient network retry on build load/import", () => {
   it("retries once after a real loopback ECONNRESET socket drop and succeeds on attempt 2", async () => {
     const server = await startLoopbackServer((req, res, attempt) => {
       if (attempt === 1) {

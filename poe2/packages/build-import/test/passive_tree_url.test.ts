@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { resolvePoe2BuildSource } from "@pob4agents/build-import";
 import {
   AppError,
   CrossGameError,
@@ -14,8 +15,6 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import { validateBuildXml } from "@pob4agents/game-data";
-import { resolvePoe2BuildSource } from "@pob4agents/importers";
-import { classifyImportInput, extractActiveSpecNodeIds } from "@pob4agents/importers/pure";
 import {
   BridgeClient,
   discoverLatestTreeVersion,
@@ -23,6 +22,7 @@ import {
   loadClassSpecsFromTree,
   locatePoe2Assets,
 } from "@pob4agents/lua-bridge";
+import { classifyImportInput, extractActiveSpecNodeIds } from "../src/build_import/classify.js";
 import {
   classifyPassiveTreeUrl,
   decodePassiveTreePayload,
@@ -104,7 +104,7 @@ function encodePayload(params: Parameters<typeof encodeWireBytes>[0]): string {
   return encodeBase64Url(encodeWireBytes(params)).replace(/=+$/, "");
 }
 
-describe("@pob4agents/importers passive tree URL offline decoding & cross-game guardrails", () => {
+describe("@pob4agents/build-import passive tree URL offline decoding & cross-game guardrails", () => {
   it("decodes hand-verified raw byte vectors across v3, v4, v5, and v6 matching PassiveSpec.lua", () => {
     // Hand-constructed v6 vector:
     // version=6 (00 00 00 06), classId=3 (Duelist = 03), ascByte=0x09 (asc=1 Master at Arms, sec=2),

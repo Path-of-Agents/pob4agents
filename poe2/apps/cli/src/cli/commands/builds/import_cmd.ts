@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseBuildInfoFromXml, resolveFullPoe2BuildSource } from "@pob4agents/analyzer";
+import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agents/build-import";
 import {
   AppError,
   EXIT_CODES,
@@ -12,7 +13,6 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
-import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";

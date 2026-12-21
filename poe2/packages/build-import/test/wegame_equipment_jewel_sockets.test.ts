@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { GameDataStore } from "@pob4agents/game-store";
-import { convertWeGameBundleToPob2Xml } from "@pob4agents/importers/pure";
+import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
 
 function makeBaseBundle(equipments: readonly Record<string, unknown>[]): Record<string, unknown> {

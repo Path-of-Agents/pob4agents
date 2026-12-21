@@ -37,13 +37,13 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
 | 产品 | 目录 | 技术栈与分发 | 开源协议 |
 | :--- | :--- | :--- | :--- |
 | **PoE1 CLI (`pob`)** | `poe1/cli/` | Python 3.11+：PyPI `pob4agents` + 独立便携包 + Scoop（`bucket/pob.json`） | `GPL-3.0-or-later` |
-| **PoE2 CLI (`pob2`)** | `poe2/` | 纯 TypeScript（`@pob4agents/*` 11 包 DAG）：5 平台独立 Node SEA + Scoop（`bucket/pob2.json`）+ [GitCode 官方镜像](https://gitcode.com/exilemoulei/pob4agents) | `GPL-3.0-only` |
+| **PoE2 CLI (`pob2`)** | `poe2/` | 纯 TypeScript（`@pob4agents/*` 12 包 DAG）：5 平台独立 Node SEA + Scoop（`bucket/pob2.json`）+ [GitCode 官方镜像](https://gitcode.com/exilemoulei/pob4agents) | `GPL-3.0-only` |
 
 两套产品严格隔离命名空间：`POB_*` vs `POB2_*`、`pob4agents` vs `pob4agents2`、`v*` vs `poe2-v*`、`X-PoB-Token` vs `X-PoB2-Token`。`.github/scripts/check_layout.py` 会扫描代码、配置、安装脚本与 workflow，同时禁止任何跨游戏引用及已退役目录回流。
 
 ---
 
-## 3. 目录树与 11 包分层 DAG（L0 -> L2）
+## 3. 目录树与 12 包分层 DAG（L0 -> L2）
 
 ```text
 .
@@ -56,7 +56,7 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     │   └── data/                   # mechanics_facts.json, modsview_weights.json.gz, CHANGELOG.md 等
     ├── skill/                      # PoE2 Agent Skill 真源（打包进 SEA 并由 pob2 setup 部署）
     ├── docs/                       # 架构文档、命令/市集指南与 unverified-mechanics.md
-    ├── packages/                   # 11 个 @pob4agents/* 内部包 (L0 -> L2)
+    ├── packages/                   # 12 个 @pob4agents/* 内部包 (L0 -> L2)
     │   ├── schema/                 # L0 · Pure Isomorphic
     │   ├── core/                   # L0 · Pure Isomorphic
     │   ├── game-data/              # L1 · Pure Isomorphic
@@ -66,6 +66,7 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     │   ├── lua-bridge/             # L1 · Node-only (唯一允许 koffi)
     │   ├── game-store/             # L1 · Node-only
     │   ├── updater/                # L1 · Node-only
+    │   ├── build-import/           # L2 · Node-only (含 /pure 纯子路径)
     │   ├── importers/              # L2 · Node-only (含 /pure 纯子路径)
     │   └── analyzer/               # L2 · Engine-backed (0 koffi)
     ├── apps/
@@ -89,6 +90,7 @@ flowchart TD
   bridge["L1: lua-bridge (koffi owner)"]
   gamestore["L1: game-store (Node)"]
   updater["L1: updater (Node)"]
+  buildimport["L2: build-import (Node + /pure)"]
   importers["L2: importers (Node + /pure)"]
   analyzer["L2: analyzer (Engine-backed)"]
   cli["L3+L4: poe2/apps/cli"]
@@ -116,6 +118,12 @@ flowchart TD
   updater --> gamedata
   updater --> platform
   updater --> bridge
+  buildimport --> schema
+  buildimport --> core
+  buildimport --> gamedata
+  buildimport --> gamestore
+  buildimport --> platform
+  buildimport --> bridge
   importers --> schema
   importers --> core
   importers --> gamedata
@@ -129,8 +137,10 @@ flowchart TD
   analyzer --> craft
   analyzer --> solvers
   analyzer --> bridge
+  analyzer --> buildimport
   analyzer --> importers
   cli --> analyzer
+  cli --> buildimport
   cli --> importers
   cli --> updater
   cli --> gamestore
@@ -158,8 +168,9 @@ flowchart TD
 | `@pob4agents/lua-bridge` | L1 | `schema`, `core`, `game-data`, `platform` | **Node-only（全仓唯一 `koffi` 宿主）** | `koffi` 加载 `lua51.dll`、`win_lua_host`、POSIX 定制 LuaJIT 启动、SSOT `asset_locator` 与 CoW 事务 |
 | `@pob4agents/game-store` | L1 | `schema`, `core`, `game-data`, `lua-bridge` | Node-only（0 `koffi`） | 离线游戏数据仓储（`GameDataStore`）、资产与引擎加载器、亲和目录、`data`/`supports`/天赋树查询与 `ground` 事实卡检索核验 |
 | `@pob4agents/updater` | L1 | `core`, `game-data`, `platform`, `lua-bridge` | Node-only（0 `koffi`） | 引擎引导（`bootstrap`）、SHA-1 增量更新、Ed25519 签名校验与 5 平台 SEA 产物命名 |
-| `@pob4agents/importers` | L2 | `schema`, `core`, `game-data`, `game-store`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 分享码/XML/pobb.in/poe2db/poe.ninja/Solved Exile/WeGame 免密导入、构建导出、价格估算与 Trade2 客户端 |
-| `@pob4agents/analyzer` | L2 | `schema`, `core`, `game-data`, `game-store`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed（0 `koffi`） | 构筑摘要、4 维脱水审计、5 维对比、珠宝雷达与 CoW 事务试改编排 |
+| `@pob4agents/build-import` | L2 | `schema`, `core`, `game-data`, `game-store`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 分享码/XML/pobb.in/poe2db/poe.ninja/Solved Exile/d2core/WeGame 免密导入、本地 `Builds/` 扫描、加载后修复与 PoE2DB 构建导出 |
+| `@pob4agents/importers` | L2 | `schema`, `core`, `game-data`, `game-store`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 通货/传奇价格估算与 Trade2 客户端（三服元数据、限流与一口价查询） |
+| `@pob4agents/analyzer` | L2 | `schema`, `core`, `game-data`, `game-store`, `craft`, `solvers`, `lua-bridge`, `build-import`, `importers` | Engine-backed（0 `koffi`） | 构筑摘要、4 维脱水审计、5 维对比、珠宝雷达与 CoW 事务试改编排 |
 | `@pob4agents/pob2-cli` | L3+L4 | 任意 `@pob4agents/*`（禁止 `tools/*`） | Node-only（0 `koffi` 直引[^1]） | CLI 入口、常驻 Daemon、`setup`、SEA 打包与发版工具 |
 | `@pob4agents/arch-lint` | Tool | 无 | Node-only | Babel TS AST（`@babel/parser`）+ manifest 架构门禁 |
 | `@pob4agents/data-pipeline` | Tool | 无 | Node-only | Trade2 三服元数据快照抓取、`poe2/assets/data` 更新与 `1.0` 漂移检测 |

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+import { scanResOverrideLinesInItems } from "@pob4agents/build-import/pure";
 import {
   type BridgeTransport,
   GAME_ID,
@@ -8,7 +10,6 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
-import { scanResOverrideLinesInItems } from "@pob4agents/importers/pure";
 import type { QuestRewardKeys } from "@pob4agents/lua-bridge";
 import type {
   CookbookRuntimeBundle,

@@ -9,6 +9,17 @@ import {
   type WeaponSetIndex,
 } from "@pob4agents/analyzer";
 import {
+  type BuildShareProvider,
+  isD2CoreUrl,
+  isWeGameShareUrl,
+  type Poe2DbPageLang,
+  type Poe2DbShareResult,
+  parseWeGameShareUrl,
+  type ResolvedBuildSource,
+  resolvePoe2BuildSource,
+  shareBuildToPoe2Db,
+} from "@pob4agents/build-import";
+import {
   AppError,
   EXIT_CODES,
   echoArg,
@@ -20,17 +31,6 @@ import {
   xmlToShareCode,
 } from "@pob4agents/core";
 import { validateBuildXml, validateUrl } from "@pob4agents/game-data";
-import {
-  type BuildShareProvider,
-  isD2CoreUrl,
-  isWeGameShareUrl,
-  type Poe2DbPageLang,
-  type Poe2DbShareResult,
-  parseWeGameShareUrl,
-  type ResolvedBuildSource,
-  resolvePoe2BuildSource,
-  shareBuildToPoe2Db,
-} from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { resolveProxy } from "@pob4agents/platform";
 import { callDaemon, hasRunningDaemon } from "../../../daemon/index.js";

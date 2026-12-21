@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+import type { ResOverrideScanResult } from "@pob4agents/build-import/pure";
 import { GAME_ID } from "@pob4agents/core";
-import type { ResOverrideScanResult } from "@pob4agents/importers/pure";
 import type {
   AffinityAuditResult,
   DarknessRageAuditResult,

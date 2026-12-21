@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+import {
+  matchQuestRewardsFromStats,
+  type QuestRewardSpecInput,
+} from "@pob4agents/build-import/pure";
 import { inferQuestRewardActFromStringId } from "@pob4agents/core";
-import { matchQuestRewardsFromStats, type QuestRewardSpecInput } from "@pob4agents/importers/pure";
 import type { TreeQuestRewardNode } from "@pob4agents/lua-bridge";
 import { extractActiveCustomModLines, isCustomModCommentLine } from "../custom_mods.js";
 import { readRecord } from "../worker_adapter.js";

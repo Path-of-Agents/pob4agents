@@ -23,6 +23,7 @@
     "@modelcontextprotocol/node": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@pob4agents/analyzer": "workspace:*",
+    "@pob4agents/build-import": "workspace:*",
     "@pob4agents/core": "workspace:*",
     "@pob4agents/craft": "workspace:*",
     "@pob4agents/game-data": "workspace:*",

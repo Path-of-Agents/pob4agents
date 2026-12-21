@@ -4,14 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { matchQuestRewardsFromStats } from "@pob4agents/build-import/pure";
 import { parseGemsLuaText } from "@pob4agents/game-data";
 import { GameDataStore } from "@pob4agents/game-store";
-import {
-  convertWeGameBundleToPob2Xml,
-  matchQuestRewardsFromStats,
-  WeGameTranslator,
-} from "@pob4agents/importers/pure";
+import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
+import { WeGameTranslator } from "../src/build_import/wegame/translate.js";
 
 describe("WeGame gem gameId fidelity, signed remainder direction, and blank baseType fallback", () => {
   it("parses gem.gameId from Data/Gems.lua and emits real gameId on <Gem> for ambiguous item-granted skills", () => {

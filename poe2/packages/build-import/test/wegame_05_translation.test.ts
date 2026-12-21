@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { GameDataStore } from "@pob4agents/game-store";
+import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import {
-  convertWeGameBundleToPob2Xml,
   HAS_CJK_RE,
   splitLeadingModTags,
   WeGameStatTemplateIndex,
   WeGameTranslator,
-} from "@pob4agents/importers/pure";
+} from "../src/build_import/wegame/translate.js";
 
 describe("WeGame 0.5 CN->EN translation & Python parity", () => {
   it("preserves leading modifier tags before normalizing and translating", () => {

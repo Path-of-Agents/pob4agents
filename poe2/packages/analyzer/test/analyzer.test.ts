@@ -28,7 +28,7 @@ import {
   runDeepAudit,
   triageRedTextProbe,
 } from "@pob4agents/analyzer";
-import { scanResOverrideLinesInItems } from "@pob4agents/importers/pure";
+import { scanResOverrideLinesInItems } from "@pob4agents/build-import/pure";
 import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
 import { DiagnoseOutputSchema, RESISTANCE_POLICY, SummaryOutputSchema } from "@pob4agents/schema";
 import { createStatefulMockBridge } from "./mock_bridge.js";

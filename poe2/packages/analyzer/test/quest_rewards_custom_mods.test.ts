@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { auditCampaignQuestRewards } from "@pob4agents/analyzer";
-import { matchQuestRewardsFromStats } from "@pob4agents/importers/pure";
+import { matchQuestRewardsFromStats } from "@pob4agents/build-import/pure";
 import { extractActiveCustomModLines, extractNormalizedCustomMods } from "../src/custom_mods.js";
 
 const FULL_QUEST_METADATA = [

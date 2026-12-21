@@ -8,8 +8,8 @@ import {
   stripWeaponSetFromBuildXml,
   type WeaponSetIndex,
 } from "@pob4agents/analyzer";
+import { shareBuildToPoe2Db } from "@pob4agents/build-import";
 import { GAME_ID, xmlToShareCode } from "@pob4agents/core";
-import { shareBuildToPoe2Db } from "@pob4agents/importers";
 import { isOfflineEnv } from "@pob4agents/platform";
 import { z } from "zod";
 import {

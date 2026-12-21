@@ -20,9 +20,9 @@ import {
   resolveFullPoe2BuildSource,
   updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
+import { classifyImportInput, extractEquippedItemsFromXml } from "@pob4agents/build-import";
 import { GAME_ID, readStringOr } from "@pob4agents/core";
 import { translatePoe2ClassOrAscendancy } from "@pob4agents/game-data";
-import { classifyImportInput, extractEquippedItemsFromXml } from "@pob4agents/importers";
 import { z } from "zod";
 import {
   assertNoCookiesOrSecretsInBuildXml,

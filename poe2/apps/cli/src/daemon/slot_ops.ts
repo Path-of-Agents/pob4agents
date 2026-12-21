@@ -12,6 +12,7 @@ import {
   resolveFullPoe2BuildSource,
   runBridgeLoadWithFixups,
 } from "@pob4agents/analyzer";
+import { isWeGameShareUrl } from "@pob4agents/build-import";
 import {
   AppError,
   EXIT_CODES,
@@ -22,7 +23,6 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import { validateBuildXml, validateUrl } from "@pob4agents/game-data";
-import { isWeGameShareUrl } from "@pob4agents/importers";
 import {
   type BridgeClient,
   type BridgePool,
