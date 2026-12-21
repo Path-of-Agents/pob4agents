@@ -8,9 +8,11 @@ import {
   auditResistances,
   buildSingleSocketRunePlan,
   type ExtremeCandidateInput,
+  effectiveAttrDeficits,
   resolveItemAugmentTypes,
   resolveRunePriceEx,
   type StatSnapshot,
+  spiritDeficit,
 } from "@pob4agents/solvers";
 import { inspectEquippedItems } from "../inspect.js";
 import { loadRuneInstillCatalogFromDir } from "../ssot_loaders.js";
@@ -31,6 +33,34 @@ export function totalHardDeficit(snap: StatSnapshot, overcap: number, chaosFloor
     sum += Math.max(0, el.hardDeficit) + Math.max(0, el.overcapGap);
   }
   return sum;
+}
+
+/**
+ * Per-item hard-floor regression guard for remediation swaps: rejects any swap that introduces
+ * or worsens an attribute (Str/Dex/Int incl. WS2) or Spirit deficit, even if resistances improved.
+ */
+export function detectRemediationHardRegression(
+  before: StatSnapshot,
+  after: StatSnapshot,
+): string | null {
+  const attrBefore = effectiveAttrDeficits(before);
+  const attrAfter = effectiveAttrDeficits(after);
+  const regressions: string[] = [];
+  if (attrAfter.str > attrBefore.str) {
+    regressions.push(`Str deficit ${attrBefore.str} -> ${attrAfter.str}`);
+  }
+  if (attrAfter.dex > attrBefore.dex) {
+    regressions.push(`Dex deficit ${attrBefore.dex} -> ${attrAfter.dex}`);
+  }
+  if (attrAfter.int > attrBefore.int) {
+    regressions.push(`Int deficit ${attrBefore.int} -> ${attrAfter.int}`);
+  }
+  const spiritBefore = spiritDeficit(before);
+  const spiritAfter = spiritDeficit(after);
+  if (spiritAfter > spiritBefore) {
+    regressions.push(`Spirit deficit ${spiritBefore} -> ${spiritAfter}`);
+  }
+  return regressions.length > 0 ? regressions.join("; ") : null;
 }
 
 function deficitKeywordForElement(element: string): string {

@@ -30,7 +30,11 @@ import {
   roundTo,
 } from "../worker_adapter.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
-import { buildIncrementalRemediationCandidate, totalHardDeficit } from "./p5_remediation.js";
+import {
+  buildIncrementalRemediationCandidate,
+  detectRemediationHardRegression,
+  totalHardDeficit,
+} from "./p5_remediation.js";
 
 export interface CowStackingInput {
   readonly worker: AnalyzerWorker;
@@ -288,11 +292,26 @@ async function runRemediationRound(params: {
       params.input.baseContext.overcapTarget,
     );
     const nextEhpPct = pctDelta(nextStats.ehp, params.baseEhp);
+    const hardRegression = detectRemediationHardRegression(lastStats.snap, nextStats.snap);
     const improved = deficitAfter < deficitBefore || (!currentHardMet && nextHardMet);
-    if (!improved || nextEhpPct <= -15) {
+    if (!improved || hardRegression !== null || nextEhpPct <= -15) {
       await params.w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
+      if (hardRegression !== null) {
+        // Removing the existing rune in this socket broke attributes/spirit; avoid retrying other runes in it.
+        markProtectedSocket(
+          params.protectedSocketsBySlot,
+          proposal.slotKey,
+          proposal.targetSocketIndex,
+        );
+      }
+      const reason =
+        hardRegression !== null
+          ? `introduced/worsened hard deficit (${hardRegression})`
+          : !improved
+            ? "did not reduce target deficit"
+            : `EHP ${nextEhpPct}% <= -15%`;
       params.notes.push(
-        `Round ${params.round}: reverted remediation '${proposal.candidate.label}' (${!improved ? "did not reduce target deficit" : `EHP ${nextEhpPct}% <= -15%`}).`,
+        `Round ${params.round}: reverted remediation '${proposal.candidate.label}' (${reason}).`,
       );
       continue;
     }
@@ -345,13 +364,14 @@ async function executeSingleTierInCow(
   const notes = [...selection.remediationNotes];
   const protectedSocketsBySlot = new Map<string, Set<number>>();
   const triedCandidateIds = new Set<string>();
+  const isTimedOut = (): boolean => input.elapsedSecondsFn() >= input.maxSeconds;
   let lastStats = await readCurrentStatsAndSnap(w, input.p1);
   let spentDiv = 0;
   let rounds = 1;
   let timedOut = false;
 
   for (const item of selection.selected) {
-    if (input.elapsedSecondsFn() >= input.maxSeconds) {
+    if (isTimedOut()) {
       timedOut = true;
       notes.push(`Wall-clock budget (${input.maxSeconds}s) reached during primary stacking.`);
       break;
@@ -402,6 +422,10 @@ async function executeSingleTierInCow(
     appliedCandidates.push(item.result);
   }
 
+  if (isTimedOut()) {
+    timedOut = true;
+  }
+
   let prevRoundDpsPct = pctDelta(lastStats.dps, baseDps);
   let marginalGainPct = prevRoundDpsPct;
   let currentHardMet = allHardFloorsMet(
@@ -411,7 +435,7 @@ async function executeSingleTierInCow(
   );
 
   while (!timedOut && !currentHardMet && rounds < input.maxRounds) {
-    if (input.elapsedSecondsFn() >= input.maxSeconds) {
+    if (isTimedOut()) {
       timedOut = true;
       notes.push(`Wall-clock budget (${input.maxSeconds}s) reached before round ${rounds + 1}.`);
       break;
@@ -450,6 +474,10 @@ async function executeSingleTierInCow(
     requireWorkerExport: true,
     sourceHint: "extreme_p5_tier_export",
   });
+
+  if (isTimedOut()) {
+    timedOut = true;
+  }
 
   // Unified live CoW delta: always computed directly from final measured state vs baseline.
   const stackedDpsPct = pctDelta(lastStats.dps, baseDps);
@@ -557,17 +585,19 @@ export async function runLiveCowStackingLoop(input: CowStackingInput): Promise<C
     vetoLedger.push(...cowRun.detail.tierVetoEntries);
     maxRoundsExecuted = Math.max(maxRoundsExecuted, cowRun.detail.rounds);
     finalMarginalGainPct = cowRun.detail.marginal;
-    if (cowRun.detail.timedOut) {
+    const tierTimedOut = cowRun.detail.timedOut || input.elapsedSecondsFn() >= input.maxSeconds;
+    const finalTierResult: ExtremeTierResult =
+      tierTimedOut && cowRun.detail.tierResult.converged
+        ? { ...cowRun.detail.tierResult, converged: false }
+        : cowRun.detail.tierResult;
+    if (tierTimedOut) {
       stoppedReason = "max_seconds";
-    } else if (cowRun.detail.rounds >= input.maxRounds && !cowRun.detail.tierResult.converged) {
+    } else if (cowRun.detail.rounds >= input.maxRounds && !finalTierResult.converged) {
       stoppedReason = "max_rounds";
-    } else if (
-      stoppedReason === "no_candidates" &&
-      cowRun.detail.tierResult.selectedCandidates.length > 0
-    ) {
+    } else if (stoppedReason === "no_candidates" && finalTierResult.selectedCandidates.length > 0) {
       stoppedReason = "converged";
     }
-    tierResults.push(cowRun.detail.tierResult);
+    tierResults.push(finalTierResult);
     tierXmlByTier.set(tier, cowRun.detail.tierXml);
   }
 

@@ -12,7 +12,9 @@ import { ExtremeOutputSchema } from "@pob4agents/schema";
 import { resolveRunePriceEx } from "@pob4agents/solvers";
 import { loadRuneInstillCatalogFromDir } from "../src/ssot_loaders.js";
 
-function makeChestBuildXml(chestRaw: string): string {
+function makeChestBuildXml(chestRaw: string, bootsRaw?: string): string {
+  const bootsItem = bootsRaw !== undefined ? `\n    <Item id="2">\n${bootsRaw}\n    </Item>` : "";
+  const bootsSlot = bootsRaw !== undefined ? `\n      <Slot name="Boots" itemId="2"/>` : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
   <Build level="92" className="Warrior" ascendClassName="Titan" mainSocketGroup="1"/>
@@ -22,9 +24,9 @@ function makeChestBuildXml(chestRaw: string): string {
   <Items activeItemSet="1">
     <Item id="1">
 ${chestRaw}
-    </Item>
+    </Item>${bootsItem}
     <ItemSet id="1">
-      <Slot name="Body Armour" itemId="1"/>
+      <Slot name="Body Armour" itemId="1"/>${bootsSlot}
     </ItemSet>
   </Items>
   <Skills activeSkillSet="1">
@@ -72,14 +74,18 @@ function countRuneLines(raw: string, runeName: string): number {
 
 interface StatefulChestWorkerOpts {
   readonly initialChestRaw: string;
+  readonly initialBootsRaw?: string;
   readonly baseFireRes: number;
   readonly baseColdRes: number;
   readonly baseLightningRes?: number;
   readonly baseChaosRes?: number;
+  readonly baseStr?: number;
+  readonly ironRuneProvidesStr?: number;
   readonly failTooltipEval?: boolean;
   readonly failAddItem?: boolean;
   readonly boostNonIronRune?: boolean;
   readonly onSupportImported?: (xml: string) => void;
+  readonly onExportCode?: (xml: string) => void;
 }
 
 function computeChestStatsFromXml(
@@ -87,10 +93,12 @@ function computeChestStatsFromXml(
   opts: StatefulChestWorkerOpts,
 ): Record<string, number> {
   const chestRaw = extractItemRawById(xml, "1");
-  const desertCount = countRuneLines(chestRaw, "Desert Rune");
-  const glacialCount = countRuneLines(chestRaw, "Glacial Rune");
-  const stormCount = countRuneLines(chestRaw, "Storm Rune");
-  const ironCount = countRuneLines(chestRaw, "Iron Rune");
+  const bootsRaw = extractItemRawById(xml, "2");
+  const allGearRaw = `${chestRaw}\n${bootsRaw}`;
+  const desertCount = countRuneLines(allGearRaw, "Desert Rune");
+  const glacialCount = countRuneLines(allGearRaw, "Glacial Rune");
+  const stormCount = countRuneLines(allGearRaw, "Storm Rune");
+  const ironCount = countRuneLines(allGearRaw, "Iron Rune");
   const hasConc = xml.includes("Concentrated Effect");
   const hasBrutality = xml.includes("Brutality");
 
@@ -98,6 +106,7 @@ function computeChestStatsFromXml(
   const coldRes = opts.baseColdRes + glacialCount * 12;
   const lightRes = (opts.baseLightningRes ?? 95) + stormCount * 12;
   const chaosRes = opts.baseChaosRes ?? 75;
+  const strVal = (opts.baseStr ?? 380) + ironCount * (opts.ironRuneProvidesStr ?? 0);
   const dps =
     400_000 +
     (hasConc ? 40_000 : 0) +
@@ -126,7 +135,7 @@ function computeChestStatsFromXml(
     LightningResist: Math.min(75, lightRes),
     LightningResistOverCap: Math.max(0, lightRes - 75),
     ChaosResist: chaosRes,
-    Str: 380,
+    Str: strVal,
     ReqStr: 300,
     Dex: 150,
     ReqDex: 120,
@@ -173,7 +182,7 @@ function createStatefulChestWorker(opts: StatefulChestWorkerOpts): {
   readonly worker: AnalyzerWorker;
   readonly getCurrentXml: () => string;
 } {
-  let currentXml = makeChestBuildXml(opts.initialChestRaw);
+  let currentXml = makeChestBuildXml(opts.initialChestRaw, opts.initialBootsRaw);
   let totalCalls = 0;
 
   const computeStatsFromXml = (xml: string): Record<string, number> =>
@@ -184,6 +193,7 @@ function createStatefulChestWorker(opts: StatefulChestWorkerOpts): {
     const m = String(method);
     switch (m) {
       case "export_code":
+        opts.onExportCode?.(currentXml);
         return { code: xmlToShareCode(currentXml), xml: currentXml };
       case "save_xml":
         return { xml: currentXml };
@@ -206,10 +216,15 @@ function createStatefulChestWorker(opts: StatefulChestWorkerOpts): {
           typeof params === "object" && params !== null && "raw" in params
             ? String(params.raw)
             : "";
+        const slotName =
+          typeof params === "object" && params !== null && "slotName" in params
+            ? String(params.slotName)
+            : "Body Armour";
+        const targetId = slotName.toLowerCase() === "boots" ? "2" : "1";
         if (raw.length > 0) {
-          currentXml = replaceItemRawById(currentXml, "1", raw);
+          currentXml = replaceItemRawById(currentXml, targetId, raw);
         }
-        return { id: 1, ok: true };
+        return { id: Number.parseInt(targetId, 10), ok: true };
       }
       case "equip_item":
         return { ok: true };
@@ -273,22 +288,32 @@ function createStatefulChestWorker(opts: StatefulChestWorkerOpts): {
         return { ok: true, warnings: [] };
       case "list_items": {
         const chestRaw = extractItemRawById(currentXml, "1");
-        return {
-          slots: [{ name: "Body Armour", selItemId: 1, shown: true }],
-          items: [
-            {
-              id: 1,
-              slot: "Body Armour",
-              name: "Test Plate",
-              baseName: "Steel Plate",
-              type: "Body Armour",
-              rarity: "RARE",
-              raw: chestRaw,
-            },
-          ],
-          itemSets: [],
-          activeItemSetId: 1,
-        };
+        const bootsRaw = extractItemRawById(currentXml, "2");
+        const slots = [{ name: "Body Armour", selItemId: 1, shown: true }];
+        const items = [
+          {
+            id: 1,
+            slot: "Body Armour",
+            name: "Test Plate",
+            baseName: "Steel Plate",
+            type: "Body Armour",
+            rarity: "RARE",
+            raw: chestRaw,
+          },
+        ];
+        if (bootsRaw.length > 0) {
+          slots.push({ name: "Boots", selItemId: 2, shown: true });
+          items.push({
+            id: 2,
+            slot: "Boots",
+            name: "Test Greaves",
+            baseName: "Steel Greaves",
+            type: "Boots",
+            rarity: "RARE",
+            raw: bootsRaw,
+          });
+        }
+        return { slots, items, itemSets: [], activeItemSetId: 1 };
       }
       case "list_skills":
         return {
@@ -691,5 +716,150 @@ describe("extreme single-socket rune mining, degraded heuristic quarantine, incr
     assert.equal(parsedMulti.tiers[0]?.stackedDeltaDpsPct, 9.5);
     assert.equal(parsedMulti.convergence.finalMarginalGainPct, -0.5);
     assert.equal(parsedMulti.tiers[0]?.converged, true);
+  });
+
+  it("reverts full-socket remediation that introduces an attribute deficit, preserves original rune, and does not deduct budget", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-extreme-attr-regress-"));
+    try {
+      const assets = locatePoe2Assets({});
+      const catalog = loadRuneInstillCatalogFromDir(assets.dataDir);
+      const desertEntry = catalog.runes.find((r) => r.name === "Desert Rune");
+      assert.ok(desertEntry !== undefined);
+      const singleRuneDiv = Number(
+        (resolveRunePriceEx(desertEntry)[0] / PriceBook.build().divineRateEx).toFixed(3),
+      );
+
+      // Full 1-socket chest holds Iron Rune supplying +30 Str (290 + 30 = 320 >= ReqStr 300).
+      // Replacing Iron Rune with Desert Rune fixes FireResist (65 -> 77) with small EHP change,
+      // but drops Str to 290 (< 300, deficit 0 -> 10), so it MUST be rolled back!
+      // Exact 1-rune budgetDiv verifies rolled-back attempt did NOT consume budget (Boots succeeds!).
+      const fullChest = [
+        "Rarity: RARE",
+        "Test Plate",
+        "Steel Plate",
+        "Sockets: S",
+        "Rune: Iron Rune",
+        "Implicits: 1",
+        "{enchant}{rune}20% increased Armour, Evasion and Energy Shield",
+        "+80 to maximum Life",
+      ].join("\n");
+      const openBoots = [
+        "Rarity: RARE",
+        "Test Greaves",
+        "Steel Greaves",
+        "Sockets: S",
+        "Implicits: 0",
+        "+50 to maximum Life",
+      ].join("\n");
+
+      const mock = createStatefulChestWorker({
+        initialChestRaw: fullChest,
+        initialBootsRaw: openBoots,
+        baseFireRes: 65,
+        baseColdRes: 95,
+        baseStr: 290,
+        ironRuneProvidesStr: 30,
+        failTooltipEval: true,
+      });
+
+      const output = await runExtremePipeline(mock.worker, {
+        targetSlot: "main",
+        profile: "budget",
+        budgetDiv: singleRuneDiv,
+        overcap: 0,
+        chaosFloor: 75,
+        maxRounds: 2,
+        maxSeconds: 60,
+        outDir: tmpDir,
+        offline: true,
+        autonomous: true,
+        assetsDir: assets.assetsRoot,
+      });
+
+      const parsed = ExtremeOutputSchema.parse(output);
+      const tier = parsed.tiers[0];
+      assert.ok(tier !== undefined);
+      assert.ok(
+        tier.cliffRemediationNotes.some((n) => n.includes("Str deficit 0 -> 10")),
+        "Expected remediation rollback note naming Str deficit regression",
+      );
+      // Chest remediation MUST NOT be marked SURVIVED; only Boots remediation succeeded within exact 1-rune budget
+      assert.equal(tier.selectedCandidates.length, 1);
+      assert.equal(tier.selectedCandidates[0]?.slot, "Boots");
+      assert.equal(tier.hardFloorsMet, true);
+
+      const exportedXml = fs.readFileSync(tier.exportXmlPath ?? "", "utf8");
+      const exportedChest = extractItemRawById(exportedXml, "1");
+      const exportedBoots = extractItemRawById(exportedXml, "2");
+      assert.equal(countRuneLines(exportedChest, "Iron Rune"), 1);
+      assert.equal(countRuneLines(exportedChest, "Desert Rune"), 0);
+      assert.equal(countRuneLines(exportedBoots, "Desert Rune"), 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports converged=false and stoppedReason=max_seconds when the final tier export crosses wall-clock budget on a healthy single-candidate build", async () => {
+    const assets = locatePoe2Assets({});
+    const initialChest = [
+      "Rarity: RARE",
+      "Test Plate",
+      "Steel Plate",
+      "Sockets: S S",
+      "Implicits: 0",
+      "+80 to maximum Life",
+    ].join("\n");
+
+    let fakeNow = 2_000_000;
+    const mock = createStatefulChestWorker({
+      initialChestRaw: initialChest,
+      baseFireRes: 95,
+      baseColdRes: 95,
+      failTooltipEval: true,
+      onExportCode: (xml) => {
+        // Cross maxSeconds=10 ONLY on the final tier export (after the sole candidate already applied)
+        if (xml.includes("Concentrated Effect")) {
+          fakeNow += 15_000;
+        }
+      },
+    });
+
+    const output = await runExtremePipeline(mock.worker, {
+      targetSlot: "main",
+      profile: "budget",
+      overcap: 15,
+      chaosFloor: 75,
+      maxRounds: 3,
+      maxSeconds: 10,
+      offline: true,
+      autonomous: true,
+      assetsDir: assets.assetsRoot,
+      nowMs: () => fakeNow,
+      extraCandidates: [
+        {
+          id: "sup:conc",
+          label: "Support: Concentrated Effect",
+          kind: "support",
+          tierHint: "budget",
+          deltaDpsPct: 10,
+          deltaEhpPct: 0,
+          mutation: {
+            kind: "support_add",
+            groupIndex: 1,
+            gemName: "Concentrated Effect",
+            level: 20,
+            quality: 20,
+          },
+        },
+      ],
+    });
+
+    const parsed = ExtremeOutputSchema.parse(output);
+    const tier = parsed.tiers[0];
+    assert.ok(tier !== undefined);
+    assert.equal(tier.hardFloorsMet, true);
+    assert.equal(tier.roundCount, 1);
+    assert.equal(tier.converged, false);
+    assert.equal(parsed.convergence.stoppedReason, "max_seconds");
   });
 });
