@@ -8,6 +8,7 @@ import {
   createBridgeClientWorkerAdapter,
   ensureSlotRedTextGate,
   inspectBuildConfig,
+  inspectSkillGroups,
   probeAndTriageRedText,
   rankBuildSupports,
   runAblate,
@@ -27,8 +28,8 @@ function resolveLiveEngineDir(): string {
 }
 
 /**
- * Inspect the installed PoB2 engine's skill definition to determine whether statSet #1
- * still omits a given `baseFlags` key (so tests stay resilient when upstream PoB2 fixes it).
+ * Inspect only the target skill's `statSets[1].baseFlags` block (bounded strictly to that
+ * skill's block and first statSet, never slicing arbitrarily into neighboring skills).
  */
 function engineSkillStatSet1HasBaseFlag(
   engineDir: string,
@@ -41,16 +42,91 @@ function engineSkillStatSet1HasBaseFlag(
     return false;
   }
   const src = fs.readFileSync(fullPath, "utf8");
-  const start = src.indexOf(`skills["${skillId}"]`);
+  const marker = `skills["${skillId}"]`;
+  const start = src.indexOf(marker);
   if (start < 0) {
     return false;
   }
-  const slice = src.slice(start, start + 6000);
-  const bfMatch = /baseFlags\s*=\s*\{([^}]*)\}/.exec(slice);
+  const nextSkillIdx = src.indexOf('\nskills["', start + marker.length);
+  const skillBlock = nextSkillIdx > start ? src.slice(start, nextSkillIdx) : src.slice(start);
+  const statSetsIdx = skillBlock.indexOf("statSets = {");
+  if (statSetsIdx < 0) {
+    return false;
+  }
+  const statSet1Idx = skillBlock.indexOf("[1] = {", statSetsIdx);
+  if (statSet1Idx < 0) {
+    return false;
+  }
+  const statSet2Idx = skillBlock.indexOf("\t\t[2] = {", statSet1Idx);
+  const statSet1Block =
+    statSet2Idx > statSet1Idx
+      ? skillBlock.slice(statSet1Idx, statSet2Idx)
+      : skillBlock.slice(statSet1Idx);
+  const bfMatch = /baseFlags\s*=\s*\{([^}]*)\}/.exec(statSet1Block);
   if (bfMatch === null || bfMatch[1] === undefined) {
     return false;
   }
   return new RegExp(`\\b${flagName}\\s*=\\s*true\\b`).test(bfMatch[1]);
+}
+
+/**
+ * Check whether the installed engine's `Modules/CalcActiveSkill.lua` dynamically derives
+ * `skillFlags.<flagName>` from `SkillType` (e.g. PoB2 v0.27.0+ fallback for empty baseFlags).
+ */
+function engineCalcActiveSkillDerivesFlag(engineDir: string, flagName: string): boolean {
+  const calcPath = path.join(engineDir, "PoE2", "Modules", "CalcActiveSkill.lua");
+  if (!fs.existsSync(calcPath)) {
+    return false;
+  }
+  const src = fs.readFileSync(calcPath, "utf8");
+  const cap = flagName.charAt(0).toUpperCase() + flagName.slice(1);
+  return (
+    new RegExp(`skillFlags\\.${flagName}\\s*=[^\\n]*SkillType\\.${cap}\\b`).test(src) ||
+    new RegExp(`SkillType\\.${cap}\\b[\\s\\S]{0,160}skillFlags\\.${flagName}\\s*=\\s*true`).test(
+      src,
+    )
+  );
+}
+
+function hasEnabledGem(
+  skillsRes: Awaited<ReturnType<typeof inspectSkillGroups>>,
+  gemName: string,
+): boolean {
+  const firstGroup = skillsRes.groups[0];
+  if (!isRecord(firstGroup) || !Array.isArray(firstGroup.gems)) {
+    return false;
+  }
+  return firstGroup.gems.some((g) => isRecord(g) && g.name === gemName && g.enabled === true);
+}
+
+async function assertCleanBaseFlagsControl(
+  client: BridgeClient,
+  worker: ReturnType<typeof createBridgeClientWorkerAdapter>,
+  control: { readonly name: string; readonly attrs: string; readonly weapon: string },
+): Promise<void> {
+  await client.call(
+    "import_code",
+    {
+      code: xmlToShareCode(makeSkillBuildXml(control.name, control.attrs, control.weapon)),
+      mode: "replace",
+    },
+    30_000,
+  );
+  const ctrlSkills = await inspectSkillGroups(worker);
+  assert.ok(
+    hasEnabledGem(ctrlSkills, control.name),
+    `${control.name} must be loaded and enabled before asserting 0 missing_base_flags`,
+  );
+  const ctrlRaw = await client.call("red_text_probe", {}, 20_000);
+  assert.ok(
+    Array.isArray(ctrlRaw.unsimulatedSkills),
+    `${control.name} red_text_probe must return an unsimulatedSkills array`,
+  );
+  assert.equal(
+    ctrlRaw.unsimulatedSkills.some((u) => isRecord(u) && u.issue === "missing_base_flags"),
+    false,
+    `${control.name} must not trigger missing_base_flags: ${JSON.stringify(ctrlRaw.unsimulatedSkills)}`,
+  );
 }
 
 function makeSkillBuildXml(skillName: string, extraAttrs = "", extraWeapon = ""): string {
@@ -88,7 +164,7 @@ function makeSkillBuildXml(skillName: string, extraAttrs = "", extraWeapon = "")
 
 const SWORD_ITEM = `Rarity: RARE
 Test Blade
-Longsword
+Broadsword
 Quality: 20
 Implicits: 0
 Adds 40 to 80 Physical Damage
@@ -135,13 +211,14 @@ describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shad
 
     try {
       // 1. Storm Caster: assert dynamically against the installed engine's actual baseFlags.spell
-      //    so upstream PoB2 fixes retire cleanly without breaking CI.
-      const stormHasSpellFlag = engineSkillStatSet1HasBaseFlag(
-        engineDir,
-        "other.lua",
-        "ByrnabasTornadoColdPlayer",
-        "spell",
-      );
+      //    and CalcActiveSkill dynamic derivation so upstream PoB2 fixes retire cleanly.
+      const stormHasSpellFlag =
+        engineSkillStatSet1HasBaseFlag(
+          engineDir,
+          "other.lua",
+          "ByrnabasTornadoColdPlayer",
+          "spell",
+        ) || engineCalcActiveSkillDerivesFlag(engineDir, "spell");
       await client.call(
         "import_code",
         {
@@ -155,10 +232,14 @@ describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shad
         },
         30_000,
       );
+      const stormSkills = await inspectSkillGroups(worker);
+      assert.ok(
+        hasEnabledGem(stormSkills, "Storm Caster"),
+        "Storm Caster must be loaded and enabled",
+      );
       const stormRaw = await client.call("red_text_probe", {}, 20_000);
-      const stormUnsim = Array.isArray(stormRaw.unsimulatedSkills)
-        ? stormRaw.unsimulatedSkills
-        : [];
+      assert.ok(Array.isArray(stormRaw.unsimulatedSkills));
+      const stormUnsim = stormRaw.unsimulatedSkills;
       const stormMissing = stormUnsim.find((u) => isRecord(u) && u.issue === "missing_base_flags");
       if (!stormHasSpellFlag) {
         assert.ok(
@@ -187,13 +268,15 @@ describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shad
         );
       }
 
-      // 2. Bloodied Blade: assert dynamically against the installed engine's actual baseFlags.melee.
-      const bladeHasMeleeFlag = engineSkillStatSet1HasBaseFlag(
-        engineDir,
-        "act_str.lua",
-        "ChannelledBloodiedBladePlayer",
-        "melee",
-      );
+      // 2. Bloodied Blade (with real PoE2 Broadsword base): assert dynamically against the
+      //    installed engine's statSets[1].baseFlags.melee and CalcActiveSkill dynamic derivation.
+      const bladeHasMeleeFlag =
+        engineSkillStatSet1HasBaseFlag(
+          engineDir,
+          "act_str.lua",
+          "ChannelledBloodiedBladePlayer",
+          "melee",
+        ) || engineCalcActiveSkillDerivesFlag(engineDir, "melee");
       await client.call(
         "import_code",
         {
@@ -208,10 +291,14 @@ describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shad
         },
         30_000,
       );
+      const bladeSkills = await inspectSkillGroups(worker);
+      assert.ok(
+        hasEnabledGem(bladeSkills, "Bloodied Blade"),
+        "Bloodied Blade must be loaded and enabled",
+      );
       const bladeRaw = await client.call("red_text_probe", {}, 20_000);
-      const bladeUnsim = Array.isArray(bladeRaw.unsimulatedSkills)
-        ? bladeRaw.unsimulatedSkills
-        : [];
+      assert.ok(Array.isArray(bladeRaw.unsimulatedSkills));
+      const bladeUnsim = bladeRaw.unsimulatedSkills;
       const bladeMissing = bladeUnsim.find((u) => isRecord(u) && u.issue === "missing_base_flags");
       if (!bladeHasMeleeFlag) {
         assert.ok(
@@ -232,8 +319,8 @@ describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shad
         );
       }
 
-      // 3. Non-damage utility statSets with base_deal_no_damage (Elemental Sundering Pulse & Frozen Locus Crystal)
-      //    MUST emit 0 missing_base_flags false positives!
+      // 3. Non-damage utility statSets with base_deal_no_damage (Elemental Sundering Pulse &
+      //    Frozen Locus Crystal) and healthy Spark MUST load cleanly and emit 0 missing_base_flags.
       for (const control of [
         {
           name: "Elemental Sundering",
@@ -253,21 +340,7 @@ describe("@pob4agents/analyzer — live PoB2 baseFlags probe & zero-residue shad
           weapon: "",
         },
       ] as const) {
-        await client.call(
-          "import_code",
-          {
-            code: xmlToShareCode(makeSkillBuildXml(control.name, control.attrs, control.weapon)),
-            mode: "replace",
-          },
-          30_000,
-        );
-        const ctrlRaw = await client.call("red_text_probe", {}, 20_000);
-        const ctrlUnsim = Array.isArray(ctrlRaw.unsimulatedSkills) ? ctrlRaw.unsimulatedSkills : [];
-        assert.equal(
-          ctrlUnsim.some((u) => isRecord(u) && u.issue === "missing_base_flags"),
-          false,
-          `${control.name} must not trigger missing_base_flags: ${JSON.stringify(ctrlUnsim)}`,
-        );
+        await assertCleanBaseFlagsControl(client, worker, control);
       }
     } finally {
       await client.close();
