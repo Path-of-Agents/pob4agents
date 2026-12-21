@@ -397,3 +397,68 @@ export function sanitizeRecommendQueryKeeps(
   );
   return { query: validated.sanitizedQuery, weightedPlan: nextPlan, warnings };
 }
+
+/**
+ * Reconcile `weightedPlan.keeps` against the actual executed Trade2 query payload returned by
+ * `recommendForSlot` (`searchRes.queryPayload`). If Guest complexity retries had to truncate any
+ * mandatory `and` keep, removes it from `weightedPlan.keeps` and emits an explicit warning so the
+ * final POST payload and CLI JSON/Markdown summary remain 100% consistent.
+ */
+export function reconcileWeightedPlanWithExecutedQuery(
+  weightedPlan: WeightedPlanSummary | undefined,
+  executedQuery: Trade2QueryBody,
+  tier: "L0" | "L1",
+): {
+  readonly weightedPlan: WeightedPlanSummary | undefined;
+  readonly warnings: readonly string[];
+} {
+  if (weightedPlan === undefined || tier !== "L1" || weightedPlan.keeps.length === 0) {
+    return { weightedPlan, warnings: [] };
+  }
+
+  const activeAndFilters = new Map<string, number | undefined>();
+  for (const grp of executedQuery.query.stats ?? []) {
+    if (grp.disabled === true || grp.type !== "and") {
+      continue;
+    }
+    for (const f of grp.filters) {
+      if (f.disabled === true || f.value?.option !== undefined) {
+        continue;
+      }
+      const m = f.value?.min;
+      const prev = activeAndFilters.get(f.id);
+      if (typeof m === "number" && Number.isFinite(m)) {
+        activeAndFilters.set(f.id, prev === undefined ? m : Math.max(prev, m));
+      } else if (!activeAndFilters.has(f.id)) {
+        activeAndFilters.set(f.id, undefined);
+      }
+    }
+  }
+
+  const keptKeeps: Record<string, unknown>[] = [];
+  const warnings: string[] = [];
+  for (const k of weightedPlan.keeps) {
+    const id = readStringOr(k, "id").trim();
+    if (id.length === 0) {
+      continue;
+    }
+    if (!activeAndFilters.has(id)) {
+      const needMin = readOptionalNumber(k, "min");
+      const floorText = needMin !== undefined ? ` (min>=${needMin})` : "";
+      warnings.push(
+        `[keeps-downgrade] Mandatory keep '${id}'${floorText} was omitted from the executed Trade2 query due to complexity limits; returned listings are not constrained by it.`,
+      );
+      continue;
+    }
+    const executedMin = activeAndFilters.get(id);
+    keptKeeps.push(executedMin !== undefined ? { ...k, min: executedMin } : k);
+  }
+
+  if (warnings.length === 0 && keptKeeps.length === weightedPlan.keeps.length) {
+    return { weightedPlan: { ...weightedPlan, keeps: keptKeeps }, warnings: [] };
+  }
+  return {
+    weightedPlan: { ...weightedPlan, keeps: keptKeeps },
+    warnings,
+  };
+}

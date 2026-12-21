@@ -40,6 +40,7 @@ import {
 } from "./helpers.js";
 import {
   parseWeightedPlanSummary,
+  reconcileWeightedPlanWithExecutedQuery,
   sanitizeRecommendQueryKeeps,
   validateRecommendUserQuery,
   type WeightedPlanSummary,
@@ -484,12 +485,22 @@ export async function handleTradeRecommend(
       : {}),
     ...(evaluateItems !== undefined ? { evaluateItems } : {}),
   });
+  const reconciled = reconcileWeightedPlanWithExecutedQuery(
+    effectiveWeightedPlan,
+    rec.queryPayload,
+    rec.tier,
+  );
+  effectiveWeightedPlan = reconciled.weightedPlan;
   const redTextGateWarning = await fetchLiveSlotRedTextGateWarning(ctx, target);
   const safeWarnings = mergeDeduplicatedWarnings(
-    collectRedactedTradeWarnings(session, [...preWarnings, ...rec.warnings], {
-      authFallback: rec.authFallback,
-      degradedReason: rec.degradedReason,
-    }),
+    collectRedactedTradeWarnings(
+      session,
+      [...preWarnings, ...rec.warnings, ...reconciled.warnings],
+      {
+        authFallback: rec.authFallback,
+        degradedReason: rec.degradedReason,
+      },
+    ),
     redTextGateWarning !== null ? [redTextGateWarning] : undefined,
   );
   const payload = {

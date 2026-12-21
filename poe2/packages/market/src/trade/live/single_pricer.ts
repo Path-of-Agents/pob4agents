@@ -98,6 +98,7 @@ export interface RecommendForSlotResult {
   readonly luaEvaluated: boolean;
   readonly searchUrl: string | null;
   readonly tradeUrl: string;
+  readonly queryPayload: Trade2QueryBody;
   readonly strictTradeUrl: string;
   readonly relaxedTradeUrl: string;
   readonly relaxedSummary: readonly string[];
@@ -353,6 +354,7 @@ export async function recommendForSlot(
       luaEvaluated: false,
       searchUrl: searchRes.searchUrl,
       tradeUrl: searchRes.tradeUrl,
+      queryPayload: searchRes.queryPayload,
       strictTradeUrl: dualLinks.strictUrl,
       relaxedTradeUrl: dualLinks.relaxedUrl,
       relaxedSummary: dualLinks.relaxedSummary,
@@ -385,6 +387,7 @@ export async function recommendForSlot(
       luaEvaluated: false,
       searchUrl: searchRes.searchUrl,
       tradeUrl: searchRes.tradeUrl,
+      queryPayload: searchRes.queryPayload,
       strictTradeUrl: dualLinks.strictUrl,
       relaxedTradeUrl: dualLinks.relaxedUrl,
       relaxedSummary: dualLinks.relaxedSummary,
@@ -472,6 +475,7 @@ export async function recommendForSlot(
       luaEvaluated: false,
       searchUrl: searchRes.searchUrl,
       tradeUrl: searchRes.tradeUrl,
+      queryPayload: searchRes.queryPayload,
       strictTradeUrl: dualLinks.strictUrl,
       relaxedTradeUrl: dualLinks.relaxedUrl,
       relaxedSummary: dualLinks.relaxedSummary,
@@ -508,6 +512,7 @@ export async function recommendForSlot(
     luaEvaluated: true,
     searchUrl: searchRes.searchUrl,
     tradeUrl: searchRes.tradeUrl,
+    queryPayload: searchRes.queryPayload,
     strictTradeUrl: dualLinks.strictUrl,
     relaxedTradeUrl: dualLinks.relaxedUrl,
     relaxedSummary: dualLinks.relaxedSummary,

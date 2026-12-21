@@ -23,6 +23,7 @@ import {
   withDefaultTrade2Sort,
 } from "../securable.js";
 import { createTrade2AuthProvider, type Trade2AuthProvider } from "./auth_guard.js";
+import { buildComplexityRetrySteps } from "./complexity_retry.js";
 import {
   type CompactListingRow,
   compactTradeListing,
@@ -51,9 +52,6 @@ import {
 } from "./trade2_transport.js";
 
 export { MAX_FETCH_BATCH_IDS };
-
-const AUTH_RETRY_FILTER_CAPS = [12, 6] as const;
-const GUEST_RETRY_FILTER_CAPS = [4, 2] as const;
 
 export interface Trade2ClientOptions {
   readonly authProvider?: Trade2AuthProvider | undefined;
@@ -192,66 +190,27 @@ export class Trade2Client {
     query: Trade2QueryBody,
     isAuthWeight: boolean,
   ): Promise<ComplexityRetryResult> {
+    const retrySteps = buildComplexityRetrySteps(query, isAuthWeight);
     let current = query;
-    let downgradeWarnings: string[] = [];
-    const stats = query.query.stats ?? [];
-    let targetIdx = -1;
-    if (isAuthWeight) {
-      targetIdx = stats[0]?.type === "weight" ? 0 : -1;
-    } else {
-      targetIdx = stats.findIndex(
-        (g) =>
-          g.disabled !== true && (g.type === "count" || g.type === "and") && g.filters.length > 2,
-      );
-    }
-    const targetGroup = targetIdx >= 0 ? stats[targetIdx] : undefined;
-    const origFilters = targetGroup !== undefined ? targetGroup.filters : [];
-    const capSchedule = isAuthWeight ? AUTH_RETRY_FILTER_CAPS : GUEST_RETRY_FILTER_CAPS;
-    const caps = targetGroup !== undefined ? capSchedule.filter((c) => c < origFilters.length) : [];
+    let downgradeWarnings: readonly string[] = [];
 
-    for (let attempt = 0; attempt <= caps.length; attempt += 1) {
-      if (attempt > 0 && targetGroup !== undefined) {
-        const cap = caps[attempt - 1] ?? (isAuthWeight ? 6 : 2);
-        const trimmedFilters = origFilters.slice(0, cap);
-        const droppedIds = origFilters.slice(cap).map((f) => f.id);
-        let minChangeNote = "";
-        const nextStats = stats.map((g, i) => {
-          if (i !== targetIdx) {
-            return g;
-          }
-          if (
-            g.type === "count" &&
-            g.value?.min !== undefined &&
-            g.value.min > trimmedFilters.length
-          ) {
-            const nextMin = Math.max(1, trimmedFilters.length);
-            minChangeNote = `; count.min lowered ${g.value.min}->${nextMin}`;
-            return {
-              ...g,
-              value: { ...g.value, min: nextMin },
-              filters: trimmedFilters,
-            };
-          }
-          return { ...g, filters: trimmedFilters };
-        });
-        current = lockSecurableQuery({ ...query, query: { ...query.query, stats: nextStats } });
-        const modeLabel = isAuthWeight ? "auth" : "guest";
-        const droppedSummary = droppedIds.length > 0 ? ` (dropped: ${droppedIds.join(", ")})` : "";
-        if (targetGroup.type === "and") {
-          downgradeWarnings = [
-            `Trade2 query complexity limit exceeded (${modeLabel}); hard 'and' group truncated ${origFilters.length}->${trimmedFilters.length}${droppedSummary} — mandatory constraints could not all be preserved.`,
-          ];
-        } else {
-          downgradeWarnings = [
-            `Trade2 query complexity limit exceeded (${modeLabel}); '${targetGroup.type}' group trimmed ${origFilters.length}->${trimmedFilters.length}${droppedSummary}${minChangeNote}.`,
-          ];
+    for (let attempt = 0; attempt <= retrySteps.length; attempt += 1) {
+      if (attempt > 0) {
+        const step = retrySteps[attempt - 1];
+        if (step !== undefined) {
+          current = step.query;
+          downgradeWarnings = step.warnings;
         }
       }
       const res = await postRawTrade2Search(this.transport, realm, league, current);
       if (res.hostRejected === true || res.outcome === undefined) {
         return { ...res, effectiveQuery: res.submittedQuery ?? current, downgradeWarnings };
       }
-      if (res.outcome.ok || !isTrade2ComplexityError(res.outcome) || attempt === caps.length) {
+      if (
+        res.outcome.ok ||
+        !isTrade2ComplexityError(res.outcome) ||
+        attempt === retrySteps.length
+      ) {
         return { ...res, effectiveQuery: res.submittedQuery ?? current, downgradeWarnings };
       }
     }
