@@ -70,6 +70,7 @@ export interface CliSubcommandSummary {
   readonly name: string;
   readonly usage: string;
   readonly summary: string;
+  readonly examples?: readonly string[] | undefined;
 }
 
 export interface CliCommandDef {

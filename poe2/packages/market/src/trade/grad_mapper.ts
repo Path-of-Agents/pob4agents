@@ -8,10 +8,12 @@ import {
   FORBIDDEN_WEIGHTED_STAT_IDS,
   GEM_LEVEL_RULES,
   GEM_LEVEL_SLOTS,
+  isCrossbowWeaponContext,
   isSlotArmourLike,
   isSlotWeaponLike,
   OFFHAND_SLOTS,
   RESIST_STAT_IDS,
+  TRARTHAN_CANNON_IMPLICIT_STAT_ID,
 } from "./grad_tables.js";
 import { lockSecurableQuery } from "./securable.js";
 
@@ -67,6 +69,7 @@ export interface SlotBuildContext {
     | undefined;
   readonly loadBearing?: LoadBearingSlotReport | undefined;
   readonly includeCorruptedLifePool?: boolean | undefined;
+  readonly allowTrarthanCannon?: boolean | undefined;
 }
 
 export interface GradQueryBuildOptions {
@@ -558,6 +561,16 @@ export function buildWeightedQueryFromGradients(
   }
   if (andFilters.length > 0) {
     statsGroups.push({ type: "and", filters: andFilters });
+  }
+  if (
+    ctx.allowTrarthanCannon !== true &&
+    !tagSet.has("cannon") &&
+    isCrossbowWeaponContext(isWeapon, ctx.category, tagSet)
+  ) {
+    statsGroups.push({
+      type: "not",
+      filters: [{ id: TRARTHAN_CANNON_IMPLICIT_STAT_ID }],
+    });
   }
 
   const queryPayload = lockSecurableQuery({

@@ -4,8 +4,14 @@ import { parseRateLimitHeaders } from "./rate_limiter.js";
 
 export const DEFAULT_MAX_429_RETRIES = 2;
 export const DEFAULT_MAX_429_RETRY_WAIT_SEC = 15;
+export const DEFAULT_MAX_5XX_RETRIES = 2;
 const DEFAULT_FALLBACK_429_WAIT_SEC = 2;
+const DEFAULT_5XX_BASE_WAIT_MS = 500;
 const RETRY_WAKE_BUFFER_MS = 150;
+
+export function isRetryableGatewayStatus(httpStatus: number | undefined): boolean {
+  return httpStatus === 502 || httpStatus === 503 || httpStatus === 504;
+}
 
 export interface Bounded429RetryDecision {
   readonly shouldRetry: boolean;
@@ -17,6 +23,8 @@ export interface Bounded429AttemptResult<T> {
   readonly value: T;
   readonly httpStatus?: number | undefined;
   readonly headers?: Readonly<Record<string, string>> | undefined;
+  readonly isHtmlChallenge?: boolean | undefined;
+  readonly retryTransientReason?: string | undefined;
 }
 
 export function defaultTrade2Sleep(ms: number): Promise<void> {
@@ -97,28 +105,46 @@ export async function runWithBounded429Retry<T>(params: {
   readonly policy: "search" | "fetch";
   readonly maxRetries: number;
   readonly maxRetryWaitSec: number;
+  readonly max5xxRetries?: number | undefined;
   readonly sleepMs: (ms: number) => Promise<void>;
   readonly executeAttempt: () => Promise<Bounded429AttemptResult<T>>;
 }): Promise<{ readonly value: T; readonly retryAfterSec?: number | undefined }> {
-  for (let attempt = 0; ; attempt += 1) {
+  const max5xxRetries = Math.max(0, Math.trunc(params.max5xxRetries ?? DEFAULT_MAX_5XX_RETRIES));
+  let retries429 = 0;
+  let retries5xx = 0;
+
+  for (;;) {
     const res = await params.executeAttempt();
-    if (res.httpStatus !== 429) {
-      return { value: res.value };
+    if (res.httpStatus === 429) {
+      const decision = computeBounded429RetryDecision({
+        attempt: retries429,
+        maxRetries: params.maxRetries,
+        maxRetryWaitSec: params.maxRetryWaitSec,
+        headers: res.headers,
+        fallbackPolicy: params.policy,
+      });
+      if (!decision.shouldRetry) {
+        return {
+          value: res.value,
+          ...(decision.retryAfterSec !== undefined
+            ? { retryAfterSec: decision.retryAfterSec }
+            : {}),
+        };
+      }
+      retries429 += 1;
+      await params.sleepMs(decision.waitMs);
+      continue;
     }
-    const decision = computeBounded429RetryDecision({
-      attempt,
-      maxRetries: params.maxRetries,
-      maxRetryWaitSec: params.maxRetryWaitSec,
-      headers: res.headers,
-      fallbackPolicy: params.policy,
-    });
-    if (!decision.shouldRetry) {
-      return {
-        value: res.value,
-        ...(decision.retryAfterSec !== undefined ? { retryAfterSec: decision.retryAfterSec } : {}),
-      };
+    const shouldRetryTransient =
+      (isRetryableGatewayStatus(res.httpStatus) && res.isHtmlChallenge !== true) ||
+      res.retryTransientReason !== undefined;
+    if (shouldRetryTransient && retries5xx < max5xxRetries) {
+      const waitMs = DEFAULT_5XX_BASE_WAIT_MS * 2 ** Math.min(retries5xx, 3);
+      retries5xx += 1;
+      await params.sleepMs(waitMs);
+      continue;
     }
-    await params.sleepMs(decision.waitMs);
+    return { value: res.value };
   }
 }
 

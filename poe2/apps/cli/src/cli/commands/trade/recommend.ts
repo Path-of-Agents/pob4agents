@@ -92,19 +92,61 @@ function formatListingEmotionTag(row: RecommendedListingRow): string {
   return ` [Rage@Str>=${reqStr}]`;
 }
 
+interface WeightedPlanSummary {
+  readonly branch: string;
+  readonly branchReason: string;
+  readonly minWeight: number | null;
+  readonly keeps: readonly Record<string, unknown>[];
+  readonly otherBases: readonly Record<string, unknown>[];
+}
+
+function parseWeightedPlanSummary(raw: unknown): WeightedPlanSummary | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const branch = readStringOr(raw, "branch").trim();
+  if (branch.length === 0) {
+    return undefined;
+  }
+  const keeps = isUnknownArray(raw.keeps) ? raw.keeps.filter(isRecord) : [];
+  const otherBases = isUnknownArray(raw.otherBases) ? raw.otherBases.filter(isRecord) : [];
+  return {
+    branch,
+    branchReason: readStringOr(raw, "branchReason").trim(),
+    minWeight: readOptionalNumber(raw, "minWeight") ?? null,
+    keeps,
+    otherBases,
+  };
+}
+
 function renderTradeRecommendMarkdown(
   rec: RecommendForSlotResult,
   safeWarnings: readonly string[],
   queriedAt: string,
+  weightedPlan?: WeightedPlanSummary | undefined,
 ): string {
   const evalSuffix = rec.tier === "L1" && !rec.luaEvaluated ? " (Lua eval not run)" : "";
   const lines: string[] = [
     `### PoE2 Trade2 Upgrades — ${rec.slot} (${rec.tier} | realm=${rec.realm} | authTier=${rec.authTier})`,
     `- Total: ${rec.total ?? "N/A"} | Evaluated: ${rec.evaluated}${evalSuffix} | Upgrades: ${rec.upgrades}`,
     `- URL: ${rec.searchUrl ?? rec.tradeUrl}`,
+    `- Strict Link (gzip): ${rec.strictTradeUrl}`,
+    `- Relaxed Link (gzip): ${rec.relaxedTradeUrl}`,
     `- Snapshot: ${queriedAt} (live point-in-time; do not cache or reuse)`,
-    ...safeWarnings.map((w) => `- [warning] ${w}`),
   ];
+  if (weightedPlan !== undefined) {
+    const keepCount = weightedPlan.keeps.length;
+    const baseNames = weightedPlan.otherBases
+      .map((b) => readStringOr(b, "name").trim())
+      .filter((n) => n.length > 0)
+      .slice(0, 3);
+    lines.push(
+      `- Weighted Kernel: branch=\`${weightedPlan.branch}\` (${weightedPlan.branchReason || "auto"}) | minWeight=${weightedPlan.minWeight ?? "auto"} | keeps=${keepCount}${baseNames.length > 0 ? ` | otherBases=${baseNames.join(", ")}` : ""}`,
+    );
+  }
+  for (const w of safeWarnings) {
+    lines.push(`- [warning] ${w}`);
+  }
 
   if (rec.results.length > 0) {
     if (!rec.luaEvaluated) {
@@ -153,6 +195,7 @@ interface ResolvedRecommendQuery {
   readonly baseQuery: Trade2QueryBody;
   readonly filters: readonly unknown[];
   readonly daemonAvailable: boolean;
+  readonly weightedPlan?: WeightedPlanSummary | undefined;
   readonly warnings: readonly string[];
 }
 
@@ -214,6 +257,7 @@ async function resolveRecommendBaseQuery(
           league: options.league,
           stat: options.statName,
           ehpWeight: options.ehpWeight,
+          weightedKernel: true,
         },
         timeoutMs: 120_000,
         ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
@@ -246,10 +290,18 @@ async function resolveRecommendBaseQuery(
     }
     const parsedQuery: unknown = JSON.parse(qJson);
     const rawFilters = isUnknownArray(gen.filters) ? gen.filters.slice(0, 35) : [];
+    const weightedPlan = parseWeightedPlanSummary(gen.weightedPlan);
+    const kernelMinWeight = weightedPlan?.minWeight ?? readOptionalNumber(gen, "minWeight");
     return {
-      baseQuery: extractWeightedBodyFromPobQuery(parsedQuery, { maxFilters: 35 }),
+      baseQuery: extractWeightedBodyFromPobQuery(parsedQuery, {
+        maxFilters: 35,
+        ...(kernelMinWeight !== undefined && kernelMinWeight !== null && kernelMinWeight > 0
+          ? { minWeight: kernelMinWeight }
+          : {}),
+      }),
       filters: rawFilters,
       daemonAvailable: true,
+      ...(weightedPlan !== undefined ? { weightedPlan } : {}),
       warnings: [],
     };
   } catch (err) {
@@ -385,7 +437,7 @@ export async function handleTradeRecommend(
       }
     : undefined;
 
-  const priceBook = await resolveCliCxPriceBook(ctx, league);
+  const priceBook = await resolveCliCxPriceBook(ctx, league, realm);
   const rec = await recommendForSlot({
     slot: canonSlot,
     realm,
@@ -417,11 +469,12 @@ export async function handleTradeRecommend(
   );
   const payload = {
     ...rec,
+    ...(resolved.weightedPlan !== undefined ? { weightedPlan: resolved.weightedPlan } : {}),
     cxSource: priceBook.sourceSummary,
     statusOption: TRADE2_LOCKED_STATUS,
     warnings: safeWarnings,
   };
   const queriedAt = new Date().toISOString();
-  const md = renderTradeRecommendMarkdown(rec, safeWarnings, queriedAt);
+  const md = renderTradeRecommendMarkdown(rec, safeWarnings, queriedAt, resolved.weightedPlan);
   return emitCommandOutput(ctx, payload, md);
 }

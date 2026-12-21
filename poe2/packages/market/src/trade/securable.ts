@@ -98,6 +98,45 @@ const KNOWN_INNER_QUERY_KEYS: ReadonlySet<string> = new Set([
   "status",
 ]);
 
+const KNOWN_FILTER_BLOCK_KEYS: ReadonlySet<string> = new Set([
+  "type_filters",
+  "equipment_filters",
+  "req_filters",
+  "socket_filters",
+  "trade_filters",
+  "misc_filters",
+  "map_filters",
+  "sanctum_filters",
+  "ultimatum_filters",
+]);
+
+function hoistMisplacedFilterBlocks(
+  source: Readonly<Record<string, unknown>>,
+  existingFilters: unknown,
+): Record<string, unknown> | undefined {
+  const merged: Record<string, unknown> = isRecord(existingFilters) ? { ...existingFilters } : {};
+  let touched = false;
+  if (isRecord(source.filters)) {
+    for (const [k, v] of Object.entries(source.filters)) {
+      if (!Object.hasOwn(merged, k)) {
+        merged[k] = v;
+        touched = true;
+      }
+    }
+  }
+  for (const key of KNOWN_FILTER_BLOCK_KEYS) {
+    const val = ownValue(source, key);
+    if (isRecord(val) && !Object.hasOwn(merged, key)) {
+      merged[key] = val;
+      touched = true;
+    }
+  }
+  if (!touched && !isRecord(existingFilters)) {
+    return undefined;
+  }
+  return merged;
+}
+
 function deepCloneJson(value: unknown): unknown {
   if (value === null || typeof value !== "object") {
     return value;
@@ -155,14 +194,21 @@ export function lockSecurableQuery(body: unknown): Trade2QueryBody {
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
+    const mergedFilters = hoistMisplacedFilterBlocks(cloned, cloned.query.filters);
     const queryObj: Record<string, unknown> = {
       ...cloned.query,
+      ...(mergedFilters !== undefined ? { filters: mergedFilters } : {}),
       status: { option: TRADE2_LOCKED_STATUS },
     };
-    normalizedBody = { ...cloned, query: queryObj };
+    normalizedBody = {
+      query: queryObj,
+      ...(hasSort ? { sort: cloned.sort } : {}),
+    };
   } else {
     const topKeys = Object.getOwnPropertyNames(cloned).filter((k) => k !== "query" && k !== "sort");
-    const hasKnownInnerKey = topKeys.some((k) => KNOWN_INNER_QUERY_KEYS.has(k));
+    const hasKnownInnerKey = topKeys.some(
+      (k) => KNOWN_INNER_QUERY_KEYS.has(k) || KNOWN_FILTER_BLOCK_KEYS.has(k),
+    );
     if (!hasKnownInnerKey) {
       throw new AppError(
         "POE2-SCHEMA-INVARIANT",
@@ -173,7 +219,13 @@ export function lockSecurableQuery(body: unknown): Trade2QueryBody {
     }
     const queryObj: Record<string, unknown> = {};
     for (const key of topKeys) {
-      queryObj[key] = ownValue(cloned, key);
+      if (!KNOWN_FILTER_BLOCK_KEYS.has(key)) {
+        queryObj[key] = ownValue(cloned, key);
+      }
+    }
+    const mergedFilters = hoistMisplacedFilterBlocks(cloned, queryObj.filters);
+    if (mergedFilters !== undefined) {
+      queryObj.filters = mergedFilters;
     }
     queryObj.status = { option: TRADE2_LOCKED_STATUS };
     normalizedBody = {

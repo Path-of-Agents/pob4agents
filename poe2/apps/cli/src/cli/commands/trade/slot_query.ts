@@ -10,6 +10,7 @@ import {
   formatUniqueOnlyBaseMessage,
 } from "@pob4agents/game-data";
 import { getGameDataStore, resolvePassiveNodesByIds } from "@pob4agents/game-store";
+import { type LoadedTrade2MetaBundle, validateTrade2QueryStatIds } from "@pob4agents/market";
 import {
   buildBasicSecurableQuery,
   buildKnownRageUniqueTradeWarning,
@@ -33,6 +34,7 @@ import {
   type parseTrade2RealmFlag,
   sanitizeTradeErrorDetail,
 } from "./helpers.js";
+import { buildCategoryAsTypeWarning, resolveTrade2CategoryFlag } from "./search_format.js";
 import { applyCliStatFilters, loadCliTrade2MetaBundle } from "./stats.js";
 
 export interface LiveDarknessTradeContext {
@@ -401,6 +403,26 @@ function resolveQueryStatLabelFilters(
   return out;
 }
 
+function mergeCategoryIntoQuery(queryBody: Trade2QueryBody, category: string): Trade2QueryBody {
+  const locked = lockSecurableQuery(queryBody);
+  const filters: Record<string, unknown> = isRecord(locked.query.filters)
+    ? { ...locked.query.filters }
+    : {};
+  const typeFilters: Record<string, unknown> = isRecord(filters.type_filters)
+    ? { ...filters.type_filters }
+    : {};
+  const inner: Record<string, unknown> = isRecord(typeFilters.filters)
+    ? { ...typeFilters.filters }
+    : {};
+  inner.category = { option: category };
+  typeFilters.filters = inner;
+  filters.type_filters = typeFilters;
+  return lockSecurableQuery({
+    ...locked,
+    query: { ...locked.query, filters },
+  });
+}
+
 export async function resolveTradeQueryWithDarknessGuard(
   ctx: CliCommandContext,
   session: ReturnType<typeof createCliTrade2Session>,
@@ -411,6 +433,7 @@ export async function resolveTradeQueryWithDarknessGuard(
     readonly metaDir: string | undefined;
     readonly queryRaw: string | undefined;
     readonly canonSlot: string | undefined;
+    readonly categoryRaw?: string | undefined;
     readonly typeRaw: string | undefined;
     readonly nameRaw: string | undefined;
     readonly statName: string | undefined;
@@ -428,27 +451,42 @@ export async function resolveTradeQueryWithDarknessGuard(
   let weights: readonly unknown[] = [];
   let statName = options.statName;
   let equippedItem: string | null = null;
+  const resolvedCategory = resolveTrade2CategoryFlag(options.categoryRaw);
   const darknessCtx: LiveDarknessTradeContext = options.includeRage
     ? { active: false, currentStr: null }
     : await detectLiveDarknessTradeContext(ctx, options.target);
 
-  let cachedCatalog: Trade2StatCatalog | null | undefined;
-  const loadCatalogSafe = async (): Promise<Trade2StatCatalog | null> => {
-    if (cachedCatalog !== undefined) {
-      return cachedCatalog;
+  let cachedBundle: LoadedTrade2MetaBundle | null | undefined;
+  const loadBundleSafe = async (): Promise<LoadedTrade2MetaBundle | null> => {
+    if (cachedBundle !== undefined) {
+      return cachedBundle;
     }
     try {
-      cachedCatalog = (await loadCliTrade2MetaBundle(ctx, session, options.realm, options.metaDir))
-        .statCatalog;
+      cachedBundle = await loadCliTrade2MetaBundle(ctx, session, options.realm, options.metaDir);
     } catch {
-      cachedCatalog = null;
+      cachedBundle = null;
     }
-    return cachedCatalog;
+    return cachedBundle;
   };
+  const loadCatalogSafe = async (): Promise<Trade2StatCatalog | null> =>
+    (await loadBundleSafe())?.statCatalog ?? null;
 
   let baseQuery: Trade2QueryBody;
   if (options.queryRaw !== undefined) {
-    const rawLocked = lockSecurableQuery(parseJsonOrFile(options.queryRaw, ctx.cwd));
+    let rawLocked = lockSecurableQuery(parseJsonOrFile(options.queryRaw, ctx.cwd));
+    if (resolvedCategory !== undefined) {
+      rawLocked = mergeCategoryIntoQuery(rawLocked, resolvedCategory);
+    }
+    if (
+      !session.offline &&
+      options.metaDir === undefined &&
+      (rawLocked.query.stats ?? []).some((g) => g.filters.length > 0)
+    ) {
+      const bundle = await loadBundleSafe();
+      if (bundle !== null && (bundle.source === "live" || bundle.source === "cache")) {
+        validateTrade2QueryStatIds(rawLocked, bundle, "fail");
+      }
+    }
     if (darknessCtx.active) {
       const labelFilters = resolveQueryStatLabelFilters(rawLocked, await loadCatalogSafe());
       const guarded = filterDarknessConflictingTradeQuery(rawLocked, labelFilters, {
@@ -461,6 +499,7 @@ export async function resolveTradeQueryWithDarknessGuard(
     }
   } else if (
     options.canonSlot !== undefined &&
+    resolvedCategory === undefined &&
     options.typeRaw === undefined &&
     options.nameRaw === undefined
   ) {
@@ -486,6 +525,7 @@ export async function resolveTradeQueryWithDarknessGuard(
   } else {
     baseQuery = buildBasicSecurableQuery({
       slot: options.canonSlot,
+      category: resolvedCategory,
       type: options.typeRaw,
       name: options.nameRaw,
     });
@@ -493,6 +533,10 @@ export async function resolveTradeQueryWithDarknessGuard(
       options.typeRaw !== undefined &&
       (options.nameRaw === undefined || options.nameRaw.trim().length === 0)
     ) {
+      const catHint = buildCategoryAsTypeWarning(options.typeRaw);
+      if (catHint !== null) {
+        warnings.push(catHint);
+      }
       const uniqueOnlyHit = detectUniqueOnlyVerisiumBase(options.typeRaw);
       if (uniqueOnlyHit !== null) {
         warnings.push(formatUniqueOnlyBaseMessage(uniqueOnlyHit));

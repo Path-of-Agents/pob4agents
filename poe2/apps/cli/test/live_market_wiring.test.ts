@@ -101,7 +101,7 @@ function seedCachedCxSnapshot(cacheDir: string, divineExRatio = 240, chaosExRati
       },
     ],
   };
-  const filePath = path.join(cxDir, `cx_poe2_${hourTs}.json.gz`);
+  const filePath = path.join(cxDir, `cx_poe2_intl_${hourTs}.json.gz`);
   fs.writeFileSync(filePath, zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8")));
   return hourTs;
 }

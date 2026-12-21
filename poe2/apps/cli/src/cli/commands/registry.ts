@@ -174,12 +174,19 @@ export class DefaultCommandRegistry implements CliCommandRegistry {
       if (sub === undefined) {
         return null;
       }
-      return [
+      const subLines = [
         `${CLI_NAME} ${def.name} ${sub.name} — ${sub.summary}`,
         "",
         "Usage:",
         `  ${CLI_NAME} ${def.name} ${sub.name} ${sub.usage}`,
-      ].join("\n");
+      ];
+      if (sub.examples !== undefined && sub.examples.length > 0) {
+        subLines.push("", "Examples:");
+        for (const ex of sub.examples) {
+          subLines.push(`  ${ex}`);
+        }
+      }
+      return subLines.join("\n");
     }
 
     const lines = [

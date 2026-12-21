@@ -188,7 +188,7 @@ export async function runCraftEmulateCommand(
     const session = loadSession(engine, sessionPath);
     const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
     const league = resolveDefaultLeagueForRealm(ctx, realm, parsed.strings.get("--league"));
-    const cxBook = await resolveCliCxPriceBook(ctx, league);
+    const cxBook = await resolveCliCxPriceBook(ctx, league, realm);
     const pb = cxToCraftPriceBook(cxBook);
     const quality = parseIntFlag(parsed.strings.get("--quality"), "--quality", {
       min: 0,

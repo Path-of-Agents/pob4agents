@@ -23,6 +23,7 @@ export {
   buildItemPricerQuery,
   parseItemTextToSecurableQuery,
 } from "./trade/query_builders.js";
+export { buildStrictAndRelaxedLinks } from "./trade/relax_link.js";
 export {
   applyTradeFilters,
   buildTrade2Shortlink,

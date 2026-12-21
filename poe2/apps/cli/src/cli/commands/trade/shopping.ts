@@ -316,7 +316,7 @@ async function resolveShoppingListInput(
     // Optional enrichment.
   }
 
-  const priceBook = await resolveCliCxPriceBook(ctx, league);
+  const priceBook = await resolveCliCxPriceBook(ctx, league, realm);
   const buildFileRaw = parsed.strings.get("--build-file");
   if (buildFileRaw !== undefined) {
     const doc = parseJsonOrFile(buildFileRaw, ctx.cwd);

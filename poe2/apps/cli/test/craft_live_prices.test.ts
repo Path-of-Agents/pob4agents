@@ -58,7 +58,7 @@ function seedCachedCx(cacheDir: string, divineExRatio = 255): void {
     ],
   };
   fs.writeFileSync(
-    path.join(cxDir, `cx_poe2_${hourTs}.json.gz`),
+    path.join(cxDir, `cx_poe2_intl_${hourTs}.json.gz`),
     zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8")),
   );
 }

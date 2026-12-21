@@ -205,6 +205,25 @@ io.stdout:write(dkjson.encode({
       assert.equal(edgeParsed.filter_count, 2);
       assert.equal(edgeParsed.first_weight, 100);
       assert.equal(edgeParsed.base_count, 2);
+
+      // 4. Verify trade_kernel.lua loads cleanly alongside weighted_search_kernel on live v0.27.0 engine.
+      const kernelCheck = runLuajitHarness(
+        engineDir,
+        runtimeDir,
+        "trade-kernel-load",
+        `
+local TK = require("trade_kernel")
+local WSK = require("weighted_search_kernel")
+io.stdout:write(dkjson.encode({
+  has_generate = type(TK.rpc_handlers and TK.rpc_handlers.trade_generate_query) == "function",
+  has_eval = type(TK.rpc_handlers and TK.rpc_handlers.trade_eval_items) == "function",
+  has_plan = type(WSK.plan_weighted_search) == "function",
+}), "\\n")
+`,
+      );
+      assert.equal(kernelCheck.has_generate, true);
+      assert.equal(kernelCheck.has_eval, true);
+      assert.equal(kernelCheck.has_plan, true);
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }

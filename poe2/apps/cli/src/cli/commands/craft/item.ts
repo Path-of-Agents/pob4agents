@@ -106,7 +106,11 @@ async function delegateToTabletInspect(
   let priceWarnings: string[] = [];
   if (parsed.booleans.get("--price") === true) {
     const session = createCliTrade2Session(ctx);
-    const priceBook = await resolveCliCxPriceBook(ctx, metaBundle.targetMeta.league);
+    const priceBook = await resolveCliCxPriceBook(
+      ctx,
+      metaBundle.targetMeta.league,
+      inspected.realm,
+    );
     const priced = await priceSingleItem({
       realm: inspected.realm,
       league: metaBundle.targetMeta.league,

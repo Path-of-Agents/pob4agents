@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { isRecord } from "@pob4agents/core";
+import { decodeTrade2Shortlink } from "@pob4agents/market";
+import type { HttpTransport } from "@pob4agents/platform";
+import type { CliRunOptions } from "@pob4agents/pob2-cli";
+import {
+  buildCraftTargetStatGroups,
+  buildExplicitStatIndex,
+} from "../src/cli/commands/trade/craft_pricer_stats.js";
+import { type CliCapture, captureCli as captureCliWith } from "./support/cli.js";
+
+function makeTempDir(prefix: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function parseJsonObj(raw: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(raw);
+  assert.ok(isRecord(parsed), `Expected JSON object, got: ${raw.slice(0, 200)}`);
+  return parsed;
+}
+
+function captureCli(argv: readonly string[], options: CliRunOptions = {}): Promise<CliCapture> {
+  return captureCliWith(argv, {
+    env: { POB2_NO_CHANGELOG_NOTICE: "1", ...(options.env ?? {}) },
+    ...options,
+  });
+}
+
+describe("CLI Trade2 usability, security redaction, help examples, and craft pricer sign handling", () => {
+  it("preserves full filters on --query @file (including misplaced top-level filters) and surfaces real HTTP status on L0 degradation", async () => {
+    const tmp = makeTempDir("pob2-cli-t1-");
+    try {
+      const queryPath = path.join(tmp, "boots_es.json");
+      fs.writeFileSync(
+        queryPath,
+        JSON.stringify({
+          query: {
+            status: { option: "online" },
+            stats: [],
+          },
+          filters: {
+            type_filters: { filters: { category: { option: "armour.boots" } } },
+            equipment_filters: { filters: { es: { min: 250 } } },
+          },
+        }),
+        "utf8",
+      );
+
+      const errTransport: HttpTransport = async (req) => {
+        if (req.url.includes("/api/trade2/search/")) {
+          return {
+            status: 400,
+            headers: { "content-type": "application/json" },
+            body: Buffer.from(
+              JSON.stringify({ error: { code: 2, message: "Invalid equipment filter field" } }),
+              "utf8",
+            ),
+          };
+        }
+        return { status: 404, headers: {}, body: Buffer.from("{}", "utf8") };
+      };
+
+      const res = await captureCli(
+        ["trade", "search", "--query", `@${queryPath}`, "--league", "Standard", "--json"],
+        { runtimeDir: tmp, env: { POB2_RUNTIME_DIR: tmp }, httpTransport: errTransport },
+      );
+      assert.equal(res.code, 0, res.stderr);
+      const out = parseJsonObj(res.stdout);
+      assert.equal(out.tier, "L0");
+      assert.equal(out.httpStatus, 400);
+      assert.equal(out.errorCode, 2);
+      assert.ok(String(out.errorMessage).includes("Invalid equipment filter field"));
+      assert.equal("rawEntries" in out, false);
+
+      const decoded = decodeTrade2Shortlink(String(out.tradeUrl));
+      assert.equal(decoded.query.status.option, "securable");
+      assert.equal(decoded.query.filters?.type_filters?.filters?.category?.option, "armour.boots");
+      assert.deepEqual(decoded.query.filters?.equipment_filters?.filters?.es, { min: 250 });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("supports --category, warns on --type Ring, renders live listings with Base Type column, and strips rawEntries/hideout_token from --json", async () => {
+    const tmp = makeTempDir("pob2-cli-t2-t3-");
+    const liveTransport: HttpTransport = async (req) => {
+      if (req.url.includes("/api/trade2/search/")) {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: Buffer.from(
+            JSON.stringify({ id: "q_ring", total: 1, result: ["item_ring_1"] }),
+            "utf8",
+          ),
+        };
+      }
+      if (req.url.includes("/api/trade2/fetch/")) {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: Buffer.from(
+            JSON.stringify({
+              result: [
+                {
+                  id: "item_ring_1",
+                  listing: {
+                    price: { amount: 15, currency: "exalted" },
+                    account: { name: "ring_seller" },
+                    hideout_token: "eyJhbGciOiJIUzI1NiJ9.MUST_NOT_LEAK_JWT.sig",
+                    whisper: "@ring_seller secret whisper",
+                  },
+                  item: {
+                    name: "Bramble Coil",
+                    typeLine: "Breach Ring",
+                    baseType: "Breach Ring",
+                    rarity: "Rare",
+                    ilvl: 83,
+                    explicitMods: ["+85 to maximum Life", "+40% to Fire Resistance"],
+                  },
+                },
+              ],
+            }),
+            "utf8",
+          ),
+        };
+      }
+      return { status: 404, headers: {}, body: Buffer.from("{}", "utf8") };
+    };
+
+    try {
+      // --category ring alias -> accessory.ring; Markdown shows listings table with Base Type column
+      const mdRes = await captureCli(
+        ["trade", "search", "--category", "ring", "--league", "Standard"],
+        { runtimeDir: tmp, env: { POB2_RUNTIME_DIR: tmp }, httpTransport: liveTransport },
+      );
+      assert.equal(mdRes.code, 0, mdRes.stderr);
+      assert.ok(mdRes.stdout.includes("| # | Name | Base Type | iLvl | Price | Mods |"));
+      assert.ok(mdRes.stdout.includes("Bramble Coil"));
+      assert.ok(mdRes.stdout.includes("Breach Ring"));
+      assert.ok(mdRes.stdout.includes("15 exalted"));
+
+      // --json MUST NOT expose rawEntries or hideout_token JWT
+      const jsonRes = await captureCli(
+        ["trade", "search", "--category", "ring", "--league", "Standard", "--json"],
+        { runtimeDir: tmp, env: { POB2_RUNTIME_DIR: tmp }, httpTransport: liveTransport },
+      );
+      assert.equal(jsonRes.code, 0, jsonRes.stderr);
+      assert.equal(jsonRes.stdout.includes("rawEntries"), false);
+      assert.equal(jsonRes.stdout.includes("hideout_token"), false);
+      assert.equal(jsonRes.stdout.includes("MUST_NOT_LEAK_JWT"), false);
+      const out = parseJsonObj(jsonRes.stdout);
+      assert.ok(isRecord(out.queryPayload) && isRecord(out.queryPayload.query));
+      const filters = isRecord(out.queryPayload.query.filters)
+        ? out.queryPayload.query.filters
+        : {};
+      const typeFilters = isRecord(filters.type_filters) ? filters.type_filters : {};
+      const tfInner = isRecord(typeFilters.filters) ? typeFilters.filters : {};
+      assert.deepEqual(tfInner.category, { option: "accessory.ring" });
+
+      // --type Ring emits actionable --category warning
+      const ringTypeRes = await captureCli(
+        ["trade", "search", "--type", "Ring", "--offline", "--json"],
+        { runtimeDir: tmp, env: { POB2_RUNTIME_DIR: tmp } },
+      );
+      assert.equal(ringTypeRes.code, 0, ringTypeRes.stderr);
+      const ringOut = parseJsonObj(ringTypeRes.stdout);
+      assert.ok(
+        Array.isArray(ringOut.warnings) &&
+          ringOut.warnings.some((w) => String(w).includes("--category accessory.ring")),
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("exits non-zero when live trade search persistently returns total:null (T-7) and exposes examples in help trade search (T-5)", async () => {
+    const tmp = makeTempDir("pob2-cli-t5-t7-");
+    const nullTotalTransport: HttpTransport = async (req) => {
+      if (req.url.includes("/api/trade2/search/")) {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: Buffer.from(JSON.stringify({ id: "q_broken", total: null, result: [] }), "utf8"),
+        };
+      }
+      return { status: 404, headers: {}, body: Buffer.from("{}", "utf8") };
+    };
+    try {
+      const failRes = await captureCli(
+        ["trade", "search", "--category", "accessory.ring", "--league", "Standard", "--json"],
+        { runtimeDir: tmp, env: { POB2_RUNTIME_DIR: tmp }, httpTransport: nullTotalTransport },
+      );
+      assert.notEqual(failRes.code, 0);
+      assert.ok(`${failRes.stdout}\n${failRes.stderr}`.includes("total=null"));
+
+      const helpRes = await captureCli(["help", "trade", "search"]);
+      assert.equal(helpRes.code, 0, helpRes.stderr);
+      assert.ok(helpRes.stdout.includes("Examples:"));
+      assert.ok(helpRes.stdout.includes("<="));
+      assert.ok(helpRes.stdout.includes("--stat-group count"));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves negative sign in craft_pricer_stats instead of swallowing it via Math.abs", () => {
+    const index = buildExplicitStatIndex(
+      new Map([
+        ["explicit.stat_1", "# to Total Mana Cost of Skills"],
+        ["explicit.stat_2", "+# to maximum Life"],
+      ]),
+    );
+    const compiled = buildCraftTargetStatGroups(
+      index,
+      ["(-10--5) to Total Mana Cost of Skills", "+(70-90) to maximum Life"],
+      undefined,
+    );
+    assert.equal(compiled.allTargetsMapped, true);
+    const andGroup = compiled.statGroups[0];
+    assert.ok(andGroup !== undefined);
+    assert.deepEqual(andGroup.filters, [
+      { id: "explicit.stat_1", value: { max: -5 } },
+      { id: "explicit.stat_2", value: { min: 70 } },
+    ]);
+  });
+});

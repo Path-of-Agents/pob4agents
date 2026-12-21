@@ -18,6 +18,7 @@ import {
   assertNotUniqueOnlyBaseQuery,
   isImpossibleNonUniqueVerisiumListing,
 } from "../query_builders.js";
+import { buildStrictAndRelaxedLinks } from "../relax_link.js";
 import {
   type CompactListingRow,
   computeRobustPriceBand,
@@ -97,9 +98,17 @@ export interface RecommendForSlotResult {
   readonly luaEvaluated: boolean;
   readonly searchUrl: string | null;
   readonly tradeUrl: string;
+  readonly strictTradeUrl: string;
+  readonly relaxedTradeUrl: string;
+  readonly relaxedSummary: readonly string[];
   readonly results: readonly RecommendedListingRow[];
   readonly byBase: readonly RecommendedListingRow[];
   readonly warnings: readonly string[];
+}
+
+function isLowQualityZeroModJunkListing(row: CompactListingRow): boolean {
+  const rarityLow = row.rarity.trim().toLowerCase();
+  return (rarityLow === "normal" || rarityLow === "white") && row.mods.length === 0;
 }
 
 /**
@@ -281,6 +290,38 @@ function buildUnverifiedListingRows(
   };
 }
 
+function filterEligibleRecommendListings(listings: readonly CompactListingRow[]): {
+  readonly eligibleListings: readonly CompactListingRow[];
+  readonly warnings: readonly string[];
+} {
+  const eligibleListings: CompactListingRow[] = [];
+  const filteredUniqueOnlyBases: string[] = [];
+  let filteredLowQualityJunk = 0;
+  for (const row of listings) {
+    if (isImpossibleNonUniqueVerisiumListing(row)) {
+      filteredUniqueOnlyBases.push(row.baseType);
+      continue;
+    }
+    if (isLowQualityZeroModJunkListing(row)) {
+      filteredLowQualityJunk += 1;
+      continue;
+    }
+    eligibleListings.push(row);
+  }
+  const warnings: string[] = [];
+  if (filteredUniqueOnlyBases.length > 0) {
+    warnings.push(
+      `Filtered ${filteredUniqueOnlyBases.length} impossible non-unique Verisium unique-only upgrade base listing(s) (${[...new Set(filteredUniqueOnlyBases)].join(", ")}); unique-rarity items on these bases remain allowed.`,
+    );
+  }
+  if (filteredLowQualityJunk > 0) {
+    warnings.push(
+      `Filtered ${filteredLowQualityJunk} low-quality 0-mod Normal/White listing(s) from upgrade recommendations.`,
+    );
+  }
+  return { eligibleListings, warnings };
+}
+
 /**
  * `#21` Live slot upgrade recommender (`trade recommend`) supporting both Auth L1 and Guest L1
  * with optional PoB2 engine evaluation callback (`trade_eval_items`) + per-base best summary.
@@ -289,6 +330,7 @@ export async function recommendForSlot(
   options: RecommendForSlotOptions,
 ): Promise<RecommendForSlotResult> {
   const client = options.client ?? createTrade2Client();
+  const dualLinks = buildStrictAndRelaxedLinks(options.realm, options.league, options.queryBody);
   const searchRes = await client.search(options);
   const limit = Math.max(1, Math.min(20, options.limit ?? 5));
 
@@ -311,27 +353,18 @@ export async function recommendForSlot(
       luaEvaluated: false,
       searchUrl: searchRes.searchUrl,
       tradeUrl: searchRes.tradeUrl,
+      strictTradeUrl: dualLinks.strictUrl,
+      relaxedTradeUrl: dualLinks.relaxedUrl,
+      relaxedSummary: dualLinks.relaxedSummary,
       results: [],
       byBase: [],
       warnings: searchRes.warnings,
     };
   }
 
-  const eligibleListings: CompactListingRow[] = [];
-  const filteredUniqueOnlyBases: string[] = [];
-  for (const row of searchRes.listings) {
-    if (isImpossibleNonUniqueVerisiumListing(row)) {
-      filteredUniqueOnlyBases.push(row.baseType);
-      continue;
-    }
-    eligibleListings.push(row);
-  }
-  const uniqueOnlyFilterWarnings: string[] =
-    filteredUniqueOnlyBases.length > 0
-      ? [
-          `Filtered ${filteredUniqueOnlyBases.length} impossible non-unique Verisium unique-only upgrade base listing(s) (${[...new Set(filteredUniqueOnlyBases)].join(", ")}); unique-rarity items on these bases remain allowed.`,
-        ]
-      : [];
+  const { eligibleListings, warnings: uniqueOnlyFilterWarnings } = filterEligibleRecommendListings(
+    searchRes.listings,
+  );
 
   if (eligibleListings.length === 0) {
     return {
@@ -352,6 +385,9 @@ export async function recommendForSlot(
       luaEvaluated: false,
       searchUrl: searchRes.searchUrl,
       tradeUrl: searchRes.tradeUrl,
+      strictTradeUrl: dualLinks.strictUrl,
+      relaxedTradeUrl: dualLinks.relaxedUrl,
+      relaxedSummary: dualLinks.relaxedSummary,
       results: [],
       byBase: [],
       warnings: [...searchRes.warnings, ...uniqueOnlyFilterWarnings],
@@ -436,6 +472,9 @@ export async function recommendForSlot(
       luaEvaluated: false,
       searchUrl: searchRes.searchUrl,
       tradeUrl: searchRes.tradeUrl,
+      strictTradeUrl: dualLinks.strictUrl,
+      relaxedTradeUrl: dualLinks.relaxedUrl,
+      relaxedSummary: dualLinks.relaxedSummary,
       results: unverifiedRows,
       byBase: [],
       warnings: [...searchRes.warnings, ...evalWarnings],
@@ -469,6 +508,9 @@ export async function recommendForSlot(
     luaEvaluated: true,
     searchUrl: searchRes.searchUrl,
     tradeUrl: searchRes.tradeUrl,
+    strictTradeUrl: dualLinks.strictUrl,
+    relaxedTradeUrl: dualLinks.relaxedUrl,
+    relaxedSummary: dualLinks.relaxedSummary,
     results: rankedResults,
     byBase,
     warnings: [...searchRes.warnings, ...evalWarnings],

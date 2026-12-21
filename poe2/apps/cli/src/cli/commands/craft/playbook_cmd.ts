@@ -185,7 +185,7 @@ export async function runCraftVerifyPlaybookCommand(
   });
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const league = resolveDefaultLeagueForRealm(ctx, realm, parsed.strings.get("--league"));
-  const cxBook = await resolveCliCxPriceBook(ctx, league);
+  const cxBook = await resolveCliCxPriceBook(ctx, league, realm);
   const pb = cxToCraftPriceBook(cxBook, parsed.multiples.get("--exclude") ?? []);
 
   const report = verifyCraftPlaybook(engine, spec, { priceBook: pb, nSims, seed });

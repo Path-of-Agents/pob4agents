@@ -14,6 +14,9 @@
   "luaEvaluated": false,
   "searchUrl": null,
   "tradeUrl": "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sIAAAAAAAA_6tWKi5JLCktVrKqVsovKMnMz1OyUipOTS4tSkzKSVWq1QHLA6WjY3WU0jJzSlKLwGpLKgtS45H4SMzkxJLU9PyiShQjE4ty80uL9DJSc3JTS5RqQQAA4I8a3HsAAAA",
+  "strictTradeUrl": "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sIAAAAAAAA_6tWKi5JLCktVrKqVsovKMnMz1OyUipOTS4tSkzKSVWq1QHLA6WjY3WU0jJzSlKLwGpLKgtS45H4SMzkxJLU9PyiShQjE4ty80uL9DJSc3JTS5RqQQAA4I8a3HsAAAA",
+  "relaxedTradeUrl": "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sIAAAAAAAA_6tWKi5JLCktVrKqVsovKMnMz1OyUipOTS4tSkzKSVWq1QHLA6WjY3WU0jJzSlKLwGpLKgtS45H4SMzkxJLU9PyiShQjE4ty80uL9DJSc3JTS5RqQQAA4I8a3HsAAAA",
+  "relaxedSummary": [],
   "results": [],
   "byBase": [],
   "warnings": [

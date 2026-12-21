@@ -167,7 +167,7 @@ export async function runJewelRadarTradeSearch(
   options: RunJewelRadarTradeOptions,
 ): Promise<JewelRadarTradeAttachment> {
   const session = createCliTrade2Session(ctx);
-  const priceBook = await resolveCliCxPriceBook(ctx, options.league);
+  const priceBook = await resolveCliCxPriceBook(ctx, options.league, options.realm);
   const descriptors = extractJewelTradeDescriptors(radarRes, options.maxDescriptors ?? 8);
   let knownStatIds: ReadonlySet<string> | undefined;
   try {
