@@ -477,7 +477,12 @@ describe("WeGame gem gameId fidelity, signed remainder direction, and blank base
     assert.ok(swapIdx > 0, "Earlier unslotted skill must fall back to remaining Weapon 1 Swap");
     assert.ok(primaryIdx > 0, "Explicit Weapon skill must claim Weapon 1");
     assert.ok(swapIdx < primaryIdx, "Original skill output order must be preserved");
-    assert.ok(converted.xml.includes('label="Gemini Surge (Supports)" slot="Weapon 1"'));
+    const primaryBlock =
+      /<Skill[^>]*slot="Weapon 1"[^>]*source="Item:1:Primary Crossbow, Dyad Crossbow"[^>]*>([\s\S]*?)<\/Skill>/.exec(
+        converted.xml,
+      )?.[1] ?? "";
+    assert.ok(primaryBlock.includes('nameSpec="Overreach"'));
+    assert.equal(converted.xml.includes("Gemini Surge (Supports)"), false);
   });
 
   it("falls back to engine Data/Skills for qualityStats when custom skillsDir only contains fromItem metadata", () => {

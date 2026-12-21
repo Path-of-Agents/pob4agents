@@ -11,6 +11,11 @@ import {
   type WeGameTreeQuestNodeInput,
 } from "./quest_passive_table.js";
 import { isProgressCounterStat, type WeGameTranslator } from "./translate.js";
+import {
+  buildVariantNodeMap,
+  resolveWeGameVariantOverrideEffectId,
+  type TreeVariantNodeSpec,
+} from "./variant_nodes.js";
 
 export type {
   WeGameChoiceQuestPassive,
@@ -118,6 +123,7 @@ function buildTreeQuestMap(
 export interface ExtractWeGameQuestPassivesOptions {
   readonly questAbi?: WeGameQuestAbi | undefined;
   readonly treeQuestNodes?: readonly WeGameTreeQuestNodeInput[] | undefined;
+  readonly treeVariantNodes?: readonly TreeVariantNodeSpec[] | undefined;
 }
 
 export function extractWeGameQuestPassives(
@@ -333,16 +339,36 @@ export function parseWeGameTreeSection(
   const strSet = new Set<number>();
   const dexSet = new Set<number>();
   const intSet = new Set<number>();
+  const variantNodeMap = buildVariantNodeMap(options.treeVariantNodes);
+  const mergedVariantOverrides = new Map<number, number>();
+  for (const ov of questPassives.variantOverrides) {
+    mergedVariantOverrides.set(ov.nodeId, ov.effectId);
+  }
   if (isRecord(tree.skill_overrides)) {
     for (const [k, v] of Object.entries(tree.skill_overrides)) {
       if (!isRecord(v) || !/^\d+$/.test(k)) continue;
       const nid = Number.parseInt(k, 10);
       if (isWeGameQuestPassiveHash(nid, treeQuestMap)) continue;
+      const variantSpec = variantNodeMap.get(nid);
+      if (variantSpec !== undefined) {
+        const effectId = resolveWeGameVariantOverrideEffectId(v, variantSpec, translator);
+        if (effectId !== null) {
+          mergedVariantOverrides.set(nid, effectId);
+        } else {
+          warnings.add(
+            `WeGame skill_overrides for ascendancy variant node '${variantSpec.name}' (#${nid}) could not be matched to a PoB2 option; verify choice on the Passive Tree.`,
+          );
+        }
+        continue;
+      }
       if ((readOptionalNumber(v, "grantedStrength") ?? 0) > 0) strSet.add(nid);
       else if ((readOptionalNumber(v, "grantedDexterity") ?? 0) > 0) dexSet.add(nid);
       else if ((readOptionalNumber(v, "grantedIntelligence") ?? 0) > 0) intSet.add(nid);
     }
   }
+  const variantOverrides: WeGameVariantOverride[] = [...mergedVariantOverrides.entries()]
+    .map(([nodeId, effectId]) => ({ nodeId, effectId }))
+    .sort((a, b) => a.nodeId - b.nodeId || a.effectId - b.effectId);
 
   const questMods: string[] = [...questPassives.overrideQuestMods];
   if (Array.isArray(tree.quest_stats)) {
@@ -370,7 +396,7 @@ export function parseWeGameTreeSection(
       dex: [...dexSet].sort((a, b) => a - b),
       int: [...intSet].sort((a, b) => a - b),
     },
-    variantOverrides: questPassives.variantOverrides,
+    variantOverrides,
     allocatedTreeQuestSpecs: questPassives.allocatedTreeQuestSpecs,
     questMods,
     confirmedQuestBooleanKeys: questPassives.confirmedBooleanKeys,

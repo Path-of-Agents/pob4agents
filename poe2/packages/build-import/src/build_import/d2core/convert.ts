@@ -223,6 +223,9 @@ function formatMultiVariantPob2Xml(params: {
       "\t\t\t</Sockets>",
       "\t\t\t<Overrides>",
       `\t\t\t\t<AttributeOverride strNodes="${csv(v.passives.attrNodes.str)}" dexNodes="${csv(v.passives.attrNodes.dex)}" intNodes="${csv(v.passives.attrNodes.int)}"/>`,
+      ...v.passives.variantOverrides.map(
+        (ov) => `\t\t\t\t<VariantOverride nodeId="${ov.nodeId}" effectId="${ov.effectId}"/>`,
+      ),
       "\t\t\t</Overrides>",
       "\t\t</Spec>",
     );
@@ -342,6 +345,7 @@ export function convertD2CorePlanToPob2Xml(
       plan.charClass,
       plan.ascendancy,
       tables.classSpecs,
+      tables.variantNodes,
     );
     const spec = passives.classSpec ?? defaultFallbackSpec;
     if (passives.classSpec === null) {
@@ -453,6 +457,7 @@ export function convertD2CorePlanToPob2Xml(
       weaponSet1Nodes: active.passives.ws1.length,
       weaponSet2Nodes: active.passives.ws2.length,
       weaponSet3Nodes: active.passives.ws3.length,
+      variantOverrides: active.passives.variantOverrides.length,
       storyRewards: active.questOptions.length,
     },
   };

@@ -15,12 +15,13 @@ import {
   validateBuildXml,
 } from "@pob4agents/game-data";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
-import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
+import { formatWeGamePob2Xml } from "./convert_xml.js";
 import { extractEquipmentJewelBindings } from "./equipment_jewels.js";
 import {
   extractWeGameItemGrantedSkills,
   renderWeGameItemText,
   resolveWeGameItemDisplayName,
+  type WeGameModFidelityCounter,
 } from "./item_render.js";
 import {
   parseJewelDataString,
@@ -31,7 +32,6 @@ import {
 import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";
 import type { QuestRewardSpecInput } from "./quest_config.js";
 import {
-  type ParsedWeGameTree,
   parseWeGameTreeSection,
   resolveWeGameQuestConfig,
   type WeGameQuestAbi,
@@ -40,11 +40,8 @@ import {
 import {
   buildBoundWeGameSkillGroups,
   type EquippedGrantedSkillRef,
-  type RenderedSkillGroup,
   type TreeGrantedSkillRef,
 } from "./skill_binding.js";
-import { buildWeGameNotesText } from "./skill_notes.js";
-import { selectDefaultMainSocketGroup } from "./skill_selection.js";
 import {
   CHARACTER_RUNE_SLOTS,
   type ClassSpec,
@@ -55,6 +52,7 @@ import {
   resolveClassSpecPure,
 } from "./tables.js";
 import { WeGameTranslator } from "./translate.js";
+import type { TreeVariantNodeSpec } from "./variant_nodes.js";
 
 export interface WeGameImportResult {
   readonly xml: string;
@@ -72,6 +70,7 @@ export interface WeGameConvertOptions {
   readonly jewelSlots?: Readonly<Record<number, number>> | undefined;
   readonly questAbi?: WeGameQuestAbi | undefined;
   readonly treeQuestNodes?: readonly WeGameTreeQuestNodeInput[] | undefined;
+  readonly treeVariantNodes?: readonly TreeVariantNodeSpec[] | undefined;
   readonly questBooleanKeys?: readonly string[] | undefined;
   readonly questOptionKeys?: readonly string[] | undefined;
   readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
@@ -92,137 +91,17 @@ function mapEquipmentSlot(item: Readonly<Record<string, unknown>>): string | nul
   return ownValue(EQUIPMENT_SLOT_MAP, inv) ?? null;
 }
 
-function formatPob2Xml(params: {
-  readonly spec: ClassSpec;
-  readonly level: number;
-  readonly treeVersion: string;
-  readonly tree: ParsedWeGameTree;
-  readonly jewelSockets: ReadonlyArray<readonly [number, number]>;
-  readonly items: ReadonlyArray<readonly [number, string]>;
-  readonly slotBindings: ReadonlyArray<readonly [string, number]>;
-  readonly runeSlots: ReadonlyArray<readonly [string, string]>;
-  readonly skillGroups: readonly RenderedSkillGroup[];
-  readonly questBoolEntries: ReadonlyArray<readonly [string, boolean]>;
-  readonly questOptEntries: ReadonlyArray<readonly [string, string]>;
-  readonly customMods: readonly string[];
-  readonly warnings: readonly string[];
-  readonly existingNotes?: string | undefined;
-  readonly preservedSkillNotes: readonly string[];
-}): string {
-  const csv = (nums: readonly number[]): string => nums.join(",");
-  const ascInternal = params.spec.ascendancyInternalId || "nil";
-  const mainGroupNum = selectDefaultMainSocketGroup(params.skillGroups);
-  const lines: string[] = [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    "<PathOfBuilding2>",
-    `\t<Build level="${params.level}" targetVersion="0_1" mainSocketGroup="${mainGroupNum}" className=${pob2XmlAttr(params.spec.className)} ascendClassName=${pob2XmlAttr(params.spec.ascendancyName)} characterLevelAutoMode="false"/>`,
-    '\t<Tree activeSpec="1">',
-    `\t\t<Spec treeVersion=${pob2XmlAttr(params.treeVersion)} classId="${params.spec.classId}" classInternalId="${params.spec.classId}" ascendClassId="${params.spec.ascendId}" secondaryAscendClassId="nil" ascendancyInternalId=${pob2XmlAttr(ascInternal)} nodes="${csv(params.tree.nodes)}" masteryEffects="">`,
-    `\t\t\t<WeaponSet1 nodes="${csv(params.tree.ws1)}"/>`,
-    `\t\t\t<WeaponSet2 nodes="${csv(params.tree.ws2)}"/>`,
-    ...(params.tree.ws3.length > 0 ? [`\t\t\t<WeaponSet3 nodes="${csv(params.tree.ws3)}"/>`] : []),
-    "\t\t\t<Sockets>",
-    ...params.jewelSockets.map(([nid, iid]) => `\t\t\t\t<Socket nodeId="${nid}" itemId="${iid}"/>`),
-    "\t\t\t</Sockets>",
-    "\t\t\t<Overrides>",
-    `\t\t\t\t<AttributeOverride strNodes="${csv(params.tree.attrNodes.str)}" dexNodes="${csv(params.tree.attrNodes.dex)}" intNodes="${csv(params.tree.attrNodes.int)}"/>`,
-    ...params.tree.variantOverrides.map(
-      (ov) => `\t\t\t\t<VariantOverride nodeId="${ov.nodeId}" effectId="${ov.effectId}"/>`,
-    ),
-    "\t\t\t</Overrides>",
-    "\t\t</Spec>",
-    "\t</Tree>",
-    '\t<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">',
-    '\t\t<SkillSet id="1">',
-  ];
-
-  for (let idx = 0; idx < params.skillGroups.length; idx += 1) {
-    const grp = params.skillGroups[idx];
-    if (grp === undefined) {
-      continue;
-    }
-    const isEnabled = grp.enabled !== false;
-    const mainAttr =
-      idx === mainGroupNum - 1
-        ? ' mainActiveSkill="1" mainActiveSkillCalcs="1"'
-        : ' mainActiveSkill="nil"';
-    const slotAttr = grp.slot !== undefined ? ` slot=${pob2XmlAttr(grp.slot)}` : "";
-    const sourceAttr = grp.source !== undefined ? ` source=${pob2XmlAttr(grp.source)}` : "";
-    const labelAttr = ` label=${pob2XmlAttr(grp.label ?? "")}`;
-    lines.push(
-      `\t\t\t<Skill enabled="${isEnabled ? "true" : "false"}"${mainAttr} includeInFullDPS="nil"${labelAttr}${slotAttr}${sourceAttr}>`,
-    );
-    for (const g of grp.gems) {
-      const corr = g.corrupted ? "true" : "nil";
-      const xmlGemId = g.cand.gameId ?? g.cand.gemId;
-      // PoB2 SkillsTab.lua checks `if child.attrib.gemId` (empty string is truthy in Lua!) before
-      // falling back to `elseif child.attrib.skillId`; omit empty gemId/variantId so engine-only
-      // `Data/Skills/other.lua` skills resolve directly via `data.skills[skillId]`.
-      const gemIdAttr = xmlGemId.length > 0 ? ` gemId=${pob2XmlAttr(xmlGemId)}` : "";
-      const variantIdAttr =
-        g.cand.variantId.length > 0 ? ` variantId=${pob2XmlAttr(g.cand.variantId)}` : "";
-      lines.push(
-        `\t\t\t\t<Gem count="1" skillId=${pob2XmlAttr(g.cand.skillId)}${gemIdAttr}${variantIdAttr} nameSpec=${pob2XmlAttr(g.cand.name)} level="${g.level}" quality="${g.quality}" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="${corr}"/>`,
-      );
-    }
-    lines.push("\t\t\t</Skill>");
-  }
-  lines.push(
-    "\t\t</SkillSet>",
-    "\t</Skills>",
-    '\t<Config activeConfigSet="1">',
-    '\t\t<ConfigSet id="1" title="Default">',
-  );
-  for (const [qKey, qVal] of params.questBoolEntries) {
-    lines.push(`\t\t\t<Input name=${pob2XmlAttr(qKey)} boolean="${qVal ? "true" : "false"}"/>`);
-  }
-  for (const [qKey, qVal] of params.questOptEntries) {
-    lines.push(`\t\t\t<Input name=${pob2XmlAttr(qKey)} string=${pob2XmlAttr(qVal)}/>`);
-  }
-  if (params.customMods.length > 0) {
-    lines.push(
-      `\t\t\t<Input name="customMods" string=${pob2XmlAttr(params.customMods.join("\n"))}/>`,
-    );
-  }
-  lines.push(
-    "\t\t</ConfigSet>",
-    "\t</Config>",
-    '\t<Items activeItemSet="1" useSecondWeaponSet="false" weaponSet="1" showStatDifferences="true">',
-  );
-  for (const [iid, body] of params.items) {
-    lines.push(`\t\t<Item id="${iid}">`, escapeXmlText(body), "\t\t</Item>");
-  }
-  lines.push('\t\t<ItemSet id="1" useSecondWeaponSet="false" weaponSet="1" title="Default">');
-  for (const [sname, iid] of params.slotBindings) {
-    lines.push(`\t\t\t<Slot name=${pob2XmlAttr(sname)} itemId="${iid}"/>`);
-  }
-  for (const [sname, rname] of params.runeSlots) {
-    lines.push(`\t\t\t<RuneSlot slotName=${pob2XmlAttr(sname)} runeName=${pob2XmlAttr(rname)}/>`);
-  }
-  for (const [nid] of params.jewelSockets) {
-    lines.push(`\t\t\t<SocketIdURL nodeId="${nid}" name="Jewel ${nid}" itemPbURL=""/>`);
-  }
-  const notesText = buildWeGameNotesText({
-    existingNotes: params.existingNotes,
-    warnings: params.warnings,
-    preservedSkillNotes: params.preservedSkillNotes,
-  });
-  lines.push(
-    "\t\t</ItemSet>",
-    "\t</Items>",
-    `\t<Notes>${escapeXmlText(notesText)}</Notes>`,
-    "</PathOfBuilding2>",
-  );
-  return `${lines.join("\n")}\n`;
-}
-
 interface CollectedWeGameGear {
   readonly items: ReadonlyArray<readonly [number, string]>;
   readonly slotBindings: ReadonlyArray<readonly [string, number]>;
   readonly runeSlots: ReadonlyArray<readonly [string, string]>;
   readonly jewelSockets: ReadonlyArray<readonly [number, number]>;
   readonly equippedGrantedSkills: readonly EquippedGrantedSkillRef[];
+  readonly equippedItemsCount: number;
+  readonly hasWs2Weapon: boolean;
+  readonly hasWs3Weapon: boolean;
   readonly hasSwapWeapon: boolean;
+  readonly resolvedRawRunes: ReadonlySet<string>;
 }
 
 function collectWeGameGear(
@@ -233,6 +112,7 @@ function collectWeGameGear(
   warnings: Set<string>,
   isShaman: boolean,
   treeVersion: string,
+  fidelity: WeGameModFidelityCounter,
 ): CollectedWeGameGear {
   const items: Array<readonly [number, string]> = [];
   const slotBindings: Array<readonly [string, number]> = [];
@@ -242,7 +122,11 @@ function collectWeGameGear(
     readonly runeName: string;
   }> = [];
   const equippedGrantedSkills: EquippedGrantedSkillRef[] = [];
+  const resolvedRawRunes = new Set<string>();
   let nextItemId = 1;
+  let equippedItemsCount = 0;
+  let hasWs2Weapon = false;
+  let hasWs3Weapon = false;
   let hasSwapWeapon = false;
 
   for (const rawItem of Array.isArray(rawBundle.equipments) ? rawBundle.equipments : []) {
@@ -262,7 +146,10 @@ function collectWeGameGear(
       const rawRune =
         readNonBlankString(rawItem, "baseType") ?? readNonBlankString(rawItem, "typeLine") ?? "";
       const runeRes = translator.translateRune(rawRune);
-      if (!runeRes.matched) {
+      if (runeRes.matched && runeRes.translated.length > 0) {
+        resolvedRawRunes.add(rawRune.trim());
+        resolvedRawRunes.add(runeRes.translated.trim());
+      } else if (!runeRes.matched) {
         warnings.add(`Untranslated rune preserved: ${runeRes.translated}`);
       }
       if (runeRes.translated.length > 0) {
@@ -275,17 +162,20 @@ function collectWeGameGear(
       warnings.add(`Equipment slot omitted: '${readOptionalString(rawItem, "inventoryId") ?? ""}'`);
       continue;
     }
-    if (
-      slotName === "Weapon 1 Swap" ||
-      slotName === "Weapon 2 Swap" ||
-      slotName === "Weapon 1 Set 3" ||
-      slotName === "Weapon 2 Set 3"
-    ) {
+    if (slotName === "Weapon 1 Swap" || slotName === "Weapon 2 Swap") {
+      hasWs2Weapon = true;
+      hasSwapWeapon = true;
+    } else if (slotName === "Weapon 1 Set 3" || slotName === "Weapon 2 Set 3") {
+      hasWs3Weapon = true;
       hasSwapWeapon = true;
     }
     const itemId = nextItemId;
-    items.push([itemId, renderWeGameItemText(rawItem, translator, warnings, isShaman)]);
+    items.push([
+      itemId,
+      renderWeGameItemText(rawItem, translator, warnings, isShaman, fidelity, resolvedRawRunes),
+    ]);
     slotBindings.push([slotName, itemId]);
+    equippedItemsCount += 1;
     const itemDisplayName = resolveWeGameItemDisplayName(rawItem, translator);
     for (const gs of extractWeGameItemGrantedSkills(rawItem, translator)) {
       equippedGrantedSkills.push({
@@ -303,7 +193,17 @@ function collectWeGameGear(
 
     for (const eqJewel of extractEquipmentJewelBindings(rawItem, slotName, translator, warnings)) {
       const jewelId = nextItemId;
-      items.push([jewelId, renderWeGameItemText(eqJewel.item, translator, warnings, isShaman)]);
+      items.push([
+        jewelId,
+        renderWeGameItemText(
+          eqJewel.item,
+          translator,
+          warnings,
+          isShaman,
+          fidelity,
+          resolvedRawRunes,
+        ),
+      ]);
       slotBindings.push([eqJewel.slotName, jewelId]);
       nextItemId += 1;
     }
@@ -328,7 +228,14 @@ function collectWeGameGear(
     }
     const slotMeta = resolveJewelSlotMeta(sockId, jewelRadiusMeta);
     const synthItem = synthesizeWeGameJewelItem(entry.jewel, slotMeta, translator, treeVersion);
-    const renderedJewel = renderWeGameItemText(synthItem, translator, warnings, isShaman);
+    const renderedJewel = renderWeGameItemText(
+      synthItem,
+      translator,
+      warnings,
+      isShaman,
+      fidelity,
+      resolvedRawRunes,
+    );
     const rawDisp = (readOptionalString(entry.jewel, "display_name") ?? "").trim();
     const enDisp = rawDisp.length > 0 ? translator.translateItemName(rawDisp, true).translated : "";
     const isMegalomaniac =
@@ -357,7 +264,73 @@ function collectWeGameGear(
     r.slotName,
     r.runeName,
   ]);
-  return { items, slotBindings, runeSlots, jewelSockets, equippedGrantedSkills, hasSwapWeapon };
+  return {
+    items,
+    slotBindings,
+    runeSlots,
+    jewelSockets,
+    equippedGrantedSkills,
+    equippedItemsCount,
+    hasWs2Weapon,
+    hasWs3Weapon,
+    hasSwapWeapon,
+    resolvedRawRunes,
+  };
+}
+
+function appendWeGameConversionWarnings(params: {
+  readonly warnings: Set<string>;
+  readonly level: number;
+  readonly treeWs2Len: number;
+  readonly treeWs3Len: number;
+  readonly gear: CollectedWeGameGear;
+  readonly fidelity: WeGameModFidelityCounter;
+  readonly hasSquire: boolean;
+}): number {
+  const { warnings, level, treeWs2Len, treeWs3Len, gear, fidelity, hasSquire } = params;
+  warnings.add(
+    "Check main skill, combat configuration, and resistance cap/overcap buffer penalty before comparing upgrades.",
+  );
+  warnings.add(
+    "WeGame API 不导出常驻精魂开关态，请核对已启用光环 (WeGame API does not export persistent Spirit aura toggle states; verify enabled auras).",
+  );
+  if (gear.hasSwapWeapon || treeWs2Len > 0 || treeWs3Len > 0) {
+    warnings.add(
+      "WeGame does not export skill weapon-set bindings; assign WS1/WS2/WS3 bindings on the Skills tab.",
+    );
+  }
+  const missingSwapSets: string[] = [];
+  if (treeWs2Len > 0 && !gear.hasWs2Weapon) {
+    missingSwapSets.push("WS2");
+  }
+  if (treeWs3Len > 0 && !gear.hasWs3Weapon) {
+    missingSwapSets.push("WS3");
+  }
+  if (missingSwapSets.length > 0) {
+    warnings.add(
+      `Passive tree allocates ${missingSwapSets.join("/")} weapon-set nodes without equipped ${missingSwapSets.join("/")} weapon items (character may lock a single weapon across multiple weapon sets or WeGame omitted swap weapon slots).`,
+    );
+  }
+  const unresolvedRate =
+    fidelity.totalMods > 0
+      ? Number((fidelity.untranslatedMods / fidelity.totalMods).toFixed(4))
+      : 0;
+  if (fidelity.untranslatedMods > 0) {
+    warnings.add(
+      `[wegame-fidelity] ${fidelity.untranslatedMods}/${fidelity.totalMods} item/jewel mod line(s) remained untranslated (unresolvedRate=${(unresolvedRate * 100).toFixed(1)}%).`,
+    );
+  }
+  if (level >= 40 && gear.equippedItemsCount === 0) {
+    warnings.add(
+      `[wegame-empty-equipment] Lv${level} character imported with 0 equipped items (WeGame GetEquipments API sporadically returns an empty array; retry import if character has gear).`,
+    );
+  }
+  if (hasSquire) {
+    warnings.add(
+      "WeGame API 不导出骑士侍从 6 槽装备，仅还原「召唤侍从」技能组 (CN WeGame API does not export Knight Squire's 6-slot equipment; only the Summon Squire skill group was imported).",
+    );
+  }
+  return unresolvedRate;
 }
 
 /**
@@ -442,10 +415,12 @@ export function convertWeGameBundleToPob2Xml(
   const tree = parseWeGameTreeSection(treeObj, translator, warnings, {
     questAbi: effQuestAbi,
     treeQuestNodes: options.treeQuestNodes,
+    treeVariantNodes: options.treeVariantNodes,
   });
   const jewelSlots =
     options.jewelSlots ??
     (effTreeVersion === "1_0" ? PASSIVE_JEWEL_SLOTS_1_0 : PASSIVE_JEWEL_SLOTS);
+  const fidelity: WeGameModFidelityCounter = { totalMods: 0, untranslatedMods: 0 };
   const gear = collectWeGameGear(
     rawBundle,
     treeObj,
@@ -454,6 +429,7 @@ export function convertWeGameBundleToPob2Xml(
     warnings,
     isShaman,
     effTreeVersion,
+    fidelity,
   );
 
   const allocatedNodeSet = new Set(tree.nodes);
@@ -494,29 +470,22 @@ export function convertWeGameBundleToPob2Xml(
     confirmedBooleanKeys: tree.confirmedQuestBooleanKeys,
   });
 
-  warnings.add(
-    "Check main skill, combat configuration, and resistance cap/overcap buffer penalty before comparing upgrades.",
-  );
-  warnings.add(
-    "WeGame API 不导出常驻精魂开关态，请核对已启用光环 (WeGame API does not export persistent Spirit aura toggle states; verify enabled auras).",
-  );
-  if (gear.hasSwapWeapon || tree.ws2.length > 0 || tree.ws3.length > 0) {
-    warnings.add(
-      "WeGame does not export skill weapon-set bindings; assign WS1/WS2/WS3 bindings on the Skills tab.",
-    );
-  }
   const hasSquire =
     allocatedNodeSet.has(SQUIRE_ASCENDANCY_NODE_ID) ||
     skillGroups.some((g) => g.gems.some((gem) => isSquireSkillGemIdentity(gem.cand)));
-  if (hasSquire) {
-    warnings.add(
-      "WeGame API 不导出骑士侍从 6 槽装备，仅还原「召唤侍从」技能组 (CN WeGame API does not export Knight Squire's 6-slot equipment; only the Summon Squire skill group was imported).",
-    );
-  }
+  const unresolvedRate = appendWeGameConversionWarnings({
+    warnings,
+    level,
+    treeWs2Len: tree.ws2.length,
+    treeWs3Len: tree.ws3.length,
+    gear,
+    fidelity,
+    hasSquire,
+  });
 
   const sortedWarnings = [...warnings].sort();
   const existingNotes = options.existingNotes ?? readOptionalString(rawBundle, "notes");
-  const xml = formatPob2Xml({
+  const xml = formatWeGamePob2Xml({
     spec: classSpec,
     level,
     treeVersion: effTreeVersion,
@@ -532,6 +501,8 @@ export function convertWeGameBundleToPob2Xml(
     warnings: sortedWarnings,
     existingNotes,
     preservedSkillNotes,
+    resolvedRawRunes: gear.resolvedRawRunes,
+    translator,
   });
   validateBuildXml(xml, { expectedGame: "poe2" });
 
@@ -543,6 +514,7 @@ export function convertWeGameBundleToPob2Xml(
     warnings: sortedWarnings,
     stats: {
       equipments: gear.slotBindings.length,
+      equippedItemsCount: gear.equippedItemsCount,
       jewels: gear.jewelSockets.length,
       skillGroups: skillGroups.length,
       gems: skillGroups.reduce((acc, g) => acc + g.gems.length, 0),
@@ -552,8 +524,12 @@ export function convertWeGameBundleToPob2Xml(
       weaponSet3Nodes: tree.ws3.length,
       attributeOverrides:
         tree.attrNodes.str.length + tree.attrNodes.dex.length + tree.attrNodes.int.length,
+      variantOverrides: tree.variantOverrides.length,
       questStats: tree.questMods.length,
       questPassives: tree.questPassiveCount,
+      totalMods: fidelity.totalMods,
+      untranslatedMods: fidelity.untranslatedMods,
+      unresolvedRate,
     },
   };
 }
