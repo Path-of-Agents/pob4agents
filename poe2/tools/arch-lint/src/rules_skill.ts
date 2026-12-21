@@ -17,6 +17,76 @@ const INLINE_PASTE_BAN_RE =
 
 const SKILL_REFERENCE_LINK_RE = /`(references\/[A-Za-z0-9_.-]+\.md)`/g;
 
+const FRONTMATTER_KEY_VALUE_RE = /^([A-Za-z_][A-Za-z0-9_.-]*)\s*:\s*(.*)$/;
+
+/**
+ * Reject frontmatter scalars that YAML cannot parse.
+ *
+ * A plain (unquoted) block-mapping scalar must not contain `": "` (colon plus
+ * space). YAML reads that colon as a nested mapping key and rejects the whole
+ * document ("Nested mappings are not allowed in compact mappings"). Hosts that
+ * load agent skills parse the frontmatter before registering the skill and drop
+ * the file when the parse fails, so one stray colon silently disables the
+ * skill for every user of that release. The remaining frontmatter checks in
+ * this file are line-based and cannot see this class of failure, so the
+ * scalar shape is validated here.
+ */
+function checkFrontmatterScalars(fmLines: readonly string[], relFile: string): ArchViolation[] {
+  const violations: ArchViolation[] = [];
+
+  for (let idx = 0; idx < fmLines.length; idx += 1) {
+    const line = (fmLines[idx] ?? "").replace(/\s+$/, "");
+    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
+
+    const match = FRONTMATTER_KEY_VALUE_RE.exec(line);
+    if (match === null) continue;
+
+    const key = match[1] ?? "";
+    const value = (match[2] ?? "").trim();
+    const lineNo = idx + 2;
+    if (value === "") continue;
+
+    const first = value[0] ?? "";
+    if (first === '"' || first === "'") {
+      if (value.length < 2 || !value.endsWith(first)) {
+        violations.push({
+          rule: "skill-budget",
+          file: relFile,
+          line: lineNo,
+          message: `SKILL.md frontmatter '${key}' has an unbalanced ${first} quote.`,
+          fix: `Close the ${first} quote on the '${key}' value, or drop the quotes and remove any ': ' from the plain scalar.`,
+        });
+      }
+      continue;
+    }
+    if (
+      first === "[" ||
+      first === "{" ||
+      first === "|" ||
+      first === ">" ||
+      first === "&" ||
+      first === "*" ||
+      first === "!"
+    ) {
+      continue;
+    }
+
+    // A plain scalar ends at an inline comment; only the value part matters.
+    const plain = value.split(" #")[0] ?? "";
+    if (plain.includes(": ") || plain.endsWith(":")) {
+      violations.push({
+        rule: "skill-budget",
+        file: relFile,
+        line: lineNo,
+        message: `SKILL.md frontmatter '${key}' is an unquoted YAML scalar containing ': ', so the frontmatter cannot be parsed.`,
+        fix: `Wrap the '${key}' value in double quotes, or remove the colon from the plain scalar.`,
+      });
+    }
+  }
+
+  return violations;
+}
+
 function checkFrontmatter(lines: readonly string[], relFile: string): ArchViolation[] {
   const violations: ArchViolation[] = [];
   const firstLine = (lines[0] ?? "").trim();
@@ -35,6 +105,7 @@ function checkFrontmatter(lines: readonly string[], relFile: string): ArchViolat
   }
 
   const fmLines = lines.slice(1, endFmIdx);
+  violations.push(...checkFrontmatterScalars(fmLines, relFile));
   const descMatches = fmLines
     .map((ln, idx) => ({ line: idx + 2, text: ln }))
     .filter((entry) => /^description\s*:/i.test(entry.text));

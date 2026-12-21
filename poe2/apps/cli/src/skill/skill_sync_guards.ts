@@ -162,6 +162,75 @@ export function normalizeBundleFiles(
   return out;
 }
 
+const FRONTMATTER_KEY_VALUE_RE = /^([A-Za-z_][A-Za-z0-9_.-]*)\s*:\s*(.*)$/;
+
+/**
+ * Describe why a SKILL.md frontmatter cannot be parsed as YAML, or null.
+ *
+ * A plain (unquoted) block-mapping scalar must not contain `": "`. YAML reads
+ * that colon as a nested mapping key and rejects the document. Hosts parse the
+ * frontmatter before registering the skill and drop the file on a parse error,
+ * so deploying such a skill removes it from the host with no host-side error.
+ */
+function describeFrontmatterProblem(content: string): string | null {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const first = (lines[0] ?? "").trim();
+  if (first !== "---") return null;
+  const endIdx = lines.findIndex((ln, idx) => idx > 0 && ln.trim() === "---");
+  if (endIdx <= 0) return null;
+
+  for (let idx = 1; idx < endIdx; idx += 1) {
+    const line = (lines[idx] ?? "").replace(/\s+$/, "");
+    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
+    const match = FRONTMATTER_KEY_VALUE_RE.exec(line);
+    if (match === null) continue;
+    const key = match[1] ?? "";
+    const value = (match[2] ?? "").trim();
+    if (value === "") continue;
+    const head = value[0] ?? "";
+    if (head === '"' || head === "'") {
+      if (value.length < 2 || !value.endsWith(head)) {
+        return `Refused to deploy a skill whose YAML frontmatter has an unbalanced quote on '${key}'.`;
+      }
+      continue;
+    }
+    if (
+      head === "[" ||
+      head === "{" ||
+      head === "|" ||
+      head === ">" ||
+      head === "&" ||
+      head === "*" ||
+      head === "!"
+    ) {
+      continue;
+    }
+    const plain = value.split(" #")[0] ?? "";
+    if (plain.includes(": ") || plain.endsWith(":")) {
+      return `Refused to deploy a skill whose YAML frontmatter '${key}' is an unquoted scalar containing ': '; the host would drop the skill file.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Find a bundled SKILL.md whose frontmatter the host could not parse.
+ *
+ * @returns a refusal reason, or null when every bundled SKILL.md is deployable.
+ */
+export function findUnparseableSkillFrontmatter(
+  bundleFiles: readonly SkillSyncFileEntry[],
+): string | null {
+  for (const entry of bundleFiles) {
+    const segments = entry.relPath.split("/");
+    const base = (segments[segments.length - 1] ?? "").toLowerCase();
+    if (base !== "skill.md") continue;
+    const reason = describeFrontmatterProblem(entry.content);
+    if (reason !== null) return reason;
+  }
+  return null;
+}
+
 export function inspectCandidateTarget(
   rootDir: string,
   relSegments: readonly string[],

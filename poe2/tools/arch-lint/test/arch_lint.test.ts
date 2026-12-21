@@ -730,6 +730,61 @@ describe("arch-lint rules", () => {
         );
       },
     );
+
+    // An unquoted scalar containing ": " is not parseable YAML: the host drops
+    // the whole skill file, so the shipped description must stay quoted.
+    withTempWorkspace(
+      {
+        "skill/SKILL.md": [
+          "---",
+          "name: pob-poe2",
+          "description: PoE2 headless PoB2 (`pob2`; pob4agents2, alias p4a2): diagnose and audit.",
+          "---",
+          "",
+          "# PoE2 Skill",
+          "> 1. Inline export ban: >4,096 chars forbidden, use --clipboard or @file.",
+          "> 2. Set POB2_RUNTIME_DIR=<workspace>/.pob2-runtime on permission errors.",
+          "",
+        ].join("\n"),
+      },
+      (rootDir) => {
+        const report = runArchLint(rootDir);
+        assert.ok(
+          report.violations.some(
+            (v) =>
+              v.rule === "skill-budget" &&
+              v.message.includes("unquoted YAML scalar") &&
+              v.message.includes("': '"),
+          ),
+          "expected unquoted frontmatter scalar violation",
+        );
+      },
+    );
+
+    // The same description quoted is valid YAML and must not trip the rule.
+    withTempWorkspace(
+      {
+        "skill/SKILL.md": [
+          "---",
+          "name: pob-poe2",
+          'description: "PoE2 headless PoB2 (`pob2`; pob4agents2, alias p4a2): diagnose and audit."',
+          "---",
+          "",
+          "# PoE2 Skill",
+          "> 1. Inline export ban: >4,096 chars forbidden, use --clipboard or @file.",
+          "> 2. Set POB2_RUNTIME_DIR=<workspace>/.pob2-runtime on permission errors.",
+          "",
+        ].join("\n"),
+      },
+      (rootDir) => {
+        const report = runArchLint(rootDir);
+        assert.equal(
+          report.violations.filter((v) => v.message.includes("unquoted YAML scalar")).length,
+          0,
+          JSON.stringify(report.violations, null, 2),
+        );
+      },
+    );
   });
 
   it("Rule 6 (asset-ssot): enforces assets/{lua,data} SSOT and bans retired Python paths", () => {

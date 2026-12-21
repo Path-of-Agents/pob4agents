@@ -18,6 +18,7 @@ import {
 } from "./skill_folder_update.js";
 import {
   auditTargetInternalPaths,
+  findUnparseableSkillFrontmatter,
   formatSkillSyncError,
   inspectCandidateTarget,
   lstatSafe,
@@ -142,6 +143,10 @@ function syncOneTargetDir(
       readonly backupError: unknown;
     }
   | { readonly kind: "error"; readonly reason: string } {
+  const frontmatterError = findUnparseableSkillFrontmatter(bundleFiles);
+  if (frontmatterError !== null) {
+    return { kind: "error", reason: frontmatterError };
+  }
   const auditError = auditTargetInternalPaths(candidate.dir, bundleFiles);
   if (auditError !== null) {
     return { kind: "error", reason: auditError };
