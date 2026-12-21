@@ -13,7 +13,10 @@ import {
   buildCraftTargetStatGroups,
   buildExplicitStatIndex,
 } from "../src/cli/commands/trade/craft_pricer_stats.js";
-import { sanitizeRecommendQueryKeeps } from "../src/cli/commands/trade/recommend.js";
+import {
+  sanitizeRecommendQueryKeeps,
+  validateRecommendUserQuery,
+} from "../src/cli/commands/trade/recommend_keeps.js";
 import { type CliCapture, captureCli as captureCliWith } from "./support/cli.js";
 
 function makeTempDir(prefix: string): string {
@@ -306,5 +309,250 @@ describe("CLI Trade2 usability, security redaction, help examples, and craft pri
     });
     assert.equal(fixtureRes.warnings.length, 0);
     assert.equal(fixtureRes.query.query.stats?.find((g) => g.type === "and")?.filters.length, 3);
+  });
+
+  it("handles pseudo->explicit keep collisions with weak lower bounds, conflicting upper bounds, and leading disabled filters", () => {
+    const cacheCatalog: Trade2StatCatalog = {
+      entries: [],
+      byId: new Map(),
+      byExactNormalizedText: new Map(),
+      optionEntriesByExactNormalizedText: new Map(),
+    };
+    const cacheTextById = new Map<string, string>([
+      ["explicit.stat_3372524247", "+#% to Fire Resistance"],
+      ["explicit.stat_4220027924", "+#% to Cold Resistance"],
+      ["explicit.stat_1671376347", "+#% to Lightning Resistance"],
+    ]);
+    const bundle = {
+      source: "cache" as const,
+      statCatalog: cacheCatalog,
+      statTextById: cacheTextById,
+      intlStatTextById: cacheTextById,
+    };
+
+    const query = lockSecurableQuery({
+      query: {
+        status: { option: "securable" },
+        stats: [
+          {
+            type: "and",
+            filters: [
+              { id: "explicit.stat_3372524247", value: { min: 10, max: 50 } },
+              { id: "pseudo.pseudo_total_fire_resistance", value: { min: 30 } },
+              { id: "explicit.stat_4220027924", value: { max: 20 } },
+              { id: "pseudo.pseudo_total_cold_resistance", value: { min: 30 } },
+              { id: "explicit.stat_1671376347", disabled: true, value: { min: 5 } },
+              { id: "pseudo.pseudo_total_lightning_resistance", value: { min: 25 } },
+            ],
+          },
+        ],
+      },
+    });
+    const plan = {
+      branch: "endgame_secant",
+      branchReason: "cap_saturation",
+      minWeight: 10,
+      keeps: [
+        { id: "pseudo.pseudo_total_fire_resistance", min: 30 },
+        { id: "pseudo.pseudo_total_cold_resistance", min: 30 },
+        { id: "pseudo.pseudo_total_lightning_resistance", min: 25 },
+      ],
+      otherBases: [],
+    };
+
+    const res = sanitizeRecommendQueryKeeps(query, plan, bundle);
+    const andFilters = res.query.query.stats?.find((g) => g.type === "and")?.filters ?? [];
+    assert.deepEqual(andFilters, [
+      { id: "explicit.stat_3372524247", value: { min: 30, max: 50 } },
+      { id: "explicit.stat_4220027924", value: { max: 20 } },
+      { id: "explicit.stat_1671376347", disabled: true, value: { min: 5 } },
+      { id: "explicit.stat_1671376347", value: { min: 25 } },
+    ]);
+    assert.deepEqual(res.weightedPlan?.keeps, [
+      { id: "explicit.stat_3372524247", min: 30 },
+      { id: "explicit.stat_1671376347", min: 25 },
+    ]);
+    assert.ok(
+      res.warnings.some(
+        (w) =>
+          w.includes("[keeps-conflict]") &&
+          w.includes("pseudo.pseudo_total_cold_resistance") &&
+          w.includes("max<=20"),
+      ),
+    );
+  });
+
+  it("preserves user --query @file dual bounds, distinct options, and disabled entries intact while rejecting unknown stat IDs", async () => {
+    const tmp = makeTempDir("pob2-cli-rec-user-query-");
+    const validQueryFile = path.join(tmp, "user_valid.json");
+    const unknownQueryFile = path.join(tmp, "user_unknown.json");
+
+    const userValidQuery = {
+      query: {
+        status: { option: "securable" },
+        stats: [
+          {
+            type: "and",
+            filters: [
+              { id: "explicit.stat_3299347043", value: { min: 60 } },
+              { id: "explicit.stat_3299347043", value: { max: 90 } },
+              { id: "explicit.stat_555", value: { option: 1 } },
+              { id: "explicit.stat_555", value: { option: 2 } },
+              { id: "explicit.stat_3372524247", disabled: true, value: { min: 10 } },
+              { id: "explicit.stat_3372524247", value: { min: 35 } },
+            ],
+          },
+        ],
+      },
+    };
+    fs.writeFileSync(validQueryFile, JSON.stringify(userValidQuery), "utf8");
+
+    const userUnknownQuery = {
+      query: {
+        status: { option: "securable" },
+        stats: [
+          {
+            type: "and",
+            filters: [
+              { id: "explicit.stat_3299347043", value: { min: 60 } },
+              { id: "explicit.stat_9999999999", value: { min: 1 } },
+            ],
+          },
+        ],
+      },
+    };
+    fs.writeFileSync(unknownQueryFile, JSON.stringify(userUnknownQuery), "utf8");
+
+    const postedBodies: Record<string, unknown>[] = [];
+    const liveTransport: HttpTransport = async (req) => {
+      if (req.url.includes("/api/trade2/data/leagues")) {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: Buffer.from(
+            JSON.stringify({ result: [{ id: "Standard", realm: "poe2", text: "Standard" }] }),
+            "utf8",
+          ),
+        };
+      }
+      if (req.url.includes("/api/trade2/data/items")) {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: Buffer.from(JSON.stringify({ result: [] }), "utf8"),
+        };
+      }
+      if (req.url.includes("/api/trade2/data/stats")) {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: Buffer.from(
+            JSON.stringify({
+              result: [
+                {
+                  id: "explicit",
+                  entries: [
+                    { id: "explicit.stat_3299347043", text: "+# to maximum Life" },
+                    { id: "explicit.stat_3372524247", text: "+#% to Fire Resistance" },
+                    {
+                      id: "explicit.stat_555",
+                      text: "Allocates #",
+                      option: {
+                        options: [
+                          { id: 1, text: "Node A" },
+                          { id: 2, text: "Node B" },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            }),
+            "utf8",
+          ),
+        };
+      }
+      if (req.url.includes("/api/trade2/search/")) {
+        const parsed: unknown = JSON.parse(
+          typeof req.body === "string"
+            ? req.body
+            : Buffer.isBuffer(req.body)
+              ? req.body.toString("utf8")
+              : "{}",
+        );
+        if (isRecord(parsed)) {
+          postedBodies.push(parsed);
+        }
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: Buffer.from(JSON.stringify({ id: "q_user_ok", total: 0, result: [] }), "utf8"),
+        };
+      }
+      return { status: 404, headers: {}, body: Buffer.from("{}", "utf8") };
+    };
+
+    try {
+      const okRes = await captureCli(
+        [
+          "trade",
+          "recommend",
+          "--slot",
+          "Ring 1",
+          "--league",
+          "Standard",
+          "--query",
+          `@${validQueryFile}`,
+          "--json",
+        ],
+        { runtimeDir: tmp, env: { POB2_RUNTIME_DIR: tmp }, httpTransport: liveTransport },
+      );
+      assert.equal(okRes.code, 0, okRes.stderr);
+      assert.equal(postedBodies.length, 1);
+      const postedQuery = isRecord(postedBodies[0]?.query) ? postedBodies[0].query : {};
+      const postedStats = Array.isArray(postedQuery.stats) ? postedQuery.stats : [];
+      const firstAnd = isRecord(postedStats[0]) ? postedStats[0] : {};
+      assert.deepEqual(firstAnd.filters, userValidQuery.query.stats[0]?.filters);
+
+      const badRes = await captureCli(
+        [
+          "trade",
+          "recommend",
+          "--slot",
+          "Ring 1",
+          "--league",
+          "Standard",
+          "--query",
+          `@${unknownQueryFile}`,
+          "--json",
+        ],
+        { runtimeDir: tmp, env: { POB2_RUNTIME_DIR: tmp }, httpTransport: liveTransport },
+      );
+      assert.notEqual(badRes.code, 0);
+      assert.ok(`${badRes.stdout}\n${badRes.stderr}`.includes("explicit.stat_9999999999"));
+      assert.equal(postedBodies.length, 1, "unknown user stat ID must fail before POSTing");
+
+      const liveCatalog: Trade2StatCatalog = {
+        entries: [],
+        byId: new Map(),
+        byExactNormalizedText: new Map(),
+        optionEntriesByExactNormalizedText: new Map(),
+      };
+      const knownMap = new Map<string, string>([
+        ["explicit.stat_3299347043", "+# to maximum Life"],
+      ]);
+      assert.throws(
+        () =>
+          validateRecommendUserQuery(lockSecurableQuery(userUnknownQuery), {
+            source: "live",
+            statCatalog: liveCatalog,
+            statTextById: knownMap,
+            intlStatTextById: knownMap,
+          }),
+        /explicit\.stat_9999999999/,
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

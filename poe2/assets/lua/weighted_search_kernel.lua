@@ -321,6 +321,66 @@ function M.rank_other_bases(current_base, other_bases, eval_base_fn, options)
 	return ranked
 end
 
+--- Merge mandatory `keeps()` into enabled `and` stat groups of a Trade2 query.
+--- Never appends to `disabled` groups or collides with `disabled` / option-scoped filters;
+--- takes `max(existing.min, keep.min)` while preserving `max`; reports contradictory ranges
+--- (`max < mergedMin`) via warnings instead of silently dropping or creating empty ranges.
+function M.merge_keeps_into_stats(stats, keeps)
+	local effective_keeps, keep_warnings = {}, {}
+	if type(keeps) ~= "table" or #keeps == 0 or type(stats) ~= "table" then
+		return effective_keeps, keep_warnings
+	end
+	local enabled_and_groups = {}
+	for _, g in ipairs(stats) do
+		if type(g) == "table" and g.type == "and" and g.disabled ~= true and type(g.filters) == "table" then
+			enabled_and_groups[#enabled_and_groups + 1] = g
+		end
+	end
+	local target_group = enabled_and_groups[1]
+	for _, k in ipairs(keeps) do
+		local matching, tightest_max = {}, nil
+		for _, g in ipairs(enabled_and_groups) do
+			for _, f in ipairs(g.filters) do
+				if type(f) == "table" and f.disabled ~= true and f.id == k.id then
+					local v = type(f.value) == "table" and f.value or nil
+					if not (v and v.option ~= nil) then
+						matching[#matching + 1] = f
+						local mx = v and tonumber(v.max)
+						if is_finite(mx) then tightest_max = tightest_max and math.min(tightest_max, mx) or mx end
+					end
+				end
+			end
+		end
+		if #matching > 0 then
+			local existing = matching[1]
+			for _, f in ipairs(matching) do
+				if type(f.value) == "table" and is_finite(tonumber(f.value.min)) then existing = f break end
+			end
+			local cur_min = type(existing.value) == "table" and tonumber(existing.value.min) or nil
+			local merged_min = (is_finite(cur_min) and cur_min > k.min) and cur_min or k.min
+			if tightest_max ~= nil and tightest_max < merged_min then
+				keep_warnings[#keep_warnings + 1] = string.format(
+					"[keeps-conflict] Keep '%s' (min>=%s) conflicts with existing max<=%s; omitted keep.",
+					tostring(k.id), tostring(merged_min), tostring(tightest_max)
+				)
+			else
+				if type(existing.value) ~= "table" then existing.value = {} end
+				existing.value.min = merged_min
+				effective_keeps[#effective_keeps + 1] = { id = k.id, label = k.label, min = merged_min, reason = k.reason }
+			end
+		else
+			if not target_group then
+				target_group = { type = "and", filters = {} }
+				stats[#stats + 1] = target_group
+				enabled_and_groups[1] = target_group
+			end
+			target_group.filters[#target_group.filters + 1] = { id = k.id, value = { min = k.min } }
+			effective_keeps[#effective_keeps + 1] = { id = k.id, label = k.label, min = k.min, reason = k.reason }
+		end
+	end
+	return effective_keeps, keep_warnings
+end
+
 --- Compute minimum weighted-sum threshold matching the currently equipped item's weighted score.
 function M.compute_min_weight(filters, equipped_stats, options)
 	options = type(options) == "table" and options or {}

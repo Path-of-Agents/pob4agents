@@ -339,35 +339,14 @@ local function apply_weighted_kernel_plan(build, slot, slot_name, query_tbl, fil
 		hasSaturatedCaps = #deficits > 0,
 		equippedHighValueModCount = #filters,
 	})
-	local keeps = WSK.keeps({}, { deficits = deficits })
+	local raw_keeps = WSK.keeps({}, { deficits = deficits })
 	local cur_base, base_pool, eval_base_fn = collect_candidate_other_bases(
 		build, item, calc_func, base_out, stat_weights, slot_name, weighted_ratio_fn
 	)
 	local other_bases = (cur_base ~= nil and #base_pool > 0)
 		and WSK.rank_other_bases(cur_base, base_pool, eval_base_fn, { topBases = 5 })
 		or {}
-	if #keeps > 0 and type(query_tbl.query.stats) == "table" then
-		local existing_and, and_group = {}, nil
-		for _, g in ipairs(query_tbl.query.stats) do
-			if type(g) == "table" and g.type == "and" and type(g.filters) == "table" then
-				and_group = and_group or g
-				for _, f in ipairs(g.filters) do
-					if type(f) == "table" and type(f.id) == "string" then existing_and[f.id] = true end
-				end
-			end
-		end
-		local keep_filters = {}
-		for _, k in ipairs(keeps) do
-			if not existing_and[k.id] then keep_filters[#keep_filters + 1] = { id = k.id, value = { min = k.min } } end
-		end
-		if #keep_filters > 0 then
-			if and_group then
-				for _, f in ipairs(keep_filters) do and_group.filters[#and_group.filters + 1] = f end
-			else
-				query_tbl.query.stats[#query_tbl.query.stats + 1] = { type = "and", filters = keep_filters }
-			end
-		end
-	end
+	local keeps, keep_warnings = WSK.merge_keeps_into_stats(query_tbl.query.stats, raw_keeps)
 	local eq_stats = extract_equipped_stats(item, filters)
 	local wsk_min = WSK.compute_min_weight(filters, eq_stats, { minWeightFactor = 0.85 })
 	if (not finite(wsk_min) or wsk_min <= 0) and #filters > 0 and filters[1].id then
@@ -387,6 +366,7 @@ local function apply_weighted_kernel_plan(build, slot, slot_name, query_tbl, fil
 		branchReason = branch_reason,
 		minWeight = effective_min_weight,
 		keeps = keeps,
+		keepWarnings = #keep_warnings > 0 and keep_warnings or nil,
 		otherBases = other_bases,
 		diagnostics = { filterCount = #filters, keepCount = #keeps, otherBaseCount = #other_bases },
 	}
