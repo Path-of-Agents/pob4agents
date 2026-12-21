@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  convertWeGameBundleToPob2Xml,
-  decodeXmlEntities,
-  WeGameTranslator,
-} from "@pob4agents/build-import/pure";
+import { decodeXmlEntities } from "@pob4agents/build-import/pure";
+import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
+import { WeGameTranslator } from "../src/build_import/wegame/translate.js";
 import { stripIllegalXmlChars } from "../src/build_import/xml_text.js";
 
 function extractNotesFromXml(xml: string): string {

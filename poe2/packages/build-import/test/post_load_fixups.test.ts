@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { applyPostLoadFixups, extractEquippedItemsFromXml } from "@pob4agents/build-import";
+import { findDisconnectedPassiveNodes, parseTreeGraphFromLua } from "@pob4agents/lua-bridge";
 import {
   analyzeBuildXmlPostLoadWarnings,
-  applyPostLoadFixups,
-  extractEquippedItemsFromXml,
   scanNonShamanBondedInXml,
-} from "@pob4agents/build-import";
-import { findDisconnectedPassiveNodes, parseTreeGraphFromLua } from "@pob4agents/lua-bridge";
+} from "../src/build_import/fixups/scan.js";
 
 const MINI_TREE_LUA = `
 return {

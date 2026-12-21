@@ -4,10 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { extractWeGameItemMods, type WeGameTranslator } from "@pob4agents/build-import/pure";
 import { POB2_ENV_KEYS } from "@pob4agents/core";
 import { GameDataStore } from "@pob4agents/game-store";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
+import { extractWeGameItemMods } from "../src/build_import/wegame/item_render.js";
+import type { WeGameTranslator } from "../src/build_import/wegame/translate.js";
 
 interface LocalEnginePaths {
   readonly pob2DataDir: string;

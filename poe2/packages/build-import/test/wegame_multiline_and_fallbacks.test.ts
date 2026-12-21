@@ -4,13 +4,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { GameDataStore } from "@pob4agents/game-store";
+import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
 import {
   extractWeGameItemMods,
   renderWeGameItemText,
-  WeGameTranslator,
-} from "@pob4agents/build-import/pure";
-import { GameDataStore } from "@pob4agents/game-store";
-import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
+} from "../src/build_import/wegame/item_render.js";
+import { WeGameTranslator } from "../src/build_import/wegame/translate.js";
 
 describe("WeGame multiline sliding window, compound prefixes, magic base fallback, and CN stat patch", () => {
   it("matches 3-line and 2-line multiline mods via forward sliding window while keeping single-line fallback and Bonded safety", () => {

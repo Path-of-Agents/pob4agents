@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
-import { fetchWeGameShare } from "@pob4agents/build-import";
 import { AppError } from "@pob4agents/core";
+import { fetchWeGameShare } from "../src/build_import/wegame/fetch.js";
 import { isWeGameTransientErrorPayload } from "../src/build_import/wegame/retry.js";
 
 const SAMPLE_SHARE_URL = "https://www.wegame.com.cn/helper/poe2/#/share/AbCdEfGhIjKlMnOpQrSt1234";

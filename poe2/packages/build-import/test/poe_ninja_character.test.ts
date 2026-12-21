@@ -7,10 +7,14 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { resolvePoe2BuildSource } from "@pob4agents/build-import";
-import { classifyImportInput, parseShareUrl } from "@pob4agents/build-import/pure";
 import { AppError, xmlToShareCode } from "@pob4agents/core";
 import { createNetHttpClient } from "@pob4agents/platform";
-import { isPoeNinjaCharacterUrl, parsePoeNinjaCharacterUrl } from "../src/build_import/classify.js";
+import {
+  classifyImportInput,
+  isPoeNinjaCharacterUrl,
+  parsePoeNinjaCharacterUrl,
+  parseShareUrl,
+} from "../src/build_import/classify.js";
 
 const VALID_POE2_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>

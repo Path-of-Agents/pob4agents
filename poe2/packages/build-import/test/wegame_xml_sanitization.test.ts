@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { convertWeGameBundleToPob2Xml, WeGameTranslator } from "@pob4agents/build-import/pure";
+import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
+import { WeGameTranslator } from "../src/build_import/wegame/translate.js";
 import {
   decodeXmlEntities,
   escapeXmlText,

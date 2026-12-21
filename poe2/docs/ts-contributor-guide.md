@@ -37,13 +37,13 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
 | 产品 | 目录 | 技术栈与分发 | 开源协议 |
 | :--- | :--- | :--- | :--- |
 | **PoE1 CLI (`pob`)** | `poe1/cli/` | Python 3.11+：PyPI `pob4agents` + 独立便携包 + Scoop（`bucket/pob.json`） | `GPL-3.0-or-later` |
-| **PoE2 CLI (`pob2`)** | `poe2/` | 纯 TypeScript（`@pob4agents/*` 11 包 DAG）：5 平台独立 Node SEA + Scoop（`bucket/pob2.json`）+ [GitCode 官方镜像](https://gitcode.com/exilemoulei/pob4agents) | `GPL-3.0-only` |
+| **PoE2 CLI (`pob2`)** | `poe2/` | 纯 TypeScript（`@pob4agents/*` 12 包 DAG）：5 平台独立 Node SEA + Scoop（`bucket/pob2.json`）+ [GitCode 官方镜像](https://gitcode.com/exilemoulei/pob4agents) | `GPL-3.0-only` |
 
 两套产品严格隔离命名空间：`POB_*` vs `POB2_*`、`pob4agents` vs `pob4agents2`、`v*` vs `poe2-v*`、`X-PoB-Token` vs `X-PoB2-Token`。`.github/scripts/check_layout.py` 会扫描代码、配置、安装脚本与 workflow，同时禁止任何跨游戏引用及已退役目录回流。
 
 ---
 
-## 3. 目录树与 11 包分层 DAG（L0 -> L2）
+## 3. 目录树与 12 包分层 DAG（L0 -> L2）
 
 ```text
 .

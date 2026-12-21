@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { classifyImportInput } from "@pob4agents/build-import/pure";
+import { classifyImportInput } from "../src/build_import/classify.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 // dist/test -> packages/build-import/src
@@ -58,7 +58,7 @@ describe("@pob4agents/build-import", () => {
     };
 
     walk(path.join(PKG_SRC_DIR, "pure.ts"));
-    assert.ok(visited.size >= 30, `Expected >=30 pure files, got ${visited.size}`);
+    assert.ok(visited.size >= 4, `Expected >=4 pure files, got ${visited.size}`);
     assert.deepEqual(violations, []);
   });
 });

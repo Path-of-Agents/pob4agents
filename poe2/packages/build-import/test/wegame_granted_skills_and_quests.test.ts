@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  convertWeGameBundleToPob2Xml,
-  matchQuestRewardsFromStats,
-  sanitizeWeGameResponses,
-  WeGameTranslator,
-} from "@pob4agents/build-import/pure";
+import { matchQuestRewardsFromStats } from "@pob4agents/build-import/pure";
 import { parseQuestRewardsLuaText, parseSkillQualityStatsLuaText } from "@pob4agents/game-data";
+import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { extractWeGameItemGrantedSkills } from "../src/build_import/wegame/item_render.js";
+import { sanitizeWeGameResponses } from "../src/build_import/wegame/sanitize.js";
+import { WeGameTranslator } from "../src/build_import/wegame/translate.js";
 
 const SYNTHETIC_QUEST_REWARDS_LUA = `return {
   { ["Act"] = 1, ["Description"] = "Act 1", ["Area"] = "Clearfell", ["Info"] = "Beira", ["Stat"] = "+10% to Cold Resistance", ["useConfig"] = true },

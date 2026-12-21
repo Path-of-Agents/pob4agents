@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { resolvePoe2BuildSource } from "@pob4agents/build-import";
-import { classifyImportInput, extractActiveSpecNodeIds } from "@pob4agents/build-import/pure";
 import {
   AppError,
   CrossGameError,
@@ -23,6 +22,7 @@ import {
   loadClassSpecsFromTree,
   locatePoe2Assets,
 } from "@pob4agents/lua-bridge";
+import { classifyImportInput, extractActiveSpecNodeIds } from "../src/build_import/classify.js";
 import {
   classifyPassiveTreeUrl,
   decodePassiveTreePayload,
