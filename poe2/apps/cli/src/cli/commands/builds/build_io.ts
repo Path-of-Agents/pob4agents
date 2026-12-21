@@ -38,6 +38,7 @@ import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipbo
 import { normalizeLocalizedBuildClassFields, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import {
   applyD2CoreVariantFlag,
   formatExportShareMarkdown,
@@ -480,43 +481,9 @@ async function handleUndoRedoCommand(
 }
 
 export function registerBuildIoCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "load",
-    summary:
-      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
-    usage:
-      "[<source>] [--var <N>] [--strict] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]",
-    handler: handleLoadCommand,
-  });
-
-  registry.register({
-    name: "export",
-    summary: "Export the active PoE2 build slot as a PoB2 share code, XML, or PoE2DB share link.",
-    usage:
-      "[--format code|xml] [--xml] [--share poe2db] [--lang en|zh-CN|zh-TW] [--drop-weapon-set 1|2|3] [--target main|compare]",
-    handler: handleExportCommand,
-  });
-
-  registry.register({
-    name: "notes",
-    summary:
-      "Show loaded build Notes (daemon) or read full d2core.com PoE2 guide & comments directly without starting the engine.",
-    usage:
-      "[<d2core_url>] [--var <N>] [--no-comments] [--full] [--section <id>] [--target main|compare]",
-    handler: handleNotesCommand,
-  });
-
-  registry.register({
-    name: "undo",
-    summary: "Undo the last committed edit on the target PoE2 build slot.",
-    usage: "[--target main|compare]",
-    handler: (ctx) => handleUndoRedoCommand(ctx, "undo"),
-  });
-
-  registry.register({
-    name: "redo",
-    summary: "Redo the previously undone edit on the target PoE2 build slot.",
-    usage: "[--target main|compare]",
-    handler: (ctx) => handleUndoRedoCommand(ctx, "redo"),
-  });
+  registerCommandFromSpec(registry, "load", handleLoadCommand);
+  registerCommandFromSpec(registry, "export", handleExportCommand);
+  registerCommandFromSpec(registry, "notes", handleNotesCommand);
+  registerCommandFromSpec(registry, "undo", (ctx) => handleUndoRedoCommand(ctx, "undo"));
+  registerCommandFromSpec(registry, "redo", (ctx) => handleUndoRedoCommand(ctx, "redo"));
 }

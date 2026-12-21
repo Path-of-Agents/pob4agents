@@ -2,10 +2,9 @@
 import { foldHan } from "@pob4agents/core";
 import type { NodeUnlockConstraint } from "@pob4agents/game-data";
 import {
-  loadBundledOrEngineTreeLua,
-  parseClassSpecsFromLua,
-  parseJewelSlotsFromLua,
-  readTreeLuaNodes,
+  loadParsedBundledOrEngineTree,
+  type ParsedTreeBundle,
+  type RuntimeClassEntry,
 } from "@pob4agents/lua-bridge";
 import {
   expandZhTreeQueryTerms,
@@ -14,8 +13,6 @@ import {
   type RuntimePassiveZhLookup,
 } from "./data_query_tree_zh.js";
 import type { GameDataStore } from "./store.js";
-
-type RuntimeClassEntry = ReturnType<typeof parseClassSpecsFromLua>[number];
 
 export type PassiveTreeNodeEntryType =
   | "keystone"
@@ -214,18 +211,14 @@ function matchesTreeQuery(haystack: string, compiled: CompiledTreeQuery): boolea
   return canon.includes(compiled.canonicalPhrase);
 }
 
-function buildPassiveTreeCatalog(
-  text: string,
-  treeVersion: string,
-  source: "engine_tree_lua" | "bundled_tree_1_0",
-): PassiveTreeCatalog | null {
+function buildPassiveTreeCatalogFromBundle(bundle: ParsedTreeBundle): PassiveTreeCatalog | null {
   try {
-    const rawNodes = readTreeLuaNodes(text);
+    const rawNodes = bundle.nodes;
     if (rawNodes.length === 0) {
       return null;
     }
-    const jewelIds = new Set<number>(parseJewelSlotsFromLua(text).values());
-    const classes = parseClassSpecsFromLua(text);
+    const jewelIds = new Set<number>(bundle.jewelSlots.values());
+    const classes = bundle.classSpecs;
 
     const majorNodes: IndexedTreeNode[] = [];
     const smallNodes: IndexedTreeNode[] = [];
@@ -287,8 +280,8 @@ function buildPassiveTreeCatalog(
     }
 
     return {
-      treeVersion,
-      source,
+      treeVersion: bundle.treeVersion,
+      source: bundle.source,
       majorNodes,
       smallNodes,
       byId,
@@ -306,28 +299,28 @@ function getPassiveTreeCatalog(store: GameDataStore): PassiveTreeCatalog | null 
     return cached;
   }
 
-  const loaded = loadBundledOrEngineTreeLua({
+  const loaded = loadParsedBundledOrEngineTree({
     engineDir: store.engineDir,
     dataDir: store.dataDir,
+    runtimeDir: store.runtimeDir,
+    env: store.env,
     preferBundled: false,
   });
   if (loaded !== null) {
-    const catalog = buildPassiveTreeCatalog(loaded.text, loaded.treeVersion, loaded.source);
+    const catalog = buildPassiveTreeCatalogFromBundle(loaded.bundle);
     if (catalog !== null) {
       TREE_CATALOG_CACHE.set(store, catalog);
       return catalog;
     }
-    if (loaded.source === "engine_tree_lua") {
-      const bundled = loadBundledOrEngineTreeLua({
+    if (loaded.bundle.source === "engine_tree_lua") {
+      const bundled = loadParsedBundledOrEngineTree({
         dataDir: store.dataDir,
+        runtimeDir: store.runtimeDir,
+        env: store.env,
         preferBundled: true,
       });
       if (bundled !== null) {
-        const fallbackCatalog = buildPassiveTreeCatalog(
-          bundled.text,
-          bundled.treeVersion,
-          bundled.source,
-        );
+        const fallbackCatalog = buildPassiveTreeCatalogFromBundle(bundled.bundle);
         if (fallbackCatalog !== null) {
           TREE_CATALOG_CACHE.set(store, fallbackCatalog);
           return fallbackCatalog;

@@ -43,6 +43,7 @@ import {
 import { parseSubFlags } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
+import { registerCommandFromSpec } from "./command_specs.js";
 import { DEFAULT_COOKBOOK_BASE_URL } from "./cookbook.js";
 
 const SUBCOMMANDS: ReadonlySet<string> = new Set([
@@ -559,39 +560,5 @@ function handleKnowledge(ctx: CliCommandContext): number {
 }
 
 export function registerKnowledgeCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "knowledge",
-    summary:
-      "Inspect the bundled PoE2 fact knowledge and the locally learned memory (status, audit, show, remember, promote, forget).",
-    usage: "<status|audit|show|remember|promote|forget> [options] [--json]",
-    subcommands: [
-      {
-        name: "status",
-        usage: "[--patch <p>] [--tree <t>] [--json]",
-        summary: "Fact coverage by trust tier and memory health.",
-      },
-      {
-        name: "audit",
-        usage: "[--strict] [--patch <p>] [--tree <t>] [--json]",
-        summary: "List provenance gaps, stale memory and unbacked claims.",
-      },
-      {
-        name: "show",
-        usage: "<topic|slug|id> [--json]",
-        summary: "Show fact cards and memory for a topic.",
-      },
-      {
-        name: "remember",
-        usage: "--topic T --text S (--command C | --url U | --doc D) [--quoted-text Q] [--json]",
-        summary: "Append an unverified memory entry.",
-      },
-      {
-        name: "promote",
-        usage: "<id> --evidence <json|@file> [--json]",
-        summary: "Promote an entry to verified with engine evidence.",
-      },
-      { name: "forget", usage: "<id> [--json]", summary: "Delete one memory entry." },
-    ],
-    handler: handleKnowledge,
-  });
+  registerCommandFromSpec(registry, "knowledge", handleKnowledge);
 }

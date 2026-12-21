@@ -19,21 +19,19 @@ import {
   verifyGroundFactCards,
 } from "@pob4agents/game-store";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
-import { detectLocalVersions } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import { callDaemon, isPidAlive, readDaemonState } from "../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../args.js";
 import { emitCommandOutput } from "../output.js";
+import { parsePositiveIntCsv, parseTrade2RealmFlag } from "../realm_flag.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
-import { parseIntCsv } from "./builds/tree_offline.js";
+import { registerCommandFromSpec } from "./command_specs.js";
 import { formatDataItemLines, formatFilteredUnobtainableGemsLines } from "./data_format.js";
 import {
   renderGroundBatchLookupMarkdown,
   renderGroundLookupMarkdown,
   renderGroundVerifyMarkdown,
 } from "./ground_format.js";
-import { handleDataSupports } from "./supports_format.js";
-import { parseTrade2RealmFlag } from "./trade/helpers.js";
 
 const VALID_DATA_SUBCOMMANDS: ReadonlySet<string> = new Set([
   "gem",
@@ -195,6 +193,7 @@ async function handleGroundVerify(
     runtimeDir: ctx.runtimeDir,
     env: ctx.env,
   };
+  const { detectLocalVersions } = await import("@pob4agents/updater");
   const localVersions = detectLocalVersions(effectiveEngineDir, ctx.runtimeDir, {
     env: ctx.env,
   });
@@ -396,9 +395,10 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(ctx, { ...res }, renderGroundLookupMarkdown(res));
 }
 
-function handleDataGroup(ctx: CliCommandContext): number {
+async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
   const rawKind = ctx.subArgs[0]?.trim().toLowerCase();
   if (rawKind === "supports") {
+    const { handleDataSupports } = await import("./supports_format.js");
     return handleDataSupports(ctx);
   }
   if (rawKind === undefined || !isDataQueryKind(rawKind)) {
@@ -444,7 +444,7 @@ function handleDataGroup(ctx: CliCommandContext): number {
   const treeNodeIds: number[] = [];
   const seenTreeIds = new Set<number>();
   for (const rawIdChunk of rawIdArgs) {
-    for (const nid of parseIntCsv(rawIdChunk, "--id")) {
+    for (const nid of parsePositiveIntCsv(rawIdChunk, "--id")) {
       if (!seenTreeIds.has(nid)) {
         seenTreeIds.add(nid);
         treeNodeIds.push(nid);
@@ -484,6 +484,8 @@ function handleDataGroup(ctx: CliCommandContext): number {
   const res = queryGameData(rawKind, query, {
     assetsDir: effectiveAssetsDir,
     engineDir,
+    runtimeDir: ctx.runtimeDir,
+    env: ctx.env,
     ...(spectresRaw !== undefined ? { spectresLuaPath: path.resolve(ctx.cwd, spectresRaw) } : {}),
     realm,
     limit,
@@ -554,70 +556,6 @@ function handleDataGroup(ctx: CliCommandContext): number {
 }
 
 export function registerGroundAndDataCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "ground",
-    summary:
-      "Fast (<15ms, daemon-free) PoE2 mechanics grounding (single or `-q`/`--query` batch), formulas, trap checks, and `--verify` self-check.",
-    usage:
-      "[<query...>] [-q|--query <term>]... [--verbose] [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>]",
-    handler: handleGroundCommand,
-  });
-
-  registry.register({
-    name: "data",
-    summary:
-      "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports.",
-    usage:
-      "<gem|unique|mod|base|rune|companion|translate|tree|supports> [<query...>] [--realm intl|tw|cn] [--limit 20]",
-    subcommands: [
-      {
-        name: "gem",
-        usage: "[<query>] [--limit 20] [--include-unobtainable]",
-        summary: "Search PoE2 active & support gems (filters 1.0 unobtainable gems by default).",
-      },
-      {
-        name: "unique",
-        usage: "[<query>] [--realm intl|tw|cn] [--limit 20]",
-        summary: "Search PoE2 unique items & tablet uniques.",
-      },
-      {
-        name: "mod",
-        usage: "[<query>] [--limit 20]",
-        summary: "Search PoE2 crafting mod pool summaries.",
-      },
-      {
-        name: "base",
-        usage: "[<query>] [--realm intl|tw|cn] [--limit 20]",
-        summary: "Search PoE2 item/tablet/relic bases (with stale-base warnings).",
-      },
-      {
-        name: "rune",
-        usage: "[<query>] [--limit 20]",
-        summary: "Search PoE2 runes, soul cores, and idols.",
-      },
-      {
-        name: "companion",
-        usage: "[<query>] [--tameable] [--max-spirit <N>] [--limit 20]",
-        summary: "Query 619 PoE2 Spectres & Tame Beasts (#20, R-05 factual).",
-      },
-      {
-        name: "translate",
-        usage: "<term> [--realm intl|tw|cn] [--limit 20]",
-        summary: "Tri-realm EN/TW/CN term & stat translation lookup.",
-      },
-      {
-        name: "tree",
-        usage: "[<query>] [--id <id1,id2,...> [--neighbors]] [--limit 20]",
-        summary: "Search passive tree notables/classes/sockets or look up exact node IDs (<15ms).",
-      },
-      {
-        name: "supports",
-        usage:
-          '"<skill>" [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] | --by "<support>" [--skill "<skill>"]',
-        summary:
-          "Offline sub-skill support matcher (--part includes all-part supports; --only-part is exclusive to that part; bounded addSkillTypes fixed-point).",
-      },
-    ],
-    handler: handleDataGroup,
-  });
+  registerCommandFromSpec(registry, "ground", handleGroundCommand);
+  registerCommandFromSpec(registry, "data", handleDataGroup);
 }

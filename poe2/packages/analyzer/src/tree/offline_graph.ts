@@ -3,9 +3,7 @@ import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
 import { normalizeAscendancyIdentity, resolvePoe2ClassOrAscendancyEn } from "@pob4agents/game-data";
 import {
   type LoadBundledTreeLuaOptions,
-  loadBundledOrEngineTreeLua,
-  parseClassSpecsFromLua,
-  parseTreeGraphFromLua,
+  loadParsedBundledOrEngineTree,
   type RuntimeClassEntry,
   type TreeNodeSwitchContext,
 } from "@pob4agents/lua-bridge";
@@ -16,7 +14,7 @@ import {
 } from "@pob4agents/schema";
 import type { TreeGraph } from "@pob4agents/solvers";
 import { topologyToTreeGraph } from "../jewel/solver_graph.js";
-import { parseTreeTopologyFromLua, type RuntimeTreeTopology } from "../jewel/topology.js";
+import { buildTreeTopologyFromParsed, type RuntimeTreeTopology } from "../jewel/topology.js";
 
 const MANIFOLD_MASTER_NODE_ID = 50042;
 const WITCHHUNTER_WEAPON_MASTER_NODE_ID = 8272;
@@ -87,7 +85,7 @@ export function resolveOfflineGraphForClass(
 export function loadOfflineRoutingTree(
   options: LoadBundledTreeLuaOptions = {},
 ): OfflineRoutingTree {
-  const loaded = loadBundledOrEngineTreeLua({
+  const loaded = loadParsedBundledOrEngineTree({
     ...options,
     preferBundled: options.preferBundled ?? true,
   });
@@ -99,27 +97,26 @@ export function loadOfflineRoutingTree(
       { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
     );
   }
-  const cacheKey = `${loaded.filePath}::${loaded.treeVersion}::${loaded.text.length}`;
+  const { bundle } = loaded;
+  const cacheKey = `${bundle.filePath}::${bundle.treeVersion}::${bundle.sha256Prefix}`;
   const cached = offlineTreeCache.get(cacheKey);
   if (cached !== undefined) {
     return cached;
   }
 
-  const topology = parseTreeTopologyFromLua(loaded.text, loaded.treeVersion);
+  const topology = buildTreeTopologyFromParsed(bundle);
   const { graph } = topologyToTreeGraph(topology);
-  const graphData = parseTreeGraphFromLua(loaded.text);
-  const classSpecs = parseClassSpecsFromLua(loaded.text);
 
   const entry: OfflineRoutingTree = {
-    treeVersion: loaded.treeVersion,
-    source: loaded.source,
-    filePath: loaded.filePath,
+    treeVersion: bundle.treeVersion,
+    source: bundle.source,
+    filePath: bundle.filePath,
     topology,
     graph,
-    classStartByName: graphData.classStartByName,
-    classStartById: graphData.classStartById,
-    ascStartByName: graphData.ascendancyStartByName,
-    classSpecs,
+    classStartByName: bundle.graph.classStartByName,
+    classStartById: bundle.graph.classStartById,
+    ascStartByName: bundle.graph.ascendancyStartByName,
+    classSpecs: bundle.classSpecs,
   };
   if (offlineTreeCache.size >= 4) {
     const oldest = offlineTreeCache.keys().next().value;

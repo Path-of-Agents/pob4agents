@@ -7,6 +7,7 @@ import {
 } from "../skill/skill_sync.js";
 import { readSkillSyncedVersion, writeSkillSyncedVersion } from "../skill/skill_sync_stamp.js";
 import {
+  clearSkillReadinessStamps,
   formatBackupFailureWarning,
   refreshDeployedSkills,
   type SkillRefreshCommandPayload,
@@ -149,7 +150,8 @@ export function consumeStartupSkillSyncNotice(options: StartupSkillSyncOptions):
   // The bundle changes only with the CLI: once this version has brought the copies up to date,
   // later runs skip reading every file of every folder (#359). A hand edit waits for the next
   // version, `pob2 update` or `pob2 setup`, which do not look at the stamp.
-  if (readSkillSyncedVersion(options.runtimeDir) === options.version) {
+  const normalizedVersion = options.version.trim();
+  if (readSkillSyncedVersion(options.runtimeDir) === normalizedVersion) {
     return null;
   }
   try {
@@ -160,7 +162,7 @@ export function consumeStartupSkillSyncNotice(options: StartupSkillSyncOptions):
         platform: options.platform,
       })
     ) {
-      writeSkillSyncedVersion(options.runtimeDir, options.version);
+      writeSkillSyncedVersion(options.runtimeDir, normalizedVersion);
       return null;
     }
     const res = refreshDeployedSkills({
@@ -170,8 +172,11 @@ export function consumeStartupSkillSyncNotice(options: StartupSkillSyncOptions):
       cwd: options.cwd,
       env,
       platform: options.platform,
+      onBeforeMutate: () => {
+        clearSkillReadinessStamps(options.runtimeDir);
+      },
     });
-    const recorded = res.ok && writeSkillSyncedVersion(options.runtimeDir, options.version);
+    const recorded = res.ok && writeSkillSyncedVersion(options.runtimeDir, normalizedVersion);
     return formatStartupNotice(res, recorded);
   } catch {
     return "[pob2] Could not auto-refresh global agent skill; run `pob2 setup --global` to update.";

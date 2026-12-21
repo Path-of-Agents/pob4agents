@@ -13,7 +13,7 @@ import {
   type BridgeClientFactory,
   type EngineLaunchSpec,
 } from "@pob4agents/lua-bridge";
-import { DaemonManager } from "../src/daemon/index.js";
+import { DaemonManager } from "../src/daemon/manager.js";
 
 function makeIntlBuildXml(slug: string, level: number): string {
   return `<?xml version="1.0" encoding="UTF-8"?>

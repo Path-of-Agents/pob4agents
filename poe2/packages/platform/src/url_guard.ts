@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type dnsTypes from "node:dns";
-import dns from "node:dns/promises";
 import net from "node:net";
 import { AppError, EXIT_CODES, MAX_SHARE_XML_BYTES, redactSecrets } from "@pob4agents/core";
 import type { HttpResponsePayload, NetHttpClient } from "./net_http.js";
@@ -248,6 +247,7 @@ function toPinnedAddress(addr: string): PinnedDnsAddress | null {
 
 async function defaultResolveHost(host: string): Promise<readonly string[]> {
   try {
+    const dns = await import("node:dns/promises");
     const records = await dns.lookup(host, { all: true });
     return records.map((r) => r.address);
   } catch {

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { GAME_ID } from "@pob4agents/schema";
-
-export { GAME_ID };
+export const GAME_ID = "poe2" as const;
 
 export const GAME_NAME = "Path of Exile 2" as const;
 export const CLI_NAME = "pob2" as const;

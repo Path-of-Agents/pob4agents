@@ -38,6 +38,7 @@ import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { loadOfflineBuildInput, parsePlayerStatsFromXml } from "../builds/rebalance_xml.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import { isNoBuildError } from "../live_build.js";
 import {
   collectRedactedTradeWarnings,
@@ -591,32 +592,5 @@ async function handleTabletGroup(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerTabletCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "tablet",
-    summary:
-      "Map Device Tablet tri-realm planner, Ctrl+C inspector, and <=50-char regex compressor.",
-    usage: "<plan|inspect|regex> [options]",
-    subcommands: [
-      {
-        name: "plan",
-        usage:
-          "--strategy <S> [--realm intl|tw|cn] [--slots 1..6] [--waystone-mods N] [--budget starter|mid|endgame] [--build-summary <path|json> | --build <file> | --target <slot>] [--unique <name>] [--unique-map] [--tower] [--min-uses N]",
-        summary:
-          "Plan PoE2 1.0 tablet slots, endgame strategy notes, build conflict hints, and securable Trade2 links.",
-      },
-      {
-        name: "inspect",
-        usage: "(--text <txt> | --file <path> | --clipboard) [--realm intl|tw|cn] [--price]",
-        summary:
-          "Parse EN/TW/CN tablet Ctrl+C text, reverse-roll audit, optional L1 pricing, and R-10 disclosure.",
-      },
-      {
-        name: "regex",
-        usage:
-          "--strategy <S> [--realm intl|tw|cn] [--preset strategy|full_charge|safe_exclude] [--bench-iterations N]",
-        summary: "Compile <=50-rune decoy-safe tablet regex for in-game stash search.",
-      },
-    ],
-    handler: handleTabletGroup,
-  });
+  registerCommandFromSpec(registry, "tablet", handleTabletGroup);
 }

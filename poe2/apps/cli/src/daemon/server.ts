@@ -17,7 +17,7 @@ import {
   type DaemonStateFile,
 } from "@pob4agents/schema";
 import { CLI_VERSION } from "../version.js";
-import { DaemonManager } from "./manager.js";
+import type { DaemonManager } from "./manager.js";
 import {
   clearDaemonBootError,
   readDaemonState,
@@ -236,7 +236,8 @@ export async function startDaemonServer(
   // error too, so the waiting client reads it instead of timing out.
   let manager: DaemonManager;
   try {
-    manager = new DaemonManager({
+    const { DaemonManager: DaemonManagerCtor } = await import("./manager.js");
+    manager = new DaemonManagerCtor({
       runtimeDir: options.runtimeDir,
       engineDir: options.engineDir,
       assetsDir: options.assetsDir,

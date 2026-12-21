@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
-import { readTreeLuaNodes } from "./nodes.js";
-import { findTreeLua, parseClassSpecsFromLua } from "./runtime.js";
+import { readTreeLuaNodes, type TreeLuaNode } from "./nodes.js";
+import { findTreeLua, parseClassSpecsFromLua, type RuntimeClassEntry } from "./runtime.js";
 
 export interface TreeGraphData {
   readonly validNodeIds: ReadonlySet<number>;
@@ -83,9 +83,13 @@ function freezeNumberSetMap<K>(src: Map<K, Set<number>>): Map<K, readonly number
 }
 
 /**
- * Parse passive-tree graph adjacency, class start nodes, and ascendancy start nodes from PoB2 `tree.lua`.
+ * Build passive-tree graph adjacency, class start nodes, and ascendancy start nodes from
+ * already-parsed `TreeLuaNode[]` and `RuntimeClassEntry[]` without re-scanning Lua text.
  */
-export function parseTreeGraphFromLua(treeLuaText: string): TreeGraphData {
+export function buildTreeGraphFromParsedParts(
+  nodes: readonly TreeLuaNode[],
+  classSpecs: readonly RuntimeClassEntry[],
+): TreeGraphData {
   const validNodeIds = new Set<number>();
   const adjMut = new Map<number, Set<number>>();
   const classStartByNameMut = new Map<string, Set<number>>();
@@ -99,10 +103,9 @@ export function parseTreeGraphFromLua(treeLuaText: string): TreeGraphData {
   const freeAllocateNodeIds = new Set<number>();
   const hideConnectionNodeIds = new Set<number>();
 
-  const nodes = readTreeLuaNodes(treeLuaText);
   const classIdByName = new Map<string, number>();
   if (nodes.length > 0) {
-    for (const entry of parseClassSpecsFromLua(treeLuaText)) {
+    for (const entry of classSpecs) {
       if (entry.ascendancyName.length === 0) {
         classIdByName.set(entry.className.toLowerCase(), entry.classId);
       }
@@ -184,6 +187,15 @@ export function parseTreeGraphFromLua(treeLuaText: string): TreeGraphData {
     freeAllocateNodeIds,
     hideConnectionNodeIds,
   };
+}
+
+/**
+ * Parse passive-tree graph adjacency, class start nodes, and ascendancy start nodes from PoB2 `tree.lua`.
+ */
+export function parseTreeGraphFromLua(treeLuaText: string): TreeGraphData {
+  const nodes = readTreeLuaNodes(treeLuaText);
+  const classSpecs = nodes.length > 0 ? parseClassSpecsFromLua(treeLuaText) : [];
+  return buildTreeGraphFromParsedParts(nodes, classSpecs);
 }
 
 export function loadTreeGraphFromTree(
