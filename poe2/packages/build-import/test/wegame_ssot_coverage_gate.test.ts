@@ -4,12 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
-import { GameDataStore } from "@pob4agents/game-store";
 import {
   extractWeGameItemMods,
   renderWeGameItemText,
   WeGameStatTemplateIndex,
-} from "@pob4agents/importers/pure";
+} from "@pob4agents/build-import/pure";
+import { GameDataStore } from "@pob4agents/game-store";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { isBudgetedDataFile, TRADE2_META_DATA_SUBDIR } from "@pob4agents/schema";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";

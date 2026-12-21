@@ -5,7 +5,6 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { AppError, xmlToShareCode } from "@pob4agents/core";
 import {
   applyPostLoadFixups,
   fetchWeGameShare,
@@ -13,7 +12,7 @@ import {
   parseBuildMetaFromXml,
   resolvePoe2BuildSource,
   scanLocalPob2Builds,
-} from "@pob4agents/importers";
+} from "@pob4agents/build-import";
 import {
   classifyImportInput,
   convertWeGameBundleToPob2Xml,
@@ -24,7 +23,8 @@ import {
   scanResOverrideLinesInItems,
   stripBondedLinesFromItemRaw,
   WeGameTranslator,
-} from "@pob4agents/importers/pure";
+} from "@pob4agents/build-import/pure";
+import { AppError, xmlToShareCode } from "@pob4agents/core";
 
 const VALID_POE2_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
@@ -62,7 +62,7 @@ async function withLoopbackServer(
   }
 }
 
-describe("@pob4agents/importers build importers, loopback override, WeGame, res_override, #32 Builds/*.xml", () => {
+describe("@pob4agents/build-import build importers, loopback override, WeGame, res_override, #32 Builds/*.xml", () => {
   it("decodes PoB2 share codes & XML while hard-blocking PoE1 <PathOfBuilding> with POE2-CROSS-GAME-BLOCK", () => {
     const code = xmlToShareCode(VALID_POE2_XML);
     const decoded = decodeBuildPayloadPure(code, "pob_code");

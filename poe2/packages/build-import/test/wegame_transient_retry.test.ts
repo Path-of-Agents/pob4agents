@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
+import { fetchWeGameShare } from "@pob4agents/build-import";
 import { AppError } from "@pob4agents/core";
-import { fetchWeGameShare } from "@pob4agents/importers";
 import { isWeGameTransientErrorPayload } from "../src/build_import/wegame/retry.js";
 
 const SAMPLE_SHARE_URL = "https://www.wegame.com.cn/helper/poe2/#/share/AbCdEfGhIjKlMnOpQrSt1234";
@@ -53,7 +53,7 @@ async function withLoopbackServer(
   }
 }
 
-describe("@pob4agents/importers WeGame transient error_code=8000014 retry", () => {
+describe("@pob4agents/build-import WeGame transient error_code=8000014 retry", () => {
   it("retries only endpoints returning numeric or string error_code=8000014 over loopback HTTP with default backoff schedule", async () => {
     const okPayloads = makeOkWeGamePayloads();
     const attemptsByMethod = new Map<string, number>();

@@ -5,7 +5,7 @@ import {
   convertWeGameBundleToPob2Xml,
   decodeXmlEntities,
   WeGameTranslator,
-} from "@pob4agents/importers/pure";
+} from "@pob4agents/build-import/pure";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
 import { stripIllegalXmlChars } from "../src/build_import/xml_text.js";
 

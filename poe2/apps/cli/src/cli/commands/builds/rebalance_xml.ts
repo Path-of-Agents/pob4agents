@@ -3,9 +3,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseBuildInfoFromXml } from "@pob4agents/analyzer";
+import { decodeXmlEntities } from "@pob4agents/build-import/pure";
 import { AppError, EXIT_CODES, echoPath, shareCodeToXml } from "@pob4agents/core";
 import { validateBuildXml } from "@pob4agents/game-data";
-import { decodeXmlEntities } from "@pob4agents/importers/pure";
 import {
   type EquippedSlotAudit,
   type RuneInstillCatalog,

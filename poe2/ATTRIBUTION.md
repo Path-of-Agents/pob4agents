@@ -16,7 +16,7 @@ See `LICENSE` for the full text of the GNU General Public License version 3.
     domain pool/rules ported to pure TypeScript modules (`@pob4agents/craft`) with Path of Exile 2 `0.5.0+` single-Crafted-mod
     enforcement and clean-room Bellman policy iteration.
   - Path of Exile 2 `0.5.5` verified mechanics fact cards (`poe2/assets/data/mechanics_facts.json`) and version-drift guardrails.
-  - Pure TypeScript `poe.ninja` Protobuf / `NDIC\x02` decoding (`@pob4agents/importers`) and waystone regex reference designs (`@pob4agents/solvers`).
+  - Pure TypeScript `poe.ninja` Protobuf / `NDIC\x02` decoding (`@pob4agents/build-import`) and waystone regex reference designs (`@pob4agents/solvers`).
 - **Compliance Note**: `poe2/` carries no code from AGPL-3.0 or unlicensed third-party repositories, and
   no `poe2brain`-derived code is copied back into `poe1/cli/` (`GPL-3.0-or-later`).
 

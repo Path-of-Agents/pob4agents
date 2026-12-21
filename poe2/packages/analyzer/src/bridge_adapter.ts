@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+import {
+  type ResolvedBuildSource as ImporterResolvedBuildSource,
+  importLocalPob2Build,
+  resolvePoe2BuildSource,
+} from "@pob4agents/build-import";
+import { readXmlAttr } from "@pob4agents/build-import/pure";
 import {
   AppError,
   EXIT_CODES,
@@ -13,12 +20,6 @@ import {
   resolvePoe2Classes,
   validateBuildXml,
 } from "@pob4agents/game-data";
-import {
-  type ResolvedBuildSource as ImporterResolvedBuildSource,
-  importLocalPob2Build,
-  resolvePoe2BuildSource,
-} from "@pob4agents/importers";
-import { readXmlAttr } from "@pob4agents/importers/pure";
 import type { BridgeClient, EngineCaller } from "@pob4agents/lua-bridge";
 import { type BuildInfo, MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import type {

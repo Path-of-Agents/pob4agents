@@ -7,7 +7,7 @@ import {
   splitLeadingModTags,
 } from "../src/build_import/wegame/template_index.js";
 
-describe("@pob4agents/importers linear parsing and XML comment sanitization", () => {
+describe("@pob4agents/build-import linear parsing and XML comment sanitization", () => {
   it("trims slashes linearly in share URIs", () => {
     assert.equal(parseShareUrl("pob2://pobbin/abc123")?.downloadUrl, "https://pobb.in/pob/abc123");
   });

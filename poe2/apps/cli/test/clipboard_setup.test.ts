@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { resolvePoe2BuildSource } from "@pob4agents/build-import";
 import { AppError, xmlToShareCode } from "@pob4agents/core";
-import { resolvePoe2BuildSource } from "@pob4agents/importers";
 import { createNetHttpClient } from "@pob4agents/platform";
 import {
   type ClipboardExecRunner,

@@ -4,13 +4,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { GameDataStore } from "@pob4agents/game-store";
 import {
   cleanWeGameText,
   renderWeGameItemText,
   WeGameStatTemplateIndex,
   WeGameTranslator,
-} from "@pob4agents/importers/pure";
+} from "@pob4agents/build-import/pure";
+import { GameDataStore } from "@pob4agents/game-store";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
 import { stripEnRangeParens } from "../src/build_import/wegame/template_tokens.js";
 

@@ -506,7 +506,7 @@ jobs:
           eng_dir="$HOME/.cache/pob2-live-ci/engine-rt/engine"
           tap_log="$RUNNER_TEMP/wegame-engine-coverage.tap"
           env -u POB2_ROOT POB2_ENGINE_DIR="$eng_dir" \
-            node --test --test-reporter=tap packages/importers/dist/test/wegame_engine_coverage_gate.test.js | tee "$tap_log"
+            node --test --test-reporter=tap packages/build-import/dist/test/wegame_engine_coverage_gate.test.js | tee "$tap_log"
           node -e '
             const fs = require("node:fs");
             const tap = fs.readFileSync(process.argv[1], "utf8");

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { GameDataStore } from "@pob4agents/game-store";
 import {
   convertWeGameBundleToPob2Xml,
   HAS_CJK_RE,
   splitLeadingModTags,
   WeGameStatTemplateIndex,
   WeGameTranslator,
-} from "@pob4agents/importers/pure";
+} from "@pob4agents/build-import/pure";
+import { GameDataStore } from "@pob4agents/game-store";
 
 describe("WeGame 0.5 CN->EN translation & Python parity", () => {
   it("preserves leading modifier tags before normalizing and translating", () => {

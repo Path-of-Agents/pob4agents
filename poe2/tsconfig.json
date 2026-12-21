@@ -15,6 +15,7 @@
     { "path": "./packages/lua-bridge" },
     { "path": "./packages/game-store" },
     { "path": "./packages/updater" },
+    { "path": "./packages/build-import" },
     { "path": "./packages/importers" },
     { "path": "./packages/analyzer" },
     { "path": "./apps/cli" },

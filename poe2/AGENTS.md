@@ -11,7 +11,7 @@
 | `README.md`, `README_EN.md` | User docs: install, skill, first commands, license; change them with the install flow or a command they name |
 | `docs/` | Architecture, the contributor guide, command and trade guides, `unverified-mechanics.md` |
 | `skill/` | The PoE2 agent skill (`SKILL.md`, `references/`), single source for every copy shipped |
-| `packages/` | 11 `@pob4agents/*` libraries, L0 -> L2 (see TypeScript rules) |
+| `packages/` | 12 `@pob4agents/*` libraries, L0 -> L2 (see TypeScript rules) |
 | `apps/cli/` | `@pob4agents/pob2-cli`: CLI, daemon; SEA and release scripts (`scripts/build-sea.mjs`, `build-posix-runtime.sh`, `release-tools.mjs`, `release-pack.mjs`), `sea-assets.json`, `release-assets.json` |
 | `apps/mcp/` | `@pob4agents/pob2-mcp`: remote Streamable HTTP MCP server (OAuth 2.1 + PKCE/CIMD, tenant-isolated build cache, pooled engine workers, guide/ground/diagnose/what-if/craft/trade tools) |
 | `apps/cookbook/` | `@pob4agents/pob2-cookbook`: Mechanics Cookbook v2 submission validation web service and prefill preview server |
@@ -59,7 +59,7 @@ A change to `assets/` or to behaviour covered by `CONTRACT.md` also runs `data-p
 ## TypeScript rules
 
 - **Package DAG**: no cycles, and only the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list; some are within a layer, such as `analyzer -> importers`). Imports go through `@pob4agents/*` dependencies, never relative paths into another package.
-  - L0 `schema` (external: `zod` only), `core`; L1 `game-data`, `craft`, `solvers`, `platform`, `lua-bridge`, `game-store`, `updater`; L2 `importers`, `analyzer`; L3+L4 `apps/*`. Nothing depends on `tools/*`; `tools/arch-lint`, `tools/golden-parity` and `tools/sea-e2e` depend on no workspace package, while `tools/data-pipeline` may reuse L0 `@pob4agents/core`.
+  - L0 `schema` (external: `zod` only), `core`; L1 `game-data`, `craft`, `solvers`, `platform`, `lua-bridge`, `game-store`, `updater`; L2 `build-import`, `importers`, `analyzer`; L3+L4 `apps/*`. Nothing depends on `tools/*`; `tools/arch-lint`, `tools/golden-parity` and `tools/sea-e2e` depend on no workspace package, while `tools/data-pipeline` may reuse L0 `@pob4agents/core`.
   - `schema`, `core`, `game-data`, `craft`, `solvers` are pure isomorphic: their `src/` uses no `node:*`, Node built-ins, `koffi`, clipboard packages, `process`, `Buffer`, `__dirname`, or `__filename`.
   - Only `lua-bridge` may depend on or import `koffi`.
 - **No `any`, in any form, anywhere** (`src/`, tests, tools). Not written (`any`, `any[]`, `Record<string, any>`, `Promise<any>`), not implicit, and not inherited from APIs that return it (`JSON.parse`, `Response.json()`, untyped packages): put those results straight into `unknown` and narrow them. Biome `noExplicitAny` and the arch-lint `type-safety` rule fail the written forms; the rest is on the author.

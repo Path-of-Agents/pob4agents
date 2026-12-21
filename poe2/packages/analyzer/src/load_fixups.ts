@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { isUnknownArray, readOptionalString, readStringOr } from "@pob4agents/core";
-import {
-  parseSquireSignalsFromXml,
-  resolveLocalizedPoe2ClassName,
-  resolvePoe2ClassLocale,
-} from "@pob4agents/game-data";
 import {
   applyPostLoadFixups,
   buildTreeDisconnectedWsContext,
@@ -17,7 +11,13 @@ import {
   hasFoxIdolEnablerInRaw,
   partitionItemBondedLines,
   type TreeDisconnectedWarningContext,
-} from "@pob4agents/importers";
+} from "@pob4agents/build-import";
+import { isUnknownArray, readOptionalString, readStringOr } from "@pob4agents/core";
+import {
+  parseSquireSignalsFromXml,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
+} from "@pob4agents/game-data";
 import type { EngineCaller, EngineCaps } from "@pob4agents/lua-bridge";
 import { inspectSquireWithLivePayloads } from "./squire_worker.js";
 

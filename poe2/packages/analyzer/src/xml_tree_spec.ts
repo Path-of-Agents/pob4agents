@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+import { decodeXmlEntities, escapeXmlText } from "@pob4agents/build-import";
 import { AppError, EXIT_CODES } from "@pob4agents/core";
-import { decodeXmlEntities, escapeXmlText } from "@pob4agents/importers";
 import type { TreeApplySpecEntry } from "@pob4agents/schema";
 import {
   pruneOverridesBlock,

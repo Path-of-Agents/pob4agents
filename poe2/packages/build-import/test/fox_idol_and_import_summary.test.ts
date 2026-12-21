@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
-import { AppError } from "@pob4agents/core";
 import {
   extractXmlImportSummaryAndStats,
   formatFoxIdolUnsimulatedWarning,
   partitionItemBondedLines,
   resolvePoe2BuildSource,
   scanNonShamanBondedInXml,
-} from "@pob4agents/importers";
+} from "@pob4agents/build-import";
+import { AppError } from "@pob4agents/core";
 import { shouldBypassProxy } from "@pob4agents/platform";
 
 describe("PoE2 7-Fix Suite (P1-1 Fox Idol, P1-3 Import Summary, P2-6 Proxy/Ninja)", () => {

@@ -4,7 +4,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { GameDataStore } from "@pob4agents/game-store";
 import {
   BUNDLED_COMMON_UNIQUES,
   CATALYST_ZH_TO_EN,
@@ -14,7 +13,8 @@ import {
   renderWeGameItemText,
   WeGameStatTemplateIndex,
   WeGameTranslator,
-} from "@pob4agents/importers/pure";
+} from "@pob4agents/build-import/pure";
+import { GameDataStore } from "@pob4agents/game-store";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
 
 describe("WeGame stat template index collision, polarity, slot separation, and dynamic entities", () => {

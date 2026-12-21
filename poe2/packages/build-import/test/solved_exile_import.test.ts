@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
+import { resolvePoe2BuildSource } from "@pob4agents/build-import";
+import { classifyImportInput, parseShareUrl } from "@pob4agents/build-import/pure";
 import { AppError, CrossGameError, xmlToShareCode } from "@pob4agents/core";
-import { resolvePoe2BuildSource } from "@pob4agents/importers";
-import { classifyImportInput, parseShareUrl } from "@pob4agents/importers/pure";
 import { createNetHttpClient } from "@pob4agents/platform";
 import { decodeSolvedExileHtmlBuild } from "../src/build_import/solved_exile.js";
 import {

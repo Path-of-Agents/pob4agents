@@ -13,8 +13,8 @@ import {
   evaluateResistancesCapOvercap,
   triageRedTextProbe,
 } from "@pob4agents/analyzer";
+import { scanResOverrideLinesInItems } from "@pob4agents/build-import/pure";
 import { ok } from "@pob4agents/core";
-import { scanResOverrideLinesInItems } from "@pob4agents/importers/pure";
 import {
   type DiagnoseFinding,
   DiagnoseOutputSchema,

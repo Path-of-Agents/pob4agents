@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseQuestRewardsLuaText, parseSkillQualityStatsLuaText } from "@pob4agents/game-data";
 import {
   convertWeGameBundleToPob2Xml,
   matchQuestRewardsFromStats,
   sanitizeWeGameResponses,
   WeGameTranslator,
-} from "@pob4agents/importers/pure";
+} from "@pob4agents/build-import/pure";
+import { parseQuestRewardsLuaText, parseSkillQualityStatsLuaText } from "@pob4agents/game-data";
 import { extractWeGameItemGrantedSkills } from "../src/build_import/wegame/item_render.js";
 
 const SYNTHETIC_QUEST_REWARDS_LUA = `return {

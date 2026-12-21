@@ -217,6 +217,9 @@ importers:
       '@pob4agents/analyzer':
         specifier: workspace:*
         version: link:../../packages/analyzer
+      '@pob4agents/build-import':
+        specifier: workspace:*
+        version: link:../../packages/build-import
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -294,6 +297,9 @@ importers:
       '@pob4agents/analyzer':
         specifier: workspace:*
         version: link:../../packages/analyzer
+      '@pob4agents/build-import':
+        specifier: workspace:*
+        version: link:../../packages/build-import
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -334,6 +340,9 @@ importers:
 
   packages/analyzer:
     dependencies:
+      '@pob4agents/build-import':
+        specifier: workspace:*
+        version: link:../build-import
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../core
@@ -358,6 +367,31 @@ importers:
       '@pob4agents/solvers':
         specifier: workspace:*
         version: link:../solvers
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+
+  packages/build-import:
+    dependencies:
+      '@pob4agents/core':
+        specifier: workspace:*
+        version: link:../core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../game-data
+      '@pob4agents/game-store':
+        specifier: workspace:*
+        version: link:../game-store
+      '@pob4agents/lua-bridge':
+        specifier: workspace:*
+        version: link:../lua-bridge
+      '@pob4agents/platform':
+        specifier: workspace:*
+        version: link:../platform
+      '@pob4agents/schema':
+        specifier: workspace:*
+        version: link:../schema
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

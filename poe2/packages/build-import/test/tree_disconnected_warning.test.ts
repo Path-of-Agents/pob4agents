@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildTreeDisconnectedWsContext, formatTreeDisconnectedWarning } from "../src/index.js";
 
-describe("@pob4agents/importers [tree-disconnected] formatting", () => {
+describe("@pob4agents/build-import [tree-disconnected] formatting", () => {
   it("formats [tree-disconnected] warnings with exact dropped IDs (up to 20 + overflow) and WS context", () => {
     const xml = `<PathOfBuilding2><Tree activeSpec="1"><Spec nodes="1,2,101,102,201"><WeaponSet1 nodes="101,102"/><WeaponSet2 nodes="201"/></Spec></Tree></PathOfBuilding2>`;
     const wsCtx = buildTreeDisconnectedWsContext(xml, [101, 201, 999]);

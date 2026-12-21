@@ -14,6 +14,7 @@ import {
   refreshSlotRedTextGate,
   resolveOfflineGraphForClass,
 } from "@pob4agents/analyzer";
+import { buildTreeDisconnectedWsContext, extractActiveSpecNodeIds } from "@pob4agents/build-import";
 import {
   AppError,
   EXIT_CODES,
@@ -24,7 +25,6 @@ import {
   xmlToShareCode,
 } from "@pob4agents/core";
 import { normalizeAscendancyIdentity, validateBuildXml } from "@pob4agents/game-data";
-import { buildTreeDisconnectedWsContext, extractActiveSpecNodeIds } from "@pob4agents/importers";
 import { cleanPointsRecord, normalizeSlotName, pushUndoEntry } from "@pob4agents/lua-bridge";
 import {
   MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,

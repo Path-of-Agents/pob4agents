@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+import { decodeXmlEntities } from "@pob4agents/build-import";
 import { isPrototypePollutionKey, isRecord } from "@pob4agents/core";
-import { decodeXmlEntities } from "@pob4agents/importers";
 
 const INT_TOKEN_RE = /\d+/g;
 

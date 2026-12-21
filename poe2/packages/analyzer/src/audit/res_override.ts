@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readStringOr } from "@pob4agents/core";
-import { isToggleableActiveItemSlot } from "@pob4agents/game-data";
+
 import {
   type EquippedItemRawTuple,
   type ResOverrideScanResult,
   scanResOverrideLinesInItems,
-} from "@pob4agents/importers/pure";
+} from "@pob4agents/build-import/pure";
+import { readStringOr } from "@pob4agents/core";
+import { isToggleableActiveItemSlot } from "@pob4agents/game-data";
 import { type AnalyzerWorker, readInteger, readRecordArray } from "../worker_adapter.js";
 import type { EquippedItemDetail } from "./flask_synergy.js";
 

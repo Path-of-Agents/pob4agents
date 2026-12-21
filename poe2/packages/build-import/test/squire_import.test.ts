@@ -120,7 +120,7 @@ itemBases["Metadata/Items/Rings/FourRing1"] = { name = "Iron Ring", type = "Ring
   };
 }
 
-describe("importers/squire import support", () => {
+describe("@pob4agents/build-import squire import support", () => {
   it("imports d2core multi-variant squireGear into non-active [Squire] ItemSets with multi-active skills", () => {
     const tables = buildKnightD2CoreTables();
     const makeItem = (base: string) => ({

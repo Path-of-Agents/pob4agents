@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { clearGameDataStoreCache } from "@pob4agents/game-store";
 import { buildWeGameConvertOptionsFromEngine } from "../src/build_import/wegame/engine_options.js";
 
-describe("@pob4agents/importers — WeGame resident engine options cache", () => {
+describe("@pob4agents/build-import — WeGame resident engine options cache", () => {
   it("reuses static translator, TreeData, and QuestRewards tables per GameDataStore and resets cleanly on cache clear", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-wegame-engine-cache-"));
     try {

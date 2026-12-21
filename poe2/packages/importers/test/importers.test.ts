@@ -4,7 +4,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { classifyImportInput } from "@pob4agents/importers/pure";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 // dist/test -> packages/importers/src
@@ -24,21 +23,6 @@ function listTsFiles(dir: string): string[] {
 }
 
 describe("@pob4agents/importers", () => {
-  it("classifies pobb.in, poe.ninja, XML, and share codes via /pure export", () => {
-    const pobb = classifyImportInput("https://pobb.in/AbC123_-xyz/");
-    assert.deepEqual(pobb, {
-      kind: "pobb_in",
-      normalized: "https://pobb.in/AbC123_-xyz",
-      id: "AbC123_-xyz",
-    });
-
-    const xml = classifyImportInput("<PathOfBuilding2></PathOfBuilding2>");
-    assert.equal(xml.kind, "xml");
-
-    const code = classifyImportInput("eNqVVktv2zAM_isC_extra_base64_payload_123456");
-    assert.equal(code.kind, "pob_code");
-  });
-
   it("enforces zero node:* imports and zero Node globals across ./pure transitive graph", () => {
     const visited = new Set<string>();
     const violations: string[] = [];

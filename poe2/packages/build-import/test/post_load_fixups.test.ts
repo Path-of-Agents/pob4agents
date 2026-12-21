@@ -6,7 +6,7 @@ import {
   applyPostLoadFixups,
   extractEquippedItemsFromXml,
   scanNonShamanBondedInXml,
-} from "@pob4agents/importers";
+} from "@pob4agents/build-import";
 import { findDisconnectedPassiveNodes, parseTreeGraphFromLua } from "@pob4agents/lua-bridge";
 
 const MINI_TREE_LUA = `
@@ -124,7 +124,7 @@ Implicits: 3
   <Notes>WeGame PoE2 CN Import</Notes>
 </PathOfBuilding2>`;
 
-describe("@pob4agents/importers P1-3 full post-load fixup warnings (tree-disconnected, #2536, bonded-non-shaman)", () => {
+describe("@pob4agents/build-import P1-3 full post-load fixup warnings (tree-disconnected, #2536, bonded-non-shaman)", () => {
   it("detects all 3 warnings + disconnectedNodesDropped + droppedNodeIds via live worker save_xml & get_tree_state", async () => {
     const mockWorker = {
       caps: { deepAuditProbe: true },
