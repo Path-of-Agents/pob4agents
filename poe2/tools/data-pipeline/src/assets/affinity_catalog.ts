@@ -21,16 +21,63 @@ import {
   syncAssetsManifestForDataDir,
   syncAssetsManifestForDataSubdir,
 } from "./assets_manifest.js";
+import { resolveDefaultSsotDataDir } from "./emit_ssot.js";
 import { deterministicGzip, writeGzipAtomic } from "./gzip_io.js";
 import { computeTotalDataDirBytes, DATA_BUDGET_SCOPE, readGzJsonFile } from "./ssot_staging.js";
 
 export { makeAffinityKey, parsePoe2DbAffinityPage };
 
 export const AFFINITY_CATALOG_FILE = "affinity_catalog.json.gz";
+const WEGAME_CN_STAT_PATCH_FILE = "wegame_cn_stat_patch.json.gz";
 const HAS_CJK_RE = /[\u4e00-\u9fff]/;
 
 function hasCjk(text: string | undefined): boolean {
   return text !== undefined && HAS_CJK_RE.test(text);
+}
+
+function buildReverseCnAffinityNames(
+  templates: Readonly<Record<string, string>> | undefined,
+  assetsDataDir?: string | undefined,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const reverse = new Map<string, Set<string>>();
+  const addEntry = (cnTemplate: string, enTemplate: string): void => {
+    const enKey = enTemplate.trim().toLowerCase();
+    const cnName = cnTemplate.replace(/^获得\s*/, "").trim();
+    if (enKey.length === 0 || cnName.length === 0 || !hasCjk(cnName)) {
+      return;
+    }
+    let bucket = reverse.get(enKey);
+    if (bucket === undefined) {
+      bucket = new Set<string>();
+      reverse.set(enKey, bucket);
+    }
+    bucket.add(cnName);
+  };
+
+  if (templates !== undefined) {
+    for (const [cn, en] of Object.entries(templates)) {
+      addEntry(cn, en);
+    }
+    return reverse;
+  }
+
+  const patchPath = path.join(
+    assetsDataDir ?? resolveDefaultSsotDataDir(),
+    WEGAME_CN_STAT_PATCH_FILE,
+  );
+  if (!fs.existsSync(patchPath)) {
+    return reverse;
+  }
+  const raw = readGzJsonFile(patchPath, WEGAME_CN_STAT_PATCH_FILE);
+  if (!isRecord(raw) || !isRecord(raw.templates)) {
+    return reverse;
+  }
+  for (const [cn, en] of Object.entries(raw.templates)) {
+    if (typeof en === "string") {
+      addEntry(cn, en);
+    }
+  }
+  return reverse;
 }
 
 export const PipelineAffinityCatalogSchema = z.strictObject({
@@ -77,6 +124,8 @@ export interface BuildAffinityCatalogInput {
   readonly poe2dbUsHtml: string;
   readonly poe2dbCnHtml: string;
   readonly poe2dbTwHtml: string;
+  readonly cnStatPatchTemplates?: Readonly<Record<string, string>> | undefined;
+  readonly assetsDataDir?: string | undefined;
 }
 
 export function buildAffinityCatalogFromSources(input: BuildAffinityCatalogInput): {
@@ -96,9 +145,12 @@ export function buildAffinityCatalogFromSources(input: BuildAffinityCatalogInput
   const twPage = parsePoe2DbAffinityPage(input.poe2dbTwHtml);
 
   const usByName = new Map(usPage.cards.map((c) => [c.name, c]));
-  const usIndexByName = new Map(usPage.cards.map((c, idx) => [c.name, idx]));
   const cnByName = new Map(cnPage.cards.map((c) => [c.name, c]));
   const twByName = new Map(twPage.cards.map((c) => [c.name, c]));
+  const reverseCnNamesByEnGrant = buildReverseCnAffinityNames(
+    input.cnStatPatchTemplates,
+    input.assetsDataDir,
+  );
 
   if (intlEntries.length === 0) {
     throw new Error("No official Trade2 Affinity entries found in intl stats payload.");
@@ -112,34 +164,29 @@ export function buildAffinityCatalogFromSources(input: BuildAffinityCatalogInput
     const derivedCnName = grantTextCnRaw?.replace(/^获得\s*/, "").trim();
     const derivedTwName = grantTextTwRaw?.replace(/^賦予\s*/, "").trim();
     const usCard = usByName.get(nameEn);
-    const usIdx = usIndexByName.get(nameEn);
-    const cnPositional =
-      usCard !== undefined && usIdx !== undefined && cnPage.cards.length === usPage.cards.length
-        ? cnPage.cards[usIdx]
-        : undefined;
-    const cnCard =
+    let cnCard =
       (derivedCnName !== undefined ? cnByName.get(derivedCnName) : undefined) ??
-      cnByName.get(nameEn) ??
-      (cnPositional !== undefined &&
-      usCard !== undefined &&
-      cnPositional.thresholds.length === usCard.thresholds.length
-        ? cnPositional
-        : undefined);
-    const twPositional =
-      usCard !== undefined && usIdx !== undefined && twPage.cards.length === usPage.cards.length
-        ? twPage.cards[usIdx]
-        : undefined;
+      cnByName.get(nameEn);
+    if (cnCard === undefined) {
+      const candidates = reverseCnNamesByEnGrant.get(intlEnt.text.trim().toLowerCase());
+      if (candidates !== undefined) {
+        const matched = [...candidates]
+          .map((cnName) => cnByName.get(cnName))
+          .filter((card): card is NonNullable<typeof card> => card !== undefined);
+        if (matched.length > 1) {
+          throw new Error(
+            `Ambiguous poe2db CN cards (${matched.map((c) => c.name).join(", ")}) for official affinity '${nameEn}' (${intlEnt.id}).`,
+          );
+        }
+        cnCard = matched[0];
+      }
+    }
     const twCard =
       (derivedTwName !== undefined ? twByName.get(derivedTwName) : undefined) ??
-      twByName.get(nameEn) ??
-      (twPositional !== undefined &&
-      usCard !== undefined &&
-      twPositional.thresholds.length === usCard.thresholds.length
-        ? twPositional
-        : undefined);
+      twByName.get(nameEn);
     if (usCard === undefined || cnCard === undefined) {
       throw new Error(
-        `Missing poe2db US/CN card for official affinity '${nameEn}' (${intlEnt.id}).`,
+        `Missing verifiable poe2db US/CN card for official affinity '${nameEn}' (${intlEnt.id}); refusing positional pairing.`,
       );
     }
     const cnThresholdMap = new Map(cnCard.thresholds.map((t) => [t.minItems, t.effect]));

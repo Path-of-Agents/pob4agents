@@ -4,7 +4,7 @@
  * unified red-text `[CORE]` gate promoter (zero double-counting against PoB2 v0.27.0+).
  */
 
-import { readBooleanOr, readNumberOr, readStringOr } from "@pob4agents/core";
+import { readBooleanOr, readNumberOr, readOptionalBoolean, readStringOr } from "@pob4agents/core";
 import {
   type AffinityCatalogIndex,
   formatAffinityIgnoreResMutualExclusionNote,
@@ -97,6 +97,66 @@ export function parseAffinityEngineStatusMap(
   return map;
 }
 
+function tryLoadAffinityCatalog(
+  affinityCatalog?: AffinityCatalogIndex | undefined,
+  assetsDir?: string | undefined,
+): AffinityCatalogIndex | undefined {
+  if (affinityCatalog !== undefined) {
+    return affinityCatalog;
+  }
+  try {
+    return loadAffinityCatalog({ assetsDir });
+  } catch {
+    return undefined;
+  }
+}
+
+function collectAffinityLookupKeys(
+  aff: Pick<AffinityEvaluatedEntry, "nameEn"> &
+    Partial<Pick<AffinityEvaluatedEntry, "statId" | "nameCn">>,
+  catalog?: AffinityCatalogIndex | undefined,
+): readonly string[] {
+  const keys = new Set<string>();
+  const add = (raw: string | undefined): void => {
+    if (raw === undefined) {
+      return;
+    }
+    const norm = normalizeAffinityLookupText(raw);
+    if (norm.length > 0) {
+      keys.add(norm);
+    }
+  };
+  add(aff.nameEn);
+  add(aff.nameCn);
+  const catEntry =
+    aff.statId !== undefined
+      ? (catalog?.lookupByStatId(aff.statId) ?? null)
+      : (catalog?.lookupByText(aff.nameEn) ?? null);
+  if (catEntry !== null) {
+    add(catEntry.nameEn);
+    add(catEntry.nameCn);
+    add(catEntry.nameTw);
+    add(catEntry.grantTextEn);
+    add(catEntry.grantTextCn);
+    add(catEntry.grantTextTw);
+    add(`获得 ${catEntry.nameEn}`);
+  }
+  return [...keys];
+}
+
+function findAffinityEngineStatus(
+  lookupKeys: readonly string[],
+  statusMap: ReadonlyMap<string, AffinityEngineStatusProbe>,
+): AffinityEngineStatusProbe | undefined {
+  for (const key of lookupKeys) {
+    const status = statusMap.get(key);
+    if (status !== undefined) {
+      return status;
+    }
+  }
+  return undefined;
+}
+
 /** Collect lowercased affinity names explicitly reported as unparsed `extra` in `probe.items`. */
 export function collectUnparsedAffinityNamesFromProbeItems(
   probe: Readonly<Record<string, unknown>> | undefined,
@@ -106,6 +166,9 @@ export function collectUnparsedAffinityNamesFromProbeItems(
     return out;
   }
   for (const item of readRecordArray(probe, "items")) {
+    if (readOptionalBoolean(item, "inWeaponSetActive") === false) {
+      continue;
+    }
     const line = readStringOr(item, "line");
     if (looksLikeAffinityGrantLine(line)) {
       const norm = normalizeAffinityLookupText(line);
@@ -123,13 +186,15 @@ export function collectUnparsedAffinityNamesFromProbeItems(
  * live engine evidence for this affinity.
  */
 export function computeAffinityEngineSettlement(
-  entry: Pick<AffinityEvaluatedEntry, "nameEn" | "unlockedEffects">,
+  entry: Pick<AffinityEvaluatedEntry, "nameEn" | "unlockedEffects"> &
+    Partial<Pick<AffinityEvaluatedEntry, "statId" | "nameCn">>,
   statusMap: ReadonlyMap<string, AffinityEngineStatusProbe>,
   unparsedAffinityNames: ReadonlySet<string>,
+  catalog?: AffinityCatalogIndex | undefined,
 ): AffinityEngineSettlement | undefined {
-  const key = normalizeAffinityLookupText(entry.nameEn);
+  const lookupKeys = collectAffinityLookupKeys(entry, catalog);
   const unlockedNums = entry.unlockedEffects.map((t) => t.minItems);
-  const status = statusMap.get(key);
+  const status = findAffinityEngineStatus(lookupKeys, statusMap);
   if (status !== undefined) {
     if (!status.engineHasAffinities) {
       return {
@@ -158,7 +223,7 @@ export function computeAffinityEngineSettlement(
       needsInGameCheckThresholds: unsettledThresholds,
     };
   }
-  if (unparsedAffinityNames.has(key)) {
+  if (lookupKeys.some((key) => unparsedAffinityNames.has(key))) {
     return {
       engineHasAffinities: false,
       engineTagCount: 0,
@@ -228,26 +293,22 @@ export function buildUnsettledAffinityCoreEntries(params: {
     return { entries: [], handledAffinityNames };
   }
 
-  let catalog = params.affinityCatalog;
-  if (catalog === undefined) {
-    try {
-      catalog = loadAffinityCatalog({ assetsDir: params.assetsDir });
-    } catch {
-      catalog = undefined;
-    }
-  }
+  const catalog = tryLoadAffinityCatalog(params.affinityCatalog, params.assetsDir);
 
   const entries: ReturnType<typeof makeRedTextEntry>[] = [];
   for (const aff of affinityAudit.affinities) {
-    const normName = normalizeAffinityLookupText(aff.nameEn);
+    const lookupKeys = collectAffinityLookupKeys(aff, catalog);
     const settlement =
-      aff.engineSettlement ?? computeAffinityEngineSettlement(aff, statusMap, unparsedNames);
+      aff.engineSettlement ??
+      computeAffinityEngineSettlement(aff, statusMap, unparsedNames, catalog);
     if (settlement === undefined) {
       continue;
     }
     if (settlement.unsettledThresholds.length === 0) {
       if (settlement.engineHasAffinities) {
-        handledAffinityNames.add(normName);
+        for (const key of lookupKeys) {
+          handledAffinityNames.add(key);
+        }
       }
       continue;
     }
@@ -263,9 +324,11 @@ export function buildUnsettledAffinityCoreEntries(params: {
       continue;
     }
 
-    handledAffinityNames.add(normName);
+    for (const key of lookupKeys) {
+      handledAffinityNames.add(key);
+    }
 
-    const status = statusMap.get(normName);
+    const status = findAffinityEngineStatus(lookupKeys, statusMap);
     const tierDescriptions = coreUnsettled.map(
       (t) => `[${t.minItems}/${aff.maxThreshold}] ${t.effectEn}`,
     );
@@ -304,13 +367,20 @@ export function buildUnsettledAffinityCoreEntries(params: {
 
 /**
  * True when every Affinity signaled by `probe.affinityEngineStatus` or unparsed `probe.items`
- * was reconstructed into `affinityAudit` without missing equipped-item raw text.
+ * was reconstructed into `affinityAudit` without unresolved affinity lines or missing raw text.
  */
 export function isAffinityProbeReconstructed(
   probe: Readonly<Record<string, unknown>>,
   affinityAudit: AffinityAuditResult | null,
   equippedItems?: readonly EquippedItemDetail[] | undefined,
+  options?: {
+    readonly affinityCatalog?: AffinityCatalogIndex | undefined;
+    readonly assetsDir?: string | undefined;
+  },
 ): boolean {
+  if (affinityAudit !== null && affinityAudit.unresolvedAffinityLines.length > 0) {
+    return false;
+  }
   const expectedKeys = new Set<string>([
     ...parseAffinityEngineStatusMap(probe).keys(),
     ...collectUnparsedAffinityNamesFromProbeItems(probe),
@@ -329,14 +399,15 @@ export function isAffinityProbeReconstructed(
   ) {
     return false;
   }
-  const auditedKeys = new Set<string>(
-    affinityAudit.affinities.map((aff) => normalizeAffinityLookupText(aff.nameEn)),
-  );
-  const unresolvedKeys = new Set<string>(
-    affinityAudit.unresolvedAffinityLines.map((line) => normalizeAffinityLookupText(line)),
-  );
+  const catalog = tryLoadAffinityCatalog(options?.affinityCatalog, options?.assetsDir);
+  const auditedKeys = new Set<string>();
+  for (const aff of affinityAudit.affinities) {
+    for (const key of collectAffinityLookupKeys(aff, catalog)) {
+      auditedKeys.add(key);
+    }
+  }
   for (const key of expectedKeys) {
-    if (!auditedKeys.has(key) && !unresolvedKeys.has(key)) {
+    if (!auditedKeys.has(key)) {
       return false;
     }
   }

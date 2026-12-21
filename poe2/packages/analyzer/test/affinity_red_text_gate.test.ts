@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import {
   type AnalyzerWorker,
   createTransportWorkerAdapter,
@@ -15,6 +18,7 @@ import {
   triageRedTextWithCookbook,
 } from "@pob4agents/analyzer";
 import { loadAffinityCatalog } from "@pob4agents/game-store";
+import { collectUnparsedAffinityNamesFromProbeItems } from "../src/audit/affinity_red_text.js";
 import { createStatefulMockBridge } from "./mock_bridge.js";
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -286,5 +290,232 @@ describe("affinity red-text probe degradation and self-retirement guards", () =>
     assert.equal(byCnGrant.statId, byLegacyMixed?.statId);
     assert.equal(byCnGrant.statId, byCnName?.statId);
     assert.equal(byCnGrant.grantTextCn, "获得 低阶熔火亲和");
+  });
+
+  it("degrades red_text_gate when local catalog misses a probed affinity and recovers on same-rev retry", async () => {
+    const fullCatalog = loadAffinityCatalog({ assetsDir: ASSETS_DIR }).catalog;
+    const partialCatalog = {
+      ...fullCatalog,
+      entries: fullCatalog.entries.filter((e) => e.nameEn !== "Greater Fulmination Affinity"),
+    };
+    const tmpAssetsDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-partial-affinity-assets-"));
+    try {
+      const luaDir = path.join(tmpAssetsDir, "lua");
+      const dataDir = path.join(tmpAssetsDir, "data");
+      fs.mkdirSync(luaDir, { recursive: true });
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(path.join(luaDir, "headless_runner.lua"), "-- test stub\n", "utf8");
+      fs.writeFileSync(path.join(dataDir, "mechanics_facts.json"), "{}\n", "utf8");
+      fs.writeFileSync(path.join(dataDir, "default_weights.json"), "{}\n", "utf8");
+      fs.writeFileSync(
+        path.join(dataDir, "affinity_catalog.json.gz"),
+        zlib.gzipSync(Buffer.from(JSON.stringify(partialCatalog), "utf8")),
+      );
+
+      const rawById = makeRawById();
+      const worker = createScriptedWorker(async (action, params) => {
+        if (action === "red_text_probe") {
+          return { ...makeUntaggedV027Probe() };
+        }
+        if (action === "list_items") {
+          return { ...makeListItemsFixture() };
+        }
+        if (action === "item_raw") {
+          const id = typeof params.id === "number" ? params.id : 0;
+          return { raw: rawById.get(id) ?? "" };
+        }
+        return {};
+      });
+
+      const rec: RedTextGateSlotState = { rev: 19 };
+      const firstGate = await refreshSlotRedTextGate(rec, worker, { assetsDir: tmpAssetsDir });
+      assert.equal(firstGate.required, false);
+      assert.equal(readSlotGate(rec), undefined);
+      assert.equal(rec.redTextProbeDegradedRev, 19);
+      assert.equal(evaluateRedTextGate(rec, firstGate).warning, RED_TEXT_PROBE_DEGRADED_WARNING);
+
+      const recovered = await ensureSlotRedTextGate(rec, worker);
+      assert.equal(recovered.required, true);
+      assert.ok(recovered.coreCount >= 1);
+      assert.equal(rec.redTextProbeDegradedRev, undefined);
+      assert.equal(readSlotGate(rec)?.rev, 19);
+      assert.equal(readSlotGate(rec)?.summary.required, true);
+    } finally {
+      fs.rmSync(tmpAssetsDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reconstructs and deduplicates Chinese affinity grant lines in probe.items without degrading red_text_gate", () => {
+    const cnMoltenJewelRaw = [
+      "Rarity: UNIQUE",
+      "苍白王谕",
+      "蓝宝石",
+      "Implicits: 0",
+      "获得 低阶熔火亲和",
+    ].join("\n");
+    const moltenTriaged = triageRedTextWithCookbook(
+      {
+        items: [
+          {
+            slot: "Jewel 32671",
+            itemId: 1,
+            itemName: "苍白王谕",
+            rarity: "UNIQUE",
+            isJewel: true,
+            isFlaskOrCharm: false,
+            inWeaponSetActive: true,
+            line: "获得 低阶熔火亲和",
+            extraFragment: "获得 低阶熔火亲和",
+            parseFailure: "extra",
+          },
+        ],
+      },
+      {
+        equippedItemDetails: [
+          {
+            slotName: "Jewel 32671",
+            itemName: "Pale Sovereign's Demand",
+            nameZh: "苍白王谕",
+            baseName: "Sapphire",
+            rarity: "UNIQUE",
+            type: "Jewel",
+            rawText: cnMoltenJewelRaw,
+          },
+        ],
+        assetsDir: ASSETS_DIR,
+        lang: "zh-CN",
+      },
+    );
+    assert.equal(moltenTriaged.affinityReconstructed, true);
+
+    const cnFulminationJewelRaw = [
+      "Rarity: UNIQUE",
+      "苍白王谕",
+      "蓝宝石",
+      "Implicits: 0",
+      "获得 高阶雷鸣亲和",
+    ].join("\n");
+    const fulminationEquipped = [
+      {
+        slotName: "Jewel 32671",
+        itemName: "Pale Sovereign's Demand",
+        nameZh: "苍白王谕",
+        baseName: "Sapphire",
+        rarity: "UNIQUE",
+        type: "Jewel",
+        rawText: cnFulminationJewelRaw,
+      },
+      ...LIGHTNING_SLOTS.map((slotName) => ({
+        slotName,
+        itemName: `Storm ${slotName}`,
+        baseName: "Expert Base",
+        rarity: "RARE",
+        type: slotName,
+        rawText: makeLightningItemRaw(slotName),
+      })),
+    ];
+
+    const settledCn = triageRedTextWithCookbook(
+      {
+        items: [
+          {
+            slot: "Jewel 32671",
+            itemId: 1,
+            itemName: "苍白王谕",
+            rarity: "UNIQUE",
+            isJewel: true,
+            isFlaskOrCharm: false,
+            inWeaponSetActive: true,
+            line: "获得 高阶雷鸣亲和",
+            extraFragment: "获得 高阶雷鸣亲和",
+            parseFailure: "extra",
+          },
+        ],
+        affinityEngineStatus: [
+          {
+            slot: "Jewel 32671",
+            itemName: "Pale Sovereign's Demand",
+            affinityKey: "greater fulmination affinity",
+            line: "Grants Greater Fulmination Affinity",
+            engineHasAffinities: true,
+            engineTag: "lightning",
+            engineTagCount: 7,
+            thresholds: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+              minItems: n,
+              parsed: true,
+              engineActive: true,
+              line: `tier ${n}`,
+            })),
+          },
+        ],
+      },
+      { equippedItemDetails: fulminationEquipped, assetsDir: ASSETS_DIR, lang: "zh-CN" },
+    );
+    assert.equal(settledCn.affinityReconstructed, true);
+    assert.equal(settledCn.audit.gate.required, false);
+    assert.equal(settledCn.audit.coreSuspects.length, 0);
+
+    const unsettledCn = triageRedTextWithCookbook(
+      {
+        items: [
+          {
+            slot: "Jewel 32671",
+            itemId: 1,
+            itemName: "苍白王谕",
+            rarity: "UNIQUE",
+            isJewel: true,
+            isFlaskOrCharm: false,
+            inWeaponSetActive: true,
+            line: "获得 高阶雷鸣亲和",
+            extraFragment: "获得 高阶雷鸣亲和",
+            parseFailure: "extra",
+          },
+        ],
+      },
+      { equippedItemDetails: fulminationEquipped, assetsDir: ASSETS_DIR, lang: "zh-CN" },
+    );
+    assert.equal(unsettledCn.affinityReconstructed, true);
+    assert.equal(unsettledCn.audit.gate.required, true);
+    assert.equal(unsettledCn.audit.coreSuspects.length, 1);
+    assert.equal(unsettledCn.audit.coreSuspects[0]?.kind, "unsimulated_mechanic");
+  });
+
+  it("ignores inactive weapon-set affinity lines in probe.items symmetrically with auditBuildAffinities", () => {
+    const inactiveProbe = {
+      items: [
+        {
+          slot: "Weapon 1 Swap",
+          itemId: 9,
+          itemName: "Swapped Item",
+          rarity: "UNIQUE",
+          isJewel: false,
+          isFlaskOrCharm: false,
+          inWeaponSetActive: false,
+          line: "Grants Greater Fulmination Affinity",
+          extraFragment: "Grants Greater Fulmination Affinity",
+          parseFailure: "extra",
+        },
+      ],
+    };
+    assert.equal(collectUnparsedAffinityNamesFromProbeItems(inactiveProbe).size, 0);
+
+    const res = triageRedTextWithCookbook(inactiveProbe, {
+      equippedItemDetails: [
+        {
+          slotName: "Jewel 32671",
+          itemName: "Pale Sovereign's Demand",
+          baseName: "Sapphire",
+          rarity: "UNIQUE",
+          type: "Jewel",
+          rawText: PALE_JEWEL_RAW,
+          inactive: true,
+          shown: false,
+        },
+      ],
+      assetsDir: ASSETS_DIR,
+      lang: "zh-CN",
+    });
+    assert.equal(res.affinityReconstructed, true);
+    assert.equal(res.audit.gate.required, false);
   });
 });

@@ -419,4 +419,149 @@ describe("poe2db Pale Sovereign Affinity HTML parser resilience", () => {
     assert.equal(cnLegacyMixed.catalog.entries[0]?.grantTextCn, "获得 低阶熔火亲和");
     assert.deepEqual(cnLegacyMixed.catalog.entries[0], cnOfficial.catalog.entries[0]);
   });
+
+  it("pairs reversed same-tier CN poe2db cards via wegame_cn_stat_patch.templates and refuses unverifiable positional fallback", () => {
+    const intlStatsDoc = {
+      result: [
+        {
+          id: "explicit",
+          entries: [
+            {
+              id: "explicit.stat_1867001943|1",
+              text: "Grants Lesser Molten Affinity",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_1867001943|2",
+              text: "Grants Lesser Glacial Affinity",
+              type: "explicit",
+            },
+          ],
+        },
+      ],
+    };
+    const cnLegacyMixedStatsDoc = {
+      result: [
+        {
+          id: "explicit",
+          entries: [
+            {
+              id: "explicit.stat_1867001943|1",
+              text: "获得 Lesser Molten Affinity",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_1867001943|2",
+              text: "获得 Lesser Glacial Affinity",
+              type: "explicit",
+            },
+          ],
+        },
+      ],
+    };
+    const twStatsDoc = {
+      result: [
+        {
+          id: "explicit",
+          entries: [
+            {
+              id: "explicit.stat_1867001943|1",
+              text: "賦予低階熔火親和",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_1867001943|2",
+              text: "賦予低階冰川親和",
+              type: "explicit",
+            },
+          ],
+        },
+      ],
+    };
+    const poe2dbUsHtml = [
+      '<div class="keyword-body">Rule EN</div></div>',
+      '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">Lesser Molten Affinity',
+      '<div><span class="text-secondary">Tag:</span> Fire</div>',
+      '<div><span class="text-secondary">1:</span> +15% to Fire Resistance</div>',
+      '<div><span class="text-secondary">2:</span> 25% reduced Ignite Duration on you</div>',
+      '<div><span class="text-secondary">3:</span> +1% to Maximum Fire Resistance</div>',
+      "</div></div>",
+      '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">Lesser Glacial Affinity',
+      '<div><span class="text-secondary">Tag:</span> Cold</div>',
+      '<div><span class="text-secondary">1:</span> +15% to Cold Resistance</div>',
+      '<div><span class="text-secondary">2:</span> 25% reduced Freeze Duration on you</div>',
+      '<div><span class="text-secondary">3:</span> +1% to Maximum Cold Resistance</div>',
+      "</div></div>",
+    ].join("");
+    const poe2dbCnReversedHtml = [
+      '<div class="keyword-body">规则 CN</div></div>',
+      '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低阶冰川亲和',
+      '<div><span class="text-secondary">Tag:</span> 冰霜</div>',
+      '<div><span class="text-secondary">1:</span> +15% 冰霜抗性</div>',
+      '<div><span class="text-secondary">2:</span> 你身上的冰冻持续时间缩短 25%</div>',
+      '<div><span class="text-secondary">3:</span> +1% 最大冰霜抗性</div>',
+      "</div></div>",
+      '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低阶熔火亲和',
+      '<div><span class="text-secondary">Tag:</span> 火焰</div>',
+      '<div><span class="text-secondary">1:</span> +15% 火焰抗性</div>',
+      '<div><span class="text-secondary">2:</span> 你身上的点燃持续时间缩短 25%</div>',
+      '<div><span class="text-secondary">3:</span> +1% 最大火焰抗性</div>',
+      "</div></div>",
+    ].join("");
+    const poe2dbTwReversedHtml = [
+      '<div class="keyword-body">規則 TW</div></div>',
+      '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低階冰川親和',
+      '<div><span class="text-secondary">Tag:</span> 冰霜</div>',
+      '<div><span class="text-secondary">1:</span> +15% 冰霜抗性</div>',
+      '<div><span class="text-secondary">2:</span> 你身上的冰凍持續時間縮短 25%</div>',
+      '<div><span class="text-secondary">3:</span> +1% 最大冰霜抗性</div>',
+      "</div></div>",
+      '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低階熔火親和',
+      '<div><span class="text-secondary">Tag:</span> 火焰</div>',
+      '<div><span class="text-secondary">1:</span> +15% 火焰抗性</div>',
+      '<div><span class="text-secondary">2:</span> 你身上的點燃持續時間縮短 25%</div>',
+      '<div><span class="text-secondary">3:</span> +1% 最大火焰抗性</div>',
+      "</div></div>",
+    ].join("");
+
+    const verified = buildAffinityCatalogFromSources({
+      patch: "1.0.0",
+      intlStatsDoc,
+      cnStatsDoc: cnLegacyMixedStatsDoc,
+      twStatsDoc,
+      poe2dbUsHtml,
+      poe2dbCnHtml: poe2dbCnReversedHtml,
+      poe2dbTwHtml: poe2dbTwReversedHtml,
+      cnStatPatchTemplates: {
+        "获得 低阶熔火亲和": "Grants Lesser Molten Affinity",
+        "获得 Lesser Molten Affinity": "Grants Lesser Molten Affinity",
+        "获得 低阶冰川亲和": "Grants Lesser Glacial Affinity",
+        "获得 Lesser Glacial Affinity": "Grants Lesser Glacial Affinity",
+      },
+    });
+    const molten = verified.catalog.entries.find((e) => e.statId === "explicit.stat_1867001943|1");
+    const glacial = verified.catalog.entries.find((e) => e.statId === "explicit.stat_1867001943|2");
+    assert.ok(molten !== undefined && glacial !== undefined);
+    assert.equal(molten.nameCn, "低阶熔火亲和");
+    assert.equal(molten.grantTextCn, "获得 低阶熔火亲和");
+    assert.equal(molten.thresholds[0]?.effectCn, "+15% 火焰抗性");
+    assert.equal(glacial.nameCn, "低阶冰川亲和");
+    assert.equal(glacial.grantTextCn, "获得 低阶冰川亲和");
+    assert.equal(glacial.thresholds[0]?.effectCn, "+15% 冰霜抗性");
+
+    assert.throws(
+      () =>
+        buildAffinityCatalogFromSources({
+          patch: "1.0.0",
+          intlStatsDoc,
+          cnStatsDoc: cnLegacyMixedStatsDoc,
+          twStatsDoc,
+          poe2dbUsHtml,
+          poe2dbCnHtml: poe2dbCnReversedHtml,
+          poe2dbTwHtml: poe2dbTwReversedHtml,
+          cnStatPatchTemplates: {},
+        }),
+      /refusing positional pairing/i,
+    );
+  });
 });
