@@ -13,13 +13,18 @@ import type {
 } from "@pob4agents/schema";
 import { lockSecurableQuery } from "./securable.js";
 import {
+  deduplicateCountFracturedOverlaps,
+  formatStatFilterCandidates,
+  resolveInvertedPolarityStatFilter,
+  throwAmbiguousStatFamiliesError,
+} from "./stat_filter_polarity.js";
+import {
   cloneTrade2StatFilter,
   normalizeStatMatchText,
   parseBaseTrade2StatId,
   parseCompoundTrade2StatId,
   TRADE2_STAT_GROUP_TYPES,
   type Trade2StatCatalog,
-  type Trade2StatCatalogEntry,
 } from "./stat_options.js";
 import {
   resolveUnambiguousTrade2StatBySynonym,
@@ -179,11 +184,65 @@ function applyRangeToFilter(
   };
 }
 
-function formatCandidateLines(candidates: readonly Trade2StatCatalogEntry[]): readonly string[] {
-  return candidates.slice(0, 5).map((c) => {
-    const label = c.text === c.intlText ? c.text : `${c.text} / ${c.intlText}`;
-    return `${c.id} (${c.filterMode}): ${label}`;
-  });
+function parseExplicitStatIdFilter(trimmed: string, split: SplitStatFilterRange): Trade2StatFilter {
+  const idPart = split.lhs;
+  if (split.invalidOp && split.op !== undefined) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Unsupported operator '${split.op}' in --stat-filter '${echoArg(trimmed)}' (expected >=, <=, or =).`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (split.op !== undefined && (split.rhs === undefined || split.rhs.length === 0)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Missing numeric bound after '${split.op}' in --stat-filter '${echoArg(trimmed)}'.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const range =
+    split.op !== undefined && isSupportedRangeOp(split.op) && split.rhs !== undefined
+      ? parseRangeSuffix(split.op, split.rhs, trimmed)
+      : undefined;
+  if (idPart.includes("|") || idPart.includes("@")) {
+    const parsed = parseCompoundTrade2StatId(idPart);
+    if (parsed === null) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Invalid compound or option Trade2 stat ID '${echoArg(idPart)}' in --stat-filter.`,
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          hint: "Use '<group>.<stat>|<option>' or '<group>.<stat>@<option>' (or run 'pob2 trade stats <query>').",
+        },
+      );
+    }
+    if (parsed.mode === "compound_id") {
+      return range !== undefined ? { id: parsed.id, value: { ...range } } : { id: parsed.id };
+    }
+    const valueObj: Trade2StatFilterValue = {
+      option: parsed.optionValue,
+      ...(range ?? {}),
+    };
+    return { id: parsed.baseStatId, value: valueObj };
+  }
+  const parsedBase = parseBaseTrade2StatId(idPart);
+  if (parsedBase === null) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Invalid Trade2 stat ID '${echoArg(idPart)}' in --stat-filter.`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint: "Run 'pob2 trade stats <query>' to find the exact Trade2 stat ID.",
+      },
+    );
+  }
+  return range !== undefined
+    ? { id: parsedBase.baseStatId, value: { ...range } }
+    : { id: parsedBase.baseStatId };
 }
 
 /**
@@ -233,64 +292,7 @@ export function parseStatFilterSpec(
 
   const split = splitStatFilterRange(trimmed);
   if (looksLikeExplicitStatIdPart(split.lhs)) {
-    const idPart = split.lhs;
-    if (split.invalidOp && split.op !== undefined) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Unsupported operator '${split.op}' in --stat-filter '${echoArg(trimmed)}' (expected >=, <=, or =).`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    if (split.op !== undefined && (split.rhs === undefined || split.rhs.length === 0)) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Missing numeric bound after '${split.op}' in --stat-filter '${echoArg(trimmed)}'.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    const range =
-      split.op !== undefined && isSupportedRangeOp(split.op) && split.rhs !== undefined
-        ? parseRangeSuffix(split.op, split.rhs, trimmed)
-        : undefined;
-    if (idPart.includes("|") || idPart.includes("@")) {
-      const parsed = parseCompoundTrade2StatId(idPart);
-      if (parsed === null) {
-        throw new AppError(
-          "POE2-INVALID-ARGS",
-          "InvalidArgs",
-          `Invalid compound or option Trade2 stat ID '${echoArg(idPart)}' in --stat-filter.`,
-          {
-            exitCode: EXIT_CODES.INVALID_ARGS,
-            hint: "Use '<group>.<stat>|<option>' or '<group>.<stat>@<option>' (or run 'pob2 trade stats <query>').",
-          },
-        );
-      }
-      if (parsed.mode === "compound_id") {
-        return range !== undefined ? { id: parsed.id, value: { ...range } } : { id: parsed.id };
-      }
-      const valueObj: Trade2StatFilterValue = {
-        option: parsed.optionValue,
-        ...(range ?? {}),
-      };
-      return { id: parsed.baseStatId, value: valueObj };
-    }
-    const parsedBase = parseBaseTrade2StatId(idPart);
-    if (parsedBase === null) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Invalid Trade2 stat ID '${echoArg(idPart)}' in --stat-filter.`,
-        {
-          exitCode: EXIT_CODES.INVALID_ARGS,
-          hint: "Run 'pob2 trade stats <query>' to find the exact Trade2 stat ID.",
-        },
-      );
-    }
-    return range !== undefined
-      ? { id: parsedBase.baseStatId, value: { ...range } }
-      : { id: parsedBase.baseStatId };
+    return parseExplicitStatIdFilter(trimmed, split);
   }
 
   if (catalog === undefined) {
@@ -316,7 +318,7 @@ export function parseStatFilterSpec(
     if (resolved.kind === "unique") {
       return cloneTrade2StatFilter(resolved.entry.filter);
     }
-    const candidates = formatCandidateLines(exactHits);
+    const candidates = formatStatFilterCandidates(exactHits);
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
@@ -357,26 +359,19 @@ export function parseStatFilterSpec(
       return applyRangeToFilter(resolved.entry.filter, textRange);
     }
     if (resolved.kind === "ambiguous") {
-      const candidates = formatCandidateLines(resolved.candidates);
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Ambiguous --stat-filter '${echoArg(trimmed)}' matched ${resolved.candidates.length} distinct Trade2 stat families (${resolved.totalMatches} entries). Use an exact stat ID instead.`,
-        {
-          exitCode: EXIT_CODES.INVALID_ARGS,
-          hint: `Top candidates:\n  - ${candidates.join("\n  - ")}`,
-          details: {
-            query: echoArg(trimmed),
-            matchCount: resolved.candidates.length,
-            candidates,
-          },
-        },
-      );
+      throwAmbiguousStatFamiliesError(trimmed, resolved.candidates, resolved.totalMatches);
+    }
+    const inverted = resolveInvertedPolarityStatFilter(catalog, textPart, textRange);
+    if (inverted.kind === "unique") {
+      return inverted.filter;
+    }
+    if (inverted.kind === "ambiguous") {
+      throwAmbiguousStatFamiliesError(trimmed, inverted.candidates, inverted.totalMatches);
     }
   }
 
   const suggestions = searchTrade2StatCatalog(catalog, textPart || trimmed, { limit: 5 });
-  const candidates = formatCandidateLines(suggestions);
+  const candidates = formatStatFilterCandidates(suggestions);
   throw new AppError(
     "POE2-INVALID-ARGS",
     "InvalidArgs",
@@ -425,32 +420,35 @@ export function mergeStatFiltersIntoQuery(
     return locked;
   }
 
+  const rawCloned = filters.map(cloneTrade2StatFilter);
+  const clonedFilters =
+    groupType === "count" ? deduplicateCountFracturedOverlaps(rawCloned) : rawCloned;
+
   if (options.minMatch !== undefined) {
     if (
       !Number.isInteger(options.minMatch) ||
       options.minMatch < 1 ||
-      options.minMatch > filters.length
+      options.minMatch > clonedFilters.length
     ) {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        `Option '--stat-min-match' must be an integer between 1 and ${filters.length} (got ${String(options.minMatch)}).`,
+        `Option '--stat-min-match' must be an integer between 1 and ${clonedFilters.length} (got ${String(options.minMatch)}).`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
   }
 
-  const clonedFilters = filters.map(cloneTrade2StatFilter);
   const newGroup: Trade2StatGroup =
     groupType === "count"
       ? {
           type: "count",
-          value: { min: options.minMatch ?? 1 },
-          filters: clonedFilters,
+          value: { min: Math.min(options.minMatch ?? 1, clonedFilters.length) },
+          filters: [...clonedFilters],
         }
       : {
           type: groupType,
-          filters: clonedFilters,
+          filters: [...clonedFilters],
         };
 
   const existingStats = locked.query.stats ?? [];

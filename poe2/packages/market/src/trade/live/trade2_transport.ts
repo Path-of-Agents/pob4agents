@@ -9,6 +9,7 @@ import type { GGGRateLimiter } from "./rate_limiter.js";
 import {
   extractTrade2PayloadError,
   formatTrade2ErrorMessage,
+  isCloudflareHtmlChallengeResponse,
   isTrade2SessionRejected,
 } from "./session_errors.js";
 
@@ -32,6 +33,39 @@ export interface RawSearchCallOutcome {
   readonly errorCode?: number | undefined;
   readonly errorMessage?: string | undefined;
   readonly classificationMessage?: string | undefined;
+  readonly isHtmlChallenge?: boolean | undefined;
+  readonly anomalousNullTotal?: boolean | undefined;
+}
+
+const SENSITIVE_LISTING_KEYS: readonly string[] = ["hideout_token", "whisper_token", "whisper"];
+
+function stripSensitiveListingTokens(entry: Record<string, unknown>): Record<string, unknown> {
+  if (!isRecord(entry.listing)) {
+    return entry;
+  }
+  const listing = entry.listing;
+  let stripped = false;
+  const cleanListing: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(listing)) {
+    if (SENSITIVE_LISTING_KEYS.includes(k)) {
+      stripped = true;
+      continue;
+    }
+    cleanListing[k] = v;
+  }
+  return stripped ? { ...entry, listing: cleanListing } : entry;
+}
+
+function isAnomalousNullTotalSearchPayload(
+  httpStatus: number,
+  hasPayloadError: boolean,
+  payload: Record<string, unknown>,
+): boolean {
+  if (httpStatus < 200 || httpStatus >= 300 || hasPayloadError) {
+    return false;
+  }
+  const total = payload.total;
+  return typeof total !== "number" || !Number.isFinite(total);
 }
 
 export interface RawSearchDispatchResult {
@@ -39,6 +73,7 @@ export interface RawSearchDispatchResult {
   readonly hostRejected?: boolean | undefined;
   readonly hostRejectedMsg?: string | undefined;
   readonly outcome?: RawSearchCallOutcome | undefined;
+  readonly submittedQuery?: Trade2QueryBody | undefined;
 }
 
 export interface FetchEntriesOutcome {
@@ -89,28 +124,58 @@ export async function postRawTrade2Search(
           timeoutMs: ctx.timeoutMs,
         });
         respHeaders = resp.headers;
+        const rawBodyText = resp.body.length > 0 ? resp.body.toString("utf8") : "";
+        const isHtmlChallenge = isCloudflareHtmlChallengeResponse(
+          resp.status,
+          resp.headers,
+          rawBodyText,
+        );
         let parsed: unknown = {};
-        try {
-          parsed = resp.body.length > 0 ? JSON.parse(resp.body.toString("utf8")) : {};
-        } catch {
-          parsed = {};
+        if (!isHtmlChallenge && rawBodyText.length > 0) {
+          try {
+            parsed = JSON.parse(rawBodyText);
+          } catch {
+            parsed = {};
+          }
         }
         const payload = isRecord(parsed) ? parsed : {};
         const err = extractTrade2PayloadError(payload, (text) => ctx.auth.redact(text));
+        const anomalousNullTotal =
+          !isHtmlChallenge && isAnomalousNullTotalSearchPayload(resp.status, err.hasError, payload);
+        const fallbackErrMsg = isHtmlChallenge
+          ? "Cloudflare HTML challenge blocked Trade2 request (configured session cookie preserved)."
+          : anomalousNullTotal
+            ? "Trade2 search returned HTTP 200 with missing/null total."
+            : resp.status < 200 || resp.status >= 300
+              ? formatTrade2ErrorMessage(rawBodyText, (text) => ctx.auth.redact(text))
+              : undefined;
+        const effectiveErrorMessage = err.errorMessage ?? fallbackErrMsg;
         return {
           httpStatus: resp.status,
           headers: resp.headers,
+          isHtmlChallenge,
+          ...(anomalousNullTotal ? { retryTransientReason: "null_total" } : {}),
           value: {
             authTierUsed: authRes.authTier,
+            submittedQuery: locked,
             outcome: {
-              ok: resp.status >= 200 && resp.status < 300 && !err.hasError,
+              ok:
+                resp.status >= 200 &&
+                resp.status < 300 &&
+                !err.hasError &&
+                !isHtmlChallenge &&
+                !anomalousNullTotal,
               httpStatus: resp.status,
               payload,
               ...(err.errorCode !== undefined ? { errorCode: err.errorCode } : {}),
-              ...(err.errorMessage !== undefined ? { errorMessage: err.errorMessage } : {}),
+              ...(effectiveErrorMessage !== undefined
+                ? { errorMessage: effectiveErrorMessage }
+                : {}),
               ...(err.classificationMessage !== undefined
                 ? { classificationMessage: err.classificationMessage }
                 : {}),
+              ...(isHtmlChallenge ? { isHtmlChallenge: true } : {}),
+              ...(anomalousNullTotal ? { anomalousNullTotal: true } : {}),
             },
           },
         };
@@ -162,47 +227,65 @@ async function fetchSingleTrade2Batch(
           timeoutMs: ctx.timeoutMs,
         });
         respHeaders = resp.headers;
+        const rawBodyText = resp.body.length > 0 ? resp.body.toString("utf8") : "";
+        const isHtmlChallenge = isCloudflareHtmlChallengeResponse(
+          resp.status,
+          resp.headers,
+          rawBodyText,
+        );
         let parsed: unknown = null;
-        if (resp.body.length > 0) {
+        if (!isHtmlChallenge && rawBodyText.length > 0) {
           try {
-            parsed = JSON.parse(resp.body.toString("utf8"));
+            parsed = JSON.parse(rawBodyText);
           } catch {
             parsed = null;
           }
         }
         const payload = isRecord(parsed) ? parsed : {};
         const err = extractTrade2PayloadError(payload, (text) => ctx.auth.redact(text));
+        const effectiveErrorMessage =
+          err.errorMessage ??
+          (isHtmlChallenge
+            ? "Cloudflare HTML challenge blocked Trade2 fetch (configured session cookie preserved)."
+            : undefined);
         if (
           isTrade2SessionRejected(authRes.authTier, {
             httpStatus: resp.status,
             errorCode: err.errorCode,
-            errorMessage: err.errorMessage,
+            errorMessage: effectiveErrorMessage,
             classificationMessage: err.classificationMessage,
+            isHtmlChallenge,
           })
         ) {
           ctx.auth.markSessionExpired(realm);
           return {
             httpStatus: resp.status,
             headers: resp.headers,
+            isHtmlChallenge,
             value: {
               ok: false,
               httpStatus: resp.status,
               sessionRejected: true,
               entries: [],
-              ...(err.errorMessage !== undefined ? { errorMessage: err.errorMessage } : {}),
+              ...(effectiveErrorMessage !== undefined
+                ? { errorMessage: effectiveErrorMessage }
+                : {}),
             },
           };
         }
-        if (resp.status < 200 || resp.status >= 300 || err.hasError) {
+        if (resp.status < 200 || resp.status >= 300 || err.hasError || isHtmlChallenge) {
           return {
             httpStatus: resp.status,
             headers: resp.headers,
+            isHtmlChallenge,
             value: {
               ok: false,
               httpStatus: resp.status,
               sessionRejected: false,
               entries: [],
-              ...(err.errorMessage !== undefined ? { errorMessage: err.errorMessage } : {}),
+              ...(effectiveErrorMessage !== undefined
+                ? { errorMessage: effectiveErrorMessage }
+                : {}),
             },
           };
         }
@@ -210,7 +293,7 @@ async function fetchSingleTrade2Batch(
         if (isUnknownArray(payload.result)) {
           for (const entry of payload.result) {
             if (isRecord(entry)) {
-              batchEntries.push(entry);
+              batchEntries.push(stripSensitiveListingTokens(entry));
             }
           }
         }

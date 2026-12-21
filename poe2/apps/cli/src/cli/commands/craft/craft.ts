@@ -111,7 +111,7 @@ async function handleCraftPlan(ctx: CliCommandContext, args: readonly string[]):
 
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const league = resolveDefaultLeagueForRealm(ctx, realm, parsed.strings.get("--league"));
-  const cxBook = await resolveCliCxPriceBook(ctx, league);
+  const cxBook = await resolveCliCxPriceBook(ctx, league, realm);
   const pb = cxToCraftPriceBook(cxBook, excluded);
   const stale = staleBaseFields(engine, baseName);
   const staleNotes = stale.staleBaseWarning === undefined ? [] : [stale.staleBaseWarning.message];
@@ -246,7 +246,7 @@ async function handleCraftNext(ctx: CliCommandContext, args: readonly string[]):
 
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const league = resolveDefaultLeagueForRealm(ctx, realm, parsed.strings.get("--league"));
-  const cxBook = await resolveCliCxPriceBook(ctx, league);
+  const cxBook = await resolveCliCxPriceBook(ctx, league, realm);
   const excluded = parsed.multiples.get("--exclude") ?? [];
   const pb = cxToCraftPriceBook(cxBook, excluded);
 

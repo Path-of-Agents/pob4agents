@@ -8,7 +8,11 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
-import { type EvaluatedCandidateItem, recommendForSlot } from "@pob4agents/market";
+import {
+  type EvaluatedCandidateItem,
+  type LoadedTrade2MetaBundle,
+  recommendForSlot,
+} from "@pob4agents/market";
 import {
   applyTradeFilters,
   buildBasicSecurableQuery,
@@ -34,7 +38,15 @@ import {
   resolveDefaultLeagueForRealm,
   sanitizeTradeErrorDetail,
 } from "./helpers.js";
+import {
+  parseWeightedPlanSummary,
+  reconcileWeightedPlanWithExecutedQuery,
+  sanitizeRecommendQueryKeeps,
+  validateRecommendUserQuery,
+  type WeightedPlanSummary,
+} from "./recommend_keeps.js";
 import { detectLiveDarknessTradeContext, type LiveDarknessTradeContext } from "./slot_query.js";
+import { loadCliTrade2MetaBundle } from "./stats.js";
 
 type RecommendForSlotResult = Awaited<ReturnType<typeof recommendForSlot>>;
 type RecommendedListingRow = RecommendForSlotResult["results"][number];
@@ -96,15 +108,30 @@ function renderTradeRecommendMarkdown(
   rec: RecommendForSlotResult,
   safeWarnings: readonly string[],
   queriedAt: string,
+  weightedPlan?: WeightedPlanSummary | undefined,
 ): string {
   const evalSuffix = rec.tier === "L1" && !rec.luaEvaluated ? " (Lua eval not run)" : "";
   const lines: string[] = [
     `### PoE2 Trade2 Upgrades — ${rec.slot} (${rec.tier} | realm=${rec.realm} | authTier=${rec.authTier})`,
     `- Total: ${rec.total ?? "N/A"} | Evaluated: ${rec.evaluated}${evalSuffix} | Upgrades: ${rec.upgrades}`,
     `- URL: ${rec.searchUrl ?? rec.tradeUrl}`,
+    `- Strict Link (gzip): ${rec.strictTradeUrl}`,
+    `- Relaxed Link (gzip): ${rec.relaxedTradeUrl}`,
     `- Snapshot: ${queriedAt} (live point-in-time; do not cache or reuse)`,
-    ...safeWarnings.map((w) => `- [warning] ${w}`),
   ];
+  if (weightedPlan !== undefined) {
+    const keepCount = weightedPlan.keeps.length;
+    const baseNames = weightedPlan.otherBases
+      .map((b) => readStringOr(b, "name").trim())
+      .filter((n) => n.length > 0)
+      .slice(0, 3);
+    lines.push(
+      `- Weighted Kernel: branch=\`${weightedPlan.branch}\` (${weightedPlan.branchReason || "auto"}) | minWeight=${weightedPlan.minWeight ?? "auto"} | keeps=${keepCount}${baseNames.length > 0 ? ` | otherBases=${baseNames.join(", ")}` : ""}`,
+    );
+  }
+  for (const w of safeWarnings) {
+    lines.push(`- [warning] ${w}`);
+  }
 
   if (rec.results.length > 0) {
     if (!rec.luaEvaluated) {
@@ -153,6 +180,8 @@ interface ResolvedRecommendQuery {
   readonly baseQuery: Trade2QueryBody;
   readonly filters: readonly unknown[];
   readonly daemonAvailable: boolean;
+  readonly isUserSuppliedQuery: boolean;
+  readonly weightedPlan?: WeightedPlanSummary | undefined;
   readonly warnings: readonly string[];
 }
 
@@ -175,6 +204,7 @@ async function resolveRecommendBaseQuery(
       baseQuery,
       filters: [],
       daemonAvailable,
+      isUserSuppliedQuery: true,
       warnings: daemonAvailable
         ? []
         : [
@@ -198,6 +228,7 @@ async function resolveRecommendBaseQuery(
       baseQuery: buildBasicSecurableQuery({ slot: options.canonSlot }),
       filters: [],
       daemonAvailable: false,
+      isUserSuppliedQuery: false,
       warnings: [
         "PoB2 daemon is not running; used category-only search without build stat weights and skipped Lua DPS/EHP evaluation.",
       ],
@@ -214,6 +245,7 @@ async function resolveRecommendBaseQuery(
           league: options.league,
           stat: options.statName,
           ehpWeight: options.ehpWeight,
+          weightedKernel: true,
         },
         timeoutMs: 120_000,
         ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
@@ -247,10 +279,19 @@ async function resolveRecommendBaseQuery(
     }
     const parsedQuery: unknown = JSON.parse(qJson);
     const rawFilters = isUnknownArray(gen.filters) ? gen.filters.slice(0, 35) : [];
+    const weightedPlan = parseWeightedPlanSummary(gen.weightedPlan);
+    const kernelMinWeight = weightedPlan?.minWeight ?? readOptionalNumber(gen, "minWeight");
     return {
-      baseQuery: extractWeightedBodyFromPobQuery(parsedQuery, { maxFilters: 35 }),
+      baseQuery: extractWeightedBodyFromPobQuery(parsedQuery, {
+        maxFilters: 35,
+        ...(kernelMinWeight !== undefined && kernelMinWeight !== null && kernelMinWeight > 0
+          ? { minWeight: kernelMinWeight }
+          : {}),
+      }),
       filters: rawFilters,
       daemonAvailable: true,
+      isUserSuppliedQuery: false,
+      ...(weightedPlan !== undefined ? { weightedPlan } : {}),
       warnings: [],
     };
   } catch (err) {
@@ -266,6 +307,7 @@ async function resolveRecommendBaseQuery(
         baseQuery: buildBasicSecurableQuery({ slot: options.canonSlot }),
         filters: [],
         daemonAvailable: false,
+        isUserSuppliedQuery: false,
         warnings: [
           `PoB2 daemon unreachable (${detail}); used category-only search without build stat weights and skipped Lua DPS/EHP evaluation.`,
         ],
@@ -350,8 +392,40 @@ export async function handleTradeRecommend(
   const guardedQuery = darknessCtx.active
     ? filterDarknessConflictingTradeQuery(resolved.baseQuery, resolved.filters, { includeRage })
     : { query: resolved.baseQuery, warnings: [] };
-  const baseQuery = guardedQuery.query;
-  const preWarnings = [...resolved.warnings, ...guardedQuery.warnings];
+  let baseQuery = guardedQuery.query;
+  let effectiveWeightedPlan = resolved.weightedPlan;
+  const preWarnings = [
+    ...resolved.warnings,
+    ...(resolved.weightedPlan?.keepWarnings ?? []),
+    ...guardedQuery.warnings,
+  ];
+
+  const hasStatFilters = (baseQuery.query.stats ?? []).some((g) => g.filters.length > 0);
+  if (hasStatFilters) {
+    const explicitMetaDir = parsed.strings.get("--meta-dir");
+    if (resolved.isUserSuppliedQuery) {
+      if (!session.offline && explicitMetaDir === undefined) {
+        let metaBundle: LoadedTrade2MetaBundle | null = null;
+        try {
+          metaBundle = await loadCliTrade2MetaBundle(ctx, session, realm, undefined);
+        } catch {
+          metaBundle = null;
+        }
+        baseQuery = validateRecommendUserQuery(baseQuery, metaBundle);
+      }
+    } else {
+      let metaBundle: LoadedTrade2MetaBundle | null = null;
+      try {
+        metaBundle = await loadCliTrade2MetaBundle(ctx, session, realm, explicitMetaDir);
+      } catch {
+        metaBundle = null;
+      }
+      const sanitized = sanitizeRecommendQueryKeeps(baseQuery, effectiveWeightedPlan, metaBundle);
+      baseQuery = sanitized.query;
+      effectiveWeightedPlan = sanitized.weightedPlan;
+      preWarnings.push(...sanitized.warnings);
+    }
+  }
 
   const finalQuery = applyTradeFilters(baseQuery, { budget, currency });
   const evaluateItems = daemonAvailable
@@ -389,7 +463,7 @@ export async function handleTradeRecommend(
       }
     : undefined;
 
-  const priceBook = await resolveCliCxPriceBook(ctx, league);
+  const priceBook = await resolveCliCxPriceBook(ctx, league, realm);
   const rec = await recommendForSlot({
     slot: canonSlot,
     realm,
@@ -411,21 +485,32 @@ export async function handleTradeRecommend(
       : {}),
     ...(evaluateItems !== undefined ? { evaluateItems } : {}),
   });
+  const reconciled = reconcileWeightedPlanWithExecutedQuery(
+    effectiveWeightedPlan,
+    rec.queryPayload,
+    rec.tier,
+  );
+  effectiveWeightedPlan = reconciled.weightedPlan;
   const redTextGateWarning = await fetchLiveSlotRedTextGateWarning(ctx, target);
   const safeWarnings = mergeDeduplicatedWarnings(
-    collectRedactedTradeWarnings(session, [...preWarnings, ...rec.warnings], {
-      authFallback: rec.authFallback,
-      degradedReason: rec.degradedReason,
-    }),
+    collectRedactedTradeWarnings(
+      session,
+      [...preWarnings, ...rec.warnings, ...reconciled.warnings],
+      {
+        authFallback: rec.authFallback,
+        degradedReason: rec.degradedReason,
+      },
+    ),
     redTextGateWarning !== null ? [redTextGateWarning] : undefined,
   );
   const payload = {
     ...rec,
+    ...(effectiveWeightedPlan !== undefined ? { weightedPlan: effectiveWeightedPlan } : {}),
     cxSource: priceBook.sourceSummary,
     statusOption: TRADE2_LOCKED_STATUS,
     warnings: safeWarnings,
   };
   const queriedAt = new Date().toISOString();
-  const md = renderTradeRecommendMarkdown(rec, safeWarnings, queriedAt);
+  const md = renderTradeRecommendMarkdown(rec, safeWarnings, queriedAt, effectiveWeightedPlan);
   return emitCommandOutput(ctx, payload, md);
 }

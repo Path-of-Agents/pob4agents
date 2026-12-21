@@ -185,18 +185,31 @@ describe("@pob4agents/market Official CDN CX Valuation", () => {
           assert.equal(book.stale, false);
           assert.equal(book.hoursAggregated.length, 2);
 
-          const laterMs = nowMs + 10 * 3600 * 1000;
+          const withinStaleWindowMs = nowMs + 2 * 3600 * 1000;
           const staleBook = await fetchOfficialCxPriceBook({
             league: "Standard",
             cacheDir: tmp,
             baseUrl: `${baseUrl}/api/currency-exchange/poe2`,
             client: createNetHttpClient({ cacheDir: tmp, offline: true }),
             windowHours: 2,
-            nowMs: laterMs,
+            nowMs: withinStaleWindowMs,
           });
           assert.equal(staleBook.stale, true);
           assert.equal(staleBook.divineRateEx, 300);
           assert.ok(staleBook.warnings.some((w) => w.includes("[cx-stale]")));
+
+          // >3h old cached snapshots MUST be hard-rejected instead of serving stale prices.
+          const tooOldMs = nowMs + 10 * 3600 * 1000;
+          const rejectedBook = await fetchOfficialCxPriceBook({
+            league: "Standard",
+            cacheDir: tmp,
+            baseUrl: `${baseUrl}/api/currency-exchange/poe2`,
+            client: createNetHttpClient({ cacheDir: tmp, offline: true }),
+            windowHours: 2,
+            nowMs: tooOldMs,
+          });
+          assert.equal(rejectedBook.sourceSummary, "offline_baseline");
+          assert.ok(rejectedBook.warnings.some((w) => w.includes("[cx-stale-rejected]")));
         },
       );
     } finally {

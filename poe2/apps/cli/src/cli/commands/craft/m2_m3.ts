@@ -204,7 +204,7 @@ export async function runCraftBuyVsCraftCommand(
     cwd: ctx.cwd,
     env: ctx.env,
   });
-  const cxBook = await resolveCliCxPriceBook(ctx, league);
+  const cxBook = await resolveCliCxPriceBook(ctx, league, realm);
   const pricer = createCliSecurableMarketPricer(ctx, realm, league, cxBook);
   const priceBook = cxToCraftPriceBook(cxBook, excluded);
 
@@ -396,7 +396,7 @@ export async function runCraftForSlotCommand(
     cwd: ctx.cwd,
     env: ctx.env,
   });
-  const cxBook = await resolveCliCxPriceBook(ctx, league);
+  const cxBook = await resolveCliCxPriceBook(ctx, league, realm);
   const pricer = createCliSecurableMarketPricer(ctx, realm, league, cxBook);
   const priceBook = cxToCraftPriceBook(cxBook, excluded);
 

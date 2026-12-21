@@ -278,7 +278,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "link",
         usage:
-          "(--slot <S> | --type <B> | --name <U> | --query <json|@file> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency any|exalted|chaos|divine]",
+          "(--slot <S> | --category <C> | --type <B> | --name <U> | --query <json|@file> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency any|exalted|chaos|divine]",
         summary: "Generate Instant Buyout (securable) Trade2 weighted or slot shortlink.",
       },
       {
@@ -297,8 +297,13 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "search",
         usage:
-          "(--query <json|@file> | --type <B> | --name <U> | --slot <S> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--top 10|--fetch 10]",
+          "(--query <json|@file> | --category <C> | --type <B> | --name <U> | --slot <S> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--top 10|--fetch 10]",
         summary: "Dual-mode Auth/Guest L1 securable Trade2 search with graceful L0 degradation.",
+        examples: [
+          'pob2 trade search --category accessory.ring --stat-filter "explicit.stat_3299347043<=80"  # upper-bound (<=) filter',
+          'pob2 trade search --type "Gold Ring" --stat-filter "explicit.stat_3299347043"            # bare-flag presence filter (no bound)',
+          'pob2 trade search --category armour.boots --stat-group count --stat-min-match 2 --stat-filter "explicit.stat_3299347043>=60" --stat-filter "explicit.stat_2250533757>=25"',
+        ],
       },
       {
         name: "price",

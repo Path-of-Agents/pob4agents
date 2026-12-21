@@ -320,14 +320,60 @@ export interface DualModePreparedQuery {
   readonly consolidatedStats: readonly string[];
 }
 
+function consolidateSmallGuestCountGroups(
+  groups: readonly Trade2StatGroup[],
+): readonly Trade2StatGroup[] {
+  const mergedAndFilters: Trade2StatFilter[] = [];
+  let existingAndIdx = -1;
+  const out: Trade2StatGroup[] = [];
+
+  for (const grp of groups) {
+    if (grp.disabled === true) {
+      out.push(grp);
+      continue;
+    }
+    // Guest complexity optimization: a small `count` group (< 3 filters) where `min >= filters.length`
+    // (or `filters.length === 1`) is semantically identical to `and` and can merge cleanly without
+    // paying extra `count` group overhead.
+    if (
+      grp.type === "count" &&
+      grp.filters.length > 0 &&
+      grp.filters.length < 3 &&
+      (grp.value?.min === undefined || grp.value.min >= grp.filters.length) &&
+      grp.value?.max === undefined
+    ) {
+      mergedAndFilters.push(...grp.filters);
+      continue;
+    }
+    if (grp.type === "and" && existingAndIdx < 0) {
+      existingAndIdx = out.length;
+    }
+    out.push(grp);
+  }
+
+  if (mergedAndFilters.length === 0) {
+    return groups;
+  }
+  if (existingAndIdx >= 0) {
+    const target = out[existingAndIdx];
+    if (target !== undefined) {
+      out[existingAndIdx] = { ...target, filters: [...target.filters, ...mergedAndFilters] };
+      return out;
+    }
+  }
+  out.push({ type: "and", filters: mergedAndFilters });
+  return out;
+}
+
 /**
  * Dual-mode L1/L0 preflight:
  * - Stage 1: Consolidates >=2 unbounded elemental resistances -> `pseudo_total_elemental_resistance`
  *   and >=2 unbounded Str/Dex/Int -> `pseudo_total_attributes` ahead of Auth/Guest sharding.
  * - Auth L1 (`authTier === "auth"`): preserves `weight` group trimmed to `<= 160` complexity.
  * - Guest L1 (`authTier === "guest"`): NEVER sends `weight` group; converts top-K weighted stats
- *   (`K <= 6`) into `type: "count"` within `<= 45` complexity, preserves `loadBearingGear` `and` group,
- *   extracts `localWeights` for local 24-dim reranking, AND builds full L0 `weight` shortlink.
+ *   (`K <= 6`) into `type: "count"` within `<= 45` complexity, consolidates small (`< 3`) `count`
+ *   groups, preserves `loadBearingGear` `and` group, extracts `localWeights` for local 24-dim
+ *   reranking, AND builds full L0 `weight` shortlink.
  * - L0 only (`authTier === "none"`): zero live query, returns full L0 `securable` shortlink.
  */
 export function prepareDualModeQuery(
@@ -407,8 +453,9 @@ export function prepareDualModeQuery(
   }
 
   // Guest L1: strictly ZERO weight groups and complexity <= 45!
-  const nonWeightGroups = (consolidated.query.stats ?? []).filter((g) => g.type !== "weight");
-  const strippedWeightGroup = (consolidated.query.stats ?? []).length !== nonWeightGroups.length;
+  const rawNonWeightGroups = (consolidated.query.stats ?? []).filter((g) => g.type !== "weight");
+  const nonWeightGroups = consolidateSmallGuestCountGroups(rawNonWeightGroups);
+  const strippedWeightGroup = (consolidated.query.stats ?? []).length !== rawNonWeightGroups.length;
   const hasStatGroupSort =
     consolidated.sort !== undefined &&
     Object.keys(consolidated.sort).some((key) => key.startsWith("statgroup."));

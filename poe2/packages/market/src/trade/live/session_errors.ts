@@ -28,12 +28,59 @@ function matchesCode2SessionRejection(msg: string): boolean {
 }
 
 const LINE_BREAK_RUN_RE = /[\r\n\u2028\u2029]+/g;
+const CF_HTML_CHALLENGE_BODY_RE =
+  /(?:<!doctype\s+html|<html\b|just\s+a\s+moment|__cf_chl_|cf-browser-verification|challenge-platform|attention\s+required!\s*\|\s*cloudflare)/i;
 
 export interface Trade2ErrorSnapshot {
   readonly httpStatus: number;
   readonly errorCode?: number | undefined;
   readonly errorMessage?: string | undefined;
   readonly classificationMessage?: string | undefined;
+  readonly isHtmlChallenge?: boolean | undefined;
+}
+
+function readHeaderCaseInsensitive(
+  headers: Readonly<Record<string, string>> | undefined,
+  name: string,
+): string {
+  if (headers === undefined) {
+    return "";
+  }
+  const target = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === target) {
+      return v;
+    }
+  }
+  return "";
+}
+
+/**
+ * Detect Cloudflare / WAF HTML challenge pages (commonly HTTP 403 or 503 with `text/html` or
+ * `cf-mitigated: challenge`). These are edge bot-mitigation challenges, NOT Trade2 cookie expiry,
+ * and MUST NEVER trigger `markSessionExpired` to kill a valid configured session cookie.
+ */
+export function isCloudflareHtmlChallengeResponse(
+  httpStatus: number,
+  headers: Readonly<Record<string, string>> | undefined,
+  rawBodyText: string,
+): boolean {
+  if (httpStatus !== 403 && httpStatus !== 503) {
+    return false;
+  }
+  const cfMitigated = readHeaderCaseInsensitive(headers, "cf-mitigated").toLowerCase();
+  if (cfMitigated.includes("challenge")) {
+    return true;
+  }
+  const contentType = readHeaderCaseInsensitive(headers, "content-type").toLowerCase();
+  if (contentType.includes("text/html")) {
+    return true;
+  }
+  const trimmed = rawBodyText.trimStart();
+  if (trimmed.length === 0) {
+    return false;
+  }
+  return trimmed.startsWith("<") && CF_HTML_CHALLENGE_BODY_RE.test(trimmed.slice(0, 2048));
 }
 
 export interface ExtractedTrade2PayloadError {
@@ -130,6 +177,10 @@ export function isTrade2SessionRejected(
   error: Trade2ErrorSnapshot,
 ): boolean {
   if (authTier !== "auth") {
+    return false;
+  }
+  // Cloudflare 403 HTML challenge pages are edge WAF blocks, NOT expired Trade2 session cookies.
+  if (error.isHtmlChallenge === true) {
     return false;
   }
   if (error.httpStatus === 401 || error.httpStatus === 403 || error.errorCode === 8) {

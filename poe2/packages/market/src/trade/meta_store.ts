@@ -12,10 +12,13 @@ import {
 import {
   type RawTrade2RealmDocs,
   TRADE2_META_DATA_SUBDIR,
+  type Trade2QueryBody,
   type Trade2Realm,
+  type Trade2StatFilter,
+  type Trade2StatGroup,
 } from "@pob4agents/schema";
-import { alignTrade2MetaItems, safeRecordFromMap } from "./item_localize.js";
-import { TRADE2_REALM_HOSTS } from "./securable.js";
+import { alignTrade2MetaItems, safeRecordFromMap } from "./item_localize_align.js";
+import { lockSecurableQuery, TRADE2_REALM_HOSTS } from "./securable.js";
 import { indexTrade2StatCatalog, type Trade2StatCatalog } from "./stat_options.js";
 
 export const TRADE2_META_TTL_MS = 24 * 60 * 60 * 1000;
@@ -317,5 +320,134 @@ export async function loadTrade2MetaBundle(
     statCatalog,
     uniqueEnToLocal,
     baseEnToLocal,
+  };
+}
+
+export interface Trade2StatIdValidationResult {
+  readonly validated: boolean;
+  readonly unknownIds: readonly string[];
+  readonly sanitizedQuery: Trade2QueryBody;
+  readonly warnings: readonly string[];
+}
+
+function isStatFilterKnownInBundle(
+  filter: Trade2StatFilter,
+  bundle: Pick<LoadedTrade2MetaBundle, "statCatalog" | "statTextById" | "intlStatTextById">,
+): boolean {
+  const id = filter.id.trim();
+  if (id.length === 0) {
+    return false;
+  }
+  const optVal = filter.value?.option;
+  if (optVal !== undefined && bundle.statCatalog.byId.has(`${id}@${String(optVal)}`)) {
+    return true;
+  }
+  if (
+    bundle.statCatalog.byId.has(id) ||
+    bundle.statTextById.has(id) ||
+    bundle.intlStatTextById.has(id)
+  ) {
+    return true;
+  }
+  const pipeIdx = id.indexOf("|");
+  if (pipeIdx > 0) {
+    const baseId = id.slice(0, pipeIdx);
+    if (
+      bundle.statCatalog.byId.has(baseId) ||
+      bundle.statTextById.has(baseId) ||
+      bundle.intlStatTextById.has(baseId)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Incremental I-4: strict pre-validation of raw Trade2 stat IDs against `/api/trade2/data/stats`.
+ *
+ * STRICT OFFLINE INVARIANT:
+ * - Active ONLY when `bundle.source === "live" || bundle.source === "cache"`.
+ * - NEVER blocks or strips stats when `bundle.source === "fixture"` (offline 1,192-entry bundled
+ *   snapshot or `drifted_1_0` test fixture) or `"stale_cache"`.
+ * - In `"fail"` mode (user-supplied `--stat-filter` / `--query`), throws `AppError("POE2-INVALID-ARGS")`
+ *   on any unknown stat ID so Trade2 never silently drops/relaxes a filter.
+ * - In `"skip"` mode (auto-generated queries), strips unknown IDs with explicit warnings.
+ */
+export function validateTrade2QueryStatIds(
+  queryBody: Trade2QueryBody,
+  bundle: Pick<
+    LoadedTrade2MetaBundle,
+    "source" | "statCatalog" | "statTextById" | "intlStatTextById"
+  >,
+  mode: "fail" | "skip" = "fail",
+): Trade2StatIdValidationResult {
+  const locked = lockSecurableQuery(queryBody);
+  if (bundle.source !== "live" && bundle.source !== "cache") {
+    return { validated: false, unknownIds: [], sanitizedQuery: locked, warnings: [] };
+  }
+  const groups = locked.query.stats ?? [];
+  if (groups.length === 0) {
+    return { validated: true, unknownIds: [], sanitizedQuery: locked, warnings: [] };
+  }
+  const unknownIds: string[] = [];
+  const unknownSet = new Set<string>();
+  const nextGroups: Trade2StatGroup[] = [];
+
+  for (const grp of groups) {
+    if (grp.disabled === true) {
+      nextGroups.push(grp);
+      continue;
+    }
+    const kept: Trade2StatFilter[] = [];
+    for (const f of grp.filters) {
+      if (f.disabled === true || isStatFilterKnownInBundle(f, bundle)) {
+        kept.push(f);
+      } else {
+        if (!unknownSet.has(f.id)) {
+          unknownSet.add(f.id);
+          unknownIds.push(f.id);
+        }
+      }
+    }
+    if (kept.length > 0) {
+      if (grp.type === "count" && grp.value?.min !== undefined && grp.value.min > kept.length) {
+        nextGroups.push({
+          ...grp,
+          value: { ...grp.value, min: kept.length },
+          filters: kept,
+        });
+      } else {
+        nextGroups.push({ ...grp, filters: kept });
+      }
+    }
+  }
+
+  if (unknownIds.length === 0) {
+    return { validated: true, unknownIds: [], sanitizedQuery: locked, warnings: [] };
+  }
+  if (mode === "fail") {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Unknown Trade2 stat ID(s) not present in active /api/trade2/data/stats (${bundle.source}): ${unknownIds.slice(0, 5).join(", ")}.`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint: "Run 'pob2 trade stats <query>' to look up valid PoE2 1.0 Trade2 stat IDs.",
+        details: { unknownIds },
+      },
+    );
+  }
+  const sanitizedQuery = lockSecurableQuery({
+    ...locked,
+    query: { ...locked.query, stats: nextGroups },
+  });
+  return {
+    validated: true,
+    unknownIds,
+    sanitizedQuery,
+    warnings: [
+      `[stat-id-guard] Skipped ${unknownIds.length} unknown Trade2 stat ID(s) absent from ${bundle.source} metadata: ${unknownIds.slice(0, 5).join(", ")}.`,
+    ],
   };
 }

@@ -185,7 +185,7 @@ export async function handleCraftOdds(
 
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const league = resolveDefaultLeagueForRealm(ctx, realm, parsed.strings.get("--league"));
-  const cxBook = await resolveCliCxPriceBook(ctx, league);
+  const cxBook = await resolveCliCxPriceBook(ctx, league, realm);
   const solver = new CraftMdpSolver(engine);
   const pb = cxToCraftPriceBook(cxBook, excluded);
   const actions = solver.evaluateNextActions(state, targetSpecs, pb);

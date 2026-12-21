@@ -143,28 +143,54 @@ export const Trade2QueryBodySchema = z.object({
         .object({
           type_filters: z
             .object({
+              disabled: z.boolean().optional(),
               filters: z
                 .object({
                   category: z.object({ option: z.string().min(1) }).optional(),
                   rarity: z.object({ option: z.string().min(1) }).optional(),
                 })
-                .passthrough(),
+                .passthrough()
+                .default({}),
+            })
+            .passthrough()
+            .optional(),
+          equipment_filters: z
+            .object({
+              disabled: z.boolean().optional(),
+              filters: z.record(z.string(), z.unknown()).default({}),
+            })
+            .passthrough()
+            .optional(),
+          req_filters: z
+            .object({
+              disabled: z.boolean().optional(),
+              filters: z.record(z.string(), z.unknown()).default({}),
+            })
+            .passthrough()
+            .optional(),
+          socket_filters: z
+            .object({
+              disabled: z.boolean().optional(),
+              filters: z.record(z.string(), z.unknown()).default({}),
             })
             .passthrough()
             .optional(),
           trade_filters: z
             .object({
+              disabled: z.boolean().optional(),
               filters: z
                 .object({
                   price: Trade2PriceFilterSchema.optional(),
                 })
-                .passthrough(),
+                .passthrough()
+                .default({}),
             })
             .passthrough()
             .optional(),
           misc_filters: z
             .object({
-              filters: z.record(z.string(), z.unknown()),
+              disabled: z.boolean().optional(),
+              filters: z.record(z.string(), z.unknown()).default({}),
             })
             .passthrough()
             .optional(),
