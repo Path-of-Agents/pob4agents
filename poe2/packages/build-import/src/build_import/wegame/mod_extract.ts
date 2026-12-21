@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  HAS_CJK_RE,
   isRecord,
   isUnknownArray,
   readOptionalBoolean,
@@ -26,6 +27,22 @@ const MOD_LINE_FLAG_KEYS = ["corrupted", "fractured", "crafted", "desecrated", "
 export interface ParsedWeGameMod {
   readonly lines: readonly string[];
   readonly flags: Record<string, boolean>;
+}
+
+export interface WeGameModFidelityCounter {
+  totalMods: number;
+  untranslatedMods: number;
+}
+
+/**
+ * Collapse accidental internal line breaks inside a single translated mod line into a single space
+ * so PoB2 `<Item>` parsing (`Implicits: N` and explicit mod lines) never splits one mod across rows.
+ */
+export function collapseSingleModLineBreaks(line: string): string {
+  if (!line.includes("\n") && !line.includes("\r")) {
+    return line.trim();
+  }
+  return line.replace(/\s*\r?\n\s*/g, " ").trim();
 }
 
 const IMPLICIT_COUNTED_FIELDS: ReadonlySet<string> = new Set([
@@ -157,7 +174,8 @@ export function renderParsedModLines(mod: ParsedWeGameMod, fieldName: string): s
       baseTags.push(`{${key}}`);
     }
   }
-  return mod.lines.map((ln) => {
+  return mod.lines.map((rawLine) => {
+    const ln = collapseSingleModLineBreaks(rawLine);
     let prefix = "";
     for (const tag of baseTags) {
       if (!ln.startsWith(tag) && !prefix.includes(tag)) {
@@ -168,12 +186,60 @@ export function renderParsedModLines(mod: ParsedWeGameMod, fieldName: string): s
   });
 }
 
+function tryTranslateWrappedSingleMod(
+  trimmedLines: readonly string[],
+  maxWindow: number,
+  translator: WeGameTranslator,
+  isShaman: boolean,
+  warnings: Set<string>,
+  fidelity: WeGameModFidelityCounter | undefined,
+): { readonly handled: true; readonly line: string | null } | { readonly handled: false } {
+  if (trimmedLines.length < 2) {
+    return { handled: false };
+  }
+  const spaceJoined = trimmedLines.join(" ");
+  if (!HAS_CJK_RE.test(spaceJoined)) {
+    return { handled: false };
+  }
+  const fullIsBonded = hasShamanBondedMarker(trimmedLines[0] ?? "");
+  const hasMultiLineMatch =
+    maxWindow >= 2 &&
+    tryTranslateMultilineWindow(trimmedLines.slice(0, maxWindow), translator, fullIsBonded).matched;
+  if (hasMultiLineMatch || trimmedLines.slice(1).some((ln) => hasShamanBondedMarker(ln))) {
+    return { handled: false };
+  }
+  const compactJoined = trimmedLines.join("");
+  const probeJoin = (candidate: string): { matched: boolean; translated: string } => {
+    const clean = fullIsBonded ? stripShamanBondedPrefix(cleanWeGameText(candidate)) : candidate;
+    return translator.translateStatLine(clean);
+  };
+  const joinedRes = probeJoin(spaceJoined);
+  const finalJoined =
+    joinedRes.matched || compactJoined === spaceJoined ? joinedRes : probeJoin(compactJoined);
+  if (!finalJoined.matched) {
+    return { handled: false };
+  }
+  if (fidelity !== undefined) {
+    fidelity.totalMods += 1;
+  }
+  if (fullIsBonded && !isShaman) {
+    warnings.add("Shaman-only Bonded rune modifier stripped for non-Shaman character.");
+    return { handled: true, line: null };
+  }
+  const collapsed = collapseSingleModLineBreaks(finalJoined.translated);
+  if (collapsed.length === 0) {
+    return { handled: true, line: null };
+  }
+  return { handled: true, line: fullIsBonded ? `Bonded: ${collapsed}` : collapsed };
+}
+
 export function extractWeGameItemMods(
   item: Readonly<Record<string, unknown>>,
   fieldName: string,
   translator: WeGameTranslator,
   warnings: Set<string>,
   isShaman: boolean,
+  fidelity?: WeGameModFidelityCounter | undefined,
 ): ParsedWeGameMod[] {
   const rawList = item[fieldName];
   if (!isUnknownArray(rawList)) {
@@ -234,6 +300,9 @@ export function extractWeGameItemMods(
       if (!nextIsBonded) {
         const pairRes = tryTranslateMultilineWindow([l0, l1], translator, lineIsBonded);
         if (pairRes.matched) {
+          if (fidelity !== undefined) {
+            fidelity.totalMods += 1;
+          }
           if (lineIsBonded && !isShaman) {
             warnings.add("Shaman-only Bonded rune modifier stripped for non-Shaman character.");
           } else {
@@ -254,6 +323,24 @@ export function extractWeGameItemMods(
 
     const parsedLines: string[] = [];
     const trimmedLines = cur.trimmedLines;
+    // If a single WeGame mod string was accidentally wrapped with `\n` (e.g. Meginord's Girdle)
+    // and is NOT a genuine multi-line composite mod in the multiline index, try translating the
+    // space-joined / CJK-joined single line before splitting into broken half-mods.
+    const wrappedRes = tryTranslateWrappedSingleMod(
+      trimmedLines,
+      maxWindow,
+      translator,
+      isShaman,
+      warnings,
+      fidelity,
+    );
+    if (wrappedRes.handled) {
+      if (wrappedRes.line !== null) {
+        out.push({ lines: [wrappedRes.line], flags: cur.flags });
+      }
+      entryIdx += 1;
+      continue;
+    }
     let idx = 0;
     while (idx < trimmedLines.length) {
       const trimmed = trimmedLines[idx];
@@ -275,6 +362,9 @@ export function extractWeGameItemMods(
           }
           const multiRes = tryTranslateMultilineWindow(slice, translator, lineIsBonded);
           if (multiRes.matched) {
+            if (fidelity !== undefined) {
+              fidelity.totalMods += 1;
+            }
             if (lineIsBonded && !isShaman) {
               warnings.add("Shaman-only Bonded rune modifier stripped for non-Shaman character.");
             } else {
@@ -304,19 +394,32 @@ export function extractWeGameItemMods(
         }
         const inner = stripShamanBondedPrefix(cleanWeGameText(trimmed));
         const res = translator.translateStatLine(inner);
+        if (fidelity !== undefined) {
+          fidelity.totalMods += 1;
+          if (!res.matched) {
+            fidelity.untranslatedMods += 1;
+          }
+        }
         if (!res.matched) {
           warnings.add(`Untranslated mod preserved: ${inner}`);
         }
-        parsedLines.push(`Bonded: ${res.translated}`);
+        parsedLines.push(`Bonded: ${collapseSingleModLineBreaks(res.translated)}`);
         idx += 1;
         continue;
       }
       const res = translator.translateStatLine(trimmed);
-      if (!res.matched) {
-        warnings.add(`Untranslated mod preserved: ${res.translated}`);
+      if (fidelity !== undefined && res.translated.trim().length > 0) {
+        fidelity.totalMods += 1;
+        if (!res.matched) {
+          fidelity.untranslatedMods += 1;
+        }
       }
-      if (res.translated.length > 0) {
-        parsedLines.push(res.translated);
+      if (!res.matched) {
+        warnings.add(`Untranslated mod preserved: ${collapseSingleModLineBreaks(res.translated)}`);
+      }
+      const collapsed = collapseSingleModLineBreaks(res.translated);
+      if (collapsed.length > 0) {
+        parsedLines.push(collapsed);
       }
       idx += 1;
     }
@@ -333,14 +436,29 @@ export function collectWeGameExplicitMods(
   translator: WeGameTranslator,
   warnings: Set<string>,
   isShaman: boolean,
+  fidelity?: WeGameModFidelityCounter | undefined,
 ): ParsedWeGameMod[] {
-  const mods = extractWeGameItemMods(item, "explicitMods", translator, warnings, isShaman);
+  const mods = extractWeGameItemMods(
+    item,
+    "explicitMods",
+    translator,
+    warnings,
+    isShaman,
+    fidelity,
+  );
   const explicitCount = mods.length;
 
   for (const [fieldName, flag] of SPECIAL_MOD_FIELDS) {
     const earlierCount = mods.length;
     const matchedIndices = new Set<number>();
-    const entries = extractWeGameItemMods(item, fieldName, translator, warnings, isShaman);
+    const entries = extractWeGameItemMods(
+      item,
+      fieldName,
+      translator,
+      warnings,
+      isShaman,
+      fidelity,
+    );
     for (const entry of entries) {
       entry.flags[flag] = true;
       const isCompatible = (idx: number, existing: ParsedWeGameMod): boolean => {

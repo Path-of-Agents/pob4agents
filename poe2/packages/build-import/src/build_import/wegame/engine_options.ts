@@ -9,6 +9,7 @@ import {
   loadTreeGrantedSkillsFromTree,
   parseClassSpecsFromLua,
   parseJewelSlotsFromLua,
+  readTreeLuaNodes,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
 import type { WeGameConvertOptions } from "./convert.js";
@@ -18,11 +19,13 @@ import type { QuestRewardSpecInput } from "./quest_config.js";
 import type { WeGameQuestAbi, WeGameTreeQuestNodeInput } from "./quest_passives.js";
 import type { TreeGrantedSkillRef } from "./skill_binding.js";
 import type { ClassSpec } from "./tables.js";
+import type { TreeVariantNodeSpec } from "./variant_nodes.js";
 
 interface CachedEngineWeGameTables {
   readonly treeVersion: string;
   readonly questAbi: WeGameQuestAbi;
   readonly treeQuestNodes?: readonly WeGameTreeQuestNodeInput[] | undefined;
+  readonly treeVariantNodes?: readonly TreeVariantNodeSpec[] | undefined;
   readonly extraClassSpecs?: readonly ClassSpec[] | undefined;
   readonly jewelSlots?: Readonly<Record<number, number>> | undefined;
   readonly questBooleanKeys?: readonly string[] | undefined;
@@ -81,6 +84,7 @@ function loadCachedEngineWeGameTables(
 
   let extraClassSpecs: ClassSpec[] | undefined;
   let jewelSlots: Record<number, number> | undefined;
+  let treeVariantNodes: TreeVariantNodeSpec[] | undefined;
   if (foundTree !== null) {
     const treeText = fs.readFileSync(foundTree.filePath, "utf8");
     const dynClasses = parseClassSpecsFromLua(treeText);
@@ -99,6 +103,29 @@ function loadCachedEngineWeGameTables(
       for (const [k, v] of dynSlots.entries()) {
         jewelSlots[k] = v;
       }
+    }
+    const parsedNodes = readTreeLuaNodes(foundTree.filePath);
+    const dynVariants: TreeVariantNodeSpec[] = [];
+    for (const node of parsedNodes.values()) {
+      if (node.isMultipleChoiceVariant !== true || node.isQuestReward === true) {
+        continue;
+      }
+      const options = (node.options ?? []).flatMap((opt) =>
+        opt.effectId !== undefined
+          ? [{ effectId: opt.effectId, name: opt.name, stats: opt.stats }]
+          : [],
+      );
+      if (options.length > 0) {
+        dynVariants.push({
+          nodeId: node.id,
+          name: node.name,
+          ascendancyName: node.ascendancyName ?? "",
+          options,
+        });
+      }
+    }
+    if (dynVariants.length > 0) {
+      treeVariantNodes = dynVariants;
     }
   }
 
@@ -138,6 +165,7 @@ function loadCachedEngineWeGameTables(
     treeVersion,
     questAbi,
     ...(treeQuestNodes !== undefined ? { treeQuestNodes } : {}),
+    ...(treeVariantNodes !== undefined ? { treeVariantNodes } : {}),
     ...(extraClassSpecs !== undefined ? { extraClassSpecs } : {}),
     ...(jewelSlots !== undefined ? { jewelSlots } : {}),
     ...(hasQuestRewardsLua && dynQuests !== null

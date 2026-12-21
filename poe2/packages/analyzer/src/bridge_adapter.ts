@@ -417,6 +417,7 @@ export interface FullBuildResolutionOptions {
   readonly offline?: boolean | undefined;
   readonly platform?: NodeJS.Platform | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly strict?: boolean | undefined;
 }
 
 /**
@@ -451,9 +452,10 @@ export async function resolveFullPoe2BuildSource(
       proxy: options.proxy,
       offline: options.offline,
       timeoutMs: options.timeoutMs,
+      strict: options.strict,
     });
   } catch (err) {
-    // Re-throw security, cross-game, offline, zip-bomb, or explicit .build format errors immediately.
+    // Re-throw security, cross-game, offline, zip-bomb, strict fidelity, maxroll guidance, or explicit .build format errors immediately.
     if (
       err instanceof AppError &&
       (err.code === "POE2-CROSS-GAME-BLOCK" ||
@@ -461,6 +463,8 @@ export async function resolveFullPoe2BuildSource(
         err.code === "POE2-ZIP-BOMB" ||
         err.category === "CrossGameBlock" ||
         err.category === "SecurityBlock" ||
+        err.details?.strictFidelity === true ||
+        err.details?.reason === "maxroll_planner_unsupported" ||
         err.details?.format === "poe2_build_planner_json")
     ) {
       throw err;
@@ -521,6 +525,8 @@ export function createBuildSourceResolver(
         code: resolved.code,
         sourceLabel: resolved.sourceLabel,
         sourceKind: resolved.sourceKind,
+        warnings: resolved.warnings,
+        stats: resolved.stats,
       };
     },
   };

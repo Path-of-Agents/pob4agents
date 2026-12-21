@@ -41,7 +41,7 @@ Commands:
   fix-gaps               [--build <xml|json>] [--build-summary <path|json>] [--target <slot>] [--overcap 20] [--chaos-target 0] [--apply]
   ground                 [<query...>] [-q|--query <term>]... [--verbose] [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>]
   help                   [--brief|-b] [command [subcommand]]
-  import                 [<source>] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]
+  import                 [<source>] [--var <N>] [--strict] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]
   instill rank           [--metric CombinedDPS|TotalEHP|balanced] [--budget <ex>] [--limit 15] [--ignore-corrupted] [--offline-heuristic]
   instill lookup         [<query>] [--emotions E1,E2,E3] [--limit 10]
   instill bridge         <emotion>
@@ -55,7 +55,7 @@ Commands:
   knowledge promote      <id> --evidence <json|@file> [--json]
   knowledge forget       <id> [--json]
   lang                   [zh-CN|zh-TW|en] [--json]
-  load                   [<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]
+  load                   [<source>] [--var <N>] [--strict] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]
   notes                  [<d2core_url>] [--var <N>] [--no-comments] [--full] [--section <id>] [--target main|compare]
   redo                   [--target main|compare]
   regex waystone         [--list|--list-bricks] [--avoid <b1,b2,...>] [--min-quant N] [--min-pack N] [--realm intl|tw|cn] [--bench-iterations N]

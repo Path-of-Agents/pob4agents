@@ -36,6 +36,7 @@ const SECONDARY_UTILITY_SKILLS: ReadonlySet<string> = new Set([
   "herbalism",
   "hypothermia",
   "into the shadows",
+  "leap slam",
   "lingering illusion",
   "magma barrier",
   "mana drain",
@@ -266,6 +267,7 @@ export function selectDefaultMainSocketGroup(groups: readonly RenderedSkillGroup
   let bestPrimary = -1;
   let bestSupports = -1;
   let bestRegular = -1;
+  let bestLevel = -1;
 
   for (let i = 0; i < groups.length; i += 1) {
     const g = groups[i];
@@ -282,18 +284,24 @@ export function selectDefaultMainSocketGroup(groups: readonly RenderedSkillGroup
     const effSupports =
       supports.length + companionSupportKeysFor(g, primaryActive, companionMap).length;
     const isRegular = g.source === undefined && !primaryActive.cand.isItemGranted ? 1 : 0;
+    const activeLevel = primaryActive.level;
 
     const better =
       bestIdx < 0 ||
       isPrimary > bestPrimary ||
       (isPrimary === bestPrimary && effSupports > bestSupports) ||
-      (isPrimary === bestPrimary && effSupports === bestSupports && isRegular > bestRegular);
+      (isPrimary === bestPrimary && effSupports === bestSupports && isRegular > bestRegular) ||
+      (isPrimary === bestPrimary &&
+        effSupports === bestSupports &&
+        isRegular === bestRegular &&
+        activeLevel > bestLevel);
 
     if (better) {
       bestIdx = i;
       bestPrimary = isPrimary;
       bestSupports = effSupports;
       bestRegular = isRegular;
+      bestLevel = activeLevel;
     }
   }
 

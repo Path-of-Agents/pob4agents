@@ -49,6 +49,7 @@ import {
   type WeGameStatTemplateLayer,
   WeGameTranslator,
 } from "./translate.js";
+import { RUNE_NAME_LIKE_RE } from "./translate_types.js";
 
 const WEGAME_API_BASE = "https://www.wegame.com.cn/api/v1/wegame.pallas.poe2.Profile/" as const;
 const WEGAME_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -543,6 +544,9 @@ export function createWeGameTranslatorFromStore(
     }
     if ((validSet.size === 0 || validSet.has(en)) && !zhToBaseMap.has(exactCn)) {
       zhToBaseMap.set(exactCn, en);
+    }
+    if (knownRuneNames.has(en) || RUNE_NAME_LIKE_RE.test(en)) {
+      extraRunes.push({ name: en, zhCn: exactCn });
     }
   }
 

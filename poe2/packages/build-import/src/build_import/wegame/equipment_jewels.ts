@@ -78,6 +78,7 @@ export function partitionEquipmentSockets(
   item: Readonly<Record<string, unknown>>,
   translator: WeGameTranslator,
   warnings?: Set<string> | undefined,
+  resolvedRawRunes?: Set<string> | undefined,
 ): PartitionedEquipmentSockets {
   const sockets = isUnknownArray(item.sockets) ? item.sockets : [];
   const socketedItems = isUnknownArray(item.socketedItems) ? item.socketedItems : [];
@@ -123,6 +124,10 @@ export function partitionEquipmentSockets(
         readNonBlankString(childRecord, "typeLine") ??
         "";
       const runeRes = translator.translateRune(rawRune);
+      if (runeRes.matched && runeRes.translated.length > 0 && resolvedRawRunes !== undefined) {
+        resolvedRawRunes.add(rawRune.trim());
+        resolvedRawRunes.add(runeRes.translated.trim());
+      }
       if (!runeRes.matched && warnings !== undefined) {
         warnings.add(`Untranslated rune preserved: ${runeRes.translated}`);
       }

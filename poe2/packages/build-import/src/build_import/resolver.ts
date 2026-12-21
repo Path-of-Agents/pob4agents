@@ -1,39 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
-import path from "node:path";
 import {
   AppError,
   EXIT_CODES,
   echoPath,
   err,
-  isRecord,
-  MAX_SHARE_XML_BYTES,
   ok,
-  ownValue,
   type Result,
   xmlToShareCode,
 } from "@pob4agents/core";
-import {
-  extractLuaTableBody,
-  forEachLuaIdBlock,
-  parseTreeVersionTuple,
-  validateBuildXml,
-} from "@pob4agents/game-data";
+import { validateBuildXml } from "@pob4agents/game-data";
 import type { GameDataStore } from "@pob4agents/game-store";
-import { findTreeLua, loadClassSpecsFromTree } from "@pob4agents/lua-bridge";
 import {
-  assertNotOffline,
-  checkPublicHttpsUrl,
   createNetHttpClient,
-  fetchPublicHttps,
-  isBlockedFetchResponse,
   type NetHttpClient,
   type UrlGuardOptions,
 } from "@pob4agents/platform";
 import {
   classifyImportInput,
   decodeBuildPayloadPure,
-  INLINE_SHARE_CODE_WRAPPER_KEYS,
+  isMaxrollPlannerUrl,
   isPoeNinjaOverviewPageUrl,
   isWeGameShareUrl,
   looksLikeLocalFilePath,
@@ -45,18 +31,21 @@ import {
 import type { D2CoreEndpointPoster } from "./d2core/client.js";
 import { resolveD2CoreBuild } from "./d2core/convert.js";
 import { classifyD2CoreUrl, createD2CoreUnsupportedUrlError } from "./d2core/url.js";
-import {
-  classifyPassiveTreeUrl,
-  createPassiveTreeUrlError,
-  isUnversionedPathofexileComUrl,
-  type PassiveTreeClassSpec,
-  synthesizePassiveTreeBuild,
-  type ValidPassiveTreeUrl,
-} from "./passive_tree_url.js";
+import { classifyPassiveTreeUrl, createPassiveTreeUrlError } from "./passive_tree_url.js";
 import {
   createPoeNinjaOverviewUnsupportedError,
   resolvePoeNinjaCharacterBuild,
 } from "./poe_ninja.js";
+import { sanitizePoe2DbImportedXml } from "./poe2db_sanitize.js";
+import {
+  appendStalePre10Warnings,
+  assertNotInlineBuildPlannerJson,
+  createMaxrollPlannerUnsupportedError,
+  enforceStrictWeGameFidelity,
+  fetchRemoteBuildText,
+  resolveLocalFileBuildSource,
+  resolvePassiveTreeUrlSource,
+} from "./resolver_helpers.js";
 import { resolveSolvedExileBuild } from "./solved_exile.js";
 import {
   classifySolvedExileUrl,
@@ -86,6 +75,7 @@ export interface ResolveBuildSourceOptions extends UrlGuardOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly proxy?: string | undefined;
   readonly offline?: boolean | undefined;
+  readonly strict?: boolean | undefined;
   readonly disableLocalBuilds?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
   readonly engineDir?: string | undefined;
@@ -100,303 +90,78 @@ export interface ResolveBuildSourceOptions extends UrlGuardOptions {
   readonly d2coreSoulCoreMetadataToEn?: ReadonlyMap<string, string> | undefined;
 }
 
-const DEFAULT_FETCH_HEADERS: Readonly<Record<string, string>> = {
-  Accept: "text/plain, application/json, */*;q=0.8",
-  "Accept-Encoding": "identity",
-};
-
-async function fetchRemoteBuildText(
-  url: string,
-  options: ResolveBuildSourceOptions,
-): Promise<string> {
-  const timeoutMs = options.timeoutMs ?? 15_000;
-  if (options.textFetcher !== undefined) {
-    await checkPublicHttpsUrl(url, options);
-    return options.textFetcher(url, timeoutMs);
-  }
-  const client =
-    options.client ??
-    createNetHttpClient({
-      env: options.env,
-      proxy: options.proxy,
-      offline: options.offline,
-    });
-  assertNotOffline(client, url);
-  const resp = await fetchPublicHttps(client, url, {
-    allowLoopbackForTest: options.allowLoopbackForTest,
-    resolveHost: options.resolveHost,
-    headers: DEFAULT_FETCH_HEADERS,
-    timeoutMs,
-    maxBytes: MAX_SHARE_XML_BYTES,
-  });
-  if (isBlockedFetchResponse(resp)) {
-    throw new AppError(
-      "POE2-IMPORT-ERROR",
-      "ImportError",
-      `[POE2-FETCH-BLOCKED] PoE2 build URL '${client.redact(url)}' returned HTTP ${resp.status} (anti-bot / Cloudflare challenge). Open in browser, export PoB2 share code, and pass to 'pob2 load'.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  if (resp.status !== 200) {
-    throw new AppError(
-      "POE2-IMPORT-ERROR",
-      "ImportError",
-      `[POE2-FETCH-HTTP-ERROR] PoE2 build URL '${client.redact(url)}' returned HTTP ${resp.status}.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  return resp.body.toString("utf8");
-}
-
-interface CachedTreeNodeIds {
-  readonly mtimeMs: number;
-  readonly nodeIds: ReadonlySet<number>;
-}
-
-const treeNodeIdsCache = new Map<string, CachedTreeNodeIds>();
-
-function loadValidNodeIdsFromTreeFile(filePath: string): ReadonlySet<number> | undefined {
-  let mtimeMs = 0;
-  try {
-    mtimeMs = fs.statSync(filePath).mtimeMs;
-  } catch {
-    return undefined;
-  }
-  const cached = treeNodeIdsCache.get(filePath);
-  if (cached !== undefined && cached.mtimeMs === mtimeMs) {
-    return cached.nodeIds.size > 0 ? cached.nodeIds : undefined;
-  }
-  let luaText: string;
-  try {
-    luaText = fs.readFileSync(filePath, "utf8");
-  } catch {
-    return undefined;
-  }
-  // Use lightweight extractLuaTableBody + forEachLuaIdBlock instead of readTreeLuaNodes
-  // to avoid constructing 7,000+ full node objects when only a Set<number> check is needed.
-  const nodesBody = extractLuaTableBody(luaText, "nodes", { topLevelReturn: true });
-  const ids = new Set<number>();
-  if (nodesBody !== null) {
-    forEachLuaIdBlock(nodesBody, (id) => {
-      ids.add(id);
-    });
-  }
-  if (treeNodeIdsCache.size >= 16) {
-    const oldest = treeNodeIdsCache.keys().next().value;
-    if (oldest !== undefined) {
-      treeNodeIdsCache.delete(oldest);
-    }
-  }
-  treeNodeIdsCache.set(filePath, { mtimeMs, nodeIds: ids });
-  return ids.size > 0 ? ids : undefined;
-}
-
-function isPoe2BuildPlannerJson(parsed: unknown, fileName: string): boolean {
-  if (!isRecord(parsed)) {
-    return false;
-  }
-  const isWeGameLike =
-    parsed.format === "wegame" ||
-    isRecord(parsed.role) ||
-    isRecord(parsed.talent_tree) ||
-    Array.isArray(parsed.equipments) ||
-    isRecord(parsed.character) ||
-    Array.isArray(parsed.items);
-  if (isWeGameLike) {
-    return false;
-  }
-  if (fileName.toLowerCase().endsWith(".build")) {
-    return true;
-  }
-  const hasName = typeof parsed.name === "string";
-  const hasStringPassives =
-    Array.isArray(parsed.passives) &&
-    (parsed.passives.length === 0 || parsed.passives.every((entry) => typeof entry === "string"));
-  const hasPlannerSections =
-    hasStringPassives ||
-    Array.isArray(parsed.skills) ||
-    isRecord(parsed.skills) ||
-    Array.isArray(parsed.inventory_slots) ||
-    isRecord(parsed.inventory_slots);
-  return hasName && hasPlannerSections;
-}
-
-function createBuildPlannerJsonError(sourceLabel: string): AppError {
-  return new AppError(
-    "POE2-IMPORT-ERROR",
-    "ImportError",
-    `File '${sourceLabel}' is a PoE2 1.0 in-game Build Planner (.build) JSON file whose 'passives' field uses internal game-client string IDs (direct import requires unpacked 1.0 passive ID mappings). Import a web passive tree URL (poe2db.tw or pathofexile.com) or a PoB2 share code instead.`,
-    {
-      exitCode: EXIT_CODES.INVALID_ARGS,
-      hint: "Export a PoE2 passive tree URL (poe2db.tw / pathofexile.com) or a Path of Building 2 share code.",
-      details: { format: "poe2_build_planner_json" },
-    },
-  );
-}
-
-function hasNonEmptyShareCodeWrapperKey(parsed: Readonly<Record<string, unknown>>): boolean {
-  for (const key of INLINE_SHARE_CODE_WRAPPER_KEYS) {
-    const val = ownValue(parsed, key);
-    if (typeof val === "string" && val.trim().length > 0) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function assertNotInlineBuildPlannerJson(raw: string): void {
-  const inlineHead = raw.replace(/^\ufeff/, "").trimStart();
-  if (!inlineHead.startsWith("{")) {
-    return;
-  }
-  let parsedInline: unknown;
-  try {
-    parsedInline = JSON.parse(inlineHead);
-  } catch {
-    return;
-  }
-  if (isRecord(parsedInline) && hasNonEmptyShareCodeWrapperKey(parsedInline)) {
-    return;
-  }
-  if (isPoe2BuildPlannerJson(parsedInline, "inline")) {
-    throw createBuildPlannerJsonError("inline.build");
-  }
-}
-
-function resolveLocalFileBuildSource(
+async function resolveWeGameShareSource(
   raw: string,
   options: ResolveBuildSourceOptions,
-): ResolvedBuildSource {
-  const stat = fs.statSync(raw);
-  if (stat.isDirectory()) {
-    throw new AppError(
-      "POE2-IMPORT-ERROR",
-      "ImportError",
-      `Build file not found (path is a directory): ${path.basename(raw)}`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  if (stat.size > MAX_SHARE_XML_BYTES) {
-    throw new AppError(
-      "POE2-ZIP-BOMB",
-      "SecurityBlock",
-      `Build file '${path.basename(raw)}' exceeds ${Math.floor(MAX_SHARE_XML_BYTES / (1024 * 1024))} MiB limit.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  const content = fs.readFileSync(raw, "utf8");
-  const fileName = path.basename(raw);
-  const lowName = fileName.toLowerCase();
-  const trimmedHead = content.replace(/^\ufeff/, "").trimStart();
-  if (lowName.endsWith(".json") || lowName.endsWith(".build") || trimmedHead.startsWith("{")) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(content.replace(/^\ufeff/, ""));
-    } catch (err) {
-      throw new AppError("POE2-IMPORT-ERROR", "ImportError", `Invalid JSON bundle '${fileName}'.`, {
-        exitCode: EXIT_CODES.INVALID_ARGS,
-        cause: err,
-      });
+): Promise<ResolvedBuildSource> {
+  parseWeGameShareUrl(raw);
+  const wegameClient =
+    options.client ??
+    (options.env !== undefined || options.proxy !== undefined || options.offline !== undefined
+      ? createNetHttpClient({
+          env: options.env,
+          proxy: options.proxy,
+          offline: options.offline,
+        })
+      : undefined);
+  const bundle = await fetchWeGameShare(raw, {
+    timeoutMs: options.timeoutMs,
+    client: wegameClient,
+    poster: options.wegamePoster,
+    apiBaseUrl: options.wegameApiBaseUrl,
+    allowLoopbackForTest: options.allowLoopbackForTest,
+  });
+  const convOpts = buildWeGameConvertOptionsFromEngine({
+    engineDir: options.engineDir,
+    store: options.store,
+    env: options.env,
+  });
+  const res = convertWeGameBundleToPob2Xml(bundle, convOpts);
+  enforceStrictWeGameFidelity("wegame_url", res.warnings, res.stats, options.strict);
+  validateBuildXml(res.xml, { expectedGame: "poe2", sourceHint: raw });
+  return appendStalePre10Warnings({
+    xml: res.xml,
+    code: xmlToShareCode(res.xml),
+    sourceKind: "wegame_url",
+    sourceLabel: raw,
+    downloadUrl: raw,
+    warnings: res.warnings,
+    stats: res.stats,
+    summary: {
+      className: res.className,
+      ascendancyName: res.ascendancyName,
+      level: res.level,
+    },
+  });
+}
+
+async function resolveShareSiteBuildSource(
+  raw: string,
+  parsedShare: NonNullable<ReturnType<typeof parseShareUrl>>,
+  options: ResolveBuildSourceOptions,
+): Promise<ResolvedBuildSource> {
+  const body = await fetchRemoteBuildText(parsedShare.downloadUrl, options);
+  const decoded = decodeBuildPayloadPure(body, parsedShare.kind, raw);
+  let finalXml = decoded.xml;
+  let finalCode = decoded.code;
+  const warnings: string[] = [];
+  if (parsedShare.kind === "poe2db") {
+    const sanitized = sanitizePoe2DbImportedXml(decoded.xml);
+    if (sanitized.changed) {
+      finalXml = sanitized.xml;
+      finalCode = xmlToShareCode(sanitized.xml);
     }
-    if (isPoe2BuildPlannerJson(parsed, fileName)) {
-      throw createBuildPlannerJsonError(fileName);
-    }
-    const convOpts = buildWeGameConvertOptionsFromEngine({
-      engineDir: options.engineDir,
-      store: options.store,
-      env: options.env,
-    });
-    const res = convertWeGameBundleToPob2Xml(parsed, convOpts);
-    validateBuildXml(res.xml, { expectedGame: "poe2", sourceHint: fileName });
-    return {
-      xml: res.xml,
-      code: xmlToShareCode(res.xml),
-      sourceKind: "wegame_bundle",
-      sourceLabel: fileName,
-      warnings: res.warnings,
-      stats: res.stats,
-      summary: {
-        className: res.className,
-        ascendancyName: res.ascendancyName,
-        level: res.level,
-      },
-    };
+    warnings.push(...sanitized.warnings);
   }
-  const decoded = decodeBuildPayloadPure(content, fileName, fileName);
-  return {
-    xml: decoded.xml,
-    code: decoded.code,
-    sourceKind: "pob2_xml_file",
-    sourceLabel: fileName,
-    warnings: [],
+  return appendStalePre10Warnings({
+    xml: finalXml,
+    code: finalCode,
+    sourceKind: `${parsedShare.kind}_url`,
+    sourceLabel: raw,
+    downloadUrl: parsedShare.downloadUrl,
+    warnings,
     stats: {},
     summary: {},
-  };
-}
-
-function resolvePassiveTreeUrlSource(
-  raw: string,
-  passiveTree: ValidPassiveTreeUrl,
-  options: ResolveBuildSourceOptions,
-): ResolvedBuildSource {
-  let resolvedTreeVersion = passiveTree.treeVersionHint ?? "1_0";
-  let dynamicClassSpecs: readonly PassiveTreeClassSpec[] | undefined;
-  let validTreeNodeIds: ReadonlySet<number> | undefined;
-  if (options.engineDir !== undefined && options.engineDir.trim().length > 0) {
-    const treeOpts = { env: options.env };
-    let foundTreeFile: string | undefined;
-    if (passiveTree.treeVersionHint !== undefined) {
-      const found = findTreeLua(options.engineDir, passiveTree.treeVersionHint, treeOpts);
-      if (found === null || found.version !== passiveTree.treeVersionHint) {
-        const availableNote =
-          found !== null
-            ? ` (local engine only has TreeData '${found.version}')`
-            : " (no matching TreeData found)";
-        const reqTuple = parseTreeVersionTuple(passiveTree.treeVersionHint);
-        const availVersion = found?.version ?? null;
-        const availTuple = availVersion !== null ? parseTreeVersionTuple(availVersion) : null;
-        const isOlderThanEngine =
-          availVersion !== null &&
-          reqTuple !== null &&
-          availTuple !== null &&
-          (reqTuple[0] < availTuple[0] ||
-            (reqTuple[0] === availTuple[0] && reqTuple[1] < availTuple[1]));
-        const message =
-          isOlderThanEngine && availVersion !== null
-            ? `PoE2 passive tree version '${passiveTree.treeVersionHint}' requested by URL is older than the TreeData installed in the local engine${availableNote}. Export a '${availVersion}' passive tree URL or PoB2 share code instead.`
-            : `PoE2 passive tree version '${passiveTree.treeVersionHint}' requested by URL is not ready in the local engine${availableNote}. Update the local PoB2 engine or unset POB2_DISABLE_TREE_1_0_OVERLAY.`;
-        const hint =
-          isOlderThanEngine && availVersion !== null
-            ? `Re-export the build on patch '${availVersion}' (or pass a PoB2 share code) rather than an older '${passiveTree.treeVersionHint}' tree URL.`
-            : "Run 'pob2 update' to fetch the latest TreeData, or unset POB2_DISABLE_TREE_1_0_OVERLAY if disabled.";
-        throw new AppError("POE2-IMPORT-ERROR", "ImportError", message, {
-          exitCode: EXIT_CODES.INVALID_ARGS,
-          hint,
-          details: {
-            requestedTreeVersion: passiveTree.treeVersionHint,
-            availableTreeVersion: found?.version ?? null,
-          },
-        });
-      }
-      resolvedTreeVersion = found.version;
-      foundTreeFile = found.filePath;
-    } else {
-      const found = findTreeLua(options.engineDir, undefined, treeOpts);
-      resolvedTreeVersion = found?.version ?? "1_0";
-      foundTreeFile = found?.filePath;
-    }
-    const loadedClasses = loadClassSpecsFromTree(options.engineDir, resolvedTreeVersion, treeOpts);
-    if (loadedClasses !== null) {
-      dynamicClassSpecs = loadedClasses;
-    }
-    if (isUnversionedPathofexileComUrl(passiveTree) && foundTreeFile !== undefined) {
-      validTreeNodeIds = loadValidNodeIdsFromTreeFile(foundTreeFile);
-    }
-  }
-  return synthesizePassiveTreeBuild(raw, passiveTree, {
-    treeVersion: resolvedTreeVersion,
-    dynamicClassSpecs,
-    validTreeNodeIds,
   });
 }
 
@@ -405,7 +170,7 @@ function resolvePassiveTreeUrlSource(
  * - PoB2 share codes (zlib/gzip/raw base64url) & `<PathOfBuilding2>` XML (rejecting `<PathOfBuilding>` PoE1 XML!)
  * - Local XML & sanitized WeGame JSON files
  * - CN WeGame zero-auth 5-endpoint share links
- * - SSRF-guarded remote URLs (`pobb.in`, `poe2db`, `poe.ninja`, `maxroll`, `mobalytics`, `solvedexile`, `pastebin`, `rentry`, `pob2://`)
+ * - SSRF-guarded remote URLs (`pobb.in`, `pob.codes`, `poe2db`, `poe.ninja`, `maxroll`, `mobalytics`, `solvedexile`, `pastebin`, `rentry`, `pob2://`)
  */
 export async function resolvePoe2BuildSource(
   rawInput: string,
@@ -425,59 +190,29 @@ export async function resolvePoe2BuildSource(
 
   // 1. CN WeGame cookie-free 5-endpoint share link
   if (isWeGameShareUrl(raw)) {
-    parseWeGameShareUrl(raw);
-    const wegameClient =
-      options.client ??
-      (options.env !== undefined || options.proxy !== undefined || options.offline !== undefined
-        ? createNetHttpClient({
-            env: options.env,
-            proxy: options.proxy,
-            offline: options.offline,
-          })
-        : undefined);
-    const bundle = await fetchWeGameShare(raw, {
-      timeoutMs: options.timeoutMs,
-      client: wegameClient,
-      poster: options.wegamePoster,
-      apiBaseUrl: options.wegameApiBaseUrl,
-      allowLoopbackForTest: options.allowLoopbackForTest,
-    });
-    const convOpts = buildWeGameConvertOptionsFromEngine({
-      engineDir: options.engineDir,
-      store: options.store,
-      env: options.env,
-    });
-    const res = convertWeGameBundleToPob2Xml(bundle, convOpts);
-    validateBuildXml(res.xml, { expectedGame: "poe2", sourceHint: raw });
-    return {
-      xml: res.xml,
-      code: xmlToShareCode(res.xml),
-      sourceKind: "wegame_url",
-      sourceLabel: raw,
-      downloadUrl: raw,
-      warnings: res.warnings,
-      stats: res.stats,
-      summary: {
-        className: res.className,
-        ascendancyName: res.ascendancyName,
-        level: res.level,
-      },
-    };
+    return resolveWeGameShareSource(raw, options);
+  }
+
+  // 1.4 Maxroll interactive PoE2 planner URLs (not raw PoB export endpoints; guide user to Export PoB / .build)
+  if (isMaxrollPlannerUrl(raw)) {
+    throw createMaxrollPlannerUnsupportedError(raw);
   }
 
   // 1.5 poe.ninja PoE2 character pages (/builds/.../character/... and /profile/.../character/...)
   const ninjaCharacter = parsePoeNinjaCharacterUrl(raw);
   if (ninjaCharacter !== null) {
-    return resolvePoeNinjaCharacterBuild(raw, ninjaCharacter, {
-      client: options.client,
-      env: options.env,
-      proxy: options.proxy,
-      offline: options.offline,
-      timeoutMs: options.timeoutMs,
-      poeNinjaBaseUrl: options.poeNinjaBaseUrl,
-      allowLoopbackForTest: options.allowLoopbackForTest,
-      resolveHost: options.resolveHost,
-    });
+    return appendStalePre10Warnings(
+      await resolvePoeNinjaCharacterBuild(raw, ninjaCharacter, {
+        client: options.client,
+        env: options.env,
+        proxy: options.proxy,
+        offline: options.offline,
+        timeoutMs: options.timeoutMs,
+        poeNinjaBaseUrl: options.poeNinjaBaseUrl,
+        allowLoopbackForTest: options.allowLoopbackForTest,
+        resolveHost: options.resolveHost,
+      }),
+    );
   }
 
   if (isPoeNinjaOverviewPageUrl(raw)) {
@@ -490,28 +225,32 @@ export async function resolvePoe2BuildSource(
     if (solvedExile.status === "unsupported") {
       throw createSolvedExileUnsupportedUrlError(raw, solvedExile);
     }
-    return resolveSolvedExileBuild(raw, solvedExile, {
-      client: options.client,
-      env: options.env,
-      proxy: options.proxy,
-      offline: options.offline,
-      timeoutMs: options.timeoutMs,
-      textFetcher: options.textFetcher,
-      solvedExileBaseUrl: options.solvedExileBaseUrl,
-      allowLoopbackForTest: options.allowLoopbackForTest,
-      resolveHost: options.resolveHost,
-    });
+    return appendStalePre10Warnings(
+      await resolveSolvedExileBuild(raw, solvedExile, {
+        client: options.client,
+        env: options.env,
+        proxy: options.proxy,
+        offline: options.offline,
+        timeoutMs: options.timeoutMs,
+        textFetcher: options.textFetcher,
+        solvedExileBaseUrl: options.solvedExileBaseUrl,
+        allowLoopbackForTest: options.allowLoopbackForTest,
+        resolveHost: options.resolveHost,
+      }),
+    );
   }
 
   // 1.65 d2core.com PoE2 planner build share pages (zero-auth CloudBase + local PoB2 Data)
   const d2core = classifyD2CoreUrl(raw);
   if (d2core !== null) {
     if (d2core.status === "unsupported") throw createD2CoreUnsupportedUrlError(raw, d2core);
-    return resolveD2CoreBuild(raw, d2core, {
-      ...options,
-      poster: options.d2corePoster,
-      soulCoreMetadataToEn: options.d2coreSoulCoreMetadataToEn,
-    });
+    return appendStalePre10Warnings(
+      await resolveD2CoreBuild(raw, d2core, {
+        ...options,
+        poster: options.d2corePoster,
+        soulCoreMetadataToEn: options.d2coreSoulCoreMetadataToEn,
+      }),
+    );
   }
 
   // 1.7 Official GGG / PoE2DB passive skill tree URLs (100% offline binary decode, zero HTTP)
@@ -526,24 +265,13 @@ export async function resolvePoe2BuildSource(
   // 2. Supported remote share sites & generic public HTTPS URLs (anti-SSRF guarded)
   const parsedShare = parseShareUrl(raw);
   if (parsedShare !== null) {
-    const body = await fetchRemoteBuildText(parsedShare.downloadUrl, options);
-    const decoded = decodeBuildPayloadPure(body, parsedShare.kind, raw);
-    return {
-      xml: decoded.xml,
-      code: decoded.code,
-      sourceKind: `${parsedShare.kind}_url`,
-      sourceLabel: raw,
-      downloadUrl: parsedShare.downloadUrl,
-      warnings: [],
-      stats: {},
-      summary: {},
-    };
+    return resolveShareSiteBuildSource(raw, parsedShare, options);
   }
 
   if (!raw.startsWith("<") && !raw.includes("\n") && /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(raw)) {
     const body = await fetchRemoteBuildText(raw, options);
     const decoded = decodeBuildPayloadPure(body, "https_share", raw);
-    return {
+    return appendStalePre10Warnings({
       xml: decoded.xml,
       code: decoded.code,
       sourceKind: "https_share_url",
@@ -552,7 +280,7 @@ export async function resolvePoe2BuildSource(
       warnings: [],
       stats: {},
       summary: {},
-    };
+    });
   }
 
   // 3. Local file (XML or sanitized WeGame JSON bundle)
@@ -569,7 +297,7 @@ export async function resolvePoe2BuildSource(
   // 4. Inline XML or PoB2 share code
   if (raw.startsWith("<")) {
     const decoded = decodeBuildPayloadPure(raw, "inline_xml");
-    return {
+    return appendStalePre10Warnings({
       xml: decoded.xml,
       code: decoded.code,
       sourceKind: "pob2_xml",
@@ -577,7 +305,7 @@ export async function resolvePoe2BuildSource(
       warnings: [],
       stats: {},
       summary: {},
-    };
+    });
   }
 
   if (looksLikeLocalFilePath(raw)) {
@@ -595,7 +323,7 @@ export async function resolvePoe2BuildSource(
 
   assertNotInlineBuildPlannerJson(raw);
   const decoded = decodeBuildPayloadPure(raw, "inline_code");
-  return {
+  return appendStalePre10Warnings({
     xml: decoded.xml,
     code: decoded.code,
     sourceKind: "pob2_code",
@@ -603,7 +331,7 @@ export async function resolvePoe2BuildSource(
     warnings: [],
     stats: {},
     summary: {},
-  };
+  });
 }
 
 export interface ImportedBuildPayload {
