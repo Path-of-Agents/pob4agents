@@ -209,7 +209,7 @@ function resolveQuestSpecs(options: AuditQuestRewardsOptions): {
   } else if (options.engineDir !== undefined && options.engineDir.trim().length > 0) {
     try {
       const store = getGameDataStore({ engineDir: options.engineDir });
-      const fromLua = store.getQuestRewards();
+      const fromLua = store.getQuestRewards().filter((record) => record.sourceAbi !== "tree_nodes");
       if (fromLua.length > 0) {
         structured = fromLua;
       }

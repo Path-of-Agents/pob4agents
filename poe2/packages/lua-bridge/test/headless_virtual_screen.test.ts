@@ -51,16 +51,16 @@ function buildAssassinIntoTheShadowsXml(selectedEffectId?: number): string {
 </PathOfBuilding2>`;
 }
 
-function buildInfiltratorGrandHeistXml(selectedEffectId?: number): string {
+function buildMasterAtArmsDefensiveStylesXml(selectedEffectId?: number): string {
   const overrides =
     selectedEffectId !== undefined
-      ? `\n      <Overrides>\n        <VariantOverride nodeId="42151" effectId="${selectedEffectId}"/>\n      </Overrides>\n    `
+      ? `\n      <Overrides>\n        <VariantOverride nodeId="57008" effectId="${selectedEffectId}"/>\n      </Overrides>\n    `
       : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
-  <Build level="90" targetVersion="0_1" className="Shadow" ascendClassName="Infiltrator" mainSocketGroup="1"/>
+  <Build level="90" targetVersion="0_1" className="Duelist" ascendClassName="Master at Arms" mainSocketGroup="1"/>
   <Tree activeSpec="1">
-    <Spec treeVersion="1_0" classId="4" ascendClassId="2" nodes="44683,45406,56451,38263,43555,42151">${overrides}</Spec>
+    <Spec treeVersion="1_0" classId="3" ascendClassId="1" nodes="50986,62386,45394,30726,1276,57008">${overrides}</Spec>
   </Tree>
   <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
   <Items activeItemSet="1"><ItemSet id="1"/></Items>
@@ -325,41 +325,41 @@ io.stdout:flush()
         assert.ok((readOptionalNumber(statsBody, "Life") ?? 0) > 0);
       }
 
-      // 1. Real <VariantOverride> on zero-base-stats node 42151 (The Grand Heist, Maligaro's Perfection effectId=15108).
-      //    allocNodes[42151].stats is empty ({}), so variantEffectId MUST be detected via spec.hashOverrides[42151].
+      // 1. Real <VariantOverride> on zero-base-stats node 57008 (Defensive Styles, Restraint effectId=60964).
+      //    allocNodes[57008].stats is empty ({}), so variantEffectId MUST be detected via spec.hashOverrides[57008].
       await client.call(
         "import_code",
-        { code: xmlToShareCode(buildInfiltratorGrandHeistXml(15108)), mode: "replace" },
+        { code: xmlToShareCode(buildMasterAtArmsDefensiveStylesXml(60964)), mode: "replace" },
         30_000,
       );
-      const heistSelected = extractNodeRedLines(
+      const stylesSelected = extractNodeRedLines(
         await client.call("red_text_probe", {}, 20_000),
-        42151,
+        57008,
       );
       assert.ok(
-        heistSelected.includes("Grants Item: Maligaro's Perfection"),
-        `expected selected 42151 (empty base stats) red text not to be truncated, got ${JSON.stringify(heistSelected)}`,
+        stylesSelected.some((ln) => ln.includes("Prevent 0.5% of Life Loss from Hits per Rage")),
+        `expected selected 57008 (empty base stats) red text not to be truncated, got ${JSON.stringify(stylesSelected)}`,
       );
       assert.equal(
-        heistSelected.some((ln) => ln.includes("Izaro") || ln.includes("Cadigan")),
+        stylesSelected.some((ln) => ln.includes("Abundance") || ln.includes("Bait and Switch")),
         false,
-        `must not leak unselected Grand Heist variants, got ${JSON.stringify(heistSelected)}`,
+        `must not leak unselected Defensive Styles variants, got ${JSON.stringify(stylesSelected)}`,
       );
 
-      // Unselected 42151 (no <VariantOverride>): #2793 preview headers/lines must not leak (0 red lines).
+      // Unselected 57008 (no <VariantOverride>): #2793 preview headers/lines must not leak (0 red lines).
       await client.call(
         "import_code",
-        { code: xmlToShareCode(buildInfiltratorGrandHeistXml()), mode: "replace" },
+        { code: xmlToShareCode(buildMasterAtArmsDefensiveStylesXml()), mode: "replace" },
         30_000,
       );
-      const heistUnselected = extractNodeRedLines(
+      const stylesUnselected = extractNodeRedLines(
         await client.call("red_text_probe", {}, 20_000),
-        42151,
+        57008,
       );
       assert.deepEqual(
-        heistUnselected,
+        stylesUnselected,
         [],
-        `must not leak #2793 unselected variant headers/lines on 42151, got ${JSON.stringify(heistUnselected)}`,
+        `must not leak #2793 unselected variant headers/lines on 57008, got ${JSON.stringify(stylesUnselected)}`,
       );
 
       // 2. Real <VariantOverride> on non-empty-base-stats node 11312 (Into the Shadows, Veil of Night effectId=176).

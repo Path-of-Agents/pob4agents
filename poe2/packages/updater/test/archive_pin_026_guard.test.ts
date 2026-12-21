@@ -492,4 +492,82 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("blocks blind automatic master upgrades past max supported minor ABI (0.28.0) unless forced", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-abi-ceiling-"));
+    try {
+      const rtDir = path.join(tmp, "rt");
+      const engDir = path.join(rtDir, "engine");
+      seedPinnedEngine(engDir, {
+        version: "0.27.0+dev.fe64d19f4060",
+        baseManifestVersion: "0.27.0",
+        commit: "fe64d19f40608af7595d4a737441c7651aa33e2f",
+        branch: "master",
+        includeDisplayMods: true,
+      });
+
+      const kp = makePobToolsTestKeypair();
+      const seen: string[] = [];
+      const blockedSnap = await checkAndApplyUpdates({
+        engineDir: engDir,
+        runtimeDir: rtDir,
+        platform: "win32",
+        env: {},
+        fetcher: makeRemoteFetcher(
+          kp,
+          {
+            version: "0.28.0",
+            launchBody: "-- official master 0.28.0\n",
+            displayModsBody: DISPLAY_MODS_BODY,
+            tree10Body: TREE_1_0_BODY,
+            toolsVersion: "1.8.16",
+            dataTag: "data-29",
+          },
+          seen,
+        ),
+        pobToolsPublicKeys: [kp.publicKeyHex],
+        probeFn: () => ({ ok: true }),
+      });
+
+      assert.equal(blockedSnap.state, STATE_UP_TO_DATE);
+      assert.equal(blockedSnap.engineDowngradeBlocked, true);
+      assert.match(
+        blockedSnap.engineUpdateSkippedReason ?? "",
+        /exceeds max supported PoB2 ABI 0\.27\.x/,
+      );
+      assert.equal(blockedSnap.localPobVersion, "0.27.0+dev.fe64d19f4060");
+      assert.equal(
+        seen.some((u) => u.includes("/master/src/")),
+        false,
+      );
+
+      // Same-minor patch release (0.27.1) still auto-unblocks cleanly.
+      seen.length = 0;
+      const patchSnap = await checkAndApplyUpdates({
+        engineDir: engDir,
+        runtimeDir: rtDir,
+        platform: "win32",
+        env: {},
+        fetcher: makeRemoteFetcher(
+          kp,
+          {
+            version: "0.27.1",
+            launchBody: "-- official master 0.27.1\n",
+            displayModsBody: DISPLAY_MODS_BODY,
+            tree10Body: TREE_1_0_BODY,
+            toolsVersion: "1.8.16",
+            dataTag: "data-29",
+          },
+          seen,
+        ),
+        pobToolsPublicKeys: [kp.publicKeyHex],
+        probeFn: () => ({ ok: true }),
+      });
+      assert.equal(patchSnap.state, STATE_UPDATED);
+      assert.equal(patchSnap.engineDowngradeBlocked, undefined);
+      assert.equal(patchSnap.localPobVersion, "0.27.1");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

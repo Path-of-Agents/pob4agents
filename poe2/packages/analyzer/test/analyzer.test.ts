@@ -514,9 +514,17 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
       assert.equal(typeof summary.primaryDps, "number");
       const diag = await diagnoseBuild(client, { engineDir: envEngineDir });
       assert.equal(diag.audit.resistances.policy, RESISTANCE_POLICY);
-      assert.equal(diag.audit.questRewards.source, "QuestRewards.lua");
+      const hasLegacyQuestLua =
+        fs.existsSync(path.join(envEngineDir, "PoE2", "Data", "QuestRewards.lua")) ||
+        fs.existsSync(path.join(envEngineDir, "Data", "QuestRewards.lua"));
+      if (hasLegacyQuestLua) {
+        assert.equal(diag.audit.questRewards.source, "QuestRewards.lua");
+        assert.ok((diag.audit.questRewards.expectedQuestPointsFromLua ?? 0) >= 20);
+      } else {
+        assert.equal(diag.audit.questRewards.source, "tree_nodes");
+        assert.equal(diag.audit.questRewards.checkedCount, 19);
+      }
       assert.equal(diag.audit.questRewards.skipped, false);
-      assert.ok((diag.audit.questRewards.expectedQuestPointsFromLua ?? 0) >= 20);
       assert.equal(diag.audit.qualityBreakpoints.catalogSource, "engine_lua");
       assert.ok(diag.audit.qualityBreakpoints.dynamicRuleCount >= 100);
     } finally {
