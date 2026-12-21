@@ -13,11 +13,14 @@ import {
 } from "@pob4agents/game-data";
 import {
   findTreeLua,
+  type ParsedTreeBundle,
+  type ParsedTreeGroupCoord,
   parseJewelSlotsFromLua,
   readTreeLuaNodes,
   resolveSwitchableNodeFields,
   type SnapshotWorker,
   type TreeLuaClassOption,
+  type TreeLuaNode,
   type TreeNodeSwitchContext,
 } from "@pob4agents/lua-bridge";
 import type { JewelRadiusTier } from "@pob4agents/schema";
@@ -137,18 +140,18 @@ function extractOrbitConstants(treeLuaText: string): {
   return { radii, skillsPerOrbit };
 }
 
-/**
- * 100% dynamic runtime parser for `TreeData/<ver>/tree.lua` — ZERO hardcoded socket IDs,
- * coordinates, or socket counts! Survives PoE2 1.0 passive tree expansions cleanly.
- */
-export function parseTreeTopologyFromLua(
-  treeLuaText: string,
-  treeVersion = "runtime",
-  switchContext?: TreeNodeSwitchContext | undefined,
-): RuntimeTreeTopology {
-  const jewelSlotIds = new Set<number>(parseJewelSlotsFromLua(treeLuaText).values());
-  const groups = extractGroupCoords(treeLuaText);
-  const { radii, skillsPerOrbit } = extractOrbitConstants(treeLuaText);
+function buildTreeTopologyFromParts(params: {
+  readonly rawNodes: readonly TreeLuaNode[];
+  readonly jewelSlotIds: ReadonlySet<number>;
+  readonly groups: ReadonlyMap<number, ParsedTreeGroupCoord>;
+  readonly radii: ReadonlyMap<number, number>;
+  readonly skillsPerOrbit: ReadonlyMap<number, number>;
+  readonly radiiSourceText: string | null;
+  readonly treeVersion: string;
+  readonly switchContext?: TreeNodeSwitchContext | undefined;
+}): RuntimeTreeTopology {
+  const { rawNodes, jewelSlotIds, groups, radii, skillsPerOrbit, treeVersion, switchContext } =
+    params;
 
   const nodes = new Map<number, TopologyNode>();
   const rawConnections = new Map<number, readonly number[]>();
@@ -157,7 +160,7 @@ export function parseTreeTopologyFromLua(
   const keystones: TopologyNode[] = [];
   const classStartNodeIds: number[] = [];
 
-  for (const raw of readTreeLuaNodes(treeLuaText)) {
+  for (const raw of rawNodes) {
     const nodeId = raw.id;
     // Mastery art: PoB never links or allocates these.
     if (raw.isOnlyImage) continue;
@@ -253,7 +256,8 @@ export function parseTreeTopologyFromLua(
   jewelSockets.sort((a, b) => a.nodeId - b.nodeId);
   keystones.sort((a, b) => a.nodeId - b.nodeId);
   classStartNodeIds.sort((a, b) => a - b);
-  const parsedRadii = parseJewelRadiiFromLua(treeLuaText);
+  const parsedRadii =
+    params.radiiSourceText !== null ? parseJewelRadiiFromLua(params.radiiSourceText) : null;
 
   return {
     source: "tree_lua",
@@ -269,6 +273,50 @@ export function parseTreeTopologyFromLua(
         }
       : {}),
   };
+}
+
+/**
+ * Construct `RuntimeTreeTopology` directly from a `v8.serialize`-cached `ParsedTreeBundle`
+ * without re-scanning `tree_1_0.lua` via RegExp.
+ */
+export function buildTreeTopologyFromParsed(
+  parsed: ParsedTreeBundle,
+  switchContext?: TreeNodeSwitchContext | undefined,
+): RuntimeTreeTopology {
+  return buildTreeTopologyFromParts({
+    rawNodes: parsed.nodes,
+    jewelSlotIds: new Set<number>(parsed.jewelSlots.values()),
+    groups: parsed.groupCoords,
+    radii: parsed.orbitRadii,
+    skillsPerOrbit: parsed.skillsPerOrbit,
+    radiiSourceText: parsed.constantsLuaSnippet,
+    treeVersion: parsed.treeVersion,
+    switchContext,
+  });
+}
+
+/**
+ * 100% dynamic runtime parser for `TreeData/<ver>/tree.lua` — ZERO hardcoded socket IDs,
+ * coordinates, or socket counts! Survives PoE2 1.0 passive tree expansions cleanly.
+ */
+export function parseTreeTopologyFromLua(
+  treeLuaText: string,
+  treeVersion = "runtime",
+  switchContext?: TreeNodeSwitchContext | undefined,
+): RuntimeTreeTopology {
+  const jewelSlotIds = new Set<number>(parseJewelSlotsFromLua(treeLuaText).values());
+  const groups = extractGroupCoords(treeLuaText);
+  const { radii, skillsPerOrbit } = extractOrbitConstants(treeLuaText);
+  return buildTreeTopologyFromParts({
+    rawNodes: readTreeLuaNodes(treeLuaText),
+    jewelSlotIds,
+    groups,
+    radii,
+    skillsPerOrbit,
+    radiiSourceText: treeLuaText,
+    treeVersion,
+    switchContext,
+  });
 }
 
 export function loadTreeTopologyFromEngineDir(

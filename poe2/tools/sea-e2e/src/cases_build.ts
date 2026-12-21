@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, GOLDEN, JSON_SHAPE } from "./case_types.js";
+import { type E2eCase, GOLDEN, JSON_SHAPE, TREE_V8_CACHE } from "./case_types.js";
 import { BUILD_SUMMARY_JSON, TREE_GRAPH_JSON } from "./fixtures.js";
 
 const GRAPH = { "cwd/graph.json": TREE_GRAPH_JSON } as const;
@@ -70,6 +70,7 @@ export const BUILD_CASES: readonly E2eCase[] = [
     stdout: GOLDEN,
     // The ascendancy alone keeps two weapon sets; the next case allocates the notable that adds one.
     json: { ok: true, mode: "route", "points.ws1Points": 2, "points.weaponSetCount": 2 },
+    writes: [TREE_V8_CACHE],
   },
   {
     id: "tree-route-third-weapon-set-json",
@@ -78,6 +79,7 @@ export const BUILD_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     json: { ok: true, mode: "route", "points.wsCap": 30, "points.weaponSetCount": 3 },
+    writes: [TREE_V8_CACHE],
   },
   {
     id: "tree-route-text",
@@ -85,6 +87,7 @@ export const BUILD_CASES: readonly E2eCase[] = [
     argv: ["tree", "route", "--class", "Witch", "--shared", "56910"],
     exit: 0,
     stdout: GOLDEN,
+    writes: [TREE_V8_CACHE],
   },
   {
     id: "tree-route-xml-snippet-json",
@@ -93,6 +96,7 @@ export const BUILD_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     json: { ok: true, mode: "route" },
+    writes: [TREE_V8_CACHE],
   },
   {
     id: "tree-route-validate-json",
@@ -111,6 +115,7 @@ export const BUILD_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     json: { ok: true, validatedOnly: true, "validation.valid": true },
+    writes: [TREE_V8_CACHE],
   },
   {
     // A layout that fails validation is refused; the validation report rides in `details`.
@@ -125,6 +130,7 @@ export const BUILD_CASES: readonly E2eCase[] = [
       "details.validatedOnly": true,
       "details.validation.valid": false,
     },
+    writes: [TREE_V8_CACHE],
   },
   {
     id: "tree-route-unknown-class-json",
@@ -133,6 +139,7 @@ export const BUILD_CASES: readonly E2eCase[] = [
     exit: 1,
     stdout: GOLDEN,
     json: { ok: false, code: "POE2-INVALID-ARGS" },
+    writes: [TREE_V8_CACHE],
   },
 
   // spirit and fix-gaps, from a budget or a build summary

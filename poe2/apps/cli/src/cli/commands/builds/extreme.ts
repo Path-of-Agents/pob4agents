@@ -4,8 +4,6 @@ import path from "node:path";
 import { formatExtremeMarkdownReport } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
 import {
-  EXTREME_EXPERIMENTAL_WARNING_EN,
-  EXTREME_EXPERIMENTAL_WARNING_ZH,
   EXTREME_PROFILES,
   ExtremeOutputSchema,
   type ExtremeProfile,
@@ -24,14 +22,7 @@ import {
 } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
-
-const EXTREME_USAGE =
-  "[--target <slot>] [--autonomous] [--profile <budget|balanced|endgame|boss|all>] [--budget-div <n>] [--overcap <n>] [--chaos-floor <n>] [--max-rounds <n>] [--max-seconds <n>] [--inject-allocates <slot:n1,n2>]... [--override-json <file|json>] [--allow-in-game-unverified] [--out-dir <path>] [--json]";
-
-const EXTREME_HELP_NOTICE = [
-  `WARNING: ${EXTREME_EXPERIMENTAL_WARNING_EN}`,
-  `注意：${EXTREME_EXPERIMENTAL_WARNING_ZH}`,
-].join("\n");
+import { registerCommandFromSpec } from "../command_specs.js";
 
 function parseProfileFlag(raw: string | undefined): ExtremeProfile {
   if (raw === undefined) {
@@ -207,11 +198,5 @@ async function handleExtremeCommand(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerExtremeCommand(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "extreme",
-    summary: `[EXPERIMENTAL] Native 7-phase CoW Pareto optimizer & 7-gate veto auditor (${EXTREME_EXPERIMENTAL_WARNING_EN})`,
-    usage: EXTREME_USAGE,
-    helpNotice: EXTREME_HELP_NOTICE,
-    handler: handleExtremeCommand,
-  });
+  registerCommandFromSpec(registry, "extreme", handleExtremeCommand);
 }

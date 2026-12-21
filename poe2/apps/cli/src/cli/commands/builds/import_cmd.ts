@@ -20,6 +20,7 @@ import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipbo
 import { normalizeLocalizedBuildClassFields, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import { applyD2CoreVariantFlag } from "./build_io_format.js";
 
 export function localizeClassName(enName: string, lang: string, zhName?: string): string {
@@ -316,12 +317,5 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerImportCommand(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "import",
-    summary:
-      "Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), d2core.com, WeGame, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile, XML, or share code.",
-    usage:
-      "[<source>] [--var <N>] [--strict] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]",
-    handler: handleImportCommand,
-  });
+  registerCommandFromSpec(registry, "import", handleImportCommand);
 }

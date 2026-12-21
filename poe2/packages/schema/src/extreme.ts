@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
+import { EXTREME_EXPERIMENTAL_WARNING_EN, EXTREME_EXPERIMENTAL_WARNING_ZH } from "./constants.js";
 import { RedTextGateSummarySchema } from "./red_text.js";
 import { Trade2AuthTierSchema, Trade2RealmSchema } from "./trade.js";
 
 export const EXTREME_SCHEMA_VERSION = "1.0" as const;
-
-export const EXTREME_EXPERIMENTAL_WARNING_EN =
-  "EXPERIMENTAL: consumes extreme tokens/quota; recommended only before a quota reset." as const;
-
-export const EXTREME_EXPERIMENTAL_WARNING_ZH =
-  "高度实验性功能：会狂爆消耗 Token / 额度，建议仅在额度重置前使用。" as const;
+export { EXTREME_EXPERIMENTAL_WARNING_EN, EXTREME_EXPERIMENTAL_WARNING_ZH };
 
 export const EXTREME_PROFILES = ["budget", "balanced", "endgame", "boss", "all"] as const;
 export const ExtremeProfileSchema = z.enum(EXTREME_PROFILES);

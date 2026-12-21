@@ -3,12 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { AppError, EXIT_CODES, echoPath } from "@pob4agents/core";
-import {
-  type AffinityCatalogIndex,
-  createAffinityCatalogIndex,
-  parseAffinityCatalog,
-} from "@pob4agents/game-data";
+import { type AffinityCatalogIndex, createAffinityCatalogIndex } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { isBundledSsotDataDir, parseAffinityCatalogFast } from "./ssot_fast_load.js";
 
 const AFFINITY_CATALOG_FILENAME = "affinity_catalog.json.gz";
 const MAX_AFFINITY_CATALOG_BYTES = 2 * 1024 * 1024;
@@ -53,7 +50,7 @@ export function loadAffinityCatalogFromDir(dataDir: string): AffinityCatalogInde
       { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE, cause: err },
     );
   }
-  const catalog = parseAffinityCatalog(parsedJson);
+  const catalog = parseAffinityCatalogFast(parsedJson, isBundledSsotDataDir(resolvedDir, null));
   const index = createAffinityCatalogIndex(catalog);
   catalogIndexCache.set(resolvedDir, index);
   return index;

@@ -25,6 +25,7 @@ import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { registerCommandFromSpec } from "../command_specs.js";
 import { handleWhatIfSet } from "./what_if_set.js";
 
 const LEGACY_WHATIF_FLAG_DOMAIN: Readonly<Record<string, string>> = {
@@ -560,60 +561,5 @@ async function handleWhatIfGroup(ctx: CliCommandContext): Promise<number> {
 }
 
 export function registerWhatIfCommands(registry: CliCommandRegistry): void {
-  registry.register({
-    name: "what-if",
-    summary:
-      "Run CoW what-if mutations by domain (equip|tree|skill|config|set|apply) with strict #TG-TS3 POE2-NO-OP exit 1.",
-    usage: "<equip|tree|skill|config|set|apply> [options]",
-    subcommands: [
-      {
-        name: "equip",
-        usage:
-          "[--slot <S> (--item-text <T>|--item-file <F>|--clipboard)] [--unequip [S]] [--weapon-swap true|false] [--apply]",
-        summary:
-          "Test equipping/unequipping items (incl. WS1/WS2/WS3 slots) or toggling Weapon Set 2 in CoW.",
-      },
-      {
-        name: "tree",
-        usage:
-          "[--tree-node <id>] [--alloc-mode 0|1|2|3] [--isolated-node] [--attribute-node <id> --attribute str|dex|int] [--apply]",
-        summary:
-          "Test passive tree node toggles, WS1/WS2/WS3 allocMode, or +5 attribute overrides.",
-      },
-      {
-        name: "skill",
-        usage:
-          "[--main-socket-group <n>] [--main-active-skill <n>] [--gem-group <n> [--gem-index <n>] [--gem-level <n>] [--gem-quality <n>] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--set3 true|false]] [--apply]",
-        summary:
-          "Switch main skill group/active skill, test gem edits, or edit WS1/WS2/WS3 bindings (enforces POE2-NO-OP).",
-      },
-      {
-        name: "config",
-        usage:
-          "[--level <n>] [--set key=val]... [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply]",
-        summary:
-          "Test character level, Configuration toggles (--set key=val), or custom mods (zero Tribute drift).",
-      },
-      {
-        name: "set",
-        usage:
-          "[--list] [--item-set <id>] [--skill-set <id>] [--spec-id <n>] [--config-set <id>] [--apply|--commit]",
-        summary:
-          "List build sets or trial-switch/compare ItemSet, SkillSet, TreeSpec, and ConfigSet (reverts unless --apply/--commit).",
-      },
-      {
-        name: "apply",
-        usage:
-          "(--spec <json|@file> | --spec-file <path> | --ops <json|@file> | --variants <json|@file>) [--apply|--commit]",
-        summary: "Execute atomic multi-domain CoW mutation or variant batch.",
-        examples: [
-          `pob2 what-if apply --ops '[{"config":{"enemyDistance":1,"enemyLightningResist":0}}]'`,
-          `pob2 what-if apply --ops '[{"tree":{"addNodes":[12345]}},{"skill":{"gemGroup":1,"gemIndex":2,"gemLevel":21}}]' --apply`,
-          `pob2 what-if apply --ops '[{"equip":{"slot":"Ring 1","unequip":true}}]'`,
-          "Supported --ops keys: config ({level, customMods, <configVar>}), equip ({slot, itemText, unequip, weaponSwap, modEdits}), tree ({treeNode, addNodes, removeNodes, treeAction, allocMode, attributeNode, attribute, replace}), skill ({gemGroup, gemIndex, gemLevel, gemQuality, gemEnabled, set1, set2, set3, mainSocketGroup, mainActiveSkill}).",
-        ],
-      },
-    ],
-    handler: handleWhatIfGroup,
-  });
+  registerCommandFromSpec(registry, "what-if", handleWhatIfGroup);
 }

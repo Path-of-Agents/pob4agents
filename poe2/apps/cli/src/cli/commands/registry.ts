@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { CLI_NAME } from "@pob4agents/core";
+import { CLI_NAME } from "@pob4agents/core/game_profile";
 import type { CliCommandDef, CliCommandRegistry } from "../types.js";
 
 const COMMAND_GROUPS: ReadonlyArray<{

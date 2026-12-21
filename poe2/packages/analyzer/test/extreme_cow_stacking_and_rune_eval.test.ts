@@ -135,6 +135,40 @@ function computeChestStatsFromXml(
   };
 }
 
+function buildMockItemTooltipPayload(
+  currentXml: string,
+  rawStr: string,
+  opts: StatefulChestWorkerOpts,
+): Record<string, unknown> {
+  if (opts.failTooltipEval) {
+    throw new Error("simulated tooltip evaluation failure");
+  }
+  const baseStats = computeChestStatsFromXml(currentXml, opts);
+  const hypXml = replaceItemRawById(currentXml, "1", rawStr);
+  const hypStats = computeChestStatsFromXml(hypXml, opts);
+  const nonIronRuneAdded =
+    opts.boostNonIronRune === true &&
+    rawStr
+      .split(/\r?\n/)
+      .some(
+        (l) =>
+          l.trim().toLowerCase().startsWith("rune:") &&
+          l.trim().toLowerCase() !== "rune: iron rune",
+      );
+  const bonus = nonIronRuneAdded ? 15_000 : 0;
+  const ehpDelta = (hypStats.TotalEHP ?? 0) - (baseStats.TotalEHP ?? 0) + bonus;
+  const dpsDelta = (hypStats.CombinedDPS ?? 0) - (baseStats.CombinedDPS ?? 0);
+  const signEhp = ehpDelta >= 0 ? "+" : "";
+  const signDps = dpsDelta >= 0 ? "+" : "";
+  return {
+    lines: [
+      "Equipping this item will give you:",
+      `${signEhp}${ehpDelta} Effective Hit Pool`,
+      `${signDps}${dpsDelta} Combined DPS`,
+    ],
+  };
+}
+
 function createStatefulChestWorker(opts: StatefulChestWorkerOpts): {
   readonly worker: AnalyzerWorker;
   readonly getCurrentXml: () => string;
@@ -180,37 +214,11 @@ function createStatefulChestWorker(opts: StatefulChestWorkerOpts): {
       case "equip_item":
         return { ok: true };
       case "item_tooltip": {
-        if (opts.failTooltipEval) {
-          throw new Error("simulated tooltip evaluation failure");
-        }
         const rawStr =
           typeof params === "object" && params !== null && "raw" in params
             ? String(params.raw)
             : "";
-        const baseStats = computeStatsFromXml(currentXml);
-        const hypXml = replaceItemRawById(currentXml, "1", rawStr);
-        const hypStats = computeStatsFromXml(hypXml);
-        const nonIronRuneAdded =
-          opts.boostNonIronRune === true &&
-          rawStr
-            .split(/\r?\n/)
-            .some(
-              (l) =>
-                l.trim().toLowerCase().startsWith("rune:") &&
-                l.trim().toLowerCase() !== "rune: iron rune",
-            );
-        const bonus = nonIronRuneAdded ? 15_000 : 0;
-        const ehpDelta = (hypStats.TotalEHP ?? 0) - (baseStats.TotalEHP ?? 0) + bonus;
-        const dpsDelta = (hypStats.CombinedDPS ?? 0) - (baseStats.CombinedDPS ?? 0);
-        const signEhp = ehpDelta >= 0 ? "+" : "";
-        const signDps = dpsDelta >= 0 ? "+" : "";
-        return {
-          lines: [
-            "Equipping this item will give you:",
-            `${signEhp}${ehpDelta} Effective Hit Pool`,
-            `${signDps}${dpsDelta} Combined DPS`,
-          ],
-        };
+        return buildMockItemTooltipPayload(currentXml, rawStr, opts);
       }
       case "snapshot_take": {
         if (opts.failTooltipEval) {

@@ -86,6 +86,8 @@ export interface SkillSyncOptions extends ResolveSkillHomeOptions {
   readonly workspaceDir?: string | undefined;
   /** Real source directory when loaded from disk (prevents self-writing source tree). */
   readonly sourceDir?: string | undefined;
+  /** Invoked once right before the first skill file write or cleanup mutation. */
+  readonly onBeforeMutate?: (() => void) | undefined;
 }
 
 interface CandidateTarget {
@@ -131,6 +133,7 @@ function syncOneTargetDir(
   bundleFiles: readonly SkillSyncFileEntry[],
   platform: NodeJS.Platform,
   sink: SkillBackupSink,
+  onBeforeMutate?: () => void,
 ):
   | { readonly kind: "upToDate" }
   | {
@@ -161,6 +164,7 @@ function syncOneTargetDir(
     recordMissingHashes(plan, platform);
     return { kind: "upToDate" };
   }
+  onBeforeMutate?.();
   const update = applySkillFolderUpdate(plan, platform, sink);
   return {
     kind: "refreshed",
@@ -248,6 +252,14 @@ export function syncDeployedSkills(
   const skippedSymlinks: SkillSyncSkippedEntry[] = [];
   const errors: SkillSyncErrorEntry[] = [];
   const backupErrors: unknown[] = [];
+  let notifiedMutation = false;
+  const notifyBeforeMutate = (): void => {
+    if (notifiedMutation) {
+      return;
+    }
+    notifiedMutation = true;
+    options.onBeforeMutate?.();
+  };
 
   for (const candidate of candidates) {
     try {
@@ -278,7 +290,7 @@ export function syncDeployedSkills(
         continue;
       }
 
-      const outcome = syncOneTargetDir(candidate, bundleFiles, platform, sink);
+      const outcome = syncOneTargetDir(candidate, bundleFiles, platform, sink, notifyBeforeMutate);
       if (outcome.kind === "upToDate") {
         upToDate.push({ scope: candidate.scope, dir: candidate.dir });
       } else if (outcome.kind === "refreshed") {
