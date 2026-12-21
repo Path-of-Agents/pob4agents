@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, echoArg, GAME_ID } from "@pob4agents/core";
 import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
-import { priceSingleItem } from "@pob4agents/market";
+import { createCatalogMagicBaseResolver, priceSingleItem } from "@pob4agents/market";
 import {
   applyTradeFilters,
   buildBasicSecurableQuery,
@@ -12,6 +12,7 @@ import {
 import { TRADE2_LOCKED_STATUS, type Trade2QueryBody } from "@pob4agents/schema";
 import { inspectTablet, parseRealm } from "@pob4agents/solvers";
 import { loadTrade2MetaBundle, parseJsonOrFile } from "../../../assets/data_loader.js";
+import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
@@ -381,7 +382,14 @@ async function handleTradePrice(ctx: CliCommandContext, args: readonly string[])
       const tab = inspectTablet({ text: rawText, targetMeta: bundle.targetMeta, realm });
       queryBody = lockSecurableQuery(tab.queryPayload);
     } else {
-      queryBody = parseItemTextToSecurableQuery(rawText);
+      const resolveMagicBase = createCatalogMagicBaseResolver({
+        assetsDir: resolveEffectiveAssetsDir({
+          assetsDir: ctx.options.assetsDir,
+          cwd: ctx.cwd,
+          env: ctx.env,
+        }),
+      });
+      queryBody = parseItemTextToSecurableQuery(rawText, { resolveMagicBase });
     }
   } else if (typeRaw !== undefined || nameRaw !== undefined) {
     queryBody = buildBasicSecurableQuery({ type: typeRaw, name: nameRaw });

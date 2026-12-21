@@ -38,7 +38,12 @@ export function normalizeCraftTargets(targets: readonly CraftTargetMod[]): Craft
 // Domain Types & State Helpers
 // ============================================================================
 
-export { RemovedLeverError, UnknownBaseError } from "./rules/errors.js";
+export {
+  assertRareCraftableBase,
+  RemovedLeverError,
+  UniqueOnlyBaseError,
+  UnknownBaseError,
+} from "./rules/errors.js";
 export {
   craftingModFromEntry,
   createCraftingState,

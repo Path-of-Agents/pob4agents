@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { isRecord, POB2_ENV_KEYS, stripUtf8Bom } from "@pob4agents/core";
+import { foldHan, hasCjk, isRecord, POB2_ENV_KEYS, stripUtf8Bom } from "@pob4agents/core";
 import { getGameDataStore } from "@pob4agents/game-store";
 import { isOfflineEnv, type NetHttpClient, resolveCacheDir } from "@pob4agents/platform";
 import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
@@ -275,4 +275,194 @@ export async function localizeTrade2QueryForRealm(
   } catch {
     return stage1;
   }
+}
+
+interface MagicBaseCatalogIndex {
+  readonly enLowToCanon: ReadonlyMap<string, string>;
+  readonly zhByLen: readonly (readonly [string, string])[];
+}
+
+const MAGIC_BASE_CATALOG_CACHE = new WeakMap<object, MagicBaseCatalogIndex>();
+const MAX_MAGIC_EN_SUFFIX_WORDS = 16;
+const VERISIUM_EN_PRECEDING_WORDS: ReadonlySet<string> = new Set([
+  "runemastered",
+  "runeforged",
+  "runefather's",
+]);
+const VERISIUM_ZH_PRECEDING_MARKERS: readonly string[] = ["符文师匠", "符炼", "符锻", "符文"];
+
+function isVerisiumCanonicalBase(canonEn: string): boolean {
+  const low = canonEn.toLowerCase();
+  return (
+    low.startsWith("runemastered ") ||
+    low.startsWith("runeforged ") ||
+    low.startsWith("runefather's ")
+  );
+}
+
+function hasAdjacentZhVerisiumMarker(folded: string, matchIdx: number): boolean {
+  const leading = folded.slice(0, matchIdx).trimEnd();
+  if (leading.length === 0) {
+    return false;
+  }
+  for (const marker of VERISIUM_ZH_PRECEDING_MARKERS) {
+    if (leading.endsWith(marker)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function collapseAsciiSpaces(raw: string): string {
+  const trimmed = raw.trim();
+  let out = "";
+  let prevSpace = false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed.charAt(i);
+    if (ch === " " || ch === "\t" || ch === "\u3000") {
+      if (!prevSpace) {
+        out += " ";
+        prevSpace = true;
+      }
+    } else {
+      out += ch;
+      prevSpace = false;
+    }
+  }
+  return out;
+}
+
+function matchLongestEnBaseSuffix(
+  phrase: string,
+  enLowToCanon: ReadonlyMap<string, string>,
+): string | null {
+  const low = phrase.toLowerCase();
+  const exact = enLowToCanon.get(low);
+  if (exact !== undefined) {
+    return exact;
+  }
+  const words = low.split(" ");
+  const start = Math.max(0, words.length - MAX_MAGIC_EN_SUFFIX_WORDS);
+  for (let i = start; i < words.length; i += 1) {
+    const candidate = words.slice(i).join(" ");
+    const hit = enLowToCanon.get(candidate);
+    if (hit !== undefined) {
+      // Never strip a preceding Verisium prefix (`Runemastered`/`Runeforged`/`Runefather's`)
+      // down to a plain non-Verisium base.
+      const prevWord = i > 0 ? words[i - 1] : undefined;
+      if (
+        prevWord !== undefined &&
+        VERISIUM_EN_PRECEDING_WORDS.has(prevWord) &&
+        !isVerisiumCanonicalBase(hit)
+      ) {
+        return null;
+      }
+      return hit;
+    }
+  }
+  return null;
+}
+
+function buildMagicBaseCatalogIndex(
+  store: ReturnType<typeof getGameDataStore>,
+): MagicBaseCatalogIndex {
+  const cached = MAGIC_BASE_CATALOG_CACHE.get(store);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const enLowToCanon = new Map<string, string>();
+  for (const enName of Object.keys(store.getEnBases())) {
+    const clean = enName.trim();
+    if (clean.length > 0) {
+      enLowToCanon.set(clean.toLowerCase(), clean);
+    }
+  }
+  const l10n = store.getCraftL10n();
+  for (const enName of Object.keys(l10n.baseToSlug)) {
+    const clean = enName.trim();
+    if (clean.length > 0 && !enLowToCanon.has(clean.toLowerCase())) {
+      enLowToCanon.set(clean.toLowerCase(), clean);
+    }
+  }
+  const zhFoldedToEn = new Map<string, string>();
+  for (const [zhName, enName] of Object.entries(l10n.zhToBase)) {
+    const folded = foldHan(zhName).trim();
+    const cleanEn = enName.trim();
+    if (folded.length > 0 && cleanEn.length > 0 && !zhFoldedToEn.has(folded)) {
+      zhFoldedToEn.set(folded, cleanEn);
+    }
+  }
+  const zhByLen = [...zhFoldedToEn.entries()].sort((a, b) => b[0].length - a[0].length);
+  const built: MagicBaseCatalogIndex = { enLowToCanon, zhByLen };
+  MAGIC_BASE_CATALOG_CACHE.set(store, built);
+  return built;
+}
+
+/**
+ * Create a cached, O(n) catalog-backed Magic base extractor using bundled SSOT `GameDataStore`
+ * (`poe2_craft_l10n` + `enBases`). Strips Magic prefixes/suffixes via longest-suffix lookup for EN
+ * (preventing suffix-noun hijacking) and longest-substring match for CJK.
+ */
+export function createCatalogMagicBaseResolver(options?: {
+  readonly assetsDir?: string | undefined;
+}): (rawMagicLine: string) => string | null {
+  let index: MagicBaseCatalogIndex | null | undefined;
+  const ensureIndex = (): MagicBaseCatalogIndex | null => {
+    if (index !== undefined) {
+      return index;
+    }
+    try {
+      const store = getGameDataStore({ assetsDir: options?.assetsDir });
+      index = buildMagicBaseCatalogIndex(store);
+    } catch {
+      index = null;
+    }
+    return index;
+  };
+
+  return (rawMagicLine: string): string | null => {
+    const collapsed = collapseAsciiSpaces(rawMagicLine);
+    if (collapsed.length === 0) {
+      return null;
+    }
+    const idx = ensureIndex();
+    if (idx === null) {
+      return null;
+    }
+    if (hasCjk(collapsed)) {
+      const folded = foldHan(collapsed);
+      for (const [zhKey, canonEn] of idx.zhByLen) {
+        const matchIdx = folded.indexOf(zhKey);
+        if (matchIdx >= 0) {
+          // Never strip an adjacent Verisium marker (`符文师匠`/`符炼`/`符锻`/`符文`)
+          // down to a plain non-Verisium base.
+          if (!isVerisiumCanonicalBase(canonEn) && hasAdjacentZhVerisiumMarker(folded, matchIdx)) {
+            return null;
+          }
+          return canonEn;
+        }
+      }
+      return null;
+    }
+    const low = collapsed.toLowerCase();
+    const direct = idx.enLowToCanon.get(low);
+    if (direct !== undefined) {
+      return direct;
+    }
+    const ofIdx = low.lastIndexOf(" of ");
+    if (ofIdx > 0) {
+      const head = collapsed.slice(0, ofIdx).trim();
+      if (head.length > 0) {
+        const fromHead = matchLongestEnBaseSuffix(head, idx.enLowToCanon);
+        if (fromHead !== null) {
+          return fromHead;
+        }
+      }
+      // Only accept a full-line fallback when the matched base itself contains ` of `
+      // (e.g. `Runeforged Fists of Stone`), preventing suffix words from hijacking unknown bases.
+      const fromFull = matchLongestEnBaseSuffix(collapsed, idx.enLowToCanon);
+      return fromFull?.toLowerCase().includes(" of ") ? fromFull : null;
+    }
+    return matchLongestEnBaseSuffix(collapsed, idx.enLowToCanon);
+  };
 }

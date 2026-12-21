@@ -2,6 +2,7 @@
 import { cxToCraftPriceBook } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import {
+  assertRareCraftableBase,
   CraftMdpSolver,
   computeMatchedTiersForState,
   computeNextStepOutcomes,
@@ -119,6 +120,7 @@ export async function handleCraftOdds(
           ...(qualityArg !== undefined ? { quality: qualityArg } : {}),
           ...(catalystArg !== undefined ? { catalystTag: catalystArg } : {}),
         });
+  assertRareCraftableBase(baseName, state.base.name);
   if (qualityArg !== undefined) state.quality = qualityArg;
   if (catalystArg !== undefined) state.catalystTag = catalystArg;
   // After the input is read, so a missing --file is reported before an unknown --base.

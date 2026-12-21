@@ -288,8 +288,13 @@ export async function runDeepAudit(
       options,
     },
   );
-  const warnings = collectDeepAuditWarnings(resOverride, redTextRun, incursionLimbs);
-
+  const warnings = collectDeepAuditWarnings(
+    resOverride,
+    redTextRun,
+    incursionLimbs,
+    findings,
+    equippedItemDetails,
+  );
   const treeHealthHints = resolveAuditTreeHealthHints(
     treePayload,
     statsPayload,

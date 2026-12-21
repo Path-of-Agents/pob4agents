@@ -31,6 +31,10 @@ import {
   type DirtyConfigAudit,
   type PaddingEhpSupportWarning,
 } from "./rules.js";
+import {
+  type EquippedItemBaseAuditInput,
+  runAndAppendUniqueOnlyBaseAudit,
+} from "./unique_only_base_audit.js";
 
 const ATTR_REQ_WARNING_RE =
   /do not meet the (?:Strength|Dexterity|Intelligence|attribute) requirement/i;
@@ -494,6 +498,8 @@ export function collectDeepAuditWarnings(
   resOverride: ResOverrideScanResult,
   redTextRun: { readonly probeOk: boolean; readonly cookbookWarnings: readonly string[] },
   incursionLimbs: IncursionLimbsAudit,
+  findings?: DiagnoseFinding[],
+  equippedItems?: readonly EquippedItemBaseAuditInput[],
 ): string[] {
   const warnings = [...resOverride.warnings, ...redTextRun.cookbookWarnings];
   if (!redTextRun.probeOk) {
@@ -503,6 +509,9 @@ export function collectDeepAuditWarnings(
   }
   if (incursionLimbs.lostOnDeathWarning !== null) {
     warnings.push(incursionLimbs.lostOnDeathWarning);
+  }
+  if (findings !== undefined && equippedItems !== undefined) {
+    warnings.push(...runAndAppendUniqueOnlyBaseAudit(findings, equippedItems));
   }
   return warnings;
 }
