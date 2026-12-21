@@ -72,10 +72,59 @@ describe("Craft rare-base guard for Verisium unique-only upgrade bases", () => {
       "Runeforged Fur Plate",
       "Runeforged Grasping Mail",
       "Runemastered Grasping Mail",
+      "Runemastered Grasping Mail of the Fox",
+      "Flaming Runemastered Grasping Mail of the Fox",
     ]) {
       const resolved = engine.resolveBase(base);
       assert.ok(resolved.poe2dbSlug.length > 0, `expected valid rare base for ${base}`);
     }
+
+    // Magic-suffixed Class-A controls must still reject in resolveBase and flag in inspectItemText.
+    for (const badMagic of [
+      "Runemastered Wooden Club of the Fox",
+      "Runeforged Wooden Club of the Fox",
+      "Runeforged Slim Mace of Skill",
+    ]) {
+      assert.throws(
+        () => engine.resolveBase(badMagic),
+        (err: unknown) =>
+          err instanceof UniqueOnlyBaseError && err.code === "POE2-UNIQUE-ONLY-BASE",
+        `resolveBase must reject Magic Class-A base: ${badMagic}`,
+      );
+    }
+
+    const magicGraspingMail = [
+      "Item Class: Body Armours",
+      "Rarity: Magic",
+      "Runemastered Grasping Mail of the Fox",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+25 to Dexterity",
+    ].join("\n");
+    const magicGraspingRep = inspectItemText(magicGraspingMail, engine);
+    assert.equal(magicGraspingRep.baseType, "Runemastered Grasping Mail");
+    assert.equal(
+      magicGraspingRep.structuredWarnings.some((w) => w.code === "UNIQUE_ONLY_VERISIUM_BASE"),
+      false,
+    );
+
+    const magicClassAClub = [
+      "Item Class: One Hand Maces",
+      "Rarity: Magic",
+      "Runemastered Wooden Club of the Fox",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+25 to Dexterity",
+    ].join("\n");
+    const magicClubRep = inspectItemText(magicClassAClub, engine);
+    assert.equal(magicClubRep.isLegal055, false);
+    assert.ok(
+      magicClubRep.structuredWarnings.some(
+        (w) => w.code === "UNIQUE_ONLY_VERISIUM_BASE" && w.severity === "error",
+      ),
+    );
   });
 
   it("flags non-Unique items on Class-A bases in inspectItemText and blocks crafting continuation", () => {

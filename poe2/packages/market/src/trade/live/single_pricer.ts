@@ -14,7 +14,10 @@ import {
   classifyTradeListingEmotionConflict,
   type TradeListingEmotionConflict,
 } from "../emotion_conflict.js";
-import { isImpossibleNonUniqueVerisiumListing } from "../query_builders.js";
+import {
+  assertNotUniqueOnlyBaseQuery,
+  isImpossibleNonUniqueVerisiumListing,
+} from "../query_builders.js";
 import {
   type CompactListingRow,
   computeRobustPriceBand,
@@ -106,6 +109,7 @@ export interface RecommendForSlotResult {
 export async function priceSingleItem(
   options: PriceSingleItemOptions,
 ): Promise<PriceSingleItemResult> {
+  assertNotUniqueOnlyBaseQuery(options.queryBody);
   const client = options.client ?? createTrade2Client();
   const fetchLimit = Math.max(
     1,
@@ -134,7 +138,10 @@ export async function priceSingleItem(
     };
   }
 
-  const band = computeRobustPriceBand(searchRes.listings);
+  const validListings = searchRes.listings.filter(
+    (row) => !isImpossibleNonUniqueVerisiumListing(row),
+  );
+  const band = computeRobustPriceBand(validListings);
   return {
     tier: "L1",
     authTier: searchRes.authTier,

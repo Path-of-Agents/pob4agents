@@ -17,8 +17,34 @@ export interface UniqueOnlyBaseAuditResult {
   readonly warnings: readonly string[];
 }
 
-const RARITY_LINE_RE = /^(?:Rarity|稀有度|稀\s*有\s*度)\s*[:：]\s*(.+)$/i;
-const ITEM_CLASS_LINE_RE = /^(?:Item Class|物品类别|物品種類)\s*[:：]/i;
+function parseColonHeaderField(
+  line: string,
+): { readonly key: string; readonly value: string } | null {
+  const asciiColon = line.indexOf(":");
+  const fullColon = line.indexOf("：");
+  const colonIdx =
+    asciiColon >= 0 && fullColon >= 0
+      ? Math.min(asciiColon, fullColon)
+      : Math.max(asciiColon, fullColon);
+  if (colonIdx <= 0) {
+    return null;
+  }
+  return {
+    key: line.slice(0, colonIdx).trim(),
+    value: line.slice(colonIdx + 1).trim(),
+  };
+}
+
+function compactWhitespaceLower(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charAt(i);
+    if (ch !== " " && ch !== "\t" && ch !== "\u3000") {
+      out += ch;
+    }
+  }
+  return out.toLowerCase();
+}
 
 function parseHeaderFromRawText(rawText: string): {
   readonly rarity: string;
@@ -34,13 +60,16 @@ function parseHeaderFromRawText(rawText: string): {
     if (line.startsWith("--------")) {
       break;
     }
-    const rarMatch = RARITY_LINE_RE.exec(line);
-    if (rarMatch?.[1] !== undefined) {
-      rarity = rarMatch[1].trim();
-      continue;
-    }
-    if (ITEM_CLASS_LINE_RE.test(line)) {
-      continue;
+    const field = parseColonHeaderField(line);
+    if (field !== null) {
+      const compactKey = compactWhitespaceLower(field.key);
+      if (compactKey === "rarity" || compactKey === "稀有度") {
+        rarity = field.value;
+        continue;
+      }
+      if (compactKey === "itemclass" || compactKey === "物品类别" || compactKey === "物品種類") {
+        continue;
+      }
     }
     headerLines.push(line);
     if (headerLines.length >= 2) {

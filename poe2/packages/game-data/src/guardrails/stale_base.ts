@@ -33,12 +33,29 @@ function splitStaleBasePrefix(trimmed: string): readonly [StaleBasePrefix, strin
   return [prefix, rest];
 }
 
-const EN_ACTIVE_BASE_PREFIXES: readonly string[] = [
-  "Superior ",
-  "Exceptional ",
-  "Runeforged ",
-  "Runemastered ",
-  "Synthesised ",
+/**
+ * Package-internal active quality/header prefixes that do NOT strip Verisium
+ * `Runeforged` / `Runemastered` identity (shared with `unique_only_bases.ts`).
+ */
+export const NON_VERISIUM_EN_ACTIVE_PREFIX_WORDS: readonly string[] = [
+  "superior",
+  "exceptional",
+  "synthesised",
+] as const;
+
+export const NON_VERISIUM_ZH_ACTIVE_PREFIXES: readonly string[] = [
+  "精良的",
+  "卓越的",
+  "非凡的",
+  "高品质的",
+  "优越的",
+  "精良",
+  "卓越",
+  "非凡",
+  "高品质",
+  "优越",
+  "高阶",
+  "头部",
 ] as const;
 
 /**
@@ -48,26 +65,19 @@ const EN_ACTIVE_BASE_PREFIXES: readonly string[] = [
  * (`符文师匠`, `符文锻造`, `符文`, `高阶`), and TW slot header prefix (`頭部` -> `头部`).
  */
 const ZH_ACTIVE_BASE_PREFIXES: readonly string[] = [
-  "精良的",
-  "卓越的",
-  "非凡的",
-  "高品质的",
-  "优越的",
+  ...NON_VERISIUM_ZH_ACTIVE_PREFIXES.slice(0, 5),
   "符文师匠",
   "符文锻造",
-  "精良",
-  "卓越",
-  "非凡",
-  "高品质",
-  "优越",
+  ...NON_VERISIUM_ZH_ACTIVE_PREFIXES.slice(5, 10),
   "符文",
-  "高阶",
-  "头部",
+  ...NON_VERISIUM_ZH_ACTIVE_PREFIXES.slice(10),
 ] as const;
 
-const EN_ACTIVE_PREFIX_WORDS: readonly string[] = EN_ACTIVE_BASE_PREFIXES.map((p) =>
-  p.trim().toLowerCase(),
-);
+const EN_ACTIVE_PREFIX_WORDS: readonly string[] = [
+  ...NON_VERISIUM_EN_ACTIVE_PREFIX_WORDS,
+  "runeforged",
+  "runemastered",
+] as const;
 
 const MAX_ACTIVE_PREFIX_LAYERS = 8;
 

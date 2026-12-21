@@ -21,7 +21,6 @@ export type { LocalizedTrade2QueryResult } from "./trade/item_localize.js";
 export {
   buildBasicSecurableQuery,
   buildItemPricerQuery,
-  isImpossibleNonUniqueVerisiumListing,
   parseItemTextToSecurableQuery,
 } from "./trade/query_builders.js";
 export {

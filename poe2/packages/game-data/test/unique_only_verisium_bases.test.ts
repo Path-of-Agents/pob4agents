@@ -11,8 +11,8 @@ import {
   isUniqueOnlyVerisiumBase,
   parseFactCards,
   queryFactCards,
-  UNIQUE_ONLY_RUNEFORGED_BASES,
 } from "@pob4agents/game-data";
+import { UNIQUE_ONLY_RUNEFORGED_BASES } from "../src/guardrails/unique_only_bases_data.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MECHANICS_FACTS_PATH = path.resolve(HERE, "../../../../assets/data/mechanics_facts.json");
@@ -87,7 +87,11 @@ describe("Verisium Runeforged / Runemastered unique-only base guardrails", () =>
       "Runeforged Fur Plate",
       "Runeforged Grasping Mail",
       "Runemastered Grasping Mail",
+      "Runemastered  Grasping  Mail",
+      "Runemastered Grasping Mail of the Fox",
+      "Flaming Runemastered Grasping Mail of the Fox",
       "Superior Runemastered Grasping Mail",
+      "Superior  Runemastered  Grasping  Mail  of  the  Fox",
       "符文师匠贪婪锁甲",
       "符煉貪婪鎧甲",
       "Runefather's Grasping Mail",
@@ -103,6 +107,31 @@ describe("Verisium Runeforged / Runemastered unique-only base guardrails", () =>
         `must NOT false-positive on rare-craftable base: ${base}`,
       );
     }
+
+    // Hint-assisted exemption must terminate without falling back to raw Magic text.
+    assert.equal(
+      detectUniqueOnlyVerisiumBase(
+        "Runemastered Grasping Mail of the Fox",
+        "Runemastered Grasping Mail",
+      ),
+      null,
+    );
+
+    // Control: Magic-suffixed and double-spaced Class-A bases still match with carriers.
+    const magicRmClub = detectUniqueOnlyVerisiumBase("Runemastered Wooden Club of the Fox");
+    assert.ok(magicRmClub !== null);
+    assert.equal(magicRmClub.canonicalEn, "Runemastered Wooden Club");
+    assert.deepEqual(magicRmClub.uniqueCarriers, ["Brynhand's Mark"]);
+
+    const doubleSpaceRmClub = detectUniqueOnlyVerisiumBase("Runemastered  Wooden  Club");
+    assert.ok(doubleSpaceRmClub !== null);
+    assert.equal(doubleSpaceRmClub.canonicalEn, "Runemastered Wooden Club");
+    assert.deepEqual(doubleSpaceRmClub.uniqueCarriers, ["Brynhand's Mark"]);
+
+    const magicRfClub = detectUniqueOnlyVerisiumBase("Runeforged Wooden Club of the Fox");
+    assert.ok(magicRfClub !== null);
+    assert.equal(magicRfClub.canonicalEn, "Runeforged Wooden Club");
+    assert.deepEqual(magicRfClub.uniqueCarriers, ["Brynhand's Mark"]);
   });
 
   it("handles empty inputs, bare prefixes, and prototype-chain keys safely", () => {

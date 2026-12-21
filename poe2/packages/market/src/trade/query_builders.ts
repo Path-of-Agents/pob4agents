@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES, isRecord } from "@pob4agents/core";
 import { detectUniqueOnlyVerisiumBase } from "@pob4agents/game-data";
 import {
   TRADE2_LOCKED_STATUS,
@@ -9,11 +9,35 @@ import {
 import { defaultCategoryForSlot } from "./grad_tables.js";
 import { lockSecurableQuery } from "./securable.js";
 
+export type NonUniqueTradeRarityOption = "normal" | "magic" | "rare" | "nonunique";
+
 export interface BasicSecurableQueryOptions {
   readonly slot?: string | undefined;
   readonly category?: string | undefined;
   readonly type?: string | undefined;
   readonly name?: string | undefined;
+  readonly rarity?: NonUniqueTradeRarityOption | undefined;
+}
+
+function throwIfUniqueOnlyBase(baseName: string): void {
+  const uniqueOnly = detectUniqueOnlyVerisiumBase(baseName);
+  if (uniqueOnly !== null) {
+    throw new AppError(
+      "POE2-UNIQUE-ONLY-BASE",
+      "CraftRuleViolation",
+      `[POE2-UNIQUE-ONLY-BASE] ${uniqueOnly.reasonEn} ${uniqueOnly.reasonZh}`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        details: {
+          canonicalEn: uniqueOnly.canonicalEn,
+          rawBase: uniqueOnly.rawBase,
+          tier: uniqueOnly.tier,
+          uniqueCarriers: [...uniqueOnly.uniqueCarriers],
+        },
+        ruleId: "POE2_UNIQUE_ONLY_VERISIUM_BASE",
+      },
+    );
+  }
 }
 
 export function buildBasicSecurableQuery(options: BasicSecurableQueryOptions): Trade2QueryBody {
@@ -28,16 +52,23 @@ export function buildBasicSecurableQuery(options: BasicSecurableQueryOptions): T
     status: { option: TRADE2_LOCKED_STATUS },
     stats: [],
   };
+  const trimmedType = options.type?.trim();
+  if (options.rarity !== undefined && trimmedType !== undefined && trimmedType.length > 0) {
+    throwIfUniqueOnlyBase(trimmedType);
+  }
   if (options.name !== undefined && options.name.trim().length > 0) {
     queryObj.name = options.name.trim();
   }
-  if (options.type !== undefined && options.type.trim().length > 0) {
-    queryObj.type = options.type.trim();
+  if (trimmedType !== undefined && trimmedType.length > 0) {
+    queryObj.type = trimmedType;
   }
-  if (category !== undefined) {
+  if (category !== undefined || options.rarity !== undefined) {
     queryObj.filters = {
       type_filters: {
-        filters: { category: { option: category } },
+        filters: {
+          ...(category !== undefined ? { category: { option: category } } : {}),
+          ...(options.rarity !== undefined ? { rarity: { option: options.rarity } } : {}),
+        },
       },
     };
   }
@@ -47,33 +78,91 @@ export function buildBasicSecurableQuery(options: BasicSecurableQueryOptions): T
   });
 }
 
+function parseColonHeaderField(
+  line: string,
+): { readonly key: string; readonly value: string } | null {
+  const asciiColon = line.indexOf(":");
+  const fullColon = line.indexOf("：");
+  const colonIdx =
+    asciiColon >= 0 && fullColon >= 0
+      ? Math.min(asciiColon, fullColon)
+      : Math.max(asciiColon, fullColon);
+  if (colonIdx <= 0) {
+    return null;
+  }
+  return {
+    key: line.slice(0, colonIdx).trim(),
+    value: line.slice(colonIdx + 1).trim(),
+  };
+}
+
+function compactWhitespaceLower(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charAt(i);
+    if (ch !== " " && ch !== "\t" && ch !== "\u3000") {
+      out += ch;
+    }
+  }
+  return out.toLowerCase();
+}
+
+function parseTradeItemRarity(raw: string): "unique" | NonUniqueTradeRarityOption {
+  const trimmed = raw.trim();
+  const low = trimmed.toLowerCase();
+  if (low === "unique" || low === "relic" || trimmed.includes("传奇") || trimmed.includes("傳奇")) {
+    return "unique";
+  }
+  if (low === "normal" || trimmed.includes("普通")) {
+    return "normal";
+  }
+  if (low === "magic" || trimmed.includes("魔法")) {
+    return "magic";
+  }
+  if (low === "rare" || trimmed.includes("稀有")) {
+    return "rare";
+  }
+  return "nonunique";
+}
+
 export function parseItemTextToSecurableQuery(rawText: string): Trade2QueryBody {
   const lines = rawText
     .replace(/\r\n/g, "\n")
     .split("\n")
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
-  let rarity = "Rare";
+  let explicitRarity: string | null = null;
   let headerLines: string[] = [];
   for (const ln of lines) {
     if (ln.startsWith("--------")) {
       break;
     }
-    const rarMatch = /^(?:Rarity|稀有度|稀\s*有\s*度)\s*[:：]\s*(.+)$/i.exec(ln);
-    if (rarMatch?.[1] !== undefined) {
-      rarity = rarMatch[1].trim();
-      continue;
-    }
-    if (/^(?:Item Class|物品类别|物品種類)\s*[:：]/i.test(ln)) {
-      continue;
+    const field = parseColonHeaderField(ln);
+    if (field !== null) {
+      const compactKey = compactWhitespaceLower(field.key);
+      if (compactKey === "rarity" || compactKey === "稀有度") {
+        explicitRarity = field.value;
+        continue;
+      }
+      if (compactKey === "itemclass" || compactKey === "物品类别" || compactKey === "物品種類") {
+        continue;
+      }
     }
     headerLines.push(ln);
   }
   headerLines = headerLines.slice(0, 2);
-  const isUnique = /unique|传奇|傳奇/i.test(rarity);
+  const parsedRarity = parseTradeItemRarity(explicitRarity ?? "Rare");
+  const isUnique = parsedRarity === "unique";
   const name = isUnique && headerLines.length >= 2 ? headerLines[0] : undefined;
   const type = headerLines.length >= 2 ? headerLines[1] : headerLines[0];
-  return buildBasicSecurableQuery({ name, type });
+  if (!isUnique && type !== undefined && type.length > 0) {
+    throwIfUniqueOnlyBase(type);
+  }
+  return buildBasicSecurableQuery({
+    name,
+    type,
+    ...(explicitRarity !== null && !isUnique ? { rarity: parsedRarity } : {}),
+  });
 }
 
 export interface ItemPricerQueryOptions {
@@ -96,26 +185,34 @@ export function isImpossibleNonUniqueVerisiumListing(listing: {
   return detectUniqueOnlyVerisiumBase(listing.baseType) !== null;
 }
 
+const NON_UNIQUE_RARITY_OPTIONS: ReadonlySet<string> = new Set([
+  "normal",
+  "magic",
+  "rare",
+  "nonunique",
+]);
+
+/** Refuse raw/constructed non-unique Trade2 queries targeting Class-A unique-only Verisium bases. */
+export function assertNotUniqueOnlyBaseQuery(queryBody: Trade2QueryBody): void {
+  const typeVal = typeof queryBody.query.type === "string" ? queryBody.query.type.trim() : "";
+  if (typeVal.length === 0) {
+    return;
+  }
+  const filters = isRecord(queryBody.query.filters) ? queryBody.query.filters : null;
+  const typeFilters =
+    filters !== null && isRecord(filters.type_filters) ? filters.type_filters : null;
+  const inner = typeFilters !== null && isRecord(typeFilters.filters) ? typeFilters.filters : null;
+  const rarityObj = inner !== null && isRecord(inner.rarity) ? inner.rarity : null;
+  const rarityOpt =
+    typeof rarityObj?.option === "string" ? rarityObj.option.trim().toLowerCase() : "";
+  if (NON_UNIQUE_RARITY_OPTIONS.has(rarityOpt)) {
+    throwIfUniqueOnlyBase(typeVal);
+  }
+}
+
 export function buildItemPricerQuery(options: ItemPricerQueryOptions): Trade2QueryBody {
   if (options.rarityOption !== undefined) {
-    const uniqueOnly = detectUniqueOnlyVerisiumBase(options.baseName);
-    if (uniqueOnly !== null) {
-      throw new AppError(
-        "POE2-UNIQUE-ONLY-BASE",
-        "CraftRuleViolation",
-        `[POE2-UNIQUE-ONLY-BASE] ${uniqueOnly.reasonEn} ${uniqueOnly.reasonZh}`,
-        {
-          exitCode: EXIT_CODES.INVALID_ARGS,
-          details: {
-            canonicalEn: uniqueOnly.canonicalEn,
-            rawBase: uniqueOnly.rawBase,
-            tier: uniqueOnly.tier,
-            uniqueCarriers: [...uniqueOnly.uniqueCarriers],
-          },
-          ruleId: "POE2_UNIQUE_ONLY_VERISIUM_BASE",
-        },
-      );
-    }
+    throwIfUniqueOnlyBase(options.baseName);
   }
   return lockSecurableQuery({
     query: {

@@ -6,11 +6,12 @@ import { createNetHttpClient } from "@pob4agents/platform";
 import {
   buildItemPricerQuery,
   buildShoppingList,
-  isImpossibleNonUniqueVerisiumListing,
+  parseItemTextToSecurableQuery,
 } from "../src/pure.js";
 import { GGGRateLimiter } from "../src/trade/live/rate_limiter.js";
-import { recommendForSlot } from "../src/trade/live/single_pricer.js";
+import { priceSingleItem, recommendForSlot } from "../src/trade/live/single_pricer.js";
 import { createTrade2Client } from "../src/trade/live/trade2_client.js";
+import { isImpossibleNonUniqueVerisiumListing } from "../src/trade/query_builders.js";
 
 describe("@pob4agents/market Verisium unique-only base guardrails", () => {
   it("blocks non-unique pricer queries on Class-A bases while allowing Class-B rare bases", () => {
@@ -59,6 +60,69 @@ describe("@pob4agents/market Verisium unique-only base guardrails", () => {
       rarityOption: "nonunique",
     });
     assert.equal(okGrasping.query.status.option, "securable");
+  });
+
+  it("blocks non-Unique Class-A clipboard text in parseItemTextToSecurableQuery and issues zero requests in priceSingleItem", async () => {
+    for (const raw of [
+      "Item Class: One Hand Maces\nRarity: Rare\nGale Song\nRunemastered Wooden Club\n--------",
+      "Rarity: Normal\nRuneforged Slim Mace\n--------",
+      "Rarity: Magic\nRunemastered Wooden Club of the Fox\n--------",
+      "稀有度: 稀有\n测试锤\n符文师匠木棒\n--------",
+    ]) {
+      assert.throws(
+        () => parseItemTextToSecurableQuery(raw),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-UNIQUE-ONLY-BASE",
+        `parseItemTextToSecurableQuery must reject non-unique Class-A item: ${raw}`,
+      );
+    }
+
+    const qUnique = parseItemTextToSecurableQuery(
+      "Rarity: Unique\nBrynhand's Mark\nRunemastered Wooden Club\n--------",
+    );
+    assert.equal(qUnique.query.name, "Brynhand's Mark");
+    assert.equal(qUnique.query.type, "Runemastered Wooden Club");
+
+    const qClassB = parseItemTextToSecurableQuery(
+      "Rarity: Rare\nGale Grip\nRuneforged Steelmail Gauntlets\n--------",
+    );
+    assert.equal(qClassB.query.type, "Runeforged Steelmail Gauntlets");
+
+    const qMagicGrasping = parseItemTextToSecurableQuery(
+      "Rarity: Magic\nRunemastered Grasping Mail of the Fox\n--------",
+    );
+    assert.equal(qMagicGrasping.query.type, "Runemastered Grasping Mail of the Fox");
+
+    let transportCalls = 0;
+    const spyHttpClient = createNetHttpClient({
+      transport: async () => {
+        transportCalls += 1;
+        return { status: 500, headers: {}, body: Buffer.from("", "utf8") };
+      },
+    });
+    const spyClient = createTrade2Client({
+      httpClient: spyHttpClient,
+      sleepMs: async () => {},
+      rateLimiterFactory: (realm) => new GGGRateLimiter(realm, { disableDiskPersistence: true }),
+    });
+
+    await assert.rejects(
+      priceSingleItem({
+        realm: "intl",
+        league: "Standard",
+        queryBody: {
+          query: {
+            status: { option: "securable" },
+            type: "Runemastered Wooden Club",
+            filters: { type_filters: { filters: { rarity: { option: "rare" } } } },
+            stats: [],
+          },
+          sort: { price: "asc" },
+        },
+        client: spyClient,
+      }),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-UNIQUE-ONLY-BASE",
+    );
+    assert.equal(transportCalls, 0);
   });
 
   it("filters impossible non-unique Class-A listings in recommendForSlot while keeping legal Unique and Class-B Rare listings", async () => {

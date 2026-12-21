@@ -340,9 +340,6 @@ export class CraftDataStore {
           isLegacyPrecursorTablet: exactEn.isLegacyPrecursorTablet,
         });
       }
-      if (opts?.allowUniqueOnlyBase !== true) {
-        assertRareCraftableBase(orig);
-      }
       const fb = this.resolveAsciiFallback(orig);
       if (fb !== null) {
         return finalize(fb);
@@ -355,6 +352,9 @@ export class CraftDataStore {
           isLegacyPrecursorTablet: magicEn.isLegacyPrecursorTablet,
         });
       }
+      if (opts?.allowUniqueOnlyBase !== true) {
+        assertRareCraftableBase(orig);
+      }
       throw new UnknownBaseError(baseNameOrSlug, this.l10n.suggestBases(orig, 5));
     }
 
@@ -366,9 +366,6 @@ export class CraftDataStore {
         staleBaseWarning: exactDirect.staleBaseWarning,
         isLegacyPrecursorTablet: exactDirect.isLegacyPrecursorTablet,
       });
-    }
-    if (opts?.allowUniqueOnlyBase !== true) {
-      assertRareCraftableBase(orig);
     }
 
     const folded = foldHan(orig);
@@ -395,6 +392,10 @@ export class CraftDataStore {
         staleBaseWarning: magicZh.staleBaseWarning,
         isLegacyPrecursorTablet: magicZh.isLegacyPrecursorTablet,
       });
+    }
+
+    if (opts?.allowUniqueOnlyBase !== true) {
+      assertRareCraftableBase(orig);
     }
 
     throw new UnknownBaseError(baseNameOrSlug, this.l10n.suggestBases(orig, 5));

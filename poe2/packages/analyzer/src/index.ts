@@ -130,11 +130,6 @@ export {
   evaluateResistancesCapOvercap,
   PADDING_EHP_SUPPORT_GEMS,
 } from "./audit/rules.js";
-export {
-  auditUniqueOnlyVerisiumBases,
-  type EquippedItemBaseAuditInput,
-  type UniqueOnlyBaseAuditResult,
-} from "./audit/unique_only_base_audit.js";
 
 // ============================================================================
 // 5-Dim Compare, Tree Diff, Unique Ranker, #37 Ablation & Live Rune/Instill Eval

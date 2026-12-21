@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  auditUniqueOnlyVerisiumBases,
-  createTransportWorkerAdapter,
-  inspectEquippedItems,
-  runDeepAudit,
-} from "../src/index.js";
+import { auditUniqueOnlyVerisiumBases } from "../src/audit/unique_only_base_audit.js";
+import { createTransportWorkerAdapter, inspectEquippedItems, runDeepAudit } from "../src/index.js";
 import { createStatefulMockBridge } from "./mock_bridge.js";
 
 describe("@pob4agents/analyzer Verisium unique-only base equipment audit", () => {
@@ -54,16 +50,24 @@ describe("@pob4agents/analyzer Verisium unique-only base equipment audit", () =>
         rarity: "RARE",
         rawText: "",
       },
+      {
+        slotName: "Offhand",
+        itemName: "Spaced Rare Club",
+        baseName: "",
+        rarity: "",
+        rawText: `物品種類：單手錘\n稀 有 度${" ".repeat(128)}：稀有\n測試锤\nRunemastered Wooden Club\n--------`,
+      },
     ]);
 
-    assert.equal(audit.findings.length, 2);
-    assert.equal(audit.warnings.length, 2);
+    assert.equal(audit.findings.length, 3);
+    assert.equal(audit.warnings.length, 3);
     assert.equal(audit.findings[0]?.category, "unique_only_verisium_base");
     assert.equal(audit.findings[0]?.severity, "warning");
     assert.ok(audit.findings[0]?.message.includes("Runemastered Wooden Club"));
     assert.ok(audit.findings[0]?.message.includes("Brynhand's Mark"));
     assert.ok(audit.findings[1]?.message.includes("Runeforged Slim Mace"));
     assert.ok(audit.findings[1]?.message.includes("Frostbreath"));
+    assert.ok(audit.findings[2]?.message.includes("Offhand"));
   });
 
   it("attaches warnings on inspectEquippedItems and findings on runDeepAudit only for non-Unique Class-A items", async () => {

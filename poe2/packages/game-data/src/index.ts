@@ -152,9 +152,7 @@ export {
   detectUniqueOnlyVerisiumBase,
   formatUniqueOnlyBaseMessage,
   isUniqueOnlyVerisiumBase,
-  UNIQUE_ONLY_RUNEFORGED_BASES,
   type UniqueOnlyBaseInfo,
-  type UniqueOnlyRuneforgedBaseRecord,
 } from "./guardrails/unique_only_bases.js";
 export {
   evaluateFactCardAssertionValue,
