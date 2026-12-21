@@ -4,6 +4,7 @@ import {
   buildOfflineSpiritPackOptions,
   type FixGapsReport,
   isUnknownArray,
+  type SpiritCompatibilityContext,
   type SpiritKnapsackPlan,
   type StatSnapshot,
   solveFixGaps,
@@ -16,121 +17,80 @@ import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
-import { extractOfflineFixGapsFromXml, loadOfflineBuildInput } from "./rebalance_xml.js";
+import {
+  extractOfflineFixGapsFromXml,
+  loadOfflineBuildInput,
+  pickOptionalSummaryNum,
+  pickSummaryNum,
+  statSnapshotFromBuildSummary,
+} from "./rebalance_xml.js";
 
-function pickNum(
-  root: Readonly<Record<string, unknown>>,
-  nested: Readonly<Record<string, unknown>> | undefined,
-  keys: readonly string[],
-  fallback: number,
-): number {
-  for (const key of keys) {
-    const a = root[key];
-    if (typeof a === "number" && Number.isFinite(a)) {
-      return a;
-    }
-    if (nested !== undefined) {
-      const b = nested[key];
-      if (typeof b === "number" && Number.isFinite(b)) {
-        return b;
-      }
-    }
-  }
-  return fallback;
-}
-
-function statSnapshotFromBuildSummary(raw: unknown): StatSnapshot {
-  if (!isRecord(raw)) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "Build summary JSON must be an object.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  const build = isRecord(raw.build) ? raw.build : undefined;
-  const def = isRecord(raw.defence) ? raw.defence : undefined;
-  const off = isRecord(raw.offence) ? raw.offence : undefined;
-  const core = isRecord(raw.coreStats)
-    ? raw.coreStats
-    : isRecord(raw.stats)
-      ? raw.stats
+function spiritCompatContextFromBuildSummary(
+  raw: unknown,
+  snap: StatSnapshot,
+): SpiritCompatibilityContext {
+  const root = isRecord(raw) && isRecord(raw.summary) ? raw.summary : isRecord(raw) ? raw : {};
+  const build = isRecord(root.build) ? root.build : undefined;
+  const def = isRecord(root.defence) ? root.defence : undefined;
+  const core = isRecord(root.coreStats)
+    ? root.coreStats
+    : isRecord(root.stats)
+      ? root.stats
       : undefined;
   const mergedDef: Record<string, unknown> = { ...(core ?? {}), ...(def ?? {}) };
 
-  const fireMax = pickNum(raw, mergedDef, ["fireMax", "FireResistMax"], 75);
-  const coldMax = pickNum(raw, mergedDef, ["coldMax", "ColdResistMax"], 75);
-  const lightningMax = pickNum(raw, mergedDef, ["lightningMax", "LightningResistMax"], 75);
-  const chaosMax = pickNum(raw, mergedDef, ["chaosMax", "ChaosResistMax"], 75);
-
-  const fireRes = pickNum(raw, mergedDef, ["fireTotal", "FireResistTotal", "FireResist"], 75);
-  const fireOvercap = pickNum(raw, mergedDef, ["FireResistOverCap", "FireOvercap"], 0);
-  const coldRes = pickNum(raw, mergedDef, ["coldTotal", "ColdResistTotal", "ColdResist"], 75);
-  const coldOvercap = pickNum(raw, mergedDef, ["ColdResistOverCap", "ColdOvercap"], 0);
-  const lightRes = pickNum(
-    raw,
-    mergedDef,
-    ["lightningTotal", "LightningResistTotal", "LightningResist"],
-    75,
-  );
-  const lightOvercap = pickNum(raw, mergedDef, ["LightningResistOverCap", "LightningOvercap"], 0);
-
-  const hasFireTotal = raw.fireTotal !== undefined || mergedDef.FireResistTotal !== undefined;
-  const hasColdTotal = raw.coldTotal !== undefined || mergedDef.ColdResistTotal !== undefined;
-  const hasLightTotal =
-    raw.lightningTotal !== undefined || mergedDef.LightningResistTotal !== undefined;
-
-  const fireTotal = hasFireTotal ? fireRes : fireRes + Math.max(0, fireOvercap);
-  const coldTotal = hasColdTotal ? coldRes : coldRes + Math.max(0, coldOvercap);
-  const lightningTotal = hasLightTotal ? lightRes : lightRes + Math.max(0, lightOvercap);
-  const chaosTotal = pickNum(raw, mergedDef, ["chaosTotal", "ChaosResistTotal", "ChaosResist"], 0);
-
-  const spiritTotal = pickNum(raw, mergedDef, ["spiritTotal", "Spirit", "spirit"], 100);
-  const spiritReserved = pickNum(raw, mergedDef, ["spiritReserved", "SpiritReserved"], 0);
-  const spiritUnreserved = pickNum(
-    raw,
-    mergedDef,
-    ["spiritUnreserved", "SpiritUnreserved"],
-    spiritTotal - spiritReserved,
-  );
-
-  const level = pickNum(raw, build, ["level"], 90);
-  const ascendancy =
-    (typeof raw.ascendancy === "string"
-      ? raw.ascendancy
-      : typeof build?.ascendClassName === "string"
-        ? build.ascendClassName
-        : "") ?? "";
+  const className =
+    typeof root.className === "string" && root.className.trim().length > 0
+      ? root.className.trim()
+      : typeof build?.className === "string" && build.className.trim().length > 0
+        ? build.className.trim()
+        : undefined;
+  const ascendancy = snap.ascendancy.trim().length > 0 ? snap.ascendancy.trim() : undefined;
+  const life = pickOptionalSummaryNum(root, mergedDef, ["life", "Life"]);
+  const mana = pickOptionalSummaryNum(root, mergedDef, ["mana", "Mana"]);
+  const energyShield = pickOptionalSummaryNum(root, mergedDef, [
+    "energyShield",
+    "EnergyShield",
+    "es",
+  ]);
+  const evasion = pickOptionalSummaryNum(root, mergedDef, ["evasion", "Evasion"]);
+  const armour = pickOptionalSummaryNum(root, mergedDef, ["armour", "Armour"]);
+  const hasBloodMagic =
+    root.hasBloodMagic === true ||
+    mergedDef.hasBloodMagic === true ||
+    (mana !== undefined && mana <= 0);
+  const isCI =
+    root.isCI === true ||
+    mergedDef.isCI === true ||
+    (life !== undefined && life <= 1 && energyShield !== undefined && energyShield > 0);
+  const mainSkillName =
+    typeof root.mainSkillName === "string" && root.mainSkillName.trim().length > 0
+      ? root.mainSkillName.trim()
+      : typeof root.mainSkill === "string" && root.mainSkill.trim().length > 0
+        ? root.mainSkill.trim()
+        : undefined;
+  const mainSkillTags = isUnknownArray(root.mainSkillTags)
+    ? root.mainSkillTags.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+    : undefined;
 
   return {
-    level,
-    ascendancy,
-    strVal: pickNum(raw, mergedDef, ["strVal", "Str"], 100),
-    reqStr: pickNum(raw, mergedDef, ["reqStr", "ReqStr"], 0),
-    dexVal: pickNum(raw, mergedDef, ["dexVal", "Dex"], 100),
-    reqDex: pickNum(raw, mergedDef, ["reqDex", "ReqDex"], 0),
-    intVal: pickNum(raw, mergedDef, ["intVal", "Int"], 100),
-    reqInt: pickNum(raw, mergedDef, ["reqInt", "ReqInt"], 0),
-    fireTotal,
-    fireMax,
-    coldTotal,
-    coldMax,
-    lightningTotal,
-    lightningMax,
-    chaosTotal,
-    chaosMax,
-    spiritTotal,
-    spiritReserved,
-    spiritUnreserved,
-    combinedDps: pickNum(raw, off, ["combinedDps", "primaryDps", "CombinedDPS"], 0),
-    totalEhp: pickNum(raw, mergedDef, ["totalEhp", "TotalEHP"], 0),
-    giantsBlood: raw.giantsBlood === true,
-    ws2ReqStr: pickNum(raw, mergedDef, ["ws2ReqStr"], 0),
-    ws2ReqDex: pickNum(raw, mergedDef, ["ws2ReqDex"], 0),
-    ws2ReqInt: pickNum(raw, mergedDef, ["ws2ReqInt"], 0),
-    ws2StrVal: typeof raw.ws2StrVal === "number" ? raw.ws2StrVal : null,
-    ws2DexVal: typeof raw.ws2DexVal === "number" ? raw.ws2DexVal : null,
-    ws2IntVal: typeof raw.ws2IntVal === "number" ? raw.ws2IntVal : null,
+    ...(className !== undefined ? { className } : {}),
+    ...(ascendancy !== undefined ? { ascendancy } : {}),
+    ...(life !== undefined ? { life } : {}),
+    ...(mana !== undefined ? { mana } : {}),
+    ...(energyShield !== undefined ? { energyShield } : {}),
+    ...(evasion !== undefined ? { evasion } : {}),
+    ...(armour !== undefined ? { armour } : {}),
+    hasBloodMagic,
+    isCI,
+    ...(mainSkillName !== undefined ? { mainSkillName } : {}),
+    ...(mainSkillTags !== undefined && mainSkillTags.length > 0 ? { mainSkillTags } : {}),
+    ...(typeof root.mainSkillIsAttack === "boolean"
+      ? { mainSkillIsAttack: root.mainSkillIsAttack }
+      : {}),
+    ...(typeof root.mainSkillIsSpell === "boolean"
+      ? { mainSkillIsSpell: root.mainSkillIsSpell }
+      : {}),
   };
 }
 
@@ -302,6 +262,31 @@ async function handleFixGapsCommand(ctx: CliCommandContext): Promise<number> {
   const mdLines = [
     `### PoE2 5-Stage Fix-Gaps (slot=\`${target}\`) | Policy=\`${policy}\` | HardFloorsMet=${met}`,
   ];
+  const afterRec = isRecord(res.afterVerified)
+    ? res.afterVerified
+    : isRecord(res.afterEstimated)
+      ? res.afterEstimated
+      : undefined;
+  if (afterRec !== undefined) {
+    const fTot = pickSummaryNum(afterRec, undefined, ["fireTotal"], 0);
+    const fMax = pickSummaryNum(afterRec, undefined, ["fireMax"], 75);
+    const cTot = pickSummaryNum(afterRec, undefined, ["coldTotal"], 0);
+    const cMax = pickSummaryNum(afterRec, undefined, ["coldMax"], 75);
+    const lTot = pickSummaryNum(afterRec, undefined, ["lightningTotal"], 0);
+    const lMax = pickSummaryNum(afterRec, undefined, ["lightningMax"], 75);
+    const chTot = pickSummaryNum(afterRec, undefined, ["chaosTotal"], 0);
+    mdLines.push(
+      `- After Res: Fire ${fTot}/${fMax}, Cold ${cTot}/${cMax}, Lightning ${lTot}/${lMax}, Chaos ${chTot} (OvercapTarget=+${overcapTarget}%, ChaosTarget=${chaosTarget}%)`,
+      `- After Attrs: Str ${pickSummaryNum(afterRec, undefined, ["strVal"], 0)}/${pickSummaryNum(afterRec, undefined, ["reqStr"], 0)}, Dex ${pickSummaryNum(afterRec, undefined, ["dexVal"], 0)}/${pickSummaryNum(afterRec, undefined, ["reqDex"], 0)}, Int ${pickSummaryNum(afterRec, undefined, ["intVal"], 0)}/${pickSummaryNum(afterRec, undefined, ["reqInt"], 0)}`,
+    );
+  }
+  const s5 = isRecord(res.stage5) ? res.stage5 : undefined;
+  if (s5 !== undefined) {
+    const reason = typeof s5.reason === "string" ? s5.reason : "";
+    mdLines.push(
+      `- Stage 5 Fallback Needed: ${String(s5.needed === true)}${reason ? ` (${reason})` : ""}`,
+    );
+  }
   if (isUnknownArray(res.warnings)) {
     for (const w of res.warnings) {
       if (typeof w === "string" && w.includes("[RED-TEXT-GATE]")) {
@@ -504,7 +489,8 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
       env: ctx.env,
     });
     const deficit = spiritDeficit(snap);
-    const options = buildOfflineSpiritPackOptions(catalog.spiritSupports, metric);
+    const spiritCtx = spiritCompatContextFromBuildSummary(rawDoc, snap);
+    const options = buildOfflineSpiritPackOptions(catalog.spiritSupports, metric, spiritCtx);
     const plan = solveSpiritPlan({
       mode: deficit > 0 ? "rescue" : "pack",
       targetSpirit: deficit > 0 ? deficit : Math.max(0, Math.floor(snap.spiritTotal)),

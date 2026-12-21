@@ -286,7 +286,7 @@ export function checkCandidateConflict(
 
   if (candIsBuildUnique) {
     for (const eq of buildUnique) {
-      if (matchesEquippedGem(key, eq, true)) {
+      if (matchesEquippedGem(key, eq, false)) {
         return {
           name: cand.name,
           skillId: cand.skillId,

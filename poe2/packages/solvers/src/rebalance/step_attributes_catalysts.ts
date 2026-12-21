@@ -406,7 +406,13 @@ export function buildStage5Fallback(
       unmet[k] = v;
     }
   }
-  if (Object.keys(unmet).length === 0) {
+  const overClean: Record<string, number> = {};
+  for (const [k, v] of Object.entries(remainingOvercap)) {
+    if (v > 0) {
+      overClean[k] = v;
+    }
+  }
+  if (Object.keys(unmet).length === 0 && Object.keys(overClean).length === 0) {
     return {
       stage: 5,
       needed: false,
@@ -437,13 +443,8 @@ export function buildStage5Fallback(
       a.rawText.split(/\r?\n/).length - b.rawText.split(/\r?\n/).length,
   );
   const weakest = rares[0];
-  const overClean: Record<string, number> = {};
-  for (const [k, v] of Object.entries(remainingOvercap)) {
-    if (v > 0) {
-      overClean[k] = v;
-    }
-  }
   const slotLabel = weakest?.slotName ?? "Ring 2";
+  const hasHard = Object.keys(unmet).length > 0;
   return {
     stage: 5,
     needed: true,
@@ -451,6 +452,8 @@ export function buildStage5Fallback(
     currentItem: weakest?.name ?? null,
     requiredStats: unmet,
     overcapBonusStats: overClean,
-    reason: `Hard deficits remain after Stages 1-4; replace lowest-utility Rare slot '${slotLabel}' with cap + overcap targets (policy=${RESISTANCE_POLICY}).`,
+    reason: hasHard
+      ? `Hard deficits remain after Stages 1-4; replace lowest-utility Rare slot '${slotLabel}' with cap + overcap targets (policy=${RESISTANCE_POLICY}).`
+      : `Elemental overcap buffer deficit remains after Stages 1-4; upgrade Rare slot '${slotLabel}' or add resistance runes/catalysts to satisfy cap + overcap target (policy=${RESISTANCE_POLICY}).`,
   };
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import { computeGoldRespecCost } from "./optimizers.js";
+import { collectPrunableRawSeeds, findLoadBearingBridgeNodes } from "./prune_red_text.js";
 import {
   DEFAULT_PRUNE_EVAL_CAP,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
@@ -17,6 +18,7 @@ export interface EnumeratePrunableBranchesOptions {
   readonly allocatedIds: readonly number[];
   readonly characterLevel: number;
   readonly occupiedSocketIds?: ReadonlySet<number> | undefined;
+  readonly splitPersonalitySocketIds?: ReadonlySet<number> | undefined;
   readonly emptySocketIds?: ReadonlySet<number> | undefined;
   readonly protectedNodeIds?: ReadonlySet<number> | undefined;
   readonly independentRootIds?: ReadonlySet<number> | undefined;
@@ -27,23 +29,22 @@ export interface EnumeratePrunableBranchesOptions {
   readonly longDetourMinPoints?: number | undefined;
 }
 
-const KIND_PRIORITY: Readonly<Record<PrunableBranchKind, number>> = {
-  empty_socket: 0,
-  wheel: 1,
-  wheel_spur: 2,
-  twig: 3,
-  leaf: 4,
-};
-
 function collectActiveRoots(
   graph: TreeGraph,
   activeSet: ReadonlySet<number>,
   independentRoots: ReadonlySet<number>,
+  alternateStarts?: ReadonlySet<number>,
 ): number[] {
   const roots: number[] = [];
   for (const id of activeSet) {
     const nd = graph.nodes.get(id);
-    if (nd !== undefined && (nd.isClassStart || nd.isAscendancyStart || independentRoots.has(id))) {
+    if (
+      nd !== undefined &&
+      (nd.isClassStart ||
+        nd.isAscendancyStart ||
+        independentRoots.has(id) ||
+        alternateStarts?.has(id) === true)
+    ) {
       roots.push(id);
     }
   }
@@ -96,6 +97,7 @@ function expandRemovalClosure(
   independentRoots: ReadonlySet<number>,
   protectedSet: ReadonlySet<number>,
   seedRemove: ReadonlySet<number>,
+  alternateStarts?: ReadonlySet<number>,
 ): number[] | null {
   const remaining = new Set<number>();
   for (const id of allocSet) {
@@ -105,11 +107,17 @@ function expandRemovalClosure(
   }
   for (const id of seedRemove) {
     const nd = graph.nodes.get(id);
-    if (nd === undefined || nd.isClassStart || nd.isAscendancyStart || protectedSet.has(id)) {
+    if (
+      nd === undefined ||
+      nd.isClassStart ||
+      nd.isAscendancyStart ||
+      alternateStarts?.has(id) === true ||
+      protectedSet.has(id)
+    ) {
       return null;
     }
   }
-  const survivingRoots = collectActiveRoots(graph, remaining, independentRoots);
+  const survivingRoots = collectActiveRoots(graph, remaining, independentRoots, alternateStarts);
   if (survivingRoots.length === 0 && remaining.size > 0) {
     return null;
   }
@@ -118,7 +126,13 @@ function expandRemovalClosure(
   for (const id of allocSet) {
     if (!reachable.has(id)) {
       const nd = graph.nodes.get(id);
-      if (nd === undefined || nd.isClassStart || nd.isAscendancyStart || protectedSet.has(id)) {
+      if (
+        nd === undefined ||
+        nd.isClassStart ||
+        nd.isAscendancyStart ||
+        alternateStarts?.has(id) === true ||
+        protectedSet.has(id)
+      ) {
         return null;
       }
       removed.push(id);
@@ -255,6 +269,7 @@ function buildPrunableBranchRecord(
   kind: PrunableBranchKind,
   emptySet: ReadonlySet<number>,
   occHit: readonly number[],
+  lockedBridgeIds: readonly number[],
 ): PrunableBranch {
   const empHit = closed.filter((id) => emptySet.has(id));
   const notableNames: string[] = [];
@@ -307,6 +322,7 @@ function buildPrunableBranchRecord(
     ...(notableNamesZh.length > 0 ? { notableNamesZh } : {}),
     includesEmptySocketIds: empHit,
     includesOccupiedSocketIds: occHit,
+    ...(lockedBridgeIds.length > 0 ? { lockedBridgeNodeIds: lockedBridgeIds } : {}),
     goldRespecCost: respec.totalGold,
   };
 }
@@ -332,10 +348,12 @@ export function enumeratePrunableBranches(
   if (allocSet.size === 0) {
     return [];
   }
+  const alternateStarts = new Set<number>();
   if (opts.alternateStartNodeIds !== undefined) {
     for (const sid of opts.alternateStartNodeIds) {
-      if (opts.graph.nodes.get(sid)?.isClassStart === true) {
+      if (opts.graph.nodes.has(sid)) {
         allocSet.add(sid);
+        alternateStarts.add(sid);
       }
     }
   }
@@ -343,6 +361,14 @@ export function enumeratePrunableBranches(
   const protectedSet = opts.protectedNodeIds ?? new Set<number>();
   const occSet = opts.occupiedSocketIds ?? new Set<number>();
   const emptySet = opts.emptySocketIds ?? new Set<number>();
+  const lockedBridgeSet = findLoadBearingBridgeNodes({
+    graph: opts.graph,
+    allocatedIds: opts.allocatedIds,
+    alternateStartNodeIds: alternateStarts,
+    occupiedSocketIds: occSet,
+    splitPersonalitySocketIds: opts.splitPersonalitySocketIds,
+    protectedNodeIds: protectedSet,
+  });
   const independentRoots = new Set<number>();
   if (opts.independentRootIds !== undefined) {
     for (const rid of opts.independentRootIds) {
@@ -352,7 +378,7 @@ export function enumeratePrunableBranches(
     }
   }
 
-  let roots = collectActiveRoots(opts.graph, allocSet, independentRoots);
+  let roots = collectActiveRoots(opts.graph, allocSet, independentRoots, alternateStarts);
   if (roots.length === 0) {
     const first = [...allocSet].sort((a, b) => a - b)[0];
     if (first === undefined) {
@@ -368,84 +394,15 @@ export function enumeratePrunableBranches(
 
   const { artPoints, pendants } = tarjanArticulationsAndPendants(opts.graph, connectedAlloc, roots);
   const rootSet = new Set<number>(roots);
-
-  // Track which groups contain at least one notable/keystone so wheels can be labeled.
-  const groupNotableMap = new Map<number, number[]>();
-  const allocByGroup = new Map<number, Set<number>>();
-  for (const id of connectedAlloc) {
-    const nd = opts.graph.nodes.get(id);
-    if (nd === undefined || nd.groupId < 0) {
-      continue;
-    }
-    const gSet = allocByGroup.get(nd.groupId) ?? new Set<number>();
-    gSet.add(id);
-    allocByGroup.set(nd.groupId, gSet);
-    if (nd.kind === "notable" || nd.kind === "keystone") {
-      const nList = groupNotableMap.get(nd.groupId) ?? [];
-      nList.push(id);
-      groupNotableMap.set(nd.groupId, nList);
-    }
-  }
-
-  const rawSeeds: Array<{ readonly seed: Set<number>; readonly kind: PrunableBranchKind }> = [];
-
-  // 1. Allocated empty jewel sockets.
-  for (const es of [...emptySet].sort((a, b) => a - b)) {
-    if (connectedAlloc.has(es)) {
-      rawSeeds.push({ seed: new Set([es]), kind: "empty_socket" });
-    }
-  }
-
-  // 2. Tarjan pendant subtrees (catches dead twigs, wheel spurs, and 7-15pt wasteful detours).
-  for (const sub of pendants) {
-    if (sub.size >= 1 && sub.size <= maxPts) {
-      const hasNotable = [...sub].some((id) => {
-        const k = opts.graph.nodes.get(id)?.kind;
-        return k === "notable" || k === "keystone";
-      });
-      const onlyEmptySock = sub.size === 1 && [...sub].every((id) => emptySet.has(id));
-      const kind: PrunableBranchKind = onlyEmptySock
-        ? "empty_socket"
-        : hasNotable
-          ? "wheel_spur"
-          : "twig";
-      rawSeeds.push({ seed: sub, kind });
-    }
-  }
-
-  // 3. Single non-articulation nodes (including independent From Nothing roots).
-  for (const id of [...connectedAlloc].sort((a, b) => a - b)) {
-    const nd = opts.graph.nodes.get(id);
-    if (nd === undefined || nd.isClassStart || nd.isAscendancyStart) {
-      continue;
-    }
-    if (artPoints.has(id) && !independentRoots.has(id)) {
-      continue;
-    }
-    const kind: PrunableBranchKind = emptySet.has(id) ? "empty_socket" : "leaf";
-    rawSeeds.push({ seed: new Set([id]), kind });
-  }
-
-  // 4. Whole allocated groups with at least one notable/keystone within maxClusterSize.
-  for (const [grpId, gNodes] of allocByGroup) {
-    if (
-      gNodes.size >= 1 &&
-      gNodes.size <= maxPts &&
-      (groupNotableMap.get(grpId)?.length ?? 0) > 0
-    ) {
-      rawSeeds.push({ seed: gNodes, kind: "wheel" });
-    }
-  }
-
-  rawSeeds.sort((a, b) => {
-    const pa = KIND_PRIORITY[a.kind];
-    const pb = KIND_PRIORITY[b.kind];
-    if (pa !== pb) return pa - pb;
-    if (a.seed.size !== b.seed.size) return a.seed.size - b.seed.size;
-    const firstA = Math.min(...a.seed);
-    const firstB = Math.min(...b.seed);
-    return firstA - firstB;
-  });
+  const rawSeeds = collectPrunableRawSeeds(
+    opts.graph,
+    connectedAlloc,
+    emptySet,
+    independentRoots,
+    artPoints,
+    pendants,
+    maxPts,
+  );
 
   const seenKeys = new Set<string>();
   const branches: PrunableBranch[] = [];
@@ -461,6 +418,7 @@ export function enumeratePrunableBranches(
       independentRoots,
       protectedSet,
       seed,
+      alternateStarts,
     );
     if (closed === null || closed.length === 0 || closed.length > maxPts) {
       continue;
@@ -481,6 +439,7 @@ export function enumeratePrunableBranches(
       continue;
     }
     seenKeys.add(key);
+    const bridgeHit = closed.filter((id) => lockedBridgeSet.has(id));
     branches.push(
       buildPrunableBranchRecord(
         opts.graph,
@@ -490,6 +449,7 @@ export function enumeratePrunableBranches(
         kind,
         emptySet,
         occHit,
+        bridgeHit,
       ),
     );
   }

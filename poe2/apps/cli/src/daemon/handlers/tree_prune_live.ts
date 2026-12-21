@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  type AllocatedTreeResult,
   type AnalyzerWorker,
   appendRedTextGateWarningIfNeeded,
   detectSocketOccupancyFromItems,
   type discoverRuntimeTreeTopology,
   type EquippedItemsResult,
   ensureSlotRedTextGate,
+  evaluatePruneBranchesLive,
   inspectEquippedItems,
+  preparePruneBranchInventory,
   resolveNodePowerStatsForMetric,
 } from "@pob4agents/analyzer";
 import {
@@ -17,18 +20,14 @@ import {
   readOptionalBoolean,
   readOptionalNumber,
 } from "@pob4agents/core";
-import { callEvalNodePaths } from "@pob4agents/lua-bridge";
 import type { TreeOptimizeMetric } from "@pob4agents/schema";
 import {
   computeConcreteMetricDelta,
   DEFAULT_PRUNE_EVAL_CAP,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
   type EvaluatedPruneBranch,
-  enumeratePrunableBranches,
   MAX_PRUNE_CLUSTER_SIZE,
-  prioritizePruneBranches,
   pruneNodes,
-  rankEvaluatedPruneBranches,
   type TreeGraph,
   validateProtectedNodeIds,
 } from "@pob4agents/solvers";
@@ -117,6 +116,9 @@ export function toCompatPruneRow(
 export interface LivePruneContext {
   readonly host: DaemonRpcHost;
   readonly worker: AnalyzerWorker;
+  readonly treeState?:
+    | Pick<AllocatedTreeResult, "allocatedNodes" | "alternateClassStartNodes">
+    | undefined;
   readonly params: Readonly<Record<string, unknown>>;
   readonly target: string | undefined;
   readonly metric: TreeOptimizeMetric;
@@ -166,42 +168,39 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       ? ctx.itemsRes
       : await inspectEquippedItems(worker, { includeRaw: false }).catch(() => null);
   const socketOcc = detectSocketOccupancyFromItems(itemsRes, topology, allocatedIds);
+  const effectiveTreeState: Pick<
+    AllocatedTreeResult,
+    "allocatedNodes" | "alternateClassStartNodes"
+  > = ctx.treeState ?? { allocatedNodes: allocatedIds };
 
-  const enumerated = enumeratePrunableBranches({
+  const inventory = preparePruneBranchInventory({
     graph,
-    allocatedIds,
+    treeState: effectiveTreeState,
     characterLevel: charLevel,
-    occupiedSocketIds: socketOcc.occupiedSocketIds,
-    emptySocketIds: socketOcc.emptySocketIds,
+    socketOcc,
     protectedNodeIds: protectedIds,
     independentRootIds,
     maxClusterSize,
     includeOccupiedSockets,
     includeLongOccupiedSocketDetours: true,
   });
+  const enumerated = inventory.prunableAll;
 
-  const evalCap = DEFAULT_PRUNE_EVAL_CAP;
-  const evalBranches = prioritizePruneBranches(enumerated, evalCap);
-
-  if (evalBranches.length > 0 && worker.getCaps().evalNodePaths === true) {
-    const evalRes = await callEvalNodePaths(
-      worker,
-      {
-        candidates: evalBranches.map((br) => ({
-          key: br.key,
-          mode: "remove",
-          nodeIds: br.nodeIds,
-        })),
-      },
-      60_000,
-    );
-    const byKey = new Map(evalRes.results.map((r) => [r.key, r]));
-    const ranked = rankEvaluatedPruneBranches({
-      branches: evalBranches,
-      baseStats: evalRes.baseStats,
-      evalResultsByKey: byKey,
+  if (enumerated.length > 0 && worker.getCaps().evalNodePaths === true) {
+    const {
+      pruneEval: evalRes,
+      pruneRanked: ranked,
+      pruneWarnings,
+      redTextProtectionDegraded,
+    } = await evaluatePruneBranchesLive(worker, {
+      graph,
+      inventory,
+      socketOcc,
       limit: clampedLimit,
+      evalCap: DEFAULT_PRUNE_EVAL_CAP,
     });
+    const allWarnings = [...protectWarnings, ...pruneWarnings];
+    const byKey = new Map(evalRes.results.map((r) => [r.key, r]));
     const safeRows = ranked.safe.map((b) =>
       toCompatPruneRow(b, metric, evalRes.baseStats, byKey.get(b.key)?.outputStats),
     );
@@ -238,7 +237,8 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       safeCandidates: safeRows,
       protectedCandidates: protectedRows,
       candidates: includeUnsafe ? [...safeRows, ...protectedRows] : safeRows,
-      ...(protectWarnings.length > 0 ? { warnings: [...protectWarnings] } : {}),
+      ...(redTextProtectionDegraded ? { redTextProtectionDegraded: true } : {}),
+      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
     });
   }
 

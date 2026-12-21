@@ -86,7 +86,7 @@ function parseOverrideAttr(rawOv: unknown): AttributeKey | null {
 
 async function readWorkerStats(worker: AnalyzerWorker): Promise<Record<string, unknown>> {
   const res = await worker.call("get_stats", {});
-  return isRecord(res.stats) ? res.stats : {};
+  return isRecord(res.stats) ? res.stats : res;
 }
 
 async function readLiveSnapshot(
@@ -149,7 +149,14 @@ function collectAttributeNodes(
     }
     const nid = Math.trunc(rawNid);
     const nd = ownValue(nodesMap, String(nid));
-    if (!isRecord(nd) || nd.attribute !== true) {
+    if (!isRecord(nd)) {
+      continue;
+    }
+    const isAttrNode =
+      nd.attribute === true ||
+      nd.isAttribute === true ||
+      readNonBlankString(nd, "name")?.toLowerCase() === "attribute";
+    if (!isAttrNode) {
       continue;
     }
     const curAttr = parseOverrideAttr(ownValue(overrides, String(nid)));
@@ -622,7 +629,7 @@ export async function runLiveFixGaps(
   return {
     ...txOut.report,
     afterVerified,
-    allHardFloorsMet: allHardFloorsMet(afterVerified, options.chaosTarget),
+    allHardFloorsMet: allHardFloorsMet(afterVerified, options.chaosTarget, options.overcapTarget),
     resistanceAuditAfter: auditResistances(
       afterVerified,
       options.overcapTarget,

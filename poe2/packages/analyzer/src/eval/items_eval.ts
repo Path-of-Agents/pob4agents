@@ -105,6 +105,8 @@ export async function rankUniquesForBuild(
 // ============================================================================
 
 const IMPLICITS_RE = /^Implicits:\s*(\d+)\s*$/i;
+const RUNE_HEADER_RE = /^Rune:\s*(.+?)\s*$/i;
+const RUNE_MOD_TAG_RE = /\{rune\}/i;
 const META_HEADER_RE =
   /^(?:Rarity:|Item Class:|Unique ID:|Item Level:|Quality:|Sockets:|Rune:|LevelReq:|Implicits:|Variant:|Selected |Has Alt |League:|Radius:|Limited to:|Armour:|Evasion:|Energy Shield:|Ward:|Runic Ward:|Block Chance:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Requirements:|Str:|Dex:|Int:|Level:|--------$|Corrupted$|Mirrored$|Sanctified$)/i;
 
@@ -113,6 +115,7 @@ export interface AblationVariantSpec {
   readonly lineText: string;
   readonly section: "implicit" | "explicit";
   readonly ablatedRaw: string;
+  readonly warning?: string | undefined;
 }
 
 export interface AffixAblationRow {
@@ -155,6 +158,7 @@ export interface AblateItemAffixesResult extends VersionStampMeta {
   readonly affixCount: number;
   readonly ablations: readonly AffixAblationRow[];
   readonly sacrificeAnalysis?: ItemSacrificeAnalysis | undefined;
+  readonly warnings?: readonly string[] | undefined;
 }
 
 export function generateItemAblationVariants(
@@ -175,7 +179,6 @@ export function generateItemAblationVariants(
     }
   }
 
-  const variants: AblationVariantSpec[] = [];
   let startIdx = 0;
   if (implicitsIdx >= 0) {
     startIdx = implicitsIdx + 1;
@@ -189,6 +192,30 @@ export function generateItemAblationVariants(
     }
   }
 
+  const runeHeaderIndices: number[] = [];
+  const headerBound = implicitsIdx >= 0 ? implicitsIdx : startIdx;
+  for (let i = 0; i < headerBound; i += 1) {
+    const rm = RUNE_HEADER_RE.exec((lines[i] ?? "").trim());
+    if (rm?.[1] !== undefined && rm[1].trim().toLowerCase() !== "none") {
+      runeHeaderIndices.push(i);
+    }
+  }
+
+  const runeModIndices: number[] = [];
+  for (let i = startIdx; i < lines.length; i += 1) {
+    const trimmed = (lines[i] ?? "").trim();
+    if (trimmed.length === 0 || META_HEADER_RE.test(trimmed)) {
+      continue;
+    }
+    if (RUNE_MOD_TAG_RE.test(trimmed)) {
+      runeModIndices.push(i);
+    }
+  }
+  const runeModOrdByIndex = new Map<number, number>(
+    runeModIndices.map((lineIdx, ord) => [lineIdx, ord]),
+  );
+
+  const variants: AblationVariantSpec[] = [];
   for (let i = startIdx; i < lines.length; i += 1) {
     const rawLine = lines[i] ?? "";
     const trimmed = rawLine.trim();
@@ -201,15 +228,42 @@ export function generateItemAblationVariants(
     }
 
     const cloned = [...lines];
-    cloned.splice(i, 1);
     if (isImplicit && implicitsIdx >= 0) {
       cloned[implicitsIdx] = `Implicits: ${Math.max(0, implicitsCount - 1)}`;
     }
+
+    const deleteIndices: number[] = [i];
+    let warning: string | undefined;
+    const runeOrd = runeModOrdByIndex.get(i);
+    if (runeOrd !== undefined && runeHeaderIndices.length > 0 && runeModIndices.length > 0) {
+      if (runeHeaderIndices.length === 1) {
+        const onlyHeaderIdx = runeHeaderIndices[0];
+        if (onlyHeaderIdx !== undefined && onlyHeaderIdx !== i) {
+          deleteIndices.push(onlyHeaderIdx);
+        }
+      } else if (runeHeaderIndices.length === runeModIndices.length) {
+        const matchedHeaderIdx = runeHeaderIndices[runeOrd];
+        if (matchedHeaderIdx !== undefined && matchedHeaderIdx !== i) {
+          deleteIndices.push(matchedHeaderIdx);
+        }
+      } else {
+        // Multi-header non-1:1 rune mapping (e.g., multi-line rune or merged duplicate lines):
+        // do not guess and delete a wrong Rune: header; keep headers intact and warn clearly.
+        warning = `Skipped removing Rune: header for '${trimmed}' because ${runeHeaderIndices.length} Rune headers do not map 1:1 to ${runeModIndices.length} {rune} mod lines; PoB2 may regenerate rune stats during ablation.`;
+      }
+    }
+
+    deleteIndices.sort((a, b) => b - a);
+    for (const delIdx of deleteIndices) {
+      cloned.splice(delIdx, 1);
+    }
+
     variants.push({
       lineIndex: i,
       lineText: trimmed,
       section: isImplicit ? "implicit" : "explicit",
       ablatedRaw: cloned.join("\n"),
+      ...(warning !== undefined ? { warning } : {}),
     });
   }
   return variants;
@@ -434,6 +488,9 @@ export async function ablateItemAffixes(
     affixHints: options.affixHints,
   });
   const ablations: readonly AffixAblationRow[] = enriched.rows;
+  const warnings = [
+    ...new Set(variants.map((v) => v.warning).filter((w): w is string => w !== undefined)),
+  ];
 
   return attachVersionStamp(
     {
@@ -450,6 +507,7 @@ export async function ablateItemAffixes(
       affixCount: ablations.length,
       ablations,
       sacrificeAnalysis: enriched.analysis,
+      ...(warnings.length > 0 ? { warnings } : {}),
     },
     workerStampOptions(worker, baseDigest.buildInfo),
   );

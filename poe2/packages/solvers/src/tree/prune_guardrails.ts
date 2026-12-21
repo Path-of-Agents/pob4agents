@@ -5,6 +5,10 @@ import {
   detectEhpMonotonicityAnomaly,
 } from "../shared/ehp_monotonicity.js";
 import { roundDecimals } from "../shared/guards.js";
+import {
+  applyStructuralPruneGuardrails,
+  type StructuralPruneGuardrailContext,
+} from "./prune_red_text.js";
 import type {
   EvaluatedPruneBranch,
   ParentProtectedClusterNote,
@@ -64,16 +68,18 @@ export function evaluatePoe2PruneGuardrails(
   const violations: string[] = [];
   const reasons = new Set<PruneProtectionReason>();
 
-  // 1. Attribute requirement deficit (Str / Dex / Int < Req*).
+  // 1. Attribute requirement deficit (Str / Dex / Int < Req*), including % reduced Attribute Requirements nodes (#45278).
   for (const attr of ["Str", "Dex", "Int"] as const) {
     const cur = readStat(baseStats, attr);
     const next = readStat(candStats, attr);
-    const req = readStat(candStats, `Req${attr}`) ?? readStat(baseStats, `Req${attr}`);
-    if (next !== undefined && req !== undefined && req > 0 && next < req) {
-      const curDiff = cur !== undefined ? cur - req : 0;
-      const nextDiff = next - req;
-      if (cur === undefined || cur >= req || nextDiff < curDiff - 0.5) {
-        violations.push(`${attr} deficit (${Math.round(next)}/${Math.round(req)})`);
+    const baseReq = readStat(baseStats, `Req${attr}`);
+    const nextReq = readStat(candStats, `Req${attr}`) ?? baseReq;
+    if (next !== undefined && nextReq !== undefined && nextReq > 0 && next < nextReq) {
+      const effectiveBaseReq = baseReq ?? nextReq;
+      const curDiff = cur !== undefined ? cur - effectiveBaseReq : 0;
+      const nextDiff = next - nextReq;
+      if (cur === undefined || cur >= effectiveBaseReq || nextDiff < curDiff - 0.5) {
+        violations.push(`${attr} deficit (${Math.round(next)}/${Math.round(nextReq)})`);
         reasons.add("attr");
       }
     }
@@ -253,7 +259,7 @@ const PRIORITY_RANK: Readonly<Record<PrunePriorityTier, number>> = {
   protected: 4,
 };
 
-export interface RankEvaluatedPruneInput {
+export interface RankEvaluatedPruneInput extends StructuralPruneGuardrailContext {
   readonly branches: readonly PrunableBranch[];
   readonly baseStats: Readonly<Record<string, number>>;
   readonly evalResultsByKey: ReadonlyMap<
@@ -425,7 +431,11 @@ export function rankEvaluatedPruneBranches(input: RankEvaluatedPruneInput): {
     const dpsPctPerPt = dpsPct / pts;
     const ehpPctPerPt = ehpPct / pts;
 
-    const guardrails = evaluatePoe2PruneGuardrails(input.baseStats, out, pts, th);
+    const guardrails = applyStructuralPruneGuardrails(
+      br,
+      evaluatePoe2PruneGuardrails(input.baseStats, out, pts, th),
+      input,
+    );
     let priorityTier: PrunePriorityTier;
     if (!guardrails.safe) {
       priorityTier = "protected";
