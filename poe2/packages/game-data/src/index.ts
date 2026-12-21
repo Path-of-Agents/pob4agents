@@ -142,6 +142,14 @@ export {
   stripActiveBasePrefixes,
 } from "./guardrails/stale_base.js";
 export {
+  detectUniqueOnlyVerisiumBase,
+  formatUniqueOnlyBaseMessage,
+  isUniqueOnlyVerisiumBase,
+  UNIQUE_ONLY_RUNEFORGED_BASES,
+  type UniqueOnlyBaseInfo,
+  type UniqueOnlyRuneforgedBaseRecord,
+} from "./guardrails/unique_only_bases.js";
+export {
   evaluateFactCardAssertionValue,
   FACT_CARD_PROBE_ASSERTIONS,
   type FactCardProbeAssertion,

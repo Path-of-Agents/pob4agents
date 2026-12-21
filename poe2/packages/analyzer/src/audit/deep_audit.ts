@@ -434,15 +434,6 @@ export async function runDeepAudit(
     treePayload,
     notesText,
   });
-  const warnings = collectDeepAuditWarnings(resOverride, redTextRun, incursionLimbs);
-
-  const treeHealthHints = resolveAuditTreeHealthHints(
-    treePayload,
-    statsPayload,
-    probe,
-    worker,
-    options,
-  );
 
   const basePayload = assembleDeepAuditBasePayload({
     probe,
@@ -461,10 +452,16 @@ export async function runDeepAudit(
     incursionLimbs,
     diag,
     findings,
-    warnings,
+    warnings: collectDeepAuditWarnings(
+      resOverride,
+      redTextRun,
+      incursionLimbs,
+      findings,
+      equippedItemDetails,
+    ),
     affinityAudit,
     darknessRageAudit,
-    treeHealthHints,
+    treeHealthHints: resolveAuditTreeHealthHints(treePayload, statsPayload, probe, worker, options),
     squire,
     charLevel,
     configPayload,

@@ -12,7 +12,7 @@ import {
  * Zero `node:*` imports.
  */
 
-import { UnknownBaseError } from "../rules/errors.js";
+import { assertRareCraftableBase, UnknownBaseError } from "../rules/errors.js";
 import { CRAFT_VERSION_RULES } from "../rules/version_rules.js";
 import type {
   AffixSide,
@@ -311,7 +311,10 @@ export class CraftDataStore {
     return null;
   }
 
-  resolveBaseDetailed(baseNameOrSlug: string): BaseResolutionResult {
+  resolveBaseDetailed(
+    baseNameOrSlug: string,
+    opts?: { readonly allowUniqueOnlyBase?: boolean | undefined },
+  ): BaseResolutionResult {
     const orig = baseNameOrSlug.trim();
     if (orig.length === 0) {
       throw new UnknownBaseError(orig, this.l10n.suggestBases("", 5));
@@ -320,27 +323,37 @@ export class CraftDataStore {
     // 1. Hard-block PoE1-only bases/uniques first
     checkPoe1BaseHallucination(orig);
 
+    const finalize = (res: BaseResolutionResult): BaseResolutionResult => {
+      if (opts?.allowUniqueOnlyBase !== true) {
+        assertRareCraftableBase(orig, res.base.name);
+      }
+      return res;
+    };
+
     // 2. Non-CJK path
     if (!hasCjk(orig)) {
       const exactEn = this.l10n.lookupExactBase(orig);
       if (exactEn !== null) {
-        return {
+        return finalize({
           base: this.resolveCanonicalOrSpecial(exactEn.canonicalName, exactEn.slug),
           staleBaseWarning: exactEn.staleBaseWarning,
           isLegacyPrecursorTablet: exactEn.isLegacyPrecursorTablet,
-        };
+        });
+      }
+      if (opts?.allowUniqueOnlyBase !== true) {
+        assertRareCraftableBase(orig);
       }
       const fb = this.resolveAsciiFallback(orig);
       if (fb !== null) {
-        return fb;
+        return finalize(fb);
       }
       const magicEn = this.l10n.extractMagicBase(orig);
       if (magicEn !== null) {
-        return {
+        return finalize({
           base: this.resolveCanonicalOrSpecial(magicEn.canonicalName, magicEn.slug),
           staleBaseWarning: magicEn.staleBaseWarning,
           isLegacyPrecursorTablet: magicEn.isLegacyPrecursorTablet,
-        };
+        });
       }
       throw new UnknownBaseError(baseNameOrSlug, this.l10n.suggestBases(orig, 5));
     }
@@ -348,11 +361,14 @@ export class CraftDataStore {
     // 3. CJK path: exact tri-realm base table & l10n first, then static ZH aliases
     const exactDirect = this.l10n.lookupExactBase(orig);
     if (exactDirect !== null) {
-      return {
+      return finalize({
         base: this.resolveCanonicalOrSpecial(exactDirect.canonicalName, exactDirect.slug),
         staleBaseWarning: exactDirect.staleBaseWarning,
         isLegacyPrecursorTablet: exactDirect.isLegacyPrecursorTablet,
-      };
+      });
+    }
+    if (opts?.allowUniqueOnlyBase !== true) {
+      assertRareCraftableBase(orig);
     }
 
     const folded = foldHan(orig);
@@ -360,25 +376,25 @@ export class CraftDataStore {
     if (alias !== undefined) {
       const exactAlias = this.l10n.lookupExactBase(alias);
       if (exactAlias !== null) {
-        return {
+        return finalize({
           base: this.resolveCanonicalOrSpecial(exactAlias.canonicalName, exactAlias.slug),
           staleBaseWarning: exactAlias.staleBaseWarning,
           isLegacyPrecursorTablet: exactAlias.isLegacyPrecursorTablet,
-        };
+        });
       }
       const fbAlias = this.resolveAsciiFallback(alias);
       if (fbAlias !== null) {
-        return fbAlias;
+        return finalize(fbAlias);
       }
     }
 
     const magicZh = this.l10n.extractMagicBase(orig);
     if (magicZh !== null) {
-      return {
+      return finalize({
         base: this.resolveCanonicalOrSpecial(magicZh.canonicalName, magicZh.slug),
         staleBaseWarning: magicZh.staleBaseWarning,
         isLegacyPrecursorTablet: magicZh.isLegacyPrecursorTablet,
-      };
+      });
     }
 
     throw new UnknownBaseError(baseNameOrSlug, this.l10n.suggestBases(orig, 5));

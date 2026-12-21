@@ -9,6 +9,7 @@ import type { ModPoolEngine } from "../pool/engine.js";
 import type { TargetQueryInput } from "../pool/target_resolver.js";
 import { compareBuyVsCraft, PriceBook } from "../price_book.js";
 import { percentileSorted } from "../prng.js";
+import { assertRareCraftableBase } from "../rules/errors.js";
 import {
   cloneCraftingState,
   createCraftingState,
@@ -224,6 +225,7 @@ export class CraftMdpSolver {
     options?: PlanCraftOptions,
   ): CraftPlan {
     const bEntry = typeof base === "string" ? this.engine.resolveBase(base) : base;
+    assertRareCraftableBase(bEntry.name);
     const pb =
       options?.priceBook ??
       PriceBook.build(

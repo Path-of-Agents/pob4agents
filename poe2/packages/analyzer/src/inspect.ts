@@ -30,6 +30,7 @@ import type {
   SquireSummary,
 } from "@pob4agents/schema";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
+import { auditEquippedItemRecordsForUniqueOnlyBases } from "./audit/unique_only_base_audit.js";
 import { normalizeBuildSetEntries } from "./build_sets.js";
 import {
   hasEngineDiagnosticIssues,
@@ -113,6 +114,7 @@ export interface EquippedItemsResult extends VersionStampMeta {
   readonly slot?: string | undefined;
   readonly raw?: string | null | undefined;
   readonly squire?: SquireSummary | undefined;
+  readonly warnings?: readonly string[] | undefined;
 }
 
 export interface InspectConfigOptions {
@@ -530,6 +532,8 @@ export async function inspectEquippedItems(
       }).catch(() => undefined)
     : undefined;
 
+  const uniqueOnlyBaseWarnings = auditEquippedItemRecordsForUniqueOnlyBases(outputSlots, items);
+
   return attachVersionStamp(
     {
       ok: true as const,
@@ -541,6 +545,7 @@ export async function inspectEquippedItems(
       ...(canonSlot !== undefined ? { slot: canonSlot } : {}),
       ...(options.includeRaw ? { raw: rawText } : {}),
       ...(squire !== undefined ? { squire } : {}),
+      ...(uniqueOnlyBaseWarnings.length > 0 ? { warnings: uniqueOnlyBaseWarnings } : {}),
     },
     workerStampOptions(worker, info),
   );

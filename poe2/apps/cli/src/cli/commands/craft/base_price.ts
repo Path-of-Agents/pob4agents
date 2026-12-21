@@ -8,6 +8,7 @@
  * price would silently corrupt every `craft plan --base-cost` built on top of it.
  */
 
+import { assertRareCraftableBase } from "@pob4agents/craft";
 import { priceSingleItem } from "@pob4agents/market";
 import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
 import { TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
@@ -82,10 +83,12 @@ function hintFor(status: BasePriceStatus): string | undefined {
 
 /** Query body for normal-rarity listings of one base. */
 export function basePriceQueryBody(baseName: string): Trade2QueryBody {
+  assertRareCraftableBase(baseName);
   return buildNormalBaseQuery(baseName);
 }
 
 export async function runBasePriceLookup(options: BasePriceOptions): Promise<BasePriceReport> {
+  assertRareCraftableBase(options.base);
   const league = (options.league ?? "").trim();
   const empty = (status: BasePriceStatus): BasePriceReport => ({
     status,

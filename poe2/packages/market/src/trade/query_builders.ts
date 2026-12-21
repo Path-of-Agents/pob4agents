@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { detectUniqueOnlyVerisiumBase } from "@pob4agents/game-data";
 import {
   TRADE2_LOCKED_STATUS,
   type Trade2QueryBody,
@@ -83,7 +85,38 @@ export interface ItemPricerQueryOptions {
   readonly stats?: readonly Trade2StatGroup[] | undefined;
 }
 
+export function isImpossibleNonUniqueVerisiumListing(listing: {
+  readonly baseType: string;
+  readonly rarity: string;
+}): boolean {
+  const rarityLow = listing.rarity.trim().toLowerCase();
+  if (rarityLow === "unique" || rarityLow === "relic" || /传奇|傳奇/.test(listing.rarity)) {
+    return false;
+  }
+  return detectUniqueOnlyVerisiumBase(listing.baseType) !== null;
+}
+
 export function buildItemPricerQuery(options: ItemPricerQueryOptions): Trade2QueryBody {
+  if (options.rarityOption !== undefined) {
+    const uniqueOnly = detectUniqueOnlyVerisiumBase(options.baseName);
+    if (uniqueOnly !== null) {
+      throw new AppError(
+        "POE2-UNIQUE-ONLY-BASE",
+        "CraftRuleViolation",
+        `[POE2-UNIQUE-ONLY-BASE] ${uniqueOnly.reasonEn} ${uniqueOnly.reasonZh}`,
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          details: {
+            canonicalEn: uniqueOnly.canonicalEn,
+            rawBase: uniqueOnly.rawBase,
+            tier: uniqueOnly.tier,
+            uniqueCarriers: [...uniqueOnly.uniqueCarriers],
+          },
+          ruleId: "POE2_UNIQUE_ONLY_VERISIUM_BASE",
+        },
+      );
+    }
+  }
   return lockSecurableQuery({
     query: {
       status: { option: TRADE2_LOCKED_STATUS },
