@@ -3,6 +3,7 @@ import { type BridgeTransport, GAME_ID, readStringOr } from "@pob4agents/core";
 import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import {
   applyRunesToItemRaw,
+  buildSingleSocketRunePlan,
   computeParetoFrontier,
   eligibleRunesForItem,
   type ParetoRankingReport,
@@ -116,22 +117,26 @@ async function evaluateRuneShortlistLive(params: {
     readonly entry: ScoredRuneEntry;
     readonly mutatedRaw: string;
   }> = [];
-  const lockedIdxSet = new Set<number>(params.parity.lockedSocketIndices);
-  const replaceableExisting = params.parity.existingRunes.filter(
-    (_, idx) => !lockedIdxSet.has(idx),
-  );
-  const hasOpenSocket = params.parity.runeSocketCount > params.parity.existingRunes.length;
   for (const entry of params.shortlist) {
-    const targetRunes = hasOpenSocket
-      ? [...params.lockedSockets, ...replaceableExisting, entry.rune.name]
-      : [...params.lockedSockets, entry.rune.name, ...replaceableExisting.slice(1)];
-    const applied = applyRunesToItemRaw(params.rawItemText, targetRunes, params.options.catalog, {
-      itemType: params.itemType,
-      baseName: params.baseName,
-      charLevel: params.options.charLevel,
-      isShaman: params.options.isShaman,
-      allowOverwriteBound: false,
-    });
+    const plan = buildSingleSocketRunePlan(params.parity, entry.rune.name);
+    if (plan === null) {
+      params.warnings.push(
+        `[rune-rank-skipped] Skipped \`${entry.rune.name}\` (no editable rune socket available).`,
+      );
+      continue;
+    }
+    const applied = applyRunesToItemRaw(
+      params.rawItemText,
+      plan.targetRunes,
+      params.options.catalog,
+      {
+        itemType: params.itemType,
+        baseName: params.baseName,
+        charLevel: params.options.charLevel,
+        isShaman: params.options.isShaman,
+        allowOverwriteBound: false,
+      },
+    );
     if (!applied.ok) {
       params.warnings.push(
         `[rune-rank-skipped] Skipped \`${entry.rune.name}\` (${applied.error.message}).`,

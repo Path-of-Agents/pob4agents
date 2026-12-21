@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import type { ExtremeSkillLevelSource, ExtremeTriggerModel } from "@pob4agents/schema";
+import { roundDecimals } from "../shared/guards.js";
+
+export interface TriggerModelInput {
+  readonly skillName: string;
+  readonly triggerSkillName?: string | undefined;
+  readonly avgHit: number;
+  readonly rawPanelDps: number;
+  readonly triggerAps?: number | undefined;
+  readonly minUseTimeSec?: number | undefined;
+  readonly hitsPerTrigger?: number | undefined;
+  readonly effectiveSkillLevel?: number | undefined;
+  readonly skillLevelCap?: number | undefined;
+  readonly skillLevelBreakdown?: readonly ExtremeSkillLevelSource[] | undefined;
+  readonly durationSec?: number | undefined;
+  readonly spawnIntervalSec?: number | undefined;
+  readonly activeLimit?: number | undefined;
+  readonly cdrPct?: number | undefined;
+  readonly hasTemporalis?: boolean | undefined;
+  readonly isFixedCooldownSkill?: boolean | undefined;
+}
+
+const KNOWN_TRIGGER_MIN_USE_TIME: ReadonlyArray<{
+  readonly name: string;
+  readonly pattern: RegExp;
+  readonly minUseTimeSec: number;
+  readonly note: string;
+}> = [
+  {
+    name: "Leap Slam",
+    pattern: /\bleap\s+slam\b/i,
+    minUseTimeSec: 0.65,
+    note: "Leap Slam has a hard 0.65s minimum travel/use time floor (max ~1.538 triggers/sec); extra attack speed above this ceiling yields 0 trigger DPS.",
+  },
+];
+
+const KNOWN_INTERVAL_DURATION_SKILLS: ReadonlyArray<{
+  readonly pattern: RegExp;
+  readonly defaultDurationSec: number;
+  readonly defaultSpawnIntervalSec: number;
+  readonly defaultLimit: number;
+  readonly isFixedCooldown: boolean;
+}> = [
+  {
+    pattern: /\bstorm\s+caster\b|\blundara'?s\s+gale\b/i,
+    defaultDurationSec: 4.0,
+    defaultSpawnIntervalSec: 0.5,
+    defaultLimit: 4,
+    isFixedCooldown: false,
+  },
+];
+
+export function resolveKnownMinUseTime(skillName: string): {
+  readonly minUseTimeSec: number | undefined;
+  readonly note: string | undefined;
+} {
+  for (const entry of KNOWN_TRIGGER_MIN_USE_TIME) {
+    if (entry.pattern.test(skillName)) {
+      return { minUseTimeSec: entry.minUseTimeSec, note: entry.note };
+    }
+  }
+  return { minUseTimeSec: undefined, note: undefined };
+}
+
+/**
+ * Detect any known `minUseTime`-capped trigger skill from skill names or XML text.
+ */
+export function detectKnownTriggerSkillFromText(text: string): string | undefined {
+  for (const entry of KNOWN_TRIGGER_MIN_USE_TIME) {
+    if (entry.pattern.test(text)) {
+      return entry.name;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Linear O(n) parser for `N% less [Skill Effect] Duration` (zero regex backtracking / ReDoS-proof).
+ */
+export function extractLessDurationPctLinear(text: string): number {
+  const markers = ["% less duration", "% less skill effect duration"] as const;
+  let maxPct = 0;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const low = rawLine.trim().toLowerCase().replace(/\s+/g, " ");
+    for (const marker of markers) {
+      let searchFrom = 0;
+      while (searchFrom < low.length) {
+        const idx = low.indexOf(marker, searchFrom);
+        if (idx <= 0) {
+          break;
+        }
+        let start = idx;
+        let seenDot = false;
+        while (start > 0) {
+          const code = low.charCodeAt(start - 1);
+          if (code >= 48 && code <= 57) {
+            start -= 1;
+          } else if (code === 46 && !seenDot) {
+            seenDot = true;
+            start -= 1;
+          } else {
+            break;
+          }
+        }
+        if (start < idx) {
+          const parsed = Number.parseFloat(low.slice(start, idx));
+          if (Number.isFinite(parsed) && parsed > maxPct) {
+            maxPct = parsed;
+          }
+        }
+        searchFrom = idx + marker.length;
+      }
+    }
+  }
+  return maxPct;
+}
+
+function isExactWildsurgeSupportName(label: string, gemName?: string): boolean {
+  const check = (raw: string): boolean => {
+    const norm = raw
+      .trim()
+      .toLowerCase()
+      .replace(/^support:\s*/i, "");
+    return norm === "wildsurge" || norm === "wildsurge support" || norm.startsWith("wildsurge ");
+  };
+  return check(label) || (gemName !== undefined && check(gemName));
+}
+
+/**
+ * Evaluate PoE2 universal trigger (`minUseTime` capped) or interval/duration/cap frequency model.
+ */
+export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerModel {
+  const notes: string[] = [];
+  const avgHit = Math.max(0, input.avgHit);
+  const rawPanelDps = Math.max(0, input.rawPanelDps);
+
+  // 1. Trigger-driven build model (e.g. Leap Slam 0.65s floor, Mjölner + Thunderstep)
+  const triggerSkill = input.triggerSkillName?.trim() ?? "";
+  const knownTrigger = resolveKnownMinUseTime(triggerSkill || input.skillName);
+  const minUseTimeSec = input.minUseTimeSec ?? knownTrigger.minUseTimeSec;
+  if (
+    triggerSkill.length > 0 ||
+    (input.triggerAps !== undefined && input.triggerAps > 0 && minUseTimeSec !== undefined)
+  ) {
+    const triggerAps = Math.max(0, input.triggerAps ?? 1);
+    const maxRate =
+      minUseTimeSec !== undefined && minUseTimeSec > 0
+        ? 1 / minUseTimeSec
+        : Number.POSITIVE_INFINITY;
+    const effectiveTriggerRate = Math.min(triggerAps, maxRate);
+    const cappedByMinUseTime = triggerAps > maxRate + 1e-6;
+    const hitsPerTrigger = Math.max(1, input.hitsPerTrigger ?? 1);
+    const modeledRealDps = roundDecimals(avgHit * effectiveTriggerRate * hitsPerTrigger, 2);
+
+    if (knownTrigger.note !== undefined) {
+      notes.push(knownTrigger.note);
+    }
+    if (cappedByMinUseTime && minUseTimeSec !== undefined) {
+      notes.push(
+        `Trigger APS (${roundDecimals(triggerAps, 2)}) exceeds 1/${minUseTimeSec}s cap (${roundDecimals(maxRate, 3)}/s); clamped to ${roundDecimals(effectiveTriggerRate, 3)}/s.`,
+      );
+    }
+    if (
+      input.effectiveSkillLevel !== undefined &&
+      input.skillLevelCap !== undefined &&
+      input.effectiveSkillLevel >= input.skillLevelCap
+    ) {
+      notes.push(
+        `Skill level ${input.effectiveSkillLevel} reached cap L${input.skillLevelCap}; additional +level mods yield 0 level scaling.`,
+      );
+    }
+
+    return {
+      kind: "trigger",
+      skillName: input.skillName,
+      ...(triggerSkill.length > 0 ? { triggerSkillName: triggerSkill } : {}),
+      avgHit: roundDecimals(avgHit, 2),
+      rawPanelDps: roundDecimals(rawPanelDps, 2),
+      modeledRealDps,
+      triggerAps: roundDecimals(triggerAps, 3),
+      ...(minUseTimeSec !== undefined ? { minUseTimeSec } : {}),
+      effectiveTriggerRate: roundDecimals(effectiveTriggerRate, 3),
+      hitsPerTrigger: roundDecimals(hitsPerTrigger, 2),
+      ...(input.effectiveSkillLevel !== undefined
+        ? { effectiveSkillLevel: input.effectiveSkillLevel }
+        : {}),
+      ...(input.skillLevelCap !== undefined ? { skillLevelCap: input.skillLevelCap } : {}),
+      ...(input.skillLevelBreakdown !== undefined && input.skillLevelBreakdown.length > 0
+        ? { skillLevelBreakdown: input.skillLevelBreakdown }
+        : {}),
+      cappedByMinUseTime,
+      notes,
+    };
+  }
+
+  // 2. Interval / duration / active-limit skill model (e.g. Storm Caster / Lundara's Gale)
+  const knownInterval = KNOWN_INTERVAL_DURATION_SKILLS.find((s) => s.pattern.test(input.skillName));
+  if (
+    knownInterval !== undefined ||
+    (input.durationSec !== undefined &&
+      input.spawnIntervalSec !== undefined &&
+      input.activeLimit !== undefined)
+  ) {
+    const durationSec = Math.max(0.05, input.durationSec ?? knownInterval?.defaultDurationSec ?? 4);
+    const baseInterval = Math.max(
+      0.05,
+      input.spawnIntervalSec ?? knownInterval?.defaultSpawnIntervalSec ?? 0.5,
+    );
+    const activeLimit = Math.max(1, input.activeLimit ?? knownInterval?.defaultLimit ?? 4);
+    const cdrPct = Math.max(0, input.cdrPct ?? 0);
+    const isFixedCd = input.isFixedCooldownSkill ?? knownInterval?.isFixedCooldown ?? false;
+    const hasTemporalis = input.hasTemporalis === true;
+    const effectiveInterval = baseInterval / (1 + cdrPct / 100);
+    const avgActiveCount = Math.min(activeLimit, durationSec / effectiveInterval);
+    const procRatePerSec = 1 / effectiveInterval;
+    const modeledRealDps = roundDecimals(avgHit * avgActiveCount * procRatePerSec, 2);
+
+    if (hasTemporalis && !isFixedCd) {
+      notes.push(
+        "Temporalis flat cooldown reduction only reduces fixed skill cooldowns; non-fixed interval spawns do not benefit from flat CD reduction.",
+      );
+    }
+    notes.push(
+      `Interval/duration/cap model: avgActive = min(${activeLimit}, ${roundDecimals(durationSec, 2)}s / ${roundDecimals(effectiveInterval, 3)}s) = ${roundDecimals(avgActiveCount, 2)}.`,
+    );
+
+    return {
+      kind: "interval_duration_cap",
+      skillName: input.skillName,
+      avgHit: roundDecimals(avgHit, 2),
+      rawPanelDps: roundDecimals(rawPanelDps, 2),
+      modeledRealDps,
+      durationSec: roundDecimals(durationSec, 3),
+      spawnIntervalSec: roundDecimals(effectiveInterval, 3),
+      activeLimit,
+      avgActiveCount: roundDecimals(avgActiveCount, 3),
+      cdrPct: roundDecimals(cdrPct, 2),
+      ...(hasTemporalis ? { hasTemporalisFixedCdOnly: true } : {}),
+      cappedByMinUseTime: false,
+      notes,
+    };
+  }
+
+  return {
+    kind: "standard",
+    skillName: input.skillName,
+    avgHit: roundDecimals(avgHit, 2),
+    rawPanelDps: roundDecimals(rawPanelDps, 2),
+    modeledRealDps: roundDecimals(rawPanelDps, 2),
+    ...(input.effectiveSkillLevel !== undefined
+      ? { effectiveSkillLevel: input.effectiveSkillLevel }
+      : {}),
+    ...(input.skillLevelCap !== undefined ? { skillLevelCap: input.skillLevelCap } : {}),
+    ...(input.skillLevelBreakdown !== undefined && input.skillLevelBreakdown.length > 0
+      ? { skillLevelBreakdown: input.skillLevelBreakdown }
+      : {}),
+    cappedByMinUseTime: false,
+    notes,
+  };
+}
+
+export interface TrueDpsCandidateAudit {
+  readonly blocked: boolean;
+  readonly trueDpsDeltaPct: number;
+  readonly reason: string | null;
+}
+
+/**
+ * Check candidate against G7_TRUE_DPS:
+ * - Trigger minUseTime ceiling (blocks fake IAS / trigger speed gains once capped)
+ * - Interval/duration/cap skills (blocks heavy less Duration penalties like Wildsurge -75% less Duration)
+ * - Skill level cap (blocks +level gains when skill is already at L40 cap)
+ */
+export function evaluateCandidateTrueDps(
+  model: ExtremeTriggerModel,
+  candidate: {
+    readonly label: string;
+    readonly gemName?: string | undefined;
+    readonly deltaDpsPct: number;
+    readonly modLines?: readonly string[] | undefined;
+    readonly lessDurationPct?: number | undefined;
+    readonly addedAttackSpeedPct?: number | undefined;
+    readonly addedSkillLevels?: number | undefined;
+  },
+): TrueDpsCandidateAudit {
+  const combined = `${candidate.label}\n${(candidate.modLines ?? []).join("\n")}`;
+
+  // 1. Trigger minUseTime ceiling (e.g., Leap Slam 0.65s floor)
+  if (model.kind === "trigger" && model.cappedByMinUseTime) {
+    const isPureSpeedGain =
+      (candidate.addedAttackSpeedPct !== undefined && candidate.addedAttackSpeedPct > 0) ||
+      (/\b(?:attack\s+speed|faster\s+attacks|rapid\s+attacks|onslaught)\b/i.test(combined) &&
+        !/\b(?:more\s+damage|increased\s+damage|critical|lightning|fire|cold|penetration|level)\b/i.test(
+          combined,
+        ));
+    if (isPureSpeedGain) {
+      return {
+        blocked: true,
+        trueDpsDeltaPct: 0,
+        reason: `Trigger skill (${model.triggerSkillName ?? model.skillName}) is already capped by minUseTime=${model.minUseTimeSec ?? "?"}s (${model.effectiveTriggerRate ?? "?"}/s); attack speed candidate yields 0% true trigger DPS.`,
+      };
+    }
+  }
+
+  // 2. Skill level cap check (e.g. L40 cap)
+  if (
+    model.effectiveSkillLevel !== undefined &&
+    model.skillLevelCap !== undefined &&
+    model.effectiveSkillLevel >= model.skillLevelCap &&
+    ((candidate.addedSkillLevels !== undefined && candidate.addedSkillLevels > 0) ||
+      /\+\d+\s+to\s+level\s+of\s+all/i.test(combined))
+  ) {
+    return {
+      blocked: true,
+      trueDpsDeltaPct: 0,
+      reason: `Skill '${model.skillName}' is already at level cap L${model.skillLevelCap}; +level gain is capped and yields 0% real scaling.`,
+    };
+  }
+
+  // 3. Interval/duration/cap less-duration trap (e.g. Wildsurge -75% less Duration)
+  if (model.kind === "interval_duration_cap") {
+    let lessDurPct = Math.max(
+      candidate.lessDurationPct ?? 0,
+      extractLessDurationPctLinear(combined),
+    );
+    if (lessDurPct === 0 && isExactWildsurgeSupportName(candidate.label, candidate.gemName)) {
+      lessDurPct = 75;
+    }
+    if (lessDurPct > 0 && model.durationSec !== undefined && model.spawnIntervalSec !== undefined) {
+      const baseAvg = model.avgActiveCount ?? 1;
+      const newDur = model.durationSec * Math.max(0.05, 1 - lessDurPct / 100);
+      const limit = model.activeLimit ?? 4;
+      const newAvg = Math.min(limit, newDur / model.spawnIntervalSec);
+      const ratio = baseAvg > 0 ? newAvg / baseAvg : 1;
+      const panelFactor = 1 + candidate.deltaDpsPct / 100;
+      const trueDpsDeltaPct = roundDecimals((panelFactor * ratio - 1) * 100, 2);
+      if (trueDpsDeltaPct <= 0) {
+        return {
+          blocked: true,
+          trueDpsDeltaPct,
+          reason: `Interval/duration skill '${model.skillName}' loses active uptime under -${lessDurPct}% less Duration (avgActive ${roundDecimals(baseAvg, 2)} -> ${roundDecimals(newAvg, 2)}); net true DPS is ${trueDpsDeltaPct}% (pseudo-gain rejected).`,
+        };
+      }
+      return { blocked: false, trueDpsDeltaPct, reason: null };
+    }
+  }
+
+  return {
+    blocked: false,
+    trueDpsDeltaPct: roundDecimals(candidate.deltaDpsPct, 2),
+    reason: null,
+  };
+}

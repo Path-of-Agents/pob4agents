@@ -37,6 +37,7 @@ const COMMAND_GROUPS: ReadonlyArray<{
       "what-if",
       "verify",
       "ablate",
+      "extreme",
     ],
   },
   {
@@ -191,12 +192,16 @@ export class DefaultCommandRegistry implements CliCommandRegistry {
       return subLines.join("\n");
     }
 
-    const lines = [
+    const lines: string[] = [];
+    if (def.helpNotice !== undefined && def.helpNotice.trim().length > 0) {
+      lines.push(def.helpNotice.trim(), "");
+    }
+    lines.push(
       `${CLI_NAME} ${def.name} — ${def.summary}`,
       "",
       "Usage:",
       `  ${CLI_NAME} ${def.name} ${def.usage}`,
-    ];
+    );
     if (def.subcommands !== undefined && def.subcommands.length > 0) {
       lines.push("", "Subcommands:");
       const pad = def.subcommands.reduce((max, s) => Math.max(max, s.name.length), 10);

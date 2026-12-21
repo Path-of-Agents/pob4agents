@@ -36,6 +36,7 @@ import {
 } from "./data_assets.js";
 import { ErrorEnvelopeSchema } from "./envelope.js";
 import { CliErrorEnvelopeSchema } from "./error.js";
+import { ExtremeOutputSchema } from "./extreme.js";
 import { DataFingerprintSchema, SchemaDriftReportSchema } from "./fingerprint.js";
 import {
   ActiveSkillDetailSchema,
@@ -138,6 +139,7 @@ export const SCHEMA_REGISTRY = {
   CookbookSubmissionV2: CookbookSubmissionV2Schema,
   DiagnoseCookbookNote: DiagnoseCookbookNoteSchema,
   SquireSummary: SquireSummarySchema,
+  ExtremeOutput: ExtremeOutputSchema,
 } as const;
 
 export type SchemaRegistryName = keyof typeof SCHEMA_REGISTRY;

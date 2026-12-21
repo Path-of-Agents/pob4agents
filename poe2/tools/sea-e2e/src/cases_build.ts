@@ -180,4 +180,21 @@ export const BUILD_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
   },
+
+  // extreme, help notice & invalid-argument refusal (daemon-free)
+  {
+    id: "extreme-help-text",
+    area: "build",
+    argv: ["help", "extreme"],
+    exit: 0,
+    stdout: GOLDEN,
+  },
+  {
+    id: "extreme-invalid-profile-json",
+    area: "build",
+    argv: ["extreme", "--profile", "invalid_tier", "--json"],
+    exit: 1,
+    stdout: GOLDEN,
+    json: { ok: false, code: "POE2-INVALID-ARGS" },
+  },
 ];

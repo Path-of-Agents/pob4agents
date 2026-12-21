@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {
+  EXTREME_EXPERIMENTAL_WARNING_EN,
+  EXTREME_EXPERIMENTAL_WARNING_ZH,
+} from "@pob4agents/schema/constants";
 import type { CliSubcommandSummary } from "../types.js";
 
 export type CommandGroupId =
@@ -12,6 +16,7 @@ export type CommandGroupId =
   | "what_if"
   | "verify"
   | "ablate"
+  | "extreme"
   | "item"
   | "craft"
   | "rune_instill"
@@ -28,6 +33,7 @@ export interface LazyCommandSpec {
   readonly name: string;
   readonly summary: string;
   readonly usage: string;
+  readonly helpNotice?: string | undefined;
   readonly subcommands?: readonly CliSubcommandSummary[] | undefined;
   readonly hidden?: boolean | undefined;
 }
@@ -397,5 +403,18 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       "Rank what the build loses without each passive node, gem, item or config switch (self vs path contribution is labelled).",
     usage:
       "[--kind all|node|gem|item|config] [--metric dps|ehp] [--top N] [--pairs K] [--max-singles N] [--pair-pool K] [--config key=val]... [--dry-run] [--target <slot>] [--json]",
+  },
+
+  // extreme
+  {
+    group: "extreme",
+    name: "extreme",
+    summary: `[EXPERIMENTAL] Native 7-phase CoW Pareto optimizer & 7-gate veto auditor (${EXTREME_EXPERIMENTAL_WARNING_EN})`,
+    usage:
+      "[--target <slot>] [--autonomous] [--profile <budget|balanced|endgame|boss|all>] [--budget-div <n>] [--overcap <n>] [--chaos-floor <n>] [--max-rounds <n>] [--max-seconds <n>] [--inject-allocates <slot:n1,n2>]... [--override-json <file|json>] [--allow-in-game-unverified] [--out-dir <path>] [--json]",
+    helpNotice: [
+      `WARNING: ${EXTREME_EXPERIMENTAL_WARNING_EN}`,
+      `注意：${EXTREME_EXPERIMENTAL_WARNING_ZH}`,
+    ].join("\n"),
   },
 ];

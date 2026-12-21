@@ -58,17 +58,27 @@ function collectReachableFromRoots(
   return { hasRoots: true, reachable };
 }
 
-function resolveEffectiveWeaponSetCount(
-  input: WeaponSetPlanInput,
+export function resolveEffectiveWeaponSetCount(
+  input: Pick<
+    WeaponSetPlanInput,
+    "unlockContext" | "weaponSetCount" | "currentWs3NodeIds" | "candidates"
+  > & {
+    readonly graph?: Pick<TreeGraph, "nodes"> | undefined;
+  },
   sharedSet: ReadonlySet<number>,
-  warnings: string[],
+  warnings: string[] = [],
 ): 2 | 3 {
   const ascLow = input.unlockContext?.ascendancyName?.trim().toLowerCase() ?? "";
-  const hasExplicitNonMasterAscendancy = ascLow.length > 0 && ascLow !== "master at arms";
+  const hasExplicitNonMasterAscendancy =
+    ascLow.length > 0 &&
+    ascLow !== "master at arms" &&
+    ascLow !== "万兵之主" &&
+    ascLow !== "萬兵之主";
   const hasManifoldMasterNode =
     sharedSet.has(MANIFOLD_MASTER_NODE_ID) ||
     input.unlockContext?.allocatedNodeIds?.has(MANIFOLD_MASTER_NODE_ID) === true;
-  const graphHasManifoldMaster = input.graph.nodes.has(MANIFOLD_MASTER_NODE_ID);
+  const graphHasManifoldMaster =
+    input.graph === undefined ? true : input.graph.nodes.has(MANIFOLD_MASTER_NODE_ID);
   const requestedWs3 =
     input.weaponSetCount === 3 ||
     (input.currentWs3NodeIds !== undefined && input.currentWs3NodeIds.length > 0) ||

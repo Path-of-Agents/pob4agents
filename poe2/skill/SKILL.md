@@ -45,4 +45,5 @@ pob2 tablet <plan|inspect|regex> | pob2 relic plan | pob2 regex waystone --avoid
 - `item`/`craft`、1.0 做装合法性与定序：`references/craft-and-items.md`、`references/craft-playbook.md`
 - `trade`/`tablet`/`relic`、`regex waystone`：`references/trade-and-tablets.md`
 - `verify`/`ablate`/`knowledge`/Cookbook §5：`references/knowledge-and-verify.md`
+- **高度实验性** `pob2 extreme`（会狂爆消耗 Token/额度，仅建议额度重置前用）：`references/extreme-mode.md`
 - 6 章开荒/商人正则/`.build`：`references/campaign-leveling.md`

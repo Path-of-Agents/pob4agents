@@ -57,6 +57,7 @@ export {
   type SetSwitchResult,
   type SetSwitchTargetSpec,
 } from "./build_sets.js";
+export { formatExtremeMarkdownReport, runExtremePipeline } from "./extreme/index.js";
 export {
   type BuildConfigResult,
   buildSummary,

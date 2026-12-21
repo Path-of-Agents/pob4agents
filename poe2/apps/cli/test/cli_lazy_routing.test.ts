@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { registerAblateCommands } from "../src/cli/commands/builds/ablate.js";
 import { registerBuildIoCommands } from "../src/cli/commands/builds/build_io.js";
 import { registerCompareDiffCommands } from "../src/cli/commands/builds/compare_diff.js";
+import { registerExtremeCommand } from "../src/cli/commands/builds/extreme.js";
 import { registerImportCommand } from "../src/cli/commands/builds/import_cmd.js";
 import { registerInspectCommands } from "../src/cli/commands/builds/inspect.js";
 import { registerRebalanceCommands } from "../src/cli/commands/builds/rebalance.js";
@@ -103,7 +104,7 @@ function findLoadedMatching(urls: readonly string[], patterns: readonly RegExp[]
 }
 
 describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => {
-  it("matches every command name, summary, usage, hidden flag, and subcommand of the 20 registrars", () => {
+  it("matches every command name, summary, usage, hidden flag, and subcommand of the 21 registrars", () => {
     const eager = new DefaultCommandRegistry();
     registerCoreCommands(eager);
     registerLifecycleCommands(eager);
@@ -115,6 +116,7 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
     registerWhatIfCommands(eager);
     registerVerifyCommands(eager);
     registerAblateCommands(eager);
+    registerExtremeCommand(eager);
     registerItemCommands(eager);
     registerCraftCommands(eager);
     registerRuneInstillCommands(eager);
@@ -132,6 +134,7 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
         name: def.name,
         summary: def.summary,
         usage: def.usage,
+        helpNotice: def.helpNotice ?? null,
         hidden: def.hidden === true,
         subcommands: def.subcommands ?? [],
       }));
@@ -180,6 +183,11 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       assert.equal(helpRun.status, 0, helpRun.stderr);
       assert.ok(helpRun.stdout.includes(`pob2 ${CLI_VERSION} (poe2)`));
       assert.deepEqual(findLoadedMatching(helpRun.loadedUrls, forbiddenHeavy), []);
+
+      const extremeHelpRun = runCliWithModuleTrace(["extreme", "--help"], env);
+      assert.equal(extremeHelpRun.status, 0, extremeHelpRun.stderr);
+      assert.ok(extremeHelpRun.stdout.includes("EXPERIMENTAL:"));
+      assert.deepEqual(findLoadedMatching(extremeHelpRun.loadedUrls, forbiddenHeavy), []);
     } finally {
       fs.rmSync(rt, { recursive: true, force: true });
     }

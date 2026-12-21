@@ -25,6 +25,7 @@ const GROUP_LOADERS: Readonly<Record<CommandGroupId, () => Promise<GroupRegistra
   what_if: async () => (await import("./builds/what_if.js")).registerWhatIfCommands,
   verify: async () => (await import("./builds/verify.js")).registerVerifyCommands,
   ablate: async () => (await import("./builds/ablate.js")).registerAblateCommands,
+  extreme: async () => (await import("./builds/extreme.js")).registerExtremeCommand,
   item: async () => (await import("./craft/item.js")).registerItemCommands,
   craft: async () => (await import("./craft/craft.js")).registerCraftCommands,
   rune_instill: async () => (await import("./craft/rune_instill.js")).registerRuneInstillCommands,

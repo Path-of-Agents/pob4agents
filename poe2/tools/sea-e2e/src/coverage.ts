@@ -112,6 +112,7 @@ export const NO_ANSWER: Readonly<Record<string, string>> = {
   diagnose: NEEDS_BUILD,
   diff: NEEDS_BUILD,
   export: NEEDS_BUILD,
+  extreme: NEEDS_BUILD,
   items: NEEDS_BUILD,
   redo: NEEDS_BUILD,
   skills: NEEDS_BUILD,
