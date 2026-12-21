@@ -16,7 +16,7 @@
     { "path": "./packages/game-store" },
     { "path": "./packages/updater" },
     { "path": "./packages/build-import" },
-    { "path": "./packages/importers" },
+    { "path": "./packages/market" },
     { "path": "./packages/analyzer" },
     { "path": "./apps/cli" },
     { "path": "./apps/cookbook" },

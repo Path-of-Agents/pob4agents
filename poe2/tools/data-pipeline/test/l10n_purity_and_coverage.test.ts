@@ -354,7 +354,7 @@ describe("PoE2 zh-CN and zh-TW script purity and high-risk Taiwanese blacklist g
     ]);
     const matchedCnExceptions = new Set<string>();
     // Shrinking exact-match allowlist for 4 reference keywords pinned in SEA E2E `ground-*`
-    // goldens or locked `importers` tests; must be removed once goldens/locked tests refresh.
+    // goldens or locked `game-store` tests; must be removed once goldens/locked tests refresh.
     const goldenLockedTradRefKeys = new Map<string, string>([
       ["poe2db_reference:keyword::kw_spirit-influenced", "魂靈掌控"],
       ["poe2db_reference:keyword::kw_spirit_of_the_owl", "貓頭鷹之魂"],

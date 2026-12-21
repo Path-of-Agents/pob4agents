@@ -82,7 +82,7 @@ export const PACKAGE_DAG_ALLOWLIST: Readonly<Record<string, readonly string[]>> 
     "@pob4agents/platform",
     "@pob4agents/lua-bridge",
   ],
-  "@pob4agents/importers": [
+  "@pob4agents/market": [
     "@pob4agents/schema",
     "@pob4agents/core",
     "@pob4agents/game-data",
@@ -99,7 +99,7 @@ export const PACKAGE_DAG_ALLOWLIST: Readonly<Record<string, readonly string[]>> 
     "@pob4agents/solvers",
     "@pob4agents/lua-bridge",
     "@pob4agents/build-import",
-    "@pob4agents/importers",
+    "@pob4agents/market",
   ],
 } as const;
 

@@ -16,6 +16,6 @@
     { "path": "../lua-bridge" },
     { "path": "../game-store" },
     { "path": "../build-import" },
-    { "path": "../importers" }
+    { "path": "../market" }
   ]
 }

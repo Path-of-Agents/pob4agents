@@ -16,7 +16,6 @@ import {
   readOptionalString,
   xmlToShareCode,
 } from "@pob4agents/core";
-import { extractWeightedBodyFromPobQuery, lockSecurableQuery } from "@pob4agents/importers";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,
@@ -25,6 +24,7 @@ import {
   isValidEngineDir,
   statDrift,
 } from "@pob4agents/lua-bridge";
+import { extractWeightedBodyFromPobQuery, lockSecurableQuery } from "@pob4agents/market/pure";
 import { DaemonManager, startDaemonServer } from "@pob4agents/pob2-cli";
 import { DAEMON_RPC_PARAMS } from "@pob4agents/schema";
 import { captureCli as captureCliRaw } from "./support/cli.js";

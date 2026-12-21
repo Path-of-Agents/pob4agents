@@ -13,7 +13,7 @@ import type {
   ShoppingItemInput,
   ShoppingListInput,
   SlotBuildContext,
-} from "@pob4agents/importers";
+} from "@pob4agents/market/pure";
 
 function parseDamagePairsAvg(raw: string): number {
   let total = 0;

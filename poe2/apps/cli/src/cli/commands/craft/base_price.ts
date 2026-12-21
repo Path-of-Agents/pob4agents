@@ -8,7 +8,7 @@
  * price would silently corrupt every `craft plan --base-cost` built on top of it.
  */
 
-import { priceSingleItem } from "@pob4agents/importers";
+import { priceSingleItem } from "@pob4agents/market";
 import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
 import { TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
 import type { CliCommandContext } from "../../types.js";

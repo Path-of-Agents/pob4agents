@@ -19,7 +19,7 @@ import {
   mergeStatFiltersIntoQuery,
   parseItemTextToSecurableQuery,
   type Trade2StatCatalog,
-} from "@pob4agents/importers";
+} from "@pob4agents/market/pure";
 import type { Trade2QueryBody } from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";

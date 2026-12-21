@@ -8,15 +8,14 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
+import { type EvaluatedCandidateItem, recommendForSlot } from "@pob4agents/market";
 import {
   applyTradeFilters,
   buildBasicSecurableQuery,
-  type EvaluatedCandidateItem,
   extractWeightedBodyFromPobQuery,
   filterDarknessConflictingTradeQuery,
   lockSecurableQuery,
-  recommendForSlot,
-} from "@pob4agents/importers";
+} from "@pob4agents/market/pure";
 import { TRADE2_LOCKED_STATUS, type Trade2QueryBody } from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
