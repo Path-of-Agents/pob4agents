@@ -5,20 +5,25 @@ import type { RelicPackRequest, RelicPlacement, RelicSolver } from "./types.js";
 
 export {
   applyInjectAllocatesToXml,
+  decodeXmlEntitiesLinear,
   detectKnownTriggerSkillFromText,
   type ExtremeCandidateInput,
   type ExtremeCandidateMutation,
   type ExtremeVetoContext,
   evaluateTriggerModel,
+  hasTriggerSkillAssociation,
   insertSupportGemIntoSkillGroupXml,
   inspectXmlHygiene,
+  MAX_SUPPORTS_PER_ACTIVE_GROUP,
   type ParsedXmlHygieneSummary,
   POE2_ASCENDANCY_LOCK_RULES,
   POE2_POOL_EXCLUSION_RULES,
   parseInjectAllocatesSpecs,
+  replaceSupportGemInSkillGroupXml,
   resolveTargetTiers,
   selectTierStackingCandidates,
   type TierSelectionResult,
+  updateBuildMainSocketGroupXml,
 } from "./extreme/index.js";
 export { solveFixGaps } from "./rebalance/fix_gaps.js";
 export { statSnapshotFromPobStats, stripReplaceableRunesFromItemRaw } from "./rebalance/net_gap.js";

@@ -43,6 +43,7 @@ export interface RunExtremePipelineOptions {
   readonly chaosFloor?: number | undefined;
   readonly maxRounds?: number | undefined;
   readonly maxSeconds?: number | undefined;
+  readonly mainGroup?: number | undefined;
   readonly injectAllocates?: readonly string[] | undefined;
   readonly userOverrides?: ExtremeUserOverrides | undefined;
   readonly allowInGameUnverified?: boolean | undefined;
@@ -90,6 +91,7 @@ async function runPhasesInsideShadowCow(params: {
     targetSlot: options.targetSlot,
     overcap: params.overcap,
     chaosFloor: params.chaosFloor,
+    mainGroup: options.mainGroup,
     engineDir: options.engineDir,
     assetsDir: options.assetsDir,
   });
@@ -130,7 +132,7 @@ async function runPhasesInsideShadowCow(params: {
 
   const stacked = await runLiveCowStackingLoop({
     worker,
-    shadowXml: p0.shadowXml,
+    shadowXml: p1.effectiveShadowXml,
     p1,
     profile: params.profile,
     candidates: allCandidates,
@@ -147,6 +149,8 @@ async function runPhasesInsideShadowCow(params: {
       hasRunicWard: p0.parsed.hasRunicWard,
       hasUhtredsChalice: p0.parsed.hasUhtredsChalice,
       hasKalandrasTouch: p0.parsed.hasKalandrasTouch,
+      isCritBuild: p1.isCritBuild,
+      hasCritTriggerOrDependency: p1.hasCritTriggerOrDependency,
       currentWeaponHandedness: p1.currentWeaponHandedness,
       affinityAudit: p1.affinityAudit,
       userOverrides: options.userOverrides,
@@ -262,16 +266,16 @@ export async function runExtremePipeline(
 
   let artifacts: ExtremeArtifacts | undefined;
   let tiers = stacked.tiers;
-  let exportPlaceholders: readonly ExtremeExportPlaceholder[] = applyExportGemPlaceholders(
-    p0.baseXml,
-    p1.engineMissingGems,
-  ).placeholders;
+  let exportPlaceholders: readonly ExtremeExportPlaceholder[] =
+    p1.engineMissingGems.length > 0
+      ? applyExportGemPlaceholders(p1.effectiveShadowXml, p1.engineMissingGems).placeholders
+      : [];
 
   if (options.outDir !== undefined && options.outDir.trim().length > 0) {
     const written = writeExtremeArtifacts({
       outDir: options.outDir,
       baseXml: p0.baseXml,
-      shadowXml: p0.shadowXml,
+      shadowXml: p1.effectiveShadowXml,
       tiers: stacked.tiers,
       tierXmlByTier: stacked.tierXmlByTier,
       vetoLedger: stacked.vetoLedger,

@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
-import path from "node:path";
-import { readBooleanOr, readStringOr } from "@pob4agents/core";
+import { readStringOr } from "@pob4agents/core";
 import type {
   AffinityAuditResult,
   EnemyEleResistsContext,
@@ -15,12 +13,14 @@ import {
   allHardFloorsMet,
   detectKnownTriggerSkillFromText,
   evaluateTriggerModel,
+  hasTriggerSkillAssociation,
   inferPoe2BuildProfile,
   type Poe2BuildProfile,
   resolveEffectiveWeaponSetCount,
   type StatSnapshot,
   statSnapshotFromPobStats,
   type TreeGraph,
+  updateBuildMainSocketGroupXml,
 } from "@pob4agents/solvers";
 import { type DiagnoseResult, diagnoseBuild } from "../audit/deep_audit.js";
 import { getEffectiveInversionChance } from "../audit/enemy_resist_audit.js";
@@ -47,6 +47,13 @@ import {
   roundTo,
 } from "../worker_adapter.js";
 import type { ExtremeP0Result } from "./p0_hygiene.js";
+import {
+  calibrateMainSocketGroupInShadow,
+  detectEngineMissingGemsFull,
+  extractSkillIntervalMetadataFromEngine,
+  resolveEquippedSlotItems,
+  resolvePrimarySkillMeta,
+} from "./p1_skill_probe.js";
 
 export interface ExtremeP1Result {
   readonly diagnose: DiagnoseResult;
@@ -64,84 +71,16 @@ export interface ExtremeP1Result {
   readonly affinityAudit: AffinityAuditResult | null;
   readonly hasRakiataInversion: boolean;
   readonly hasLuckyAlready: boolean;
+  readonly isCritBuild: boolean;
+  readonly hasCritTriggerOrDependency: boolean;
+  readonly selectedMainSocketGroup: number;
+  readonly effectiveShadowXml: string;
   readonly currentWeaponHandedness: "1h" | "2h" | undefined;
   readonly socketOccupancy: SocketOccupancySummary | null;
   readonly treeGraph: TreeGraph | null;
   readonly pruneInventory: PruneBranchInventory | null;
   readonly allocatedSet: ReadonlySet<number>;
   readonly warnings: readonly string[];
-}
-
-function readSkillsLuaText(engineDir: string | undefined): string {
-  if (engineDir === undefined || engineDir.trim().length === 0) {
-    return "";
-  }
-  const skillsDir = path.join(engineDir, "PoE2", "Data", "Skills");
-  if (!fs.existsSync(skillsDir)) {
-    return "";
-  }
-  const chunks: string[] = [];
-  for (const name of fs.readdirSync(skillsDir)) {
-    if (!name.endsWith(".lua")) {
-      continue;
-    }
-    if (name.startsWith("sup_") || name.startsWith("act_")) {
-      try {
-        chunks.push(fs.readFileSync(path.join(skillsDir, name), "utf8"));
-      } catch {
-        // Best-effort engine skill scan
-      }
-    }
-  }
-  return chunks.join("\n");
-}
-
-function detectEngineMissingGems(
-  skills: SkillGroupsResult,
-  engineDir: string | undefined,
-): readonly ExtremeEngineMissingGem[] {
-  const skillsLua = readSkillsLuaText(engineDir);
-  if (skillsLua.length === 0) {
-    return [];
-  }
-  const lowLua = skillsLua.toLowerCase();
-  const missing: ExtremeEngineMissingGem[] = [];
-  const seen = new Set<string>();
-
-  for (let i = 0; i < skills.groups.length; i += 1) {
-    const grp = skills.groups[i];
-    if (grp === undefined || grp.enabled === false) {
-      continue;
-    }
-    const gems =
-      readRecordArray(grp, "gems").length > 0
-        ? readRecordArray(grp, "gems")
-        : readRecordArray(grp, "gemList");
-    for (const gem of gems) {
-      if (gem.enabled === false) {
-        continue;
-      }
-      const name = (readStringOr(gem, "name") || readStringOr(gem, "nameSpec")).trim();
-      const skillId = readStringOr(gem, "skillId").trim();
-      if (name.length === 0 || seen.has(name.toLowerCase())) {
-        continue;
-      }
-      const foundByName = lowLua.includes(`name = "${name.toLowerCase()}"`);
-      const foundById = skillId.length > 0 && lowLua.includes(`skills["${skillId.toLowerCase()}"]`);
-      if (!foundByName && !foundById) {
-        seen.add(name.toLowerCase());
-        const isSupport = readBooleanOr(gem, "support", false);
-        missing.push({
-          gemName: name,
-          groupIndex: i + 1,
-          role: isSupport ? "support" : "active",
-          fallbackPlaceholder: isSupport ? "Added Lightning Damage" : "Arc",
-          reason: `Gem '${name}' not found in local engine Data/Skills/{sup,act}_*.lua; export will use safe placeholder mapping.`,
-        });
-      }
-    }
-  }
-  return missing;
 }
 
 const TWO_HAND_WEAPON_RE =
@@ -153,13 +92,11 @@ function detectWeaponHandedness(items: EquippedItemsResult): "1h" | "2h" | undef
   let hasWeapon1 = false;
   let hasWeapon2 = false;
   let weapon1Text = "";
-  for (const item of items.items) {
-    const slot = readStringOr(item, "slot").toLowerCase();
-    const raw = readStringOr(item, "raw");
-    const base = readStringOr(item, "baseName");
+  for (const eq of resolveEquippedSlotItems(items)) {
+    const slot = eq.slot.toLowerCase();
     if (slot === "weapon 1" || slot === "weapon1") {
       hasWeapon1 = true;
-      weapon1Text = `${base} ${raw}`;
+      weapon1Text = `${eq.baseName} ${eq.raw}`;
     } else if (slot === "weapon 2" || slot === "weapon2") {
       hasWeapon2 = true;
     }
@@ -353,6 +290,119 @@ function collectEnabledSkillNames(skills: SkillGroupsResult): string {
   return parts.join(" ");
 }
 
+async function loadTreeTopologyForP1(params: {
+  readonly worker: AnalyzerWorker;
+  readonly engineDir: string | undefined;
+  readonly diagnose: DiagnoseResult;
+  readonly items: EquippedItemsResult;
+  readonly tree: AllocatedTreeResult;
+  readonly warnings: string[];
+}): Promise<{
+  readonly lockedBridgeNodeIds: readonly number[];
+  readonly socketOccupancy: SocketOccupancySummary | null;
+  readonly treeGraph: TreeGraph | null;
+  readonly pruneInventory: PruneBranchInventory | null;
+}> {
+  try {
+    const topo = await discoverRuntimeTreeTopology(params.worker, {
+      engineDir: params.engineDir,
+      treeVersion: params.diagnose.versionStamp.treeVersion,
+      className: params.diagnose.summary.build.className,
+      ascendClassName: params.diagnose.summary.build.ascendClassName,
+    });
+    if (topo.nodes.size > 0) {
+      const { graph } = topologyToTreeGraph(topo);
+      const socketOccupancy = detectSocketOccupancyFromItems(
+        params.items,
+        topo,
+        params.tree.allocatedNodes,
+      );
+      const pruneInventory = preparePruneBranchInventory({
+        graph,
+        treeState: params.tree,
+        characterLevel: params.diagnose.summary.build.level,
+        socketOcc: socketOccupancy,
+        maxClusterSize: 14,
+      });
+      return {
+        lockedBridgeNodeIds: [...pruneInventory.lockedBridgeNodeIds].sort((a, b) => a - b),
+        socketOccupancy,
+        treeGraph: graph,
+        pruneInventory,
+      };
+    }
+  } catch {
+    params.warnings.push(
+      "Tree topology unavailable for LOCKED_BRIDGE scan; skipped bridge enumeration.",
+    );
+  }
+  return {
+    lockedBridgeNodeIds: [],
+    socketOccupancy: null,
+    treeGraph: null,
+    pruneInventory: null,
+  };
+}
+
+function buildTriggerModelForP1(params: {
+  readonly engineDir: string | undefined;
+  readonly skills: SkillGroupsResult;
+  readonly items: EquippedItemsResult;
+  readonly effectiveShadowXml: string;
+  readonly primarySkillName: string;
+  readonly primarySkillId: string;
+  readonly primarySkillSource: string;
+  readonly primarySkillTypes: readonly string[] | undefined;
+  readonly primaryDps: number;
+  readonly avgHit: number;
+  readonly speed: number;
+  readonly groupSpeedByName: ReadonlyMap<string, number>;
+}): ExtremeTriggerModel {
+  const enabledSkillsText = collectEnabledSkillNames(params.skills);
+  const candidateTriggerSkill =
+    detectKnownTriggerSkillFromText(enabledSkillsText) ??
+    detectKnownTriggerSkillFromText(params.effectiveShadowXml);
+  const associatedTriggerSkill =
+    candidateTriggerSkill !== undefined &&
+    hasTriggerSkillAssociation({
+      primarySkillName: params.primarySkillName,
+      primarySkillId: params.primarySkillId,
+      primarySkillSource: params.primarySkillSource,
+      primarySkillTypes: params.primarySkillTypes,
+      candidateTriggerSkill,
+      buildXmlText: params.effectiveShadowXml,
+    })
+      ? candidateTriggerSkill
+      : undefined;
+  const triggerSkillAps =
+    associatedTriggerSkill !== undefined
+      ? (params.groupSpeedByName.get(associatedTriggerSkill.toLowerCase()) ??
+        (params.speed > 0 ? params.speed : undefined))
+      : params.speed > 0
+        ? params.speed
+        : undefined;
+  const hasTemporalis = params.effectiveShadowXml.toLowerCase().includes("temporalis");
+  const intervalMeta = extractSkillIntervalMetadataFromEngine({
+    engineDir: params.engineDir,
+    skillId: params.primarySkillId,
+    skillName: params.primarySkillName,
+    equippedItems: resolveEquippedSlotItems(params.items),
+  });
+  return evaluateTriggerModel({
+    skillName: params.primarySkillName || "Primary Skill",
+    triggerSkillName: associatedTriggerSkill,
+    avgHit: params.avgHit,
+    rawPanelDps: params.primaryDps,
+    triggerAps: triggerSkillAps,
+    ...(intervalMeta.durationSec !== undefined ? { durationSec: intervalMeta.durationSec } : {}),
+    ...(intervalMeta.spawnIntervalSec !== undefined
+      ? { spawnIntervalSec: intervalMeta.spawnIntervalSec }
+      : {}),
+    ...(intervalMeta.activeLimit !== undefined ? { activeLimit: intervalMeta.activeLimit } : {}),
+    hasTemporalis,
+  });
+}
+
 /**
  * Phase P1: Pre-Flight Self-Audit running against the active (shadow-cleaned) CoW build.
  */
@@ -363,15 +413,37 @@ export async function runExtremeP1Audit(
     readonly targetSlot: string;
     readonly overcap: number;
     readonly chaosFloor: number;
+    readonly mainGroup?: number | undefined;
     readonly engineDir?: string | undefined;
     readonly assetsDir?: string | undefined;
   },
 ): Promise<ExtremeP1Result> {
   const warnings: string[] = [];
+  const engineDir = options.engineDir ?? worker.engineDir;
+
+  const [preSkills, preStatsPayload] = await Promise.all([
+    inspectSkillGroups(worker, { full: false, engineDir }),
+    worker.call("get_stats", {}, 20_000),
+  ]);
+  const preRawStats = readRecord(preStatsPayload, "stats");
+  const preStatsMap = Object.keys(preRawStats).length > 0 ? preRawStats : preStatsPayload;
+  const calibration = await calibrateMainSocketGroupInShadow({
+    worker,
+    skills: preSkills,
+    currentStatsMap: preStatsMap,
+    explicitMainGroup: options.mainGroup,
+  });
+  if (calibration.warning !== null) {
+    warnings.push(calibration.warning);
+  }
+  const effectiveShadowXml = calibration.calibrated
+    ? updateBuildMainSocketGroupXml(p0.shadowXml, calibration.selectedGroup)
+    : p0.shadowXml;
+
   const diagnose = await diagnoseBuild(worker, {
     overcapTarget: options.overcap,
     chaosFloor: options.chaosFloor,
-    engineDir: options.engineDir ?? worker.engineDir,
+    engineDir,
     assetsDir: options.assetsDir,
     target: options.targetSlot,
     allRed: false,
@@ -379,7 +451,7 @@ export async function runExtremeP1Audit(
 
   const [items, skills, tree, statsPayload] = await Promise.all([
     inspectEquippedItems(worker, { includeRaw: true, full: false }),
-    inspectSkillGroups(worker, { full: false }),
+    inspectSkillGroups(worker, { full: false, engineDir }),
     inspectAllocatedTree(worker),
     worker.call("get_stats", {}, 20_000),
   ]);
@@ -399,19 +471,26 @@ export async function runExtremeP1Audit(
   });
   const hardFloorsMet = allHardFloorsMet(statSnapshot, options.chaosFloor, options.overcap);
 
+  const selectedMainSocketGroup = calibration.selectedGroup;
   const allocatedKeystones = tree.keystones.map((n) => n.name);
-  const mainGroupRec = skills.groups[Math.max(0, skills.mainSocketGroup - 1)];
-  const primarySkillName =
-    skills.activeSkillDetails[0]?.name ??
-    (mainGroupRec !== undefined ? readStringOr(mainGroupRec, "label") : "");
+  const { primarySkillName, primarySkillId, primarySkillSource, primarySkillTypes } =
+    resolvePrimarySkillMeta(skills, selectedMainSocketGroup);
 
-  // Reuse inferSkillProfileHints(skills) so primaryDamageType/isSpell/isAttack are accurately resolved!
-  const skillHints = inferSkillProfileHints(skills);
   const buildProfile = inferPoe2BuildProfile({
     baseStats: numericStats,
     allocatedKeystones,
-    skillHints,
+    skillHints: inferSkillProfileHints(skills),
   });
+  const critChance = readFiniteNumber(statsMap, "CritChance", 0);
+  const critMult = readFiniteNumber(statsMap, "CritMultiplier", 0);
+  const shadowXmlLow = effectiveShadowXml.toLowerCase();
+  const hasCritTriggerOrDependency =
+    shadowXmlLow.includes('name="conditioncritrecently"') ||
+    shadowXmlLow.includes("cast on critical") ||
+    shadowXmlLow.includes("castoncrit") ||
+    shadowXmlLow.includes("elemental overload");
+  const isCritBuild =
+    buildProfile.isCrit && (critChance >= 8 || critMult > 2.05 || hasCritTriggerOrDependency);
 
   const allocatedSet = new Set<number>(tree.allocatedNodes);
   const maxWeaponSets = resolveEffectiveWeaponSetCount(
@@ -424,55 +503,39 @@ export async function runExtremeP1Audit(
     },
     allocatedSet,
   );
-
-  let lockedBridgeNodeIds: readonly number[] = [];
-  let socketOccupancy: SocketOccupancySummary | null = null;
-  let treeGraph: TreeGraph | null = null;
-  let pruneInventory: PruneBranchInventory | null = null;
-  try {
-    const topo = await discoverRuntimeTreeTopology(worker, {
-      engineDir: options.engineDir ?? worker.engineDir,
-      treeVersion: diagnose.versionStamp.treeVersion,
-      className: diagnose.summary.build.className,
-      ascendClassName: diagnose.summary.build.ascendClassName,
+  const { lockedBridgeNodeIds, socketOccupancy, treeGraph, pruneInventory } =
+    await loadTreeTopologyForP1({
+      worker,
+      engineDir,
+      diagnose,
+      items,
+      tree,
+      warnings,
     });
-    if (topo.nodes.size > 0) {
-      const { graph } = topologyToTreeGraph(topo);
-      treeGraph = graph;
-      socketOccupancy = detectSocketOccupancyFromItems(items, topo, tree.allocatedNodes);
-      pruneInventory = preparePruneBranchInventory({
-        graph,
-        treeState: tree,
-        characterLevel: diagnose.summary.build.level,
-        socketOcc: socketOccupancy,
-        maxClusterSize: 14,
-      });
-      lockedBridgeNodeIds = [...pruneInventory.lockedBridgeNodeIds].sort((a, b) => a - b);
-    }
-  } catch {
-    warnings.push("Tree topology unavailable for LOCKED_BRIDGE scan; skipped bridge enumeration.");
-  }
 
   const primaryDps =
-    readFiniteNumber(statsMap, "CombinedDPS", 0) || readFiniteNumber(statsMap, "TotalDPS", 0);
-  const avgHit = readFiniteNumber(statsMap, "AverageDamage", 0);
+    readFiniteNumber(statsMap, "CombinedDPS", 0) ||
+    readFiniteNumber(statsMap, "TotalDPS", 0) ||
+    readFiniteNumber(statsMap, "CombinedAvg", 0);
+  const avgHit =
+    readFiniteNumber(statsMap, "AverageDamage", 0) || readFiniteNumber(statsMap, "AverageHit", 0);
   const speed = readFiniteNumber(statsMap, "Speed", 0);
-  const enabledSkillsText = collectEnabledSkillNames(skills);
-  const detectedTriggerSkill =
-    detectKnownTriggerSkillFromText(enabledSkillsText) ??
-    detectKnownTriggerSkillFromText(p0.shadowXml);
-  const hasTemporalis = p0.shadowXml.toLowerCase().includes("temporalis");
-
-  const triggerModel = evaluateTriggerModel({
-    skillName: primarySkillName || "Primary Skill",
-    triggerSkillName: detectedTriggerSkill,
+  const triggerModel = buildTriggerModelForP1({
+    engineDir,
+    skills,
+    items,
+    effectiveShadowXml,
+    primarySkillName,
+    primarySkillId,
+    primarySkillSource,
+    primarySkillTypes,
+    primaryDps,
     avgHit,
-    rawPanelDps: primaryDps,
-    triggerAps: speed > 0 ? speed : undefined,
-    hasTemporalis,
+    speed,
+    groupSpeedByName: calibration.groupSpeedByName,
   });
 
-  const engineMissingGems = detectEngineMissingGems(skills, options.engineDir ?? worker.engineDir);
+  const engineMissingGems = detectEngineMissingGemsFull(skills, engineDir);
   const enemyEleResists = diagnose.audit.enemyEleResists ?? null;
   const hasRakiataInversion = getEffectiveInversionChance(enemyEleResists) > 0.5;
   const { overlays, checks, hasLuckyAlready } = detectNonLinearOverlaysAndChecks({
@@ -493,6 +556,7 @@ export async function runExtremeP1Audit(
     className: diagnose.summary.build.className,
     ascendClassName: diagnose.summary.build.ascendClassName,
     level: diagnose.summary.build.level,
+    selectedMainSocketGroup,
     maxWeaponSets,
     lockedBridgeNodeIds,
     buildProfileTags: buildBuildProfileTags(buildProfile),
@@ -515,6 +579,10 @@ export async function runExtremeP1Audit(
     affinityAudit: diagnose.audit.affinityAudit ?? null,
     hasRakiataInversion,
     hasLuckyAlready,
+    isCritBuild,
+    hasCritTriggerOrDependency,
+    selectedMainSocketGroup,
+    effectiveShadowXml,
     currentWeaponHandedness: detectWeaponHandedness(items),
     socketOccupancy,
     treeGraph,

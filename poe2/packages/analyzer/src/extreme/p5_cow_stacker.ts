@@ -12,27 +12,23 @@ import type {
 import {
   allHardFloorsMet,
   type ExtremeCandidateInput,
-  type ExtremeCandidateMutation,
   type ExtremeVetoContext,
-  insertSupportGemIntoSkillGroupXml,
   resolveTargetTiers,
-  type StatSnapshot,
   selectTierStackingCandidates,
-  statSnapshotFromPobStats,
   type TierSelectionResult,
 } from "@pob4agents/solvers";
 import { exportBuildFromWorker } from "../bridge_adapter.js";
-import {
-  type AnalyzerWorker,
-  readFiniteNumber,
-  readInteger,
-  readRecord,
-  roundTo,
-} from "../worker_adapter.js";
+import { type AnalyzerWorker, roundTo } from "../worker_adapter.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
 import {
+  applyMutationToWorker,
   buildIncrementalRemediationCandidate,
   detectRemediationHardRegression,
+  extractSocketIndexFromLabel,
+  type MeasuredBuildState,
+  markProtectedSocket,
+  pctDelta,
+  readCurrentStatsAndSnap,
   totalHardDeficit,
 } from "./p5_remediation.js";
 
@@ -58,119 +54,6 @@ export interface CowStackingOutput {
 
 const CONVERGENCE_MARGINAL_PCT = 2.0;
 const MAX_REMEDIATION_ATTEMPTS_PER_ROUND = 4;
-
-interface MeasuredBuildState {
-  readonly dps: number;
-  readonly ehp: number;
-  readonly snap: StatSnapshot;
-}
-
-async function readCurrentStatsAndSnap(
-  worker: AnalyzerWorker,
-  p1: ExtremeP1Result,
-): Promise<MeasuredBuildState> {
-  const statsPayload = await worker.call("get_stats", {}, 20_000);
-  const rawStats = readRecord(statsPayload, "stats");
-  const statsMap = Object.keys(rawStats).length > 0 ? rawStats : statsPayload;
-  const dps =
-    readFiniteNumber(statsMap, "CombinedDPS", 0) || readFiniteNumber(statsMap, "TotalDPS", 0);
-  const ehp = readFiniteNumber(statsMap, "TotalEHP", 0);
-  const snap = statSnapshotFromPobStats(statsMap, {
-    level: p1.baseline.level,
-    ascendancy: p1.baseline.ascendClassName,
-  });
-  return { dps, ehp, snap };
-}
-
-async function applyMutationToWorker(
-  worker: AnalyzerWorker,
-  mutation: ExtremeCandidateMutation,
-): Promise<boolean> {
-  if (mutation.kind === "support_add") {
-    const exported = await exportBuildFromWorker(worker, {
-      includeXml: true,
-      requireWorkerExport: true,
-      sourceHint: "extreme_p5_support_add",
-    });
-    const inserted = insertSupportGemIntoSkillGroupXml(exported.xml ?? "", mutation.groupIndex, {
-      nameSpec: mutation.gemName,
-      gemId: mutation.gemId,
-      skillId: mutation.skillId,
-      level: mutation.level,
-      quality: mutation.quality,
-    });
-    if (!inserted.inserted) {
-      return false;
-    }
-    await worker.call(
-      "import_code",
-      { code: xmlToShareCode(inserted.xml), mode: "replace" },
-      30_000,
-    );
-    return true;
-  }
-
-  if (mutation.kind === "equip_item") {
-    const added = await worker.call("add_item", {
-      raw: mutation.rawItemText,
-      slotName: mutation.slot,
-    });
-    const itemId = readInteger(added, "id", 0) || readInteger(added, "itemId", 0);
-    if (itemId > 0) {
-      await worker.call("equip_item", { id: itemId, slotName: mutation.slot });
-    }
-    return true;
-  }
-
-  if (mutation.kind === "tree_remove") {
-    for (const id of mutation.nodeIds) {
-      await worker.call("tree_click", { id });
-    }
-    return mutation.nodeIds.length > 0;
-  }
-  return false;
-}
-
-function pctDelta(after: number, before: number): number {
-  return before > 0 ? roundTo(((after - before) / before) * 100, 2) : 0;
-}
-
-function markProtectedSocket(
-  map: Map<string, Set<number>>,
-  slotKey: string,
-  socketIndex: number,
-): void {
-  const existing = map.get(slotKey);
-  if (existing !== undefined) {
-    existing.add(socketIndex);
-    return;
-  }
-  map.set(slotKey, new Set<number>([socketIndex]));
-}
-
-function extractSocketIndexFromLabel(label: string): number | null {
-  const marker = "Socket #";
-  const idx = label.indexOf(marker);
-  if (idx < 0) {
-    return null;
-  }
-  let pos = idx + marker.length;
-  let digits = "";
-  while (pos < label.length) {
-    const ch = label.charCodeAt(pos);
-    if (ch >= 48 && ch <= 57) {
-      digits += label[pos] ?? "";
-      pos += 1;
-    } else {
-      break;
-    }
-  }
-  if (digits.length === 0) {
-    return null;
-  }
-  const parsed = Number.parseInt(digits, 10);
-  return Number.isFinite(parsed) && parsed >= 1 ? parsed - 1 : null;
-}
 
 interface SingleTierCowExecutionResult {
   readonly tierResult: ExtremeTierResult;
@@ -214,8 +97,8 @@ async function runRemediationRound(params: {
   let timedOut = false;
 
   for (let attempt = 0; attempt < MAX_REMEDIATION_ATTEMPTS_PER_ROUND; attempt += 1) {
-    if (params.input.elapsedSecondsFn() >= params.input.maxSeconds) {
-      timedOut = true;
+    if (params.input.elapsedSecondsFn() >= params.input.maxSeconds * 0.85) {
+      timedOut = params.input.elapsedSecondsFn() >= params.input.maxSeconds;
       break;
     }
     const proposal = await buildIncrementalRemediationCandidate({
@@ -417,6 +300,8 @@ async function executeSingleTierInCow(
       );
       continue;
     }
+    const stepDpsPct = pctDelta(nextStats.dps, lastStats.dps);
+    const stepEhpPct = pctDelta(nextStats.ehp, lastStats.ehp);
     if (item.raw.kind === "rune" && item.raw.slot !== undefined) {
       const sockIdx = extractSocketIndexFromLabel(item.raw.label);
       if (sockIdx !== null) {
@@ -425,7 +310,17 @@ async function executeSingleTierInCow(
     }
     spentDiv = roundTo(spentDiv + (item.raw.estimatedCostDiv ?? 0), 4);
     lastStats = nextStats;
-    appliedCandidates.push(item.result);
+    const alignedTrueDpsPct =
+      item.result.trueDpsDeltaPct !== undefined &&
+      item.result.trueDpsDeltaPct !== item.result.deltaDpsPct
+        ? item.result.trueDpsDeltaPct
+        : stepDpsPct;
+    appliedCandidates.push({
+      ...item.result,
+      deltaDpsPct: stepDpsPct,
+      deltaEhpPct: stepEhpPct,
+      trueDpsDeltaPct: alignedTrueDpsPct,
+    });
   }
 
   if (isTimedOut()) {
@@ -558,7 +453,9 @@ export async function runLiveCowStackingLoop(input: CowStackingInput): Promise<C
     vetoLedger.push(...selection.vetoLedgerEntries);
 
     const needsFullBuildCow =
-      selection.selected.some((s) => s.raw.mutation?.kind === "support_add") ||
+      selection.selected.some(
+        (s) => s.raw.mutation?.kind === "support_add" || s.raw.mutation?.kind === "support_replace",
+      ) ||
       !input.p1.baseline.hardFloorsMet ||
       selection.selected.length > 0;
 

@@ -79,6 +79,9 @@ export function applyExportGemPlaceholders(
 
   for (const miss of missingGems) {
     const replaced = replaceNameSpecAttrLinear(outXml, miss.gemName, miss.fallbackPlaceholder);
+    if (replaced === outXml) {
+      continue;
+    }
     const note = `[pob2 extreme placeholder] Replaced missing 1.0 gem '${miss.gemName}' with '${miss.fallbackPlaceholder}' for PoB2 import safety.`;
     outXml = appendNoteToBuildXml(replaced, note);
     placeholders.push({
@@ -114,18 +117,27 @@ export function writeExtremeArtifacts(params: {
   const resolvedOutDir = path.resolve(params.outDir);
   fs.mkdirSync(resolvedOutDir, { recursive: true });
 
-  const baseMapped = applyExportGemPlaceholders(params.baseXml, params.missingGems);
-  const safeBaseXml = redactSecretsForXml(baseMapped.xml);
+  // extreme-base.xml MUST stay a faithful baseline snapshot: never rewrite any nameSpec!
+  const safeBaseXml = redactSecretsForXml(params.baseXml);
   const baseXmlPath = path.join(resolvedOutDir, "extreme-base.xml");
   fs.writeFileSync(baseXmlPath, safeBaseXml, "utf8");
 
   const candidateXmlPaths: Record<string, string> = {};
   const tiersWithPaths: ExtremeTierResult[] = [];
+  const allPlaceholders: ExtremeExportPlaceholder[] = [];
+  const seenPlaceholderKeys = new Set<string>();
 
   for (const tier of params.tiers) {
     const candPath = path.join(resolvedOutDir, `extreme-cand-${tier.tier}.xml`);
     const rawTierXml = params.tierXmlByTier.get(tier.tier) ?? params.shadowXml;
     const tierMapped = applyExportGemPlaceholders(rawTierXml, params.missingGems);
+    for (const ph of tierMapped.placeholders) {
+      const k = `${ph.groupIndex ?? 0}:${ph.originalGemName.toLowerCase()}`;
+      if (!seenPlaceholderKeys.has(k)) {
+        seenPlaceholderKeys.add(k);
+        allPlaceholders.push(ph);
+      }
+    }
     const summaryNote = `[pob2 extreme ${tier.tier}] selected=${tier.selectedCandidates.map((c) => c.label).join("; ") || "none"} | stackedDps=${tier.stackedDeltaDpsPct}% | stackedEhp=${tier.stackedDeltaEhpPct}% | hardFloorsMet=${String(tier.hardFloorsMet)}`;
     const tierXml = redactSecretsForXml(appendNoteToBuildXml(tierMapped.xml, summaryNote));
     fs.writeFileSync(candPath, tierXml, "utf8");
@@ -152,7 +164,7 @@ export function writeExtremeArtifacts(params: {
       vetoLedgerPath,
       replayLogPath,
     },
-    exportPlaceholders: baseMapped.placeholders,
+    exportPlaceholders: allPlaceholders,
     tiersWithPaths,
   };
 }

@@ -118,7 +118,8 @@ describe("Item affix ablation strips matching Rune headers and maintains Implici
       assert.ok(v.warning?.includes("do not map 1:1"));
     }
 
-    // 2 identical Rune headers merged into 1 combined {rune} line -> also non-1:1 ambiguous!
+    // 2 identical Rune headers merged into 1 combined {rune} line -> homogeneous rune stack:
+    // unambiguously strip all matching identical Rune headers so PoB2 does not regenerate them!
     const mergedRaw = [
       "Rarity: RARE",
       "Merged Maul",
@@ -135,9 +136,9 @@ describe("Item affix ablation strips matching Rune headers and maintains Implici
     assert.ok(mv !== undefined);
     assert.equal(
       mv.ablatedRaw.split("\n").filter((ln) => ln.trim() === "Rune: Greater Iron Rune").length,
-      2,
+      0,
     );
-    assert.ok(mv.warning?.includes("do not map 1:1"));
+    assert.equal(mv.warning, undefined);
 
     // 1 single Rune header with 2 {rune} lines -> unambiguous single header, removed cleanly!
     const singleMultiRaw = [

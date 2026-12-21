@@ -477,6 +477,9 @@ export function ingestCustomModsAndSkills(
       line,
       parseFailure: "unsimulated",
     });
-    recordRedTextEntry(buckets, entry, 2);
+    // Main-group unsimulated skills (e.g. main skill missing baseFlags) outrank secondary skills
+    // and keystones so RED_TEXT_CORE_CAP (Top-3) never crowds out the build's own main skill.
+    const corePriority = isMain ? 0.5 : 2;
+    recordRedTextEntry(buckets, entry, corePriority);
   }
 }

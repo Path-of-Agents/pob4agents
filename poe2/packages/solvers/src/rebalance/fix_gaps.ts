@@ -41,7 +41,7 @@ export interface SolveFixGapsInput {
 
 export function solveFixGaps(input: SolveFixGapsInput): FixGapsReport {
   const overcapTarget = input.overcapTarget ?? 20;
-  const chaosTarget = input.chaosTarget ?? 0;
+  const chaosTarget = input.chaosTarget ?? 75;
   const bare = input.bareNet;
   const isShaman = bare.ascendancy.toLowerCase() === "shaman";
 

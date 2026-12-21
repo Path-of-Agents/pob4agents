@@ -11,7 +11,7 @@ import { allHardFloorsMet, buildTreeGraph, MANIFOLD_MASTER_NODE_ID } from "@pob4
 import { loadCraftEngine, loadRuneInstillCatalog } from "../src/assets/data_loader.js";
 import { formatItemsMarkdown } from "../src/cli/commands/builds/inspect_format.js";
 import { statSnapshotFromBuildSummary } from "../src/cli/commands/builds/rebalance_xml.js";
-import { formatInspectMarkdown } from "../src/cli/commands/craft/format.js";
+import { formatAblationMarkdown, formatInspectMarkdown } from "../src/cli/commands/craft/format.js";
 import { emitCommandOutput } from "../src/cli/output.js";
 import type { CliCommandContext } from "../src/cli/types.js";
 import { runLiveSpiritAudit } from "../src/daemon/handlers/rebalance_rune.js";
@@ -195,6 +195,36 @@ describe("CLI fix-gaps --build-summary, live spirit archetype filtering, and Tit
       assert.ok(typeof parsed === "object" && parsed !== null);
       const rec = Object.fromEntries(Object.entries(parsed));
       assert.equal(rec.allHardFloorsMet, false);
+      assert.equal(rec.chaosTarget, 75);
+
+      const floorRes = await captureCli(
+        [
+          "fix-gaps",
+          "--build-summary",
+          diagJson,
+          "--overcap",
+          "20",
+          "--chaos-floor",
+          "50",
+          "--json",
+        ],
+        { env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" } },
+      );
+      assert.equal(floorRes.code, 0, floorRes.stderr);
+      const floorParsed: unknown = JSON.parse(floorRes.stdout);
+      assert.ok(typeof floorParsed === "object" && floorParsed !== null);
+      assert.equal(Object.fromEntries(Object.entries(floorParsed)).chaosTarget, 50);
+
+      const ablMd = formatAblationMarkdown({
+        slot: "Body Armour",
+        itemName: "Test Armour",
+        evaluationMode: "trade_eval_batch",
+        baselineDps: 1000,
+        baselineEhp: 20000,
+        ablations: [],
+        warnings: ["Skipped removing Rune: header because 2 Rune headers do not map 1:1."],
+      });
+      assert.ok(ablMd.includes("[Warning] Skipped removing Rune: header"), ablMd);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

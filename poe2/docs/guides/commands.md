@@ -87,7 +87,7 @@ pob2 rune inspect <name>
 pob2 instill rank [--metric CombinedDPS|TotalEHP|balanced] [--budget <ex>] [--limit 15] [--ignore-corrupted] [--top-live N] [--offline-heuristic] [--target <slot>]   # Single-pass live Lua batch Pareto rank of all unlocked amulet instillations (--ignore-corrupted emits [hypothetical] ranking for corrupted amulets)
 pob2 instill lookup [<query>] [--emotions E1,E2,E3] [--limit 10]               # Ordered slot 1 -> 2 -> 3 recipe and emotion cost
 pob2 instill bridge <emotion>                                                    # Map short, legacy Distilled and Liquid Emotion names
-pob2 fix-gaps [--build <xml|json> | --build-summary <path|json> | --target <slot>] [--overcap 20] [--chaos-target 0] [--apply]   # 5-stage zero-buy attribute and resistance solver; caps plus overcap, never equalizes; --build runs offline and refuses --apply
+pob2 fix-gaps [--build <xml|json> | --build-summary <path|json> | --target <slot>] [--overcap 20] [--chaos-target 75] [--apply]   # 5-stage zero-buy attribute and resistance solver; caps plus overcap, never equalizes; --build runs offline and refuses --apply
 pob2 spirit [--budget <N>] [--build-summary <path|json>] [--target <slot>] [--metric CombinedDPS|TotalEHP] [--full-repack] [--apply]   # Spirit knapsack; --full-repack packs all Spirit, not only the unreserved
 
 # Endgame tablets, regex, relics & Trade2 (securable only)

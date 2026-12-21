@@ -448,7 +448,8 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
     const ack = readNonBlankString(params, "red_text_ack");
     const autonomous = readOptionalBoolean(params, "autonomous") === true;
     const overcapTarget = readOptionalNumber(params, "overcap") ?? 20;
-    const chaosTarget = readOptionalNumber(params, "chaos_target") ?? 0;
+    const chaosTarget =
+      readOptionalNumber(params, "chaos_target") ?? readOptionalNumber(params, "chaos_floor") ?? 75;
     const apply = readOptionalBoolean(params, "apply") === true;
     const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
 

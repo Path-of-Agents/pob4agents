@@ -48,7 +48,7 @@ pob2 what-if apply (--spec '{"config":{"level":95},"tree":{"replace":{"shared":[
 
 ## 3. Core Solvers (`fix-gaps`, `spirit`, `instill`, `rune`, `tree`)
 ```powershell
-pob2 fix-gaps [--overcap 20] [--chaos-target 0] [--apply]        # 5-stage attr & res cap+overcap (NEVER equalizes ele res)
+pob2 fix-gaps [--overcap 20] [--chaos-target 75] [--apply]       # 5-stage attr & res cap+overcap (NEVER equalizes ele res)
 pob2 spirit [--budget 220] [--apply]                              # Spirit deficit rescue or persistent-buff knapsack
 pob2 instill rank [--metric M] [--budget N] [--limit 15] | pob2 instill lookup "<kw>" | pob2 instill bridge "<emotion>"
 pob2 rune rank --slot S [--type T] [--base B] [--shaman] | pob2 rune inspect "<name>" # --type auto-maps armour/Focus/Shield/Buckler/Quiver

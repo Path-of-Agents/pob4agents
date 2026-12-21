@@ -353,5 +353,12 @@ export function formatAblationMarkdown(
       }
     }
   }
+  if (isUnknownArray(res.warnings)) {
+    for (const w of res.warnings) {
+      if (typeof w === "string" && w.trim().length > 0) {
+        lines.push(`- [Warning] ${w.trim()}`);
+      }
+    }
+  }
   return lines.join("\n");
 }
