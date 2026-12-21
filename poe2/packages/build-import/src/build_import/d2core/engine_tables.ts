@@ -9,9 +9,11 @@ import {
   findTreeLua,
   loadClassSpecsFromTree,
   loadQuestRewardsDualAbi,
+  readTreeLuaNodes,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
 import type { ClassSpec } from "../wegame/tables.js";
+import type { TreeVariantNodeSpec } from "../wegame/variant_nodes.js";
 import {
   type D2CoreStatDescIndex,
   mergeStatDescIndices,
@@ -57,6 +59,7 @@ export interface D2CoreEngineTables extends D2CoreSoulCoreLookup {
   readonly classSpecs: readonly ClassSpec[];
   readonly questBooleanKeys: readonly string[];
   readonly questOptionKeys: readonly string[];
+  readonly variantNodes?: readonly TreeVariantNodeSpec[] | undefined;
 }
 
 export interface LoadD2CoreEngineTablesOptions {
@@ -501,6 +504,7 @@ export function loadD2CoreEngineTables(
   let classSpecs: ClassSpec[] = [];
   let questBooleanKeys: readonly string[] = [];
   let questOptionKeys: readonly string[] = [];
+  let variantNodes: TreeVariantNodeSpec[] = [];
 
   if (engineDir.length > 0) {
     const gameDir = resolveGameDir(engineDir);
@@ -544,6 +548,27 @@ export function loadD2CoreEngineTables(
         notableByStringId = parsedTree.notableByStringId;
         nodeNameByHash = parsedTree.nodeNameByHash;
       }
+      const treeNodes = readTreeLuaNodes(foundTree.filePath);
+      const dynVariants: TreeVariantNodeSpec[] = [];
+      for (const node of treeNodes.values()) {
+        if (node.isMultipleChoiceVariant !== true || node.isQuestReward === true) {
+          continue;
+        }
+        const options = (node.options ?? []).flatMap((opt) =>
+          opt.effectId !== undefined
+            ? [{ effectId: opt.effectId, name: opt.name, stats: opt.stats }]
+            : [],
+        );
+        if (options.length > 0) {
+          dynVariants.push({
+            nodeId: node.id,
+            name: node.name,
+            ascendancyName: node.ascendancyName ?? "",
+            options,
+          });
+        }
+      }
+      variantNodes = dynVariants;
     }
     const dynClasses = loadClassSpecsFromTree(engineDir, resolvedTreeVer, treeOpts);
     if (dynClasses !== null) {
@@ -582,6 +607,7 @@ export function loadD2CoreEngineTables(
     classSpecs,
     questBooleanKeys,
     questOptionKeys,
+    ...(variantNodes.length > 0 ? { variantNodes } : {}),
     resolveSoulCoreMetadata: buildSoulCoreResolver(
       runeNames,
       options.soulCoreMetadataToEn,

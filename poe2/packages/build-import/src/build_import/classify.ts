@@ -20,6 +20,7 @@ export { extractActiveSpecNodeIds, findActiveSpecAttrs } from "./xml_spec_scan.j
 
 export type ImportSourceKind =
   | "pobb_in"
+  | "pob_codes"
   | "poe_ninja"
   | "poe2db"
   | "passive_tree_url"
@@ -54,6 +55,8 @@ export interface ParsedPoeNinjaCharacterUrl {
 
 const POBB_IN_PATTERN =
   /^https?:\/\/(?:www\.)?pobb\.in\/(?:pob\/)?([A-Za-z0-9._-]+?)(?:\/raw)?\/?(?:[?#].*)?$/i;
+const POB_CODES_PATTERN =
+  /^https?:\/\/(?:(?:www|api)\.)?pob\.codes\/([A-Za-z0-9._-]+?)(?:\/raw)?\/?(?:[?#].*)?$/i;
 const POE_NINJA_POE2_HOST_PATTERN =
   /^https?:\/\/(?:www\.)?(?:poe\.ninja\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2|poe2\.ninja)(?=[/?#]|$)[^\s]*$/i;
 const POE_NINJA_BUILDS_ACCOUNT_HASH_RE =
@@ -70,6 +73,7 @@ const POE2DB_POB_PATTERN =
   /^https?:\/\/(?:www\.)?poe2db\.tw\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?pob\/([A-Za-z0-9._-]+?)(?:\/raw)?\/?(?:[?#].*)?$/i;
 const MAXROLL_POB_PATTERN =
   /^https?:\/\/(?:www\.)?maxroll\.gg\/poe2\/(?:api\/)?pob\/([A-Za-z0-9._-]+?)\/?(?:[?#].*)?$/i;
+const MAXROLL_PLANNER_PATTERN = /^https?:\/\/(?:www\.)?maxroll\.gg\/poe2\/planner(?:\/[^\s]*)?$/i;
 const MOBALYTICS_POE2_PATTERN = /^https?:\/\/(?:www\.)?mobalytics\.gg\/poe-2\/[^\s]+$/i;
 const PASTEBIN_PATTERN =
   /^https?:\/\/(?:www\.)?pastebin\.com\/(?:raw\/)?([A-Za-z0-9]+)\/?(?:[?#].*)?$/i;
@@ -84,6 +88,7 @@ const URI_DOWNLOAD_TEMPLATES: Readonly<
   Record<string, { readonly kind: ImportSourceKind; readonly template: string }>
 > = {
   pobbin: { kind: "pobb_in", template: "https://pobb.in/pob/{id}" },
+  pobcodes: { kind: "pob_codes", template: "https://api.pob.codes/{id}/raw" },
   poeninja: { kind: "poe_ninja", template: "https://poe.ninja/poe2/pob/raw/{id}" },
   poe2db: { kind: "poe2db", template: "https://poe2db.tw/pob/{id}/raw" },
   maxroll: { kind: "maxroll", template: "https://maxroll.gg/poe2/api/pob/{id}" },
@@ -93,6 +98,10 @@ const URI_DOWNLOAD_TEMPLATES: Readonly<
 
 export function isWeGameShareUrl(raw: string): boolean {
   return raw.trim().toLowerCase().includes("wegame.com.cn/helper/poe2");
+}
+
+export function isMaxrollPlannerUrl(raw: string): boolean {
+  return MAXROLL_PLANNER_PATTERN.test(raw.trim());
 }
 
 function preEncodePoeNinjaDiscriminator(raw: string): string {
@@ -245,8 +254,12 @@ export function looksLikeLocalFilePath(raw: string): boolean {
   }
   return (
     s.includes("/") &&
+    !low.startsWith("pob2:") &&
+    !low.startsWith("pob:") &&
     !low.startsWith("www.") &&
     !low.startsWith("pobb.") &&
+    !low.startsWith("pob.codes") &&
+    !low.startsWith("api.pob.codes") &&
     !low.startsWith("poe.") &&
     !low.startsWith("poe2") &&
     !low.startsWith("maxroll.") &&
@@ -255,6 +268,17 @@ export function looksLikeLocalFilePath(raw: string): boolean {
     !low.startsWith("app.solvedexile.") &&
     !low.startsWith("d2core.")
   );
+}
+
+function isSafeShareIdSegment(id: string): boolean {
+  if (id.length === 0) {
+    return false;
+  }
+  const lower = id.toLowerCase();
+  if (lower === "." || lower === ".." || lower === "raw" || /^\.+$/.test(id)) {
+    return false;
+  }
+  return !id.includes("/") && !id.includes("\\");
 }
 
 export function parseShareUrl(rawUrl: string): {
@@ -271,6 +295,9 @@ export function parseShareUrl(rawUrl: string): {
     const entry = ownValue(URI_DOWNLOAD_TEMPLATES, uriMatch[1].toLowerCase());
     if (entry !== undefined) {
       const id = trimOuterChars(uriMatch[2], "/");
+      if (!isSafeShareIdSegment(id)) {
+        return null;
+      }
       return {
         kind: entry.kind,
         id,
@@ -280,7 +307,7 @@ export function parseShareUrl(rawUrl: string): {
     return null;
   }
   const maxroll = MAXROLL_POB_PATTERN.exec(raw);
-  if (maxroll?.[1] !== undefined) {
+  if (maxroll?.[1] !== undefined && isSafeShareIdSegment(maxroll[1])) {
     return {
       kind: "maxroll",
       id: maxroll[1],
@@ -288,15 +315,23 @@ export function parseShareUrl(rawUrl: string): {
     };
   }
   const pobb = POBB_IN_PATTERN.exec(raw);
-  if (pobb?.[1] !== undefined) {
+  if (pobb?.[1] !== undefined && isSafeShareIdSegment(pobb[1])) {
     return {
       kind: "pobb_in",
       id: pobb[1],
       downloadUrl: `https://pobb.in/pob/${pobb[1]}`,
     };
   }
+  const pobCodes = POB_CODES_PATTERN.exec(raw);
+  if (pobCodes?.[1] !== undefined && isSafeShareIdSegment(pobCodes[1])) {
+    return {
+      kind: "pob_codes",
+      id: pobCodes[1],
+      downloadUrl: `https://api.pob.codes/${pobCodes[1]}/raw`,
+    };
+  }
   const ninjaPob = POE_NINJA_POB_PATTERN.exec(raw);
-  if (ninjaPob?.[1] !== undefined && ninjaPob[1].toLowerCase() !== "raw") {
+  if (ninjaPob?.[1] !== undefined && isSafeShareIdSegment(ninjaPob[1])) {
     return {
       kind: "poe_ninja",
       id: ninjaPob[1],
@@ -304,12 +339,7 @@ export function parseShareUrl(rawUrl: string): {
     };
   }
   const poe2db = POE2DB_POB_PATTERN.exec(raw);
-  if (
-    poe2db?.[1] !== undefined &&
-    poe2db[1] !== "." &&
-    poe2db[1] !== ".." &&
-    poe2db[1].toLowerCase() !== "raw"
-  ) {
+  if (poe2db?.[1] !== undefined && isSafeShareIdSegment(poe2db[1])) {
     return {
       kind: "poe2db",
       id: poe2db[1],
@@ -368,8 +398,12 @@ export function classifyImportInput(rawInput: string): ParsedImportSource {
     return { kind: "wegame", normalized: trimmed };
   }
 
+  if (isMaxrollPlannerUrl(trimmed)) {
+    return { kind: "maxroll", normalized: trimmed };
+  }
+
   const pobbMatch = POBB_IN_PATTERN.exec(trimmed);
-  if (pobbMatch?.[1] !== undefined) {
+  if (pobbMatch?.[1] !== undefined && isSafeShareIdSegment(pobbMatch[1])) {
     return {
       kind: "pobb_in",
       normalized: `https://pobb.in/${pobbMatch[1]}`,
@@ -551,6 +585,8 @@ export function validateImportUrlGate(rawUrl: string): void {
     low.startsWith("pathofexile") ||
     low.startsWith("maxroll.") ||
     low.startsWith("pobb.") ||
+    low.startsWith("pob.codes") ||
+    low.startsWith("api.pob.codes") ||
     low.startsWith("mobalytics.") ||
     low.startsWith("d2core.")
   ) {

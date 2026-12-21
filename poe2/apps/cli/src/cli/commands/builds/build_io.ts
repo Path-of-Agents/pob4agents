@@ -13,7 +13,6 @@ import {
   isD2CoreUrl,
   isWeGameShareUrl,
   type Poe2DbPageLang,
-  type Poe2DbShareResult,
   parseWeGameShareUrl,
   type ResolvedBuildSource,
   resolvePoe2BuildSource,
@@ -34,18 +33,20 @@ import { validateBuildXml, validateUrl } from "@pob4agents/game-data";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { resolveProxy } from "@pob4agents/platform";
 import { callDaemon, hasRunningDaemon } from "../../../daemon/index.js";
-import { parseSubFlags, resolveTargetSlot } from "../../args.js";
+import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";
-import {
-  normalizeLocalizedBuildClassFields,
-  pickLocalizedClassField,
-  resolveDisplayLang,
-} from "../../display_lang.js";
+import { normalizeLocalizedBuildClassFields, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import {
+  applyD2CoreVariantFlag,
+  formatExportShareMarkdown,
+  formatLoadMarkdown,
+  formatNotesMarkdown,
+} from "./build_io_format.js";
 import { handleD2CoreNotesCommand } from "./d2core_notes.js";
-import { formatEngineWarningText } from "./engine_warnings_format.js";
-import { formatSquireSummaryLine } from "./squire_format.js";
+
+export { formatLoadMarkdown };
 
 function resolveTargetSlotFlag(
   parsed: ReturnType<typeof parseSubFlags>,
@@ -55,119 +56,21 @@ function resolveTargetSlotFlag(
   return resolveTargetSlot(raw, env);
 }
 
-export function formatLoadMarkdown(
-  res: Readonly<Record<string, unknown>>,
-  target: string,
-  lang = "en",
-): string {
-  const info = isRecord(res.buildInfo) ? res.buildInfo : {};
-  const cls = pickLocalizedClassField(info, "classNameZh", "className", lang, "?");
-  const asc = pickLocalizedClassField(info, "ascendClassNameZh", "ascendClassName", lang, "None");
-  const lvl = typeof info.level === "number" ? String(info.level) : "?";
-  const srcKind = readStringOr(res, "sourceKind", "build");
-  const lines: string[] = [
-    `Loaded PoE2 build into slot \`${target}\` (${srcKind}): ${cls} / ${asc} Lv${lvl}`,
-  ];
-  const seen = new Set<string>();
-  const pushWarn = (prefix: string, raw: unknown): void => {
-    if (typeof raw !== "string") {
-      return;
-    }
-    const text = raw.trim();
-    if (text.length === 0 || seen.has(text)) {
-      return;
-    }
-    seen.add(text);
-    lines.push(prefix.length > 0 ? `- ${prefix} ${text}` : `- ${text}`);
-  };
-  const fixups = Array.isArray(res.fixupWarnings) ? res.fixupWarnings : [];
-  for (const w of fixups) {
-    pushWarn("", w);
-  }
-  const impWarns = Array.isArray(res.importWarnings) ? res.importWarnings : [];
-  for (const w of impWarns) {
-    pushWarn("[import]", w);
-  }
-  const merged = Array.isArray(res.warnings) ? res.warnings : [];
-  for (const w of merged) {
-    pushWarn("", w);
-  }
-  const engWarns = Array.isArray(res.engineWarnings) ? res.engineWarnings : [];
-  for (const w of engWarns) {
-    const text = formatEngineWarningText(w);
-    if (text !== null) {
-      pushWarn("[engine]", text);
-    }
-  }
-  if (
-    typeof res.disconnectedNodesDropped === "number" &&
-    res.disconnectedNodesDropped > 0 &&
-    !lines.some((ln) => ln.includes("[tree-disconnected]"))
-  ) {
-    const rawDropped = Array.isArray(res.droppedNodeIds)
-      ? res.droppedNodeIds.filter((n): n is number => typeof n === "number" && Number.isFinite(n))
-      : [];
-    const shown = rawDropped.slice(0, 20).map((n) => Math.trunc(n));
-    const more = res.disconnectedNodesDropped - shown.length;
-    const idTail =
-      shown.length > 0
-        ? ` (dropped: [${shown.join(", ")}${more > 0 ? `, +${more} more` : ""}])`
-        : "";
-    lines.push(
-      `- [tree-disconnected] ${res.disconnectedNodesDropped} passive node(s) dropped on load${idTail}.`,
-    );
-  }
-  const notes = isRecord(res.notes) ? res.notes : {};
-  if (notes.hasNotes === true) {
-    const cnt = typeof notes.lineCount === "number" ? notes.lineCount : 0;
-    lines.push(`- Author Notes (${cnt} lines) available via \`pob2 notes\`.`);
-  }
-  const summary = isRecord(res.importSummary) ? res.importSummary : null;
-  if (summary !== null && Array.isArray(summary.variants) && summary.variants.length > 1) {
-    const activeIdx =
-      typeof summary.activeVariantIndex === "number" ? summary.activeVariantIndex : 1;
-    const varLabels = summary.variants
-      .filter((v): v is Record<string, unknown> => isRecord(v))
-      .map(
-        (v) =>
-          `#${String(v.index ?? "?")} ${readStringOr(v, "name", "?")}(Lv${String(v.level ?? "?")})`,
-      );
-    if (varLabels.length > 0) {
-      lines.push(
-        `- Active variant: #${activeIdx} of ${varLabels.length} (${varLabels.join(" | ")})`,
-      );
-    }
-  }
-  const squireLine = formatSquireSummaryLine(res.squire, lang);
-  if (squireLine.length > 0) {
-    lines.push(squireLine);
-  }
-  return lines.join("\n");
-}
-
-function formatNotesMarkdown(res: Readonly<Record<string, unknown>>): string {
-  const hasNotes = res.hasNotes === true;
-  if (!hasNotes) {
-    return "No author build notes found.";
-  }
-  const text = readStringOr(res, "text");
-  const count = typeof res.lineCount === "number" ? res.lineCount : 0;
-  return `### Author Build Notes (${count} lines)\n\n${text}`;
-}
-
 async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
       positionals: 1,
-      booleans: ["--clipboard", "--force"],
-      strings: ["--target", "--slot", "--file", "--builds-dir"],
+      booleans: ["--clipboard", "--force", "--strict"],
+      strings: ["--target", "--slot", "--file", "--builds-dir", "--var"],
     },
     "load",
   );
 
   const useClipboard = parsed.booleans.get("--clipboard") === true;
   const forceReload = parsed.booleans.get("--force") === true;
+  const strictImport = parsed.booleans.get("--strict") === true;
+  const variantFlag = parseIntFlag(parsed.strings.get("--var"), "--var", { min: 1 });
   const fileFlag = parsed.strings.get("--file");
   const inlinePos = parsed.positionals[0];
   const resolvedInput = resolveCliInput({
@@ -189,10 +92,22 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     (lowerSourceLabel.endsWith(".json") || isBuildFile) &&
     fs.existsSync(resolvedInput.sourceLabel);
 
-  const sourcePayload = isJsonFile ? resolvedInput.sourceLabel : resolvedInput.content;
+  if (isJsonFile && variantFlag !== undefined) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Flag --var on 'load' is only supported for d2core.com PoE2 planner URLs (e.g. 'https://www.d2core.com/poe2/planner?bd=<id>').",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const effectiveContent = isJsonFile
+    ? resolvedInput.content
+    : applyD2CoreVariantFlag(resolvedInput.content, variantFlag, "load");
+
+  const sourcePayload = isJsonFile ? resolvedInput.sourceLabel : effectiveContent;
   const sourceLabel =
-    resolvedInput.sourceLabel === "inline" && /^https?:\/\//i.test(resolvedInput.content.trim())
-      ? resolvedInput.content.trim()
+    resolvedInput.sourceLabel === "inline" && /^https?:\/\//i.test(effectiveContent.trim())
+      ? effectiveContent.trim()
       : resolvedInput.fromClipboard
         ? resolvedInput.sourceLabel
         : resolvedInput.sourceLabel !== "inline" && resolvedInput.sourceLabel !== "stdin"
@@ -213,9 +128,10 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
       env: ctx.env,
       proxy: effectiveProxy ?? undefined,
       offline: isOffline ? true : undefined,
+      strict: strictImport ? true : undefined,
     });
   } else if (!isJsonFile) {
-    const trimmed = resolvedInput.content.trim();
+    const trimmed = effectiveContent.trim();
     validateUrl(trimmed, { expectedGame: "poe2", cliSubcommand: "load" });
     if (trimmed.startsWith("<")) {
       validateBuildXml(trimmed, { expectedGame: "poe2", sourceHint: sourceLabel });
@@ -264,6 +180,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
             env: ctx.env,
             proxy: effectiveProxy ?? undefined,
             offline: isOffline ? true : undefined,
+            strict: strictImport ? true : undefined,
           });
         } catch (err) {
           if (resolvedInput.fromClipboard && err instanceof AppError) {
@@ -292,6 +209,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
         ...(effectiveProxy !== null ? { proxy: effectiveProxy } : {}),
         ...(isOffline ? { offline: true } : {}),
         ...(forceReload ? { force: true } : {}),
+        ...(strictImport ? { strict: true } : {}),
       },
       { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
     );
@@ -318,6 +236,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
       ...rawRes,
       sourceKind: preResolved.sourceKind,
       importWarnings: mergedImportWarns,
+      ...(Object.keys(preResolved.stats).length > 0 ? { importStats: preResolved.stats } : {}),
       ...(Object.keys(preResolved.summary).length > 0
         ? { importSummary: preResolved.summary }
         : {}),
@@ -334,21 +253,6 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
   }
 
   return emitCommandOutput(ctx, res, formatLoadMarkdown(res, target, lang));
-}
-
-function formatExportShareMarkdown(
-  share: Poe2DbShareResult,
-  warnings: readonly string[] = [],
-): string {
-  const lines: string[] = [`PoE2DB Share Link: ${share.url}`];
-  if (share.url !== share.canonicalUrl) {
-    lines.push(`Canonical URL: ${share.canonicalUrl}`);
-  }
-  lines.push(`Raw URL: ${share.rawUrl}`);
-  for (const w of warnings) {
-    lines.push(`- [warning] ${w}`);
-  }
-  return lines.join("\n");
 }
 
 async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
@@ -579,9 +483,9 @@ export function registerBuildIoCommands(registry: CliCommandRegistry): void {
   registry.register({
     name: "load",
     summary:
-      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
+      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
     usage:
-      "[<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]",
+      "[<source>] [--var <N>] [--strict] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]",
     handler: handleLoadCommand,
   });
 

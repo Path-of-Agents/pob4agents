@@ -93,7 +93,7 @@ describe("WeGame XML 1.0 control-character and surrogate sanitization", () => {
     assert.ok(res.xml.includes('nameSpec="Test &lt;Skill&gt; &amp; &quot;Quote&quot; "'));
     assert.ok(
       res.xml.includes(
-        'name="customMods" string="QuestMod &amp; &lt;ok&gt; &apos;1&apos; &quot;2&quot;"',
+        'name="customMods" string="# [import:wegame-quest]\nQuestMod &amp; &lt;ok&gt; &apos;1&apos; &quot;2&quot;"',
       ),
     );
     assert.ok(res.xml.includes("<Notes>WeGame PoE2 CN Import"));

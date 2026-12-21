@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { countCodepoints, sliceCodepoints } from "@pob4agents/core";
 import { stripIllegalXmlChars } from "../xml_text.js";
-import { cleanWeGameText } from "./translate.js";
+import { cleanWeGameText, type WeGameTranslator } from "./translate.js";
 
 const MAX_SKILL_TOKEN_CHARS = 80;
 const MAX_SUPPORTS_PER_NOTE_LINE = 16;
@@ -168,14 +168,42 @@ export function boundPreservedSkillNotes(lines: readonly string[]): readonly str
   ];
 }
 
+const UNTRANSLATED_RUNE_NOTE_RE =
+  /^(?:-\s*)?(?:\[import\]\s*)?Untranslated rune preserved:\s*(.+)$/i;
+
+function isStaleResolvedRuneWarning(
+  line: string,
+  resolvedRunes?: ReadonlySet<string> | undefined,
+  translator?: WeGameTranslator | undefined,
+): boolean {
+  const m = UNTRANSLATED_RUNE_NOTE_RE.exec(line.trim());
+  const rawRune = m?.[1]?.trim();
+  if (rawRune === undefined || rawRune.length === 0) {
+    return false;
+  }
+  if (resolvedRunes?.has(rawRune) === true) {
+    return true;
+  }
+  if (translator !== undefined) {
+    const res = translator.translateRune(rawRune);
+    if (res.matched && res.translated.length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Merge optional pre-existing `<Notes>` content with WeGame import warnings and preserved
- * raw skill lines. Never clobbers pre-existing content and deduplicates appended lines.
+ * raw skill lines. Never clobbers pre-existing content, drops stale untranslated-rune warnings
+ * once a rune is resolved, and deduplicates appended lines.
  */
 export function buildWeGameNotesText(params: {
   readonly existingNotes?: string | undefined;
   readonly warnings: readonly string[];
   readonly preservedSkillNotes: readonly string[];
+  readonly resolvedRunes?: ReadonlySet<string> | undefined;
+  readonly translator?: WeGameTranslator | undefined;
 }): string {
   const existingNorm =
     params.existingNotes !== undefined
@@ -186,6 +214,9 @@ export function buildWeGameNotesText(params: {
 
   if (existingNorm.trim().length > 0) {
     for (const ln of existingNorm.split("\n")) {
+      if (isStaleResolvedRuneWarning(ln, params.resolvedRunes, params.translator)) {
+        continue;
+      }
       lines.push(ln);
       const trimmed = ln.trim();
       if (trimmed.length > 0) {
@@ -205,6 +236,9 @@ export function buildWeGameNotesText(params: {
 
   appendUnique("WeGame PoE2 CN Import");
   for (const w of params.warnings) {
+    if (isStaleResolvedRuneWarning(w, params.resolvedRunes, params.translator)) {
+      continue;
+    }
     appendUnique(`[import] ${w}`);
   }
   for (const note of boundPreservedSkillNotes(params.preservedSkillNotes)) {

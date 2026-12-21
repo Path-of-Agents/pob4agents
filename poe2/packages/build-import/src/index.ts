@@ -12,7 +12,11 @@ export {
 } from "./build_import/classify.js";
 export { resolveD2CoreAppAccessKey } from "./build_import/d2core/client.js";
 export { fetchD2CoreNotes } from "./build_import/d2core/notes.js";
-export { isD2CoreUrl } from "./build_import/d2core/url.js";
+export {
+  classifyD2CoreUrl,
+  createD2CoreUnsupportedUrlError,
+  isD2CoreUrl,
+} from "./build_import/d2core/url.js";
 export {
   formatFoxIdolUnsimulatedWarning,
   hasFoxIdolEnablerInRaw,

@@ -212,8 +212,8 @@
     },
     {
       "name": "import",
-      "summary": "Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), d2core.com, WeGame, pobb.in/poe2db/poe.ninja/maxroll/solvedexile, XML, or share code.",
-      "usage": "[<source>] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]"
+      "summary": "Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), d2core.com, WeGame, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile, XML, or share code.",
+      "usage": "[<source>] [--var <N>] [--strict] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]"
     },
     {
       "name": "instill",
@@ -303,8 +303,8 @@
     },
     {
       "name": "load",
-      "summary": "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
-      "usage": "[<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]"
+      "summary": "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
+      "usage": "[<source>] [--var <N>] [--strict] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]"
     },
     {
       "name": "notes",
