@@ -66,6 +66,7 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
   let fields: string | undefined;
   let section: string | undefined;
   let outPath: string | undefined;
+  let maxOutputBytes: number | undefined;
   let redTextAck: string | undefined;
   let autonomous = false;
   let offline = false;
@@ -186,6 +187,27 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
       redTextAck = trimmedAck;
       continue;
     }
+    if (token === "--max-output-bytes" || token.startsWith("--max-output-bytes=")) {
+      const rawBudget =
+        token === "--max-output-bytes"
+          ? readNextValue(argv, i, "--max-output-bytes")
+          : token.slice("--max-output-bytes=".length);
+      if (token === "--max-output-bytes") {
+        i += 1;
+      }
+      const trimmedBudget = rawBudget.trim();
+      const parsedBudget = Number(trimmedBudget);
+      if (!/^\d+$/.test(trimmedBudget) || !Number.isSafeInteger(parsedBudget) || parsedBudget < 1) {
+        throw new AppError(
+          "POE2-INVALID-ARGS",
+          "InvalidArgs",
+          "Option '--max-output-bytes' requires a positive integer byte count.",
+          { exitCode: EXIT_CODES.INVALID_ARGS },
+        );
+      }
+      maxOutputBytes = parsedBudget;
+      continue;
+    }
     rest.push(token);
   }
 
@@ -205,6 +227,7 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
       section,
       outPath,
       redTextAck,
+      maxOutputBytes,
       autonomous,
       offline,
       quiet,

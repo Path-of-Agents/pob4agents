@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  AppError,
   applyTextOutputValve,
   EXIT_CODES,
   GAME_ID,
@@ -52,6 +53,41 @@ export function normalizeCliEnvelope(
 
 function hasExplicitOutPath(ctx: CliCommandContext): boolean {
   return ctx.flags.outPath !== undefined && ctx.flags.outPath.trim().length > 0;
+}
+
+/** The envelope keys every payload carries; they never narrow a query. */
+const ENVELOPE_ONLY_KEYS: ReadonlySet<string> = new Set(["ok", "game", "redTextGate"]);
+
+/**
+ * The top-level keys a caller could narrow to with `--section`.
+ *
+ * The budget refusal names them, so the caller can pick a target without
+ * reading the answer it just paid for.
+ */
+function projectionTargets(payload: Readonly<Record<string, unknown>>): readonly string[] {
+  return Object.keys(payload).filter((key) => !ENVELOPE_ONLY_KEYS.has(key));
+}
+
+function formatOutputSize(byteLen: number): string {
+  return byteLen < 1024 ? `${byteLen}B` : `${Math.round(byteLen / 1024)}KB`;
+}
+
+function budgetRefusal(
+  byteLen: number,
+  budget: number,
+  payload: Readonly<Record<string, unknown>>,
+): AppError {
+  const targets = projectionTargets(payload);
+  const hint =
+    targets.length > 0
+      ? `The answer is ${formatOutputSize(byteLen)} and the budget is ${formatOutputSize(budget)}. Re-run with --section ${targets.join(",")} (or --fields <paths>, --slot <slot>, --limit <n>), raise --max-output-bytes, or write the full answer to a file with --out <file>.`
+      : `The answer is ${formatOutputSize(byteLen)} and the budget is ${formatOutputSize(budget)}. Raise --max-output-bytes, narrow it with --fields <paths> / --section <names>, or write the full answer to a file with --out <file>.`;
+  return new AppError(
+    "POE2-OUTPUT-BUDGET",
+    "OutputBudget",
+    `Command output is ${formatOutputSize(byteLen)}, over the --max-output-bytes budget of ${formatOutputSize(budget)}; nothing was written.`,
+    { exitCode: EXIT_CODES.INVALID_ARGS, hint },
+  );
 }
 
 function writeSinkText(ctx: CliCommandContext, text: string): void {
@@ -109,6 +145,11 @@ export function emitCommandOutput(
     const serialized = ctx.flags.compact
       ? JSON.stringify(redacted)
       : JSON.stringify(redacted, null, 2);
+    const byteLen = Buffer.byteLength(serialized, "utf8");
+    const budget = ctx.flags.maxOutputBytes;
+    if (budget !== undefined && byteLen > budget) {
+      return emitCliError(budgetRefusal(byteLen, budget, effectivePayload), ctx);
+    }
     writeSinkText(ctx, serialized);
     return EXIT_CODES.OK;
   }
@@ -116,6 +157,13 @@ export function emitCommandOutput(
   // `#TG-TS4` stateless high-water text safety valve (terminal stdout only; explicit `--out` or machine-payload commands bypass).
   const safeMd = redactSecrets(effectiveMd);
   const bypassValve = !hasProjection && options?.bypassOutputValve === true;
+  const budget = ctx.flags.maxOutputBytes;
+  if (budget !== undefined && !hasExplicitOutPath(ctx)) {
+    const byteLen = Buffer.byteLength(safeMd, "utf8");
+    if (byteLen > budget) {
+      return emitCliError(budgetRefusal(byteLen, budget, effectivePayload), ctx);
+    }
+  }
   const outputText =
     hasExplicitOutPath(ctx) || bypassValve
       ? safeMd
