@@ -59,27 +59,46 @@ function extractTargetMinRoll(targetLabel: string): number | undefined {
       .map((s) => s.trim())
       .find((s) => s.length > 0) ?? targetLabel;
   const stripped = firstLine.trim().replace(TIER_SUFFIX_RE, "");
-  const mins: number[] = [];
+  const bounds: number[] = [];
   RANGE_OR_NUM_RE.lastIndex = 0;
   let match = RANGE_OR_NUM_RE.exec(stripped);
   while (match !== null) {
-    const rawNum = match[1] ?? match[3];
-    if (rawNum !== undefined) {
-      const parsed = Number(rawNum);
+    const rawLo = match[1];
+    const rawHi = match[2];
+    const rawSingle = match[3];
+    if (rawLo !== undefined && rawHi !== undefined) {
+      const lo = Number(rawLo);
+      const hi = Number(rawHi);
+      if (Number.isFinite(lo) && Number.isFinite(hi)) {
+        // Preserve sign: for negative ranges like (-10--5), the weakest qualifying roll is `hi` (-5)
+        // so callers emit `{ max: -5 }`; for positive ranges like (60-80), the floor is `lo` (60).
+        bounds.push(lo < 0 && hi < 0 ? Math.max(lo, hi) : lo);
+      }
+    } else if (rawSingle !== undefined) {
+      const parsed = Number(rawSingle);
       if (Number.isFinite(parsed)) {
-        mins.push(Math.abs(parsed));
+        bounds.push(parsed);
       }
     }
     match = RANGE_OR_NUM_RE.exec(stripped);
   }
-  if (mins.length === 0) return undefined;
-  if (mins.length === 1) return mins[0];
-  if (mins.length === 2 && /\badds\b.*\bto\b/i.test(stripped)) {
-    const a = mins[0] ?? 0;
-    const b = mins[1] ?? 0;
+  if (bounds.length === 0) return undefined;
+  if (bounds.length === 1) return bounds[0];
+  if (bounds.length === 2 && /\badds\b.*\bto\b/i.test(stripped)) {
+    const a = bounds[0] ?? 0;
+    const b = bounds[1] ?? 0;
     return Math.floor((a + b) / 2);
   }
-  return mins[0];
+  return bounds[0];
+}
+
+function buildBoundValueObject(
+  bound: number | undefined,
+): { readonly min?: number; readonly max?: number } | undefined {
+  if (bound === undefined || !Number.isFinite(bound) || bound === 0) {
+    return undefined;
+  }
+  return bound > 0 ? { min: bound } : { max: bound };
 }
 
 function lookupStatIdsByLine(
@@ -137,8 +156,7 @@ export function buildCraftTargetStatGroups(
     }
     const explicitMin = mustHaveMinThresholds?.[i];
     const primaryMinVal = explicitMin !== undefined ? explicitMin : extractTargetMinRoll(label);
-    const valObj =
-      primaryMinVal !== undefined && primaryMinVal > 0 ? { min: primaryMinVal } : undefined;
+    const valObj = buildBoundValueObject(primaryMinVal);
     if (ids.length === 1) {
       const id = ids[0];
       if (id !== undefined) {
@@ -176,7 +194,7 @@ export function buildCraftTargetStatGroups(
       seenIds.add(id);
       const explicitMin = grp.minThresholds?.[ci];
       const minVal = explicitMin !== undefined ? explicitMin : extractTargetMinRoll(cand);
-      const valObj = minVal !== undefined && minVal > 0 ? { min: minVal } : undefined;
+      const valObj = buildBoundValueObject(minVal);
       grpFilters.push(valObj !== undefined ? { id, value: valObj } : { id });
     }
     if (grpFilters.length < grp.minCount) {

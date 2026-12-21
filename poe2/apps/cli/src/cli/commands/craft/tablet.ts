@@ -431,7 +431,11 @@ async function handleTabletInspect(
   let priceWarnings: string[] = [];
   if (parsed.booleans.get("--price") === true) {
     const session = createCliTrade2Session(ctx);
-    const priceBook = await resolveCliCxPriceBook(ctx, metaBundle.targetMeta.league);
+    const priceBook = await resolveCliCxPriceBook(
+      ctx,
+      metaBundle.targetMeta.league,
+      inspected.realm,
+    );
     const lockedQuery = lockSecurableQuery(inspected.queryPayload);
     const priced = await priceSingleItem({
       realm: inspected.realm,

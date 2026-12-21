@@ -126,7 +126,11 @@ function extractStatValues(
   const extended = isRecord(item.extended) ? item.extended : {};
   const hashes = isRecord(extended.hashes) ? extended.hashes : {};
   const modsObj = isRecord(extended.mods) ? extended.mods : {};
-  for (const domain of ["explicit", "implicit", "enchant", "rune", "fractured", "desecrated"]) {
+  // Track fractured stat suffix + magnitude so an identical fractured mod echoed in `explicit`
+  // hashes is never double-counted.
+  const fracturedExplicitOverlap = new Set<string>();
+
+  for (const domain of ["fractured", "explicit", "implicit", "enchant", "rune", "desecrated"]) {
     const domainHashes = hashes[domain];
     const domainMods = modsObj[domain];
     if (!Array.isArray(domainHashes) || !Array.isArray(domainMods)) {
@@ -158,11 +162,46 @@ function extractStatValues(
         }
       }
       if (sum !== 0) {
+        if (domain === "fractured" && statId.startsWith("fractured.")) {
+          fracturedExplicitOverlap.add(`${statId.slice("fractured.".length)}:${sum}`);
+        } else if (
+          domain === "explicit" &&
+          statId.startsWith("explicit.") &&
+          fracturedExplicitOverlap.has(`${statId.slice("explicit.".length)}:${sum}`)
+        ) {
+          fracturedExplicitOverlap.delete(`${statId.slice("explicit.".length)}:${sum}`);
+          continue;
+        }
         out[statId] = (out[statId] ?? 0) + sum;
       }
     }
   }
   return out;
+}
+
+function buildTextCountMap(texts: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const t of texts) {
+    const key = t.trim().toLowerCase();
+    if (key.length > 0) {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function consumeDuplicateText(counts: Map<string, number>, text: string): boolean {
+  const key = text.trim().toLowerCase();
+  const prev = counts.get(key) ?? 0;
+  if (prev <= 0) {
+    return false;
+  }
+  if (prev === 1) {
+    counts.delete(key);
+  } else {
+    counts.set(key, prev - 1);
+  }
+  return true;
 }
 
 /**
@@ -185,6 +224,17 @@ export function compactTradeListing(
   const acctName = (readOptionalString(account, "name") ?? "").trim().toLowerCase();
   const accountKey = acctName.length > 0 ? acctName : id;
 
+  const rawFracturedTexts: string[] = [];
+  if (Array.isArray(item.fracturedMods)) {
+    for (const m of item.fracturedMods) {
+      const text = stripTradeMarkup(modEntryText(m)).trim();
+      if (text.length > 0) {
+        rawFracturedTexts.push(text);
+      }
+    }
+  }
+  const fracturedOverlapCounts = buildTextCountMap(rawFracturedTexts);
+
   const mods: string[] = [];
   for (const kind of MOD_KINDS) {
     const rawMods = item[`${kind}Mods`];
@@ -193,9 +243,13 @@ export function compactTradeListing(
     }
     for (const m of rawMods) {
       const text = stripTradeMarkup(modEntryText(m)).trim();
-      if (text.length > 0) {
-        mods.push(kind === "explicit" ? text : `${text} (${kind})`);
+      if (text.length === 0) {
+        continue;
       }
+      if (kind === "explicit" && consumeDuplicateText(fracturedOverlapCounts, text)) {
+        continue;
+      }
+      mods.push(kind === "explicit" ? text : `${text} (${kind})`);
     }
   }
 
@@ -316,7 +370,15 @@ export function tradeListingToPob2ItemText(entry: unknown): string {
   lines.push(...runes.map((m) => `{enchant}{rune}${m}`));
   lines.push(...implicits);
 
-  for (const kind of ["explicit", "fractured", "desecrated", "crafted"]) {
+  const fracturedMods = readMods("fractured");
+  const fracturedCounts = buildTextCountMap(fracturedMods);
+  for (const mod of readMods("explicit")) {
+    if (!consumeDuplicateText(fracturedCounts, mod)) {
+      lines.push(mod);
+    }
+  }
+  lines.push(...fracturedMods.map((m) => `{fractured}${m}`));
+  for (const kind of ["desecrated", "crafted"]) {
     lines.push(...readMods(kind));
   }
   if (readOptionalBoolean(item, "mirrored") === true) {

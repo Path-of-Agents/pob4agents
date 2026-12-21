@@ -10,6 +10,7 @@ import {
   type NetHttpClient,
   resolveCacheDir,
 } from "@pob4agents/platform";
+import type { Trade2Realm } from "@pob4agents/schema";
 import {
   buildCxPriceBook,
   type CxPriceBook,
@@ -25,13 +26,17 @@ export const POE2SCOUT_CURRENCY_URL = "https://poe2scout.com/api/items/currency/
 
 const CX_CACHE_RETENTION_HOURS = 24;
 const DEFAULT_CX_TIMEOUT_MS = 6_000;
+const TOP_OF_HOUR_SEAL_BUFFER_MS = 6_000;
+export const MAX_CX_STALE_AGE_SEC = 3 * 3600;
 
 /**
- * Return the latest sealed UTC hour timestamp (`cur_hour - 3600`).
+ * Return the latest sealed UTC hour timestamp (`cur_hour - 3600`) with a `+6s` top-of-hour seal
+ * buffer so requests at `:00:00..:00:05` UTC do not race GGG CDN bucket publication.
  * NEVER returns `cur_hour` (404) and NEVER requests bare path without `{hour_ts}` (genesis cursor trap).
  */
 export function computeClosedHourTs(nowMs = Date.now()): number {
-  const curHour = Math.floor(nowMs / 1000 / 3600) * 3600;
+  const bufferedSec = Math.floor((nowMs - TOP_OF_HOUR_SEAL_BUFFER_MS) / 1000);
+  const curHour = Math.floor(bufferedSec / 3600) * 3600;
   return curHour - 3600;
 }
 
@@ -41,6 +46,7 @@ export function buildGggCxHourUrl(hourTs: number, baseUrl: string = GGG_CX_API_B
 }
 
 export interface FetchCxPriceBookOptions {
+  readonly realm?: Trade2Realm | undefined;
   readonly league?: string | undefined;
   readonly client?: NetHttpClient | undefined;
   readonly cacheDir?: string | undefined;
@@ -64,8 +70,25 @@ function hasNonEmptyMarkets(payload: unknown): boolean {
   return isRecord(payload) && isUnknownArray(payload.markets) && payload.markets.length > 0;
 }
 
-function readHourlyCache(cacheDir: string, hourTs: number): unknown | null {
-  const filePath = path.join(cacheDir, "cx", `cx_poe2_${hourTs}.json.gz`);
+function cacheFileNameForRealmHour(realm: Trade2Realm, hourTs: number): string {
+  return `cx_poe2_${realm}_${hourTs}.json.gz`;
+}
+
+function parseRealmCacheHour(fileName: string, realm: Trade2Realm): number | null {
+  const prefix = `cx_poe2_${realm}_`;
+  const suffix = ".json.gz";
+  if (!fileName.startsWith(prefix) || !fileName.endsWith(suffix)) {
+    return null;
+  }
+  const numPart = fileName.slice(prefix.length, fileName.length - suffix.length);
+  if (!/^\d+$/.test(numPart)) {
+    return null;
+  }
+  return Number.parseInt(numPart, 10);
+}
+
+function readHourlyCache(cacheDir: string, realm: Trade2Realm, hourTs: number): unknown | null {
+  const filePath = path.join(cacheDir, "cx", cacheFileNameForRealmHour(realm, hourTs));
   if (!fs.existsSync(filePath)) {
     return null;
   }
@@ -77,9 +100,14 @@ function readHourlyCache(cacheDir: string, hourTs: number): unknown | null {
   }
 }
 
-function writeHourlyCache(cacheDir: string, hourTs: number, payload: unknown): void {
+function writeHourlyCache(
+  cacheDir: string,
+  realm: Trade2Realm,
+  hourTs: number,
+  payload: unknown,
+): void {
   const cxDir = path.join(cacheDir, "cx");
-  const filePath = path.join(cxDir, `cx_poe2_${hourTs}.json.gz`);
+  const filePath = path.join(cxDir, cacheFileNameForRealmHour(realm, hourTs));
   try {
     const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"));
     atomicWriteFile(filePath, gz, { guardRuntimePermission: false });
@@ -88,7 +116,7 @@ function writeHourlyCache(cacheDir: string, hourTs: number, payload: unknown): v
   }
 }
 
-function pruneOldHourlyCaches(cacheDir: string, latestHourTs: number): void {
+function pruneOldHourlyCaches(cacheDir: string, realm: Trade2Realm, latestHourTs: number): void {
   const cxDir = path.join(cacheDir, "cx");
   if (!fs.existsSync(cxDir)) {
     return;
@@ -96,8 +124,8 @@ function pruneOldHourlyCaches(cacheDir: string, latestHourTs: number): void {
   const cutoff = latestHourTs - CX_CACHE_RETENTION_HOURS * 3600;
   try {
     for (const name of fs.readdirSync(cxDir)) {
-      const m = /^cx_poe2_(\d+)\.json\.gz$/.exec(name);
-      if (m?.[1] !== undefined && Number.parseInt(m[1], 10) < cutoff) {
+      const hour = parseRealmCacheHour(name, realm);
+      if (hour !== null && hour < cutoff) {
         try {
           fs.unlinkSync(path.join(cxDir, name));
         } catch {
@@ -112,34 +140,50 @@ function pruneOldHourlyCaches(cacheDir: string, latestHourTs: number): void {
 
 function findLatestCachedSnapshots(
   cacheDir: string,
+  realm: Trade2Realm,
   maxCount: number,
-): { readonly hours: number[]; readonly snapshots: unknown[] } {
+  minAcceptedHourTs: number,
+): {
+  readonly hours: number[];
+  readonly snapshots: unknown[];
+  readonly rejectedTooStale: boolean;
+} {
   const cxDir = path.join(cacheDir, "cx");
   if (!fs.existsSync(cxDir)) {
-    return { hours: [], snapshots: [] };
+    return { hours: [], snapshots: [], rejectedTooStale: false };
   }
   const found: number[] = [];
   try {
     for (const name of fs.readdirSync(cxDir)) {
-      const m = /^cx_poe2_(\d+)\.json\.gz$/.exec(name);
-      if (m?.[1] !== undefined) {
-        found.push(Number.parseInt(m[1], 10));
+      const hour = parseRealmCacheHour(name, realm);
+      if (hour !== null) {
+        found.push(hour);
       }
     }
   } catch {
-    return { hours: [], snapshots: [] };
+    return { hours: [], snapshots: [], rejectedTooStale: false };
   }
   found.sort((a, b) => b - a);
+  const newest = found[0];
+  if (newest === undefined) {
+    return { hours: [], snapshots: [], rejectedTooStale: false };
+  }
+  if (newest < minAcceptedHourTs) {
+    return { hours: [], snapshots: [], rejectedTooStale: true };
+  }
   const hours: number[] = [];
   const snapshots: unknown[] = [];
-  for (const h of found.slice(0, maxCount)) {
-    const data = readHourlyCache(cacheDir, h);
+  for (const h of found) {
+    if (h < minAcceptedHourTs || hours.length >= maxCount) {
+      break;
+    }
+    const data = readHourlyCache(cacheDir, realm, h);
     if (data !== null) {
       hours.push(h);
       snapshots.push(data);
     }
   }
-  return { hours, snapshots };
+  return { hours, snapshots, rejectedTooStale: false };
 }
 
 function safeResolveCacheDir(
@@ -222,6 +266,7 @@ async function fetchPoe2ScoutSecondary(
 export async function fetchOfficialCxPriceBook(
   options: FetchCxPriceBookOptions = {},
 ): Promise<CxPriceBook> {
+  const realm: Trade2Realm = options.realm ?? "intl";
   const nowMs = options.nowMs ?? Date.now();
   const offline = options.offline === true || isOfflineEnv(options.env);
   const timeoutMs = options.timeoutMs ?? DEFAULT_CX_TIMEOUT_MS;
@@ -240,6 +285,7 @@ export async function fetchOfficialCxPriceBook(
   const warnings: string[] = [];
 
   const firstClosed = computeClosedHourTs(nowMs);
+  const minAcceptedStaleHourTs = firstClosed - MAX_CX_STALE_AGE_SEC;
   const snapshots: unknown[] = [];
   const hoursAggregated: number[] = [];
   let stale = false;
@@ -248,7 +294,7 @@ export async function fetchOfficialCxPriceBook(
   let anchorHour: number | null = null;
   for (let shift = 0; shift < 3; shift += 1) {
     const cand = firstClosed - shift * 3600;
-    const cached = cacheDir !== null ? readHourlyCache(cacheDir, cand) : null;
+    const cached = cacheDir !== null ? readHourlyCache(cacheDir, realm, cand) : null;
     if (cached !== null) {
       anchorHour = cand;
       snapshots.push(cached);
@@ -262,12 +308,13 @@ export async function fetchOfficialCxPriceBook(
       const resp = await client.request({
         method: "GET",
         url: buildGggCxHourUrl(cand, baseUrl),
+        headers: { "Cache-Control": "no-cache" },
         timeoutMs,
       });
       if (resp.status === 200) {
         const parsed: unknown = JSON.parse(resp.body.toString("utf8"));
         if (cacheDir !== null && hasNonEmptyMarkets(parsed)) {
-          writeHourlyCache(cacheDir, cand, parsed);
+          writeHourlyCache(cacheDir, realm, cand, parsed);
         }
         anchorHour = cand;
         snapshots.push(parsed);
@@ -290,7 +337,10 @@ export async function fetchOfficialCxPriceBook(
   if (anchorHour !== null) {
     for (let i = 1; i < windowHours; i += 1) {
       const h = anchorHour - i * 3600;
-      const cached = cacheDir !== null ? readHourlyCache(cacheDir, h) : null;
+      if (h < minAcceptedStaleHourTs) {
+        break;
+      }
+      const cached = cacheDir !== null ? readHourlyCache(cacheDir, realm, h) : null;
       if (cached !== null) {
         snapshots.push(cached);
         hoursAggregated.push(h);
@@ -303,12 +353,13 @@ export async function fetchOfficialCxPriceBook(
         const resp = await client.request({
           method: "GET",
           url: buildGggCxHourUrl(h, baseUrl),
+          headers: { "Cache-Control": "no-cache" },
           timeoutMs,
         });
         if (resp.status === 200) {
           const parsed: unknown = JSON.parse(resp.body.toString("utf8"));
           if (cacheDir !== null && hasNonEmptyMarkets(parsed)) {
-            writeHourlyCache(cacheDir, h, parsed);
+            writeHourlyCache(cacheDir, realm, h, parsed);
           }
           snapshots.push(parsed);
           hoursAggregated.push(h);
@@ -318,15 +369,24 @@ export async function fetchOfficialCxPriceBook(
       }
     }
     if (cacheDir !== null) {
-      pruneOldHourlyCaches(cacheDir, anchorHour);
+      pruneOldHourlyCaches(cacheDir, realm, anchorHour);
     }
   } else if (cacheDir !== null) {
-    const staleLocal = findLatestCachedSnapshots(cacheDir, windowHours);
+    const staleLocal = findLatestCachedSnapshots(
+      cacheDir,
+      realm,
+      windowHours,
+      minAcceptedStaleHourTs,
+    );
     if (staleLocal.snapshots.length > 0) {
       snapshots.push(...staleLocal.snapshots);
       hoursAggregated.push(...staleLocal.hours);
       stale = true;
-      warnings.push("[cx-stale] Using cached historical GGG CDN CX snapshot.");
+      warnings.push("[cx-stale] Using cached GGG CDN CX snapshot (<= 3h old).");
+    } else if (staleLocal.rejectedTooStale) {
+      warnings.push(
+        `[cx-stale-rejected] Rejected cached '${realm}' GGG CDN CX snapshot older than 3 hours.`,
+      );
     }
   }
 

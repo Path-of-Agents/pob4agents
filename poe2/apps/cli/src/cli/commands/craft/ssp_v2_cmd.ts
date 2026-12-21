@@ -133,7 +133,7 @@ export async function runCraftPlanV2Command(
     if (!wants.includes(w)) wants.push(w);
   }
   const mergedFlexGroups = [...flexGroups, ...autoRes.flexGroups];
-  const cxBook = await resolveCliCxPriceBook(ctx, league);
+  const cxBook = await resolveCliCxPriceBook(ctx, league, realm);
   const pb = cxToCraftPriceBook(cxBook, excluded);
   const pricer = compareMarket
     ? createCliSecurableMarketPricer(ctx, realm, league, cxBook)
@@ -294,7 +294,7 @@ export async function runCraftNextV2Command(
 
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const league = resolveDefaultLeagueForRealm(ctx, realm, parsed.strings.get("--league"));
-  const cxBook = await resolveCliCxPriceBook(ctx, league);
+  const cxBook = await resolveCliCxPriceBook(ctx, league, realm);
   const excluded = parsed.multiples.get("--exclude") ?? [];
   const pb = cxToCraftPriceBook(cxBook, excluded);
   const compareMarket = parsed.booleans.get("--compare-market") === true;

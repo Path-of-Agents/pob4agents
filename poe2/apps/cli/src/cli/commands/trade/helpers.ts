@@ -69,6 +69,7 @@ function isLoopbackCnTestEnv(env: Readonly<NodeJS.ProcessEnv>): boolean {
 export async function resolveCliCxPriceBook(
   ctx: CliCommandContext,
   league: string,
+  realm: Trade2Realm = "intl",
 ): Promise<CxPriceBook> {
   const offline = isEffectiveOffline(ctx) || isLoopbackCnTestEnv(ctx.env);
   const envCacheDir = ctx.env.POB2_CACHE_DIR?.trim();
@@ -77,6 +78,7 @@ export async function resolveCliCxPriceBook(
       ? envCacheDir
       : path.join(ctx.runtimeDir, "cache");
   return resolveCxPriceBook({
+    realm,
     league,
     offline,
     env: ctx.env,
@@ -348,7 +350,7 @@ export function createCliSecurableMarketPricer(
 
   const getPriceBook = (): Promise<CxPriceBook> => {
     if (priceBookPromise === undefined) {
-      priceBookPromise = resolveCliCxPriceBook(ctx, league);
+      priceBookPromise = resolveCliCxPriceBook(ctx, league, realm);
     }
     return priceBookPromise;
   };

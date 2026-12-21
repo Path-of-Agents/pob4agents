@@ -10,6 +10,12 @@ import type {
 import type { CxPriceBook } from "../../prices/cx_valuation.js";
 import { type DualModePreparedQuery, prepareDualModeQuery } from "../complexity.js";
 import {
+  isDegradedCorruptedConversionUnique,
+  isProsperoCoinListing,
+  queryExplicitlyRequestsCorrupted,
+  queryExplicitlyTargetsProspero,
+} from "../query_builders.js";
+import {
   buildTrade2Shortlink,
   buildTrade2WebResultUrl,
   hasCustomTrade2Sort,
@@ -17,6 +23,7 @@ import {
   withDefaultTrade2Sort,
 } from "../securable.js";
 import { createTrade2AuthProvider, type Trade2AuthProvider } from "./auth_guard.js";
+import { buildComplexityRetrySteps } from "./complexity_retry.js";
 import {
   type CompactListingRow,
   compactTradeListing,
@@ -46,8 +53,6 @@ import {
 
 export { MAX_FETCH_BATCH_IDS };
 
-const AUTH_RETRY_FILTER_CAPS = [12, 6] as const;
-
 export interface Trade2ClientOptions {
   readonly authProvider?: Trade2AuthProvider | undefined;
   readonly httpClient?: NetHttpClient | undefined;
@@ -76,6 +81,9 @@ export interface Trade2LiveSearchResult {
   readonly authTier: Trade2AuthTier;
   readonly authFallback: boolean;
   readonly httpStatus?: number | undefined;
+  readonly errorCode?: number | undefined;
+  readonly errorMessage?: string | undefined;
+  readonly anomalousNullTotal?: boolean | undefined;
   readonly degradedReason?: Trade2DegradedReason | undefined;
   readonly queryId: string | null;
   readonly total: number | null;
@@ -95,6 +103,9 @@ function makeL0Result(params: {
   readonly authTier: Trade2AuthTier;
   readonly authFallback: boolean;
   readonly httpStatus?: number | undefined;
+  readonly errorCode?: number | undefined;
+  readonly errorMessage?: string | undefined;
+  readonly anomalousNullTotal?: boolean | undefined;
   readonly degradedReason?: Trade2DegradedReason | undefined;
   readonly queryPayload: Trade2QueryBody;
   readonly tradeUrl: string;
@@ -109,6 +120,9 @@ function makeL0Result(params: {
     authTier: params.authTier,
     authFallback: params.authFallback,
     ...(params.httpStatus !== undefined ? { httpStatus: params.httpStatus } : {}),
+    ...(params.errorCode !== undefined ? { errorCode: params.errorCode } : {}),
+    ...(params.errorMessage !== undefined ? { errorMessage: params.errorMessage } : {}),
+    ...(params.anomalousNullTotal === true ? { anomalousNullTotal: true } : {}),
     ...(params.degradedReason !== undefined ? { degradedReason: params.degradedReason } : {}),
     queryId: null,
     total: null,
@@ -130,6 +144,11 @@ function makeL0Result(params: {
  * - Coordinates cross-process rate limits via `GGGRateLimiter` with bounded HTTP 429 retry.
  * - Gracefully degrades on `401`/`403`/`code=8`/`code=2` login rejection/`429`/offline with zero cookie leak.
  */
+interface ComplexityRetryResult extends RawSearchDispatchResult {
+  readonly effectiveQuery: Trade2QueryBody;
+  readonly downgradeWarnings: readonly string[];
+}
+
 export class Trade2Client {
   private readonly transport: Trade2TransportContext;
 
@@ -170,29 +189,33 @@ export class Trade2Client {
     league: string,
     query: Trade2QueryBody,
     isAuthWeight: boolean,
-  ): Promise<RawSearchDispatchResult> {
+  ): Promise<ComplexityRetryResult> {
+    const retrySteps = buildComplexityRetrySteps(query, isAuthWeight);
     let current = query;
-    const weightGroup = (query.query.stats ?? [])[0];
-    const origFilters = weightGroup?.type === "weight" ? weightGroup.filters : [];
-    const caps = isAuthWeight ? AUTH_RETRY_FILTER_CAPS.filter((c) => c < origFilters.length) : [];
+    let downgradeWarnings: readonly string[] = [];
 
-    for (let attempt = 0; attempt <= caps.length; attempt += 1) {
-      if (attempt > 0 && weightGroup !== undefined) {
-        const cap = caps[attempt - 1] ?? 6;
-        const nextStats = (query.query.stats ?? []).map((g, i) =>
-          i === 0 ? { ...g, filters: origFilters.slice(0, cap) } : g,
-        );
-        current = lockSecurableQuery({ ...query, query: { ...query.query, stats: nextStats } });
+    for (let attempt = 0; attempt <= retrySteps.length; attempt += 1) {
+      if (attempt > 0) {
+        const step = retrySteps[attempt - 1];
+        if (step !== undefined) {
+          current = step.query;
+          downgradeWarnings = step.warnings;
+        }
       }
       const res = await postRawTrade2Search(this.transport, realm, league, current);
       if (res.hostRejected === true || res.outcome === undefined) {
-        return res;
+        return { ...res, effectiveQuery: res.submittedQuery ?? current, downgradeWarnings };
       }
-      if (res.outcome.ok || !isTrade2ComplexityError(res.outcome) || attempt === caps.length) {
-        return res;
+      if (
+        res.outcome.ok ||
+        !isTrade2ComplexityError(res.outcome) ||
+        attempt === retrySteps.length
+      ) {
+        return { ...res, effectiveQuery: res.submittedQuery ?? current, downgradeWarnings };
       }
     }
-    return postRawTrade2Search(this.transport, realm, league, current);
+    const finalRes = await postRawTrade2Search(this.transport, realm, league, current);
+    return { ...finalRes, effectiveQuery: finalRes.submittedQuery ?? current, downgradeWarnings };
   }
 
   private async executePreparedPlan(
@@ -210,6 +233,11 @@ export class Trade2Client {
       degradedReason: Trade2DegradedReason | undefined,
       authFallback = state.authFallback,
       httpStatus = state.httpStatus,
+      extra?: {
+        readonly errorCode?: number | undefined;
+        readonly errorMessage?: string | undefined;
+        readonly anomalousNullTotal?: boolean | undefined;
+      },
     ): Trade2LiveSearchResult =>
       makeL0Result({
         realm: options.realm,
@@ -217,6 +245,9 @@ export class Trade2Client {
         authTier,
         authFallback,
         httpStatus,
+        errorCode: extra?.errorCode,
+        errorMessage: extra?.errorMessage,
+        anomalousNullTotal: extra?.anomalousNullTotal,
         degradedReason,
         queryPayload: plan.l0Query,
         tradeUrl: plan.l0Shortlink,
@@ -248,7 +279,7 @@ export class Trade2Client {
       return toL0(this.getAuthTier(options.realm), state.degradedReason);
     }
 
-    let rawRes: RawSearchDispatchResult;
+    let rawRes: ComplexityRetryResult;
     try {
       rawRes = await this.runWithComplexityRetries(
         options.realm,
@@ -297,6 +328,11 @@ export class Trade2Client {
         state.degradedReason ?? "http_error",
         state.authFallback,
         outcome.httpStatus,
+        {
+          errorCode: outcome.errorCode,
+          errorMessage: outcome.errorMessage,
+          anomalousNullTotal: outcome.anomalousNullTotal,
+        },
       );
     }
 
@@ -354,8 +390,14 @@ export class Trade2Client {
       );
     }
 
+    for (const w of rawRes.downgradeWarnings) {
+      if (!state.warnings.includes(w)) {
+        state.warnings.push(w);
+      }
+    }
+
     return this.buildL1SearchResult(plan, options, state, {
-      liveQuery: plan.liveQuery,
+      liveQuery: rawRes.effectiveQuery,
       authTierUsed: rawRes.authTierUsed,
       httpStatus: outcome.httpStatus,
       queryId,
@@ -381,9 +423,43 @@ export class Trade2Client {
       readonly rawEntries: readonly Record<string, unknown>[];
     },
   ): Trade2LiveSearchResult {
-    const compact = meta.rawEntries
+    const compactAll = meta.rawEntries
       .map((e) => compactTradeListing(e, options.priceBook?.pricesByKey))
       .filter((r): r is CompactListingRow => r !== null);
+
+    const allowProspero = queryExplicitlyTargetsProspero(meta.liveQuery);
+    const allowCorrupted = queryExplicitlyRequestsCorrupted(meta.liveQuery);
+    const compact: CompactListingRow[] = [];
+    let filteredProsperoCount = 0;
+    let filteredDegradedUniqueCount = 0;
+    for (const row of compactAll) {
+      if (!allowProspero && isProsperoCoinListing(row)) {
+        filteredProsperoCount += 1;
+        continue;
+      }
+      if (!allowCorrupted && isDegradedCorruptedConversionUnique(row)) {
+        filteredDegradedUniqueCount += 1;
+        continue;
+      }
+      compact.push(row);
+    }
+
+    const resultWarnings = [...state.warnings];
+    if (filteredProsperoCount > 0) {
+      resultWarnings.push(
+        `Filtered ${filteredProsperoCount} Assassin-exclusive Prospero's Coin listing(s) from generic search.`,
+      );
+    }
+    if (filteredDegradedUniqueCount > 0) {
+      resultWarnings.push(
+        `Filtered ${filteredDegradedUniqueCount} corrupted listing(s) with degraded (<100%) conversion roll (e.g. bricked Blueflame Bracers).`,
+      );
+    }
+    if (meta.total === 0) {
+      resultWarnings.push(
+        "0 Instant Buyout (securable) listings matched; try relaxing one stat threshold, widening --budget, or using the relaxed shortlink (in-person whisper mode is permanently disabled).",
+      );
+    }
 
     const hasWeights = Object.keys(plan.localWeights).length > 0;
     const ranked =
@@ -421,7 +497,7 @@ export class Trade2Client {
       distinctAccounts: dedup.distinctAccounts,
       listings: dedup.rows,
       rawEntries: meta.rawEntries,
-      warnings: state.warnings,
+      warnings: resultWarnings,
     };
   }
 

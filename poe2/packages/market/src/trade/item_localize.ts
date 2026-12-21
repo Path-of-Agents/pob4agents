@@ -1,200 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  echoArg,
-  foldHan,
-  hasCjk,
-  hasPrototypePollutionKey,
-  isRecord,
-  normalizeLookupKey,
-  readOptionalBoolean,
-  readOptionalString,
-} from "@pob4agents/core";
+import { echoArg, foldHan, hasCjk, normalizeLookupKey } from "@pob4agents/core";
 import { RELIC_BASES, TABLET_BASES, TABLET_UNIQUES } from "@pob4agents/game-data";
 import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
+import {
+  type AlignedTrade2MetaItems,
+  alignTrade2MetaItems,
+  disambiguateCandidatesForRealm,
+  hasTraditionalHan,
+  safeRecordFromMap,
+  TW_DUAL_BASE_CANONICAL,
+  TW_DUAL_UNIQUE_CANONICAL,
+  type TwDualCanonicalEntry,
+} from "./item_localize_align.js";
 import { lockSecurableQuery } from "./securable.js";
 
-const DNT_ITEM_RE = /\[DNT\]/i;
-
-function hasTraditionalHan(text: string): boolean {
-  return foldHan(text) !== text;
-}
-
-interface ParsedItemGroup {
-  readonly normals: readonly string[];
-  readonly uniques: ReadonlyArray<readonly [string, string]>;
-}
-
-function parseItemGroups(itemsDoc: unknown): {
-  readonly byGroupId: ReadonlyMap<string, ParsedItemGroup>;
-  readonly validUniques: ReadonlySet<string>;
-  readonly validBases: ReadonlySet<string>;
-} {
-  const byGroupId = new Map<string, ParsedItemGroup>();
-  const validUniques = new Set<string>();
-  const validBases = new Set<string>();
-  if (!isRecord(itemsDoc) || !Array.isArray(itemsDoc.result)) {
-    return { byGroupId, validUniques, validBases };
-  }
-  for (const grp of itemsDoc.result) {
-    if (!isRecord(grp) || !Array.isArray(grp.entries)) {
-      continue;
-    }
-    const groupId = readOptionalString(grp, "id")?.trim() ?? "";
-    const normals: string[] = [];
-    const uniques: Array<readonly [string, string]> = [];
-    for (const entry of grp.entries) {
-      if (!isRecord(entry)) {
-        continue;
-      }
-      const itemType = readOptionalString(entry, "type")?.trim() ?? "";
-      const name = readOptionalString(entry, "name")?.trim() ?? "";
-      const text = readOptionalString(entry, "text")?.trim() ?? "";
-      if (
-        itemType.length === 0 ||
-        DNT_ITEM_RE.test(itemType) ||
-        DNT_ITEM_RE.test(name) ||
-        DNT_ITEM_RE.test(text)
-      ) {
-        continue;
-      }
-      validBases.add(itemType);
-      const isUnique = isRecord(entry.flags) && readOptionalBoolean(entry.flags, "unique") === true;
-      if (isUnique) {
-        if (name.length > 0) {
-          uniques.push([name, itemType]);
-          validUniques.add(name);
-        }
-      } else {
-        normals.push(itemType);
-      }
-    }
-    if (groupId.length > 0 && !byGroupId.has(groupId)) {
-      byGroupId.set(groupId, { normals, uniques });
-    }
-  }
-  return { byGroupId, validUniques, validBases };
-}
-
-export interface AlignedTrade2MetaItems {
-  readonly baseEnToLocal: ReadonlyMap<string, string>;
-  readonly uniqueEnToLocal: ReadonlyMap<string, string>;
-  readonly intlValidBases: ReadonlySet<string>;
-  readonly intlValidUniques: ReadonlySet<string>;
-  readonly targetValidBases: ReadonlySet<string>;
-  readonly targetValidUniques: ReadonlySet<string>;
-}
-
-/**
- * Align `intl` and `target` Trade2 `/api/trade2/data/items` documents per item group (`group.id`),
- * skipping `[DNT]` entries, with singleton-base unique fallback when a group's length differs.
- */
-export function alignTrade2MetaItems(
-  intlItemsDoc: unknown,
-  targetItemsDoc: unknown,
-): AlignedTrade2MetaItems {
-  const intl = parseItemGroups(intlItemsDoc);
-  const target = targetItemsDoc === intlItemsDoc ? intl : parseItemGroups(targetItemsDoc);
-  const baseEnToLocal = new Map<string, string>();
-  const uniqueEnToLocal = new Map<string, string>();
-
-  const intlUniquesByBase = new Map<string, Set<string>>();
-  const targetUniquesByBase = new Map<string, Set<string>>();
-
-  for (const [groupId, intlGrp] of intl.byGroupId) {
-    const targetGrp = target.byGroupId.get(groupId);
-    if (targetGrp === undefined) {
-      continue;
-    }
-    if (intlGrp.normals.length > 0 && intlGrp.normals.length === targetGrp.normals.length) {
-      for (let i = 0; i < intlGrp.normals.length; i += 1) {
-        const en = intlGrp.normals[i];
-        const loc = targetGrp.normals[i];
-        if (en !== undefined && loc !== undefined && !baseEnToLocal.has(en)) {
-          baseEnToLocal.set(en, loc);
-        }
-      }
-    }
-    if (intlGrp.uniques.length > 0 && intlGrp.uniques.length === targetGrp.uniques.length) {
-      const intlNameCounts = new Map<string, number>();
-      const targetNameCounts = new Map<string, number>();
-      for (const [name] of intlGrp.uniques) {
-        intlNameCounts.set(name, (intlNameCounts.get(name) ?? 0) + 1);
-      }
-      for (const [name] of targetGrp.uniques) {
-        targetNameCounts.set(name, (targetNameCounts.get(name) ?? 0) + 1);
-      }
-      for (let i = 0; i < intlGrp.uniques.length; i += 1) {
-        const enU = intlGrp.uniques[i];
-        const locU = targetGrp.uniques[i];
-        if (enU !== undefined && locU !== undefined) {
-          if (!uniqueEnToLocal.has(enU[0])) {
-            uniqueEnToLocal.set(enU[0], locU[0]);
-          }
-          // Only derive base mapping from a unique row when that unique name is distinct in both
-          // realms (avoids corrupting Ruby/Emerald/Sapphire via reordered Grand Spectrum rows).
-          if (
-            intlNameCounts.get(enU[0]) === 1 &&
-            targetNameCounts.get(locU[0]) === 1 &&
-            !baseEnToLocal.has(enU[1])
-          ) {
-            baseEnToLocal.set(enU[1], locU[1]);
-          }
-        }
-      }
-    }
-    for (const [name, base] of intlGrp.uniques) {
-      const set = intlUniquesByBase.get(base) ?? new Set<string>();
-      set.add(name);
-      intlUniquesByBase.set(base, set);
-    }
-    for (const [name, base] of targetGrp.uniques) {
-      const set = targetUniquesByBase.get(base) ?? new Set<string>();
-      set.add(name);
-      targetUniquesByBase.set(base, set);
-    }
-  }
-
-  // Singleton-base fallback for groups where unique counts differ across realms.
-  for (const [enBase, enNames] of intlUniquesByBase) {
-    if (enNames.size !== 1) {
-      continue;
-    }
-    const locBase = baseEnToLocal.get(enBase);
-    if (locBase === undefined) {
-      continue;
-    }
-    const locNames = targetUniquesByBase.get(locBase);
-    if (locNames === undefined || locNames.size !== 1) {
-      continue;
-    }
-    const enName = [...enNames][0];
-    const locName = [...locNames][0];
-    if (enName !== undefined && locName !== undefined && !uniqueEnToLocal.has(enName)) {
-      uniqueEnToLocal.set(enName, locName);
-    }
-  }
-
-  return {
-    baseEnToLocal,
-    uniqueEnToLocal,
-    intlValidBases: intl.validBases,
-    intlValidUniques: intl.validUniques,
-    targetValidBases: target.validBases,
-    targetValidUniques: target.validUniques,
-  };
-}
-
-export function safeRecordFromMap(
-  map: ReadonlyMap<string, string>,
-): Readonly<Record<string, string>> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of map) {
-    if (!hasPrototypePollutionKey(Object.defineProperty({}, k, { value: 0 }))) {
-      out[k] = v;
-    }
-  }
-  return out;
-}
+export { type AlignedTrade2MetaItems, alignTrade2MetaItems, safeRecordFromMap };
 
 export interface Trade2ItemLocalizerSources {
   readonly realm: Trade2Realm;
@@ -262,45 +82,33 @@ function registerMapping(index: DomainIndex, en: string, target: string, overwri
   index.targetValid.add(cleanTarget);
 }
 
-function disambiguateCandidatesForRealm(
-  candidates: readonly string[],
-  realm: "tw" | "cn",
-  liveTargetValid: ReadonlySet<string>,
-): { readonly resolved?: string | undefined; readonly ambiguous?: readonly string[] | undefined } {
-  if (liveTargetValid.size > 0) {
-    const liveMatches = candidates.filter((c) => liveTargetValid.has(c));
-    if (liveMatches.length === 1 && liveMatches[0] !== undefined) {
-      return { resolved: liveMatches[0] };
-    }
+function registerZhAlias(
+  index: DomainIndex,
+  zh: string,
+  en: string,
+  addToTargetValid: boolean,
+): void {
+  const cleanZh = zh.trim();
+  const cleanEn = en.trim();
+  if (cleanZh.length === 0 || cleanEn.length === 0 || !hasCjk(cleanZh)) {
+    return;
   }
-  if (candidates.length === 1 && candidates[0] !== undefined) {
-    const only = candidates[0];
-    if (realm === "tw") {
-      return hasTraditionalHan(only) ? { resolved: only } : { ambiguous: candidates };
-    }
-    return !hasTraditionalHan(only) ? { resolved: only } : {};
+  if (!index.zhToEn.has(cleanZh)) {
+    index.zhToEn.set(cleanZh, cleanEn);
   }
-  if (candidates.length === 2) {
-    const a = candidates[0];
-    const b = candidates[1];
-    if (a !== undefined && b !== undefined) {
-      const aTrad = hasTraditionalHan(a);
-      const bTrad = hasTraditionalHan(b);
-      if (aTrad && !bTrad) {
-        return { resolved: realm === "tw" ? a : b };
-      }
-      if (bTrad && !aTrad) {
-        return { resolved: realm === "tw" ? b : a };
-      }
-      return { ambiguous: candidates };
-    }
+  const folded = foldHan(cleanZh);
+  if (!index.foldedZhToEn.has(folded)) {
+    index.foldedZhToEn.set(folded, cleanEn);
   }
-  return candidates.length > 0 ? { ambiguous: candidates } : {};
+  if (addToTargetValid) {
+    index.targetValid.add(cleanZh);
+  }
 }
 
 function buildDomainIndex(params: {
   readonly realm: Trade2Realm;
   readonly alignedEnToLocal: ReadonlyMap<string, string>;
+  readonly alignedAliases: ReadonlyMap<string, readonly string[]>;
   readonly intlValid: ReadonlySet<string>;
   readonly liveTargetValid: ReadonlySet<string>;
   readonly triRealmEntries: ReadonlyArray<{
@@ -309,6 +117,7 @@ function buildDomainIndex(params: {
     readonly cn: string;
     readonly aliases?: readonly string[] | undefined;
   }>;
+  readonly twCanonicalOverrides?: ReadonlyMap<string, TwDualCanonicalEntry> | undefined;
   readonly localEnToTarget?: ReadonlyMap<string, string> | undefined;
   readonly zhToEnRecord?: Readonly<Record<string, string>> | undefined;
   readonly extraCanonicalEn?: readonly string[] | undefined;
@@ -330,12 +139,17 @@ function buildDomainIndex(params: {
     registerEnCanonical(index, en);
   }
 
-  // Priority 1: Trade2 /api/trade2/data/items aligned pairs.
+  // Priority 1: Trade2 /api/trade2/data/items aligned pairs (preserving all observed aliases).
   for (const [en, loc] of params.alignedEnToLocal) {
     registerMapping(index, en, loc, true);
     if (hasCjk(loc)) {
       index.zhToEn.set(loc, en);
       index.foldedZhToEn.set(foldHan(loc), en);
+    }
+  }
+  for (const [en, aliasList] of params.alignedAliases) {
+    for (const loc of aliasList) {
+      registerZhAlias(index, loc, en, params.realm !== "intl");
     }
   }
 
@@ -348,13 +162,7 @@ function buildDomainIndex(params: {
         continue;
       }
       if (hasCjk(clean)) {
-        if (!index.zhToEn.has(clean)) {
-          index.zhToEn.set(clean, row.intl);
-        }
-        const folded = foldHan(clean);
-        if (!index.foldedZhToEn.has(folded)) {
-          index.foldedZhToEn.set(folded, row.intl);
-        }
+        registerZhAlias(index, clean, row.intl, false);
       } else {
         const norm = normalizeLookupKey(clean);
         if (!index.normEnToCanonicalEn.has(norm)) {
@@ -369,15 +177,18 @@ function buildDomainIndex(params: {
     for (const [en, loc] of params.localEnToTarget) {
       if (en.trim().length > 0 && loc.trim().length > 0) {
         registerMapping(index, en, loc, false);
-        if (hasCjk(loc)) {
-          if (!index.zhToEn.has(loc)) {
-            index.zhToEn.set(loc, en);
-          }
-          const folded = foldHan(loc);
-          if (!index.foldedZhToEn.has(folded)) {
-            index.foldedZhToEn.set(folded, en);
-          }
-        }
+        registerZhAlias(index, loc, en, false);
+      }
+    }
+  }
+
+  // Priority 3.5: Known dual-TW canonical pairs (register all TW aliases bidirectionally).
+  if (params.twCanonicalOverrides !== undefined) {
+    for (const [en, entry] of params.twCanonicalOverrides) {
+      registerEnCanonical(index, en);
+      registerZhAlias(index, entry.canonicalTw, en, params.realm === "tw");
+      for (const alias of entry.aliasesTw) {
+        registerZhAlias(index, alias, en, params.realm === "tw");
       }
     }
   }
@@ -399,13 +210,7 @@ function buildDomainIndex(params: {
         }
         continue;
       }
-      if (!index.zhToEn.has(cleanZh)) {
-        index.zhToEn.set(cleanZh, cleanEn);
-      }
-      const folded = foldHan(cleanZh);
-      if (!index.foldedZhToEn.has(folded)) {
-        index.foldedZhToEn.set(folded, cleanEn);
-      }
+      registerZhAlias(index, cleanZh, cleanEn, false);
       const list = cjkCandidatesByEn.get(cleanEn);
       if (list === undefined) {
         cjkCandidatesByEn.set(cleanEn, [cleanZh]);
@@ -421,18 +226,35 @@ function buildDomainIndex(params: {
         continue;
       }
       const outcome = disambiguateCandidatesForRealm(
+        en,
         candidates,
         params.realm,
         params.liveTargetValid,
+        params.twCanonicalOverrides,
       );
       if (outcome.resolved !== undefined) {
         registerMapping(index, en, outcome.resolved, false);
+        for (const alias of outcome.aliases ?? []) {
+          index.targetValid.add(alias);
+        }
       } else if (outcome.ambiguous !== undefined) {
         index.ambiguousByEn.set(en, outcome.ambiguous);
         for (const cand of outcome.ambiguous) {
           if (params.realm === "tw" || !hasTraditionalHan(cand)) {
             index.targetValidFoldedAmbiguous.add(cand);
           }
+        }
+      }
+    }
+    // Ensure known TW dual-canonical overrides still resolve even when zhToEnRecord is partial.
+    if (params.realm === "tw" && params.twCanonicalOverrides !== undefined) {
+      for (const [en, entry] of params.twCanonicalOverrides) {
+        if (!index.enToTarget.has(en)) {
+          const resolved =
+            params.liveTargetValid.size === 0 || params.liveTargetValid.has(entry.canonicalTw)
+              ? entry.canonicalTw
+              : (entry.aliasesTw.find((a) => params.liveTargetValid.has(a)) ?? entry.canonicalTw);
+          registerMapping(index, en, resolved, false);
         }
       }
     }
@@ -528,21 +350,25 @@ export function createTrade2ItemLocalizer(
   const uniqueIndex = buildDomainIndex({
     realm: sources.realm,
     alignedEnToLocal: aligned.uniqueEnToLocal,
+    alignedAliases: aligned.uniqueAliasesEnToLocal,
     intlValid: aligned.intlValidUniques,
     liveTargetValid: aligned.targetValidUniques,
     triRealmEntries: TABLET_UNIQUES.map((u) => u.realmNames),
+    twCanonicalOverrides: TW_DUAL_UNIQUE_CANONICAL,
     localEnToTarget: sources.localEnToTargetUnique,
     zhToEnRecord: sources.zhToUnique,
   });
   const baseIndex = buildDomainIndex({
     realm: sources.realm,
     alignedEnToLocal: aligned.baseEnToLocal,
+    alignedAliases: aligned.baseAliasesEnToLocal,
     intlValid: aligned.intlValidBases,
     liveTargetValid: aligned.targetValidBases,
     triRealmEntries: [
       ...TABLET_BASES.map((t) => ({ ...t.realmNames, aliases: t.legacyAliases })),
       ...RELIC_BASES.map((r) => ({ ...r.realmNames, aliases: r.aliases })),
     ],
+    twCanonicalOverrides: TW_DUAL_BASE_CANONICAL,
     localEnToTarget: sources.localEnToTargetBase,
     zhToEnRecord: sources.zhToBase,
     extraCanonicalEn: sources.enBases !== undefined ? Object.keys(sources.enBases) : undefined,

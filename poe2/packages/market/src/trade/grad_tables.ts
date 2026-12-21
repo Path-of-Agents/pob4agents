@@ -35,6 +35,8 @@ export const GEM_LEVEL_SLOTS: ReadonlySet<string> = new Set([
  * - `explicit.stat_518292764`: #% to Critical Hit Chance (base crit, non-linear with inc crit!)
  * - `explicit.stat_210067635`: #% increased Attack Speed (Local weapon speed, non-linear!)
  */
+export const TRARTHAN_CANNON_IMPLICIT_STAT_ID = "implicit.stat_3663551379" as const;
+
 export const FORBIDDEN_WEIGHTED_STAT_IDS: ReadonlySet<string> = new Set([
   "explicit.stat_1898978455",
   "explicit.stat_518292764",
@@ -101,6 +103,12 @@ export const GEM_LEVEL_RULES: readonly GemLevelRule[] = [
     id: "explicit.stat_1202301673",
     requiredTags: ["projectile"],
     allowedSlots: ["weapon 1", "weapon 2", "weapon 1 swap", "weapon 2 swap", "gloves", "amulet"],
+    priority: 90,
+  },
+  {
+    id: "explicit.stat_239953100",
+    requiredTags: ["trap"],
+    allowedSlots: ["weapon 1", "weapon 2", "weapon 1 swap", "weapon 2 swap", "amulet"],
     priority: 90,
   },
   {
@@ -232,6 +240,21 @@ export function isWeaponCategory(category: string | undefined): boolean {
   }
   const norm = category.trim().toLowerCase();
   return norm === "weapon" || norm.startsWith("weapon.");
+}
+
+export function isCrossbowWeaponContext(
+  isWeapon: boolean,
+  category: string | undefined,
+  tagSet: ReadonlySet<string>,
+): boolean {
+  if (!isWeapon) {
+    return false;
+  }
+  const normCat = category?.trim().toLowerCase() ?? "";
+  if (normCat === "weapon.crossbow") {
+    return true;
+  }
+  return tagSet.has("crossbow") || tagSet.has("ammunition") || tagSet.has("bolt");
 }
 
 export function isSlotWeaponLike(

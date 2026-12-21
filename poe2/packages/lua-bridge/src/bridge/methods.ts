@@ -128,6 +128,8 @@ export type EngineMethodParams = {
     readonly includeCorrupted?: boolean | undefined;
     readonly includeRunes?: boolean | undefined;
     readonly jewelType?: string | undefined;
+    readonly weightedKernel?: boolean | undefined;
+    readonly weightedMode?: "auto" | "tangent" | "secant" | undefined;
   };
   trade_eval_items: {
     readonly slotName: string;

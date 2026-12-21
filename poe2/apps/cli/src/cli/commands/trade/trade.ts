@@ -30,6 +30,7 @@ import {
   resolveDefaultLeagueForRealm,
 } from "./helpers.js";
 import { handleTradeRecommend } from "./recommend.js";
+import { renderTradeSearchMarkdown } from "./search_format.js";
 import { handleTradeAppraise, handleTradeShoppingList } from "./shopping.js";
 import { resolveTradeQueryWithDarknessGuard } from "./slot_query.js";
 import { handleTradeStats } from "./stats.js";
@@ -53,6 +54,7 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
         "--max-filters",
         "--min-weight",
         "--max-level",
+        "--category",
         "--type",
         "--name",
         "--query",
@@ -95,6 +97,7 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
       ? normalizePoe2EquipmentSlot(rawSlot, { command: "trade link" })
       : undefined;
   const queryRaw = parsed.strings.get("--query");
+  const categoryRaw = parsed.strings.get("--category");
   const typeRaw = parsed.strings.get("--type");
   const nameRaw = parsed.strings.get("--name");
   const rawStatFilters = parsed.multiples.get("--stat-filter") ?? [];
@@ -105,6 +108,7 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
   if (
     canonSlot === undefined &&
     queryRaw === undefined &&
+    categoryRaw === undefined &&
     typeRaw === undefined &&
     nameRaw === undefined &&
     rawStatFilters.length === 0
@@ -112,7 +116,7 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "trade link requires --slot <SLOT>, --type <Base>, --name <Unique>, --query <json|@file>, or --stat-filter <spec>.",
+      "trade link requires --slot <SLOT>, --category <Cat>, --type <Base>, --name <Unique>, --query <json|@file>, or --stat-filter <spec>.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -125,6 +129,7 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
     metaDir,
     queryRaw,
     canonSlot,
+    categoryRaw,
     typeRaw,
     nameRaw,
     statName: parsed.strings.get("--stat"),
@@ -186,6 +191,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
       multiples: ["--stat-filter"],
       strings: [
         "--query",
+        "--category",
         "--type",
         "--name",
         "--slot",
@@ -243,6 +249,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     parseIntFlag(parsed.strings.get("--fetch"), "--fetch", { min: 0, max: 50, fallback: 10 }) ?? 10;
 
   const queryRaw = parsed.strings.get("--query");
+  const categoryRaw = parsed.strings.get("--category");
   const rawSlot = parsed.strings.get("--slot");
   const canonSlot =
     rawSlot !== undefined && rawSlot.trim().length > 0
@@ -257,6 +264,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
 
   if (
     queryRaw === undefined &&
+    categoryRaw === undefined &&
     canonSlot === undefined &&
     typeRaw === undefined &&
     nameRaw === undefined &&
@@ -265,7 +273,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "trade search requires --query <json|@file>, --type <Base>, --name <Unique>, --slot <SLOT>, or --stat-filter <spec>.",
+      "trade search requires --query <json|@file>, --category <Cat>, --type <Base>, --name <Unique>, --slot <SLOT>, or --stat-filter <spec>.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -278,6 +286,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     metaDir,
     queryRaw,
     canonSlot,
+    categoryRaw,
     typeRaw,
     nameRaw,
     statName: parsed.strings.get("--stat"),
@@ -294,7 +303,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
   const filteredQuery = applyTradeFilters(resolvedSearch.query, { budget, currency, maxLevel });
   const localized = await localizeCliTrade2Query(ctx, session, realm, filteredQuery, metaDir);
 
-  const priceBook = await resolveCliCxPriceBook(ctx, league);
+  const priceBook = await resolveCliCxPriceBook(ctx, league, realm);
   const res = await session.client.search({
     realm,
     league,
@@ -311,17 +320,31 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
       degradedReason: res.degradedReason,
     },
   );
+  if (res.anomalousNullTotal === true) {
+    throw new AppError(
+      "POE2-INTERNAL-ERROR",
+      "ProtocolError",
+      `Trade2 search returned anomalous total=null after retries (realm=${res.realm}, league=${res.league}, httpStatus=${res.httpStatus ?? "unknown"}).`,
+      {
+        exitCode: EXIT_CODES.INTERNAL,
+        hint: "Retry after a short pause or open the Instant Buyout L0 shortlink directly.",
+        details: {
+          realm: res.realm,
+          league: res.league,
+          httpStatus: res.httpStatus,
+          tradeUrl: res.tradeUrl,
+          warnings: safeWarnings,
+        },
+      },
+    );
+  }
+  const { rawEntries: _omittedRawEntries, ...publicRes } = res;
   const payload = {
-    ...res,
+    ...publicRes,
     cxSource: priceBook.sourceSummary,
     warnings: safeWarnings,
   };
-  const md = [
-    `### PoE2 Trade2 Search (${res.tier} | realm=${res.realm} | league=${res.league} | authTier=${res.authTier})`,
-    `- Total: ${res.total ?? "N/A"} | Fetched: ${res.listings.length} (${res.distinctAccounts} distinct accounts) | Fallback=${res.authFallback}`,
-    `- URL: ${res.searchUrl ?? res.tradeUrl}`,
-    ...safeWarnings.map((w) => `- [warning] ${w}`),
-  ].join("\n");
+  const md = renderTradeSearchMarkdown(publicRes, safeWarnings);
   return emitCommandOutput(ctx, payload, md);
 }
 
@@ -416,7 +439,7 @@ async function handleTradePrice(ctx: CliCommandContext, args: readonly string[])
     queryBody,
     parsed.strings.get("--meta-dir"),
   );
-  const priceBook = await resolveCliCxPriceBook(ctx, league);
+  const priceBook = await resolveCliCxPriceBook(ctx, league, realm);
   const res = await priceSingleItem({
     realm,
     league,

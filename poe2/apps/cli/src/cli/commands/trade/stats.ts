@@ -3,6 +3,7 @@ import { AppError, EXIT_CODES, echoArg, GAME_ID } from "@pob4agents/core";
 import {
   type LoadedTrade2MetaBundle,
   loadTrade2MetaBundle as loadLiveTrade2MetaBundle,
+  validateTrade2QueryStatIds,
 } from "@pob4agents/market";
 import {
   isExplicitStatFilterSpec,
@@ -110,32 +111,40 @@ export async function applyCliStatFilters(
     return queryBody;
   }
 
+  let bundle: LoadedTrade2MetaBundle | undefined;
   let catalog: Trade2StatCatalog | undefined;
-  if (options.rawStatFilters.some((spec) => !isExplicitStatFilterSpec(spec))) {
-    const bundle = await loadCliTrade2MetaBundle(
-      ctx,
-      session,
-      options.realm,
-      options.explicitMetaDir,
-    );
+  const needsTextLookup = options.rawStatFilters.some((spec) => !isExplicitStatFilterSpec(spec));
+  if (needsTextLookup) {
+    bundle = await loadCliTrade2MetaBundle(ctx, session, options.realm, options.explicitMetaDir);
     catalog = bundle.statCatalog;
+  } else if (!session.offline && options.explicitMetaDir === undefined) {
+    try {
+      bundle = await loadCliTrade2MetaBundle(ctx, session, options.realm, options.explicitMetaDir);
+    } catch {
+      bundle = undefined;
+    }
   }
 
   const parsedFilters = options.rawStatFilters.map((spec) => parseStatFilterSpec(spec, catalog));
-  return mergeStatFiltersIntoQuery(queryBody, parsedFilters, {
+  const merged = mergeStatFiltersIntoQuery(queryBody, parsedFilters, {
     groupType: statGroup,
     minMatch: statMinMatch,
   });
+  if (bundle !== undefined && (bundle.source === "live" || bundle.source === "cache")) {
+    validateTrade2QueryStatIds(merged, bundle, "fail");
+  }
+  return merged;
 }
 
 function formatEntryMarkdownLine(entry: Trade2StatCatalogEntry): string {
   const textLabel =
     entry.text === entry.intlText ? entry.text : `${entry.text} (en: ${entry.intlText})`;
+  const annotationTag = entry.annotation !== undefined ? ` ${entry.annotation}` : "";
   const variantsTag =
     entry.variantTypes !== undefined && entry.variantTypes.length > 1
       ? ` [variants: ${entry.variantTypes.join(", ")}]`
       : "";
-  return `- \`${entry.id}\` [${entry.filterMode} | ${entry.groupType}]${variantsTag} ${textLabel} — \`${JSON.stringify(entry.filter)}\``;
+  return `- \`${entry.id}\` [${entry.filterMode} | ${entry.groupType}]${annotationTag}${variantsTag} ${textLabel} — \`${JSON.stringify(entry.filter)}\``;
 }
 
 export async function handleTradeStats(

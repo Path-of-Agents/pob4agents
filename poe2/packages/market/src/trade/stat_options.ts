@@ -54,8 +54,46 @@ export interface Trade2StatCatalogEntry {
   readonly text: string;
   readonly intlText: string;
   readonly filter: Trade2StatFilter;
+  readonly annotation?: string | undefined;
   readonly variantTypes?: readonly string[] | undefined;
   readonly variantIds?: readonly string[] | undefined;
+}
+
+/**
+ * Retired/reworked PoE2 0.5.5+ Trade2 stat IDs that still linger in GGG's stats endpoint
+ * and must be excluded from `trade stats` search output.
+ * - `rune.stat_280497929`: reworked Helmet ES-to-Mana rune (`# to maximum Mana per 2 Item Energy Shield on Equipped Helmet`).
+ */
+export const RETIRED_TRADE2_STAT_IDS: ReadonlySet<string> = new Set(["rune.stat_280497929"]);
+
+/**
+ * Slot & `[Local]` disambiguation annotations for identical-text Trade2 stat IDs (keyed by
+ * prefix-agnostic `stat_<hash>` so explicit/fractured/desecrated/rune variants all carry the tag).
+ */
+export const TRADE2_STAT_ANNOTATIONS: ReadonlyMap<string, string> = new Map([
+  ["stat_2886964002", "[Staff / 2H]"],
+  ["stat_586295982", "[Wand / 1H]"],
+  ["stat_3217704906", "[Focus]"],
+  ["stat_3981240776", "[Body Armour / Amulet / Global]"],
+  ["stat_2704225257", "[Body Armour / Rune]"],
+  ["stat_4015621042", "[Local]"],
+  ["stat_1062208444", "[Local]"],
+  ["stat_124859000", "[Local]"],
+  ["stat_1999113824", "[Local]"],
+  ["stat_3321629045", "[Local]"],
+  ["stat_2451402625", "[Local]"],
+  ["stat_3523867985", "[Local]"],
+  ["stat_210067635", "[Local]"],
+]);
+
+export function lookupTrade2StatAnnotation(statId: string): string | undefined {
+  const dotIdx = statId.indexOf(".");
+  const withoutPrefix = dotIdx > 0 ? statId.slice(dotIdx + 1) : statId;
+  const pipeIdx = withoutPrefix.indexOf("|");
+  const atIdx = withoutPrefix.indexOf("@");
+  const endIdx = pipeIdx >= 0 && atIdx >= 0 ? Math.min(pipeIdx, atIdx) : Math.max(pipeIdx, atIdx);
+  const hashKey = endIdx > 0 ? withoutPrefix.slice(0, endIdx) : withoutPrefix;
+  return TRADE2_STAT_ANNOTATIONS.get(hashKey);
 }
 
 export interface Trade2StatCatalog {
@@ -365,13 +403,16 @@ export function indexTrade2StatCatalog(
     if (byId.has(entry.id)) {
       return;
     }
-    byId.set(entry.id, entry);
-    entries.push(entry);
-    for (const t of [entry.text, entry.intlText, ...extraAliases]) {
+    const annotation = entry.annotation ?? lookupTrade2StatAnnotation(entry.baseStatId);
+    const enriched: Trade2StatCatalogEntry =
+      annotation !== undefined ? { ...entry, annotation } : entry;
+    byId.set(enriched.id, enriched);
+    entries.push(enriched);
+    for (const t of [enriched.text, enriched.intlText, ...extraAliases]) {
       const norm = normalizeStatMatchText(t);
-      appendUniqueEntry(byExactNormalizedText, norm, entry);
-      if (entry.filterMode !== "scalar") {
-        appendUniqueEntry(optionEntriesByExactNormalizedText, norm, entry);
+      appendUniqueEntry(byExactNormalizedText, norm, enriched);
+      if (enriched.filterMode !== "scalar") {
+        appendUniqueEntry(optionEntriesByExactNormalizedText, norm, enriched);
       }
     }
   };

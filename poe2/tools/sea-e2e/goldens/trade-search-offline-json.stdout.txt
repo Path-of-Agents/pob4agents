@@ -26,7 +26,6 @@
   "rawFetchedCount": 0,
   "distinctAccounts": 0,
   "listings": [],
-  "rawEntries": [],
   "warnings": [
     "Offline mode: returned L0 Instant Buyout (securable) shortlink."
   ],

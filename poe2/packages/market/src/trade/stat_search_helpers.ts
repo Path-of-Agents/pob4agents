@@ -2,6 +2,7 @@
 import { foldHan } from "@pob4agents/core";
 import {
   normalizeStatMatchText,
+  RETIRED_TRADE2_STAT_IDS,
   TRADE2_STAT_GROUP_TYPES,
   type Trade2StatCatalog,
   type Trade2StatCatalogEntry,
@@ -289,6 +290,9 @@ export function searchTrade2StatCatalog(
   const scored: ScoredStatCandidate[] = [];
 
   for (const entry of catalog.entries) {
+    if (RETIRED_TRADE2_STAT_IDS.has(entry.id) || RETIRED_TRADE2_STAT_IDS.has(entry.baseStatId)) {
+      continue;
+    }
     if (groupFilter !== undefined && entry.groupType.toLowerCase() !== groupFilter) {
       continue;
     }
@@ -435,6 +439,9 @@ export function resolveUnambiguousTrade2StatBySynonym(
   const families = new Map<string, { priority: number; entry: Trade2StatCatalogEntry }>();
   let totalMatches = 0;
   for (const entry of catalog.entries) {
+    if (RETIRED_TRADE2_STAT_IDS.has(entry.id) || RETIRED_TRADE2_STAT_IDS.has(entry.baseStatId)) {
+      continue;
+    }
     const normText = normalizeStatMatchText(entry.text);
     const normIntl = normalizeStatMatchText(entry.intlText);
     const matched =

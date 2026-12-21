@@ -32,6 +32,7 @@ export {
   loadTrade2MetaBundle,
   readTrade2RealmDocs,
   resolveTrade2MetaFixtureDir,
+  validateTrade2QueryStatIds,
 } from "./trade/meta_store.js";
 export { decodeTrade2Shortlink } from "./trade/securable.js";
 export {
