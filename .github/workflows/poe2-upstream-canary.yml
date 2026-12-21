@@ -230,6 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           luajit_bin="$HOME/.cache/pob2-live-ci/runtime/bin/luajit"
+          # wegame_engine_coverage_gate requires PobTools-zh Data/poe2/{zh-rCN,zh-rTW}/stats.json (covered in ci-ts.yml); canary only clones upstream PoB2.
           env -u POB2_ROOT POB2_ENGINE_DIR="$RUNNER_TEMP/engines/pinned" POB2_LUAJIT="$luajit_bin" \
             node scripts/run-live-engine-tests.mjs \
               --exclude wegame_engine_coverage_gate.test.js \

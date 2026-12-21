@@ -103,7 +103,7 @@ export function discoverLiveEngineTests(poe2Root = DEFAULT_POE2_ROOT, options = 
 
 export function parseTapSummary(tapText) {
   const readCount = (label) => {
-    const m = new RegExp(`^# ${label} (\\d+)$`, "m").exec(tapText);
+    const m = new RegExp(`^# ${label} (\\d+)\\r?$`, "m").exec(tapText);
     return m?.[1] !== undefined ? Number.parseInt(m[1], 10) : -1;
   };
   return {
@@ -187,7 +187,7 @@ function runSelfTest() {
   );
 
   const summary = parseTapSummary(
-    "TAP version 13\n# tests 120\n# suites 46\n# pass 120\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n",
+    "TAP version 13\r\n# tests 120\r\n# suites 46\r\n# pass 120\r\n# fail 0\r\n# cancelled 0\r\n# skipped 0\r\n# todo 0\r\n",
   );
   assert.deepEqual(summary, {
     tests: 120,

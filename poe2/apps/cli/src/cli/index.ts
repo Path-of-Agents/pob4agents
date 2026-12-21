@@ -42,7 +42,7 @@ const LEGACY_TOP_LEVEL_MIGRATIONS: Readonly<Record<string, LegacyMigrationRule>>
 
 export { CLI_VERSION };
 
-export const MIN_SUPPORTED_NODE_MAJOR = 26;
+const MIN_SUPPORTED_NODE_MAJOR = 26;
 
 export function checkSupportedNodeVersion(
   nodeVersion: string = process.versions.node,

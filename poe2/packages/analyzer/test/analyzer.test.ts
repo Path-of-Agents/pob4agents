@@ -29,7 +29,7 @@ import {
   triageRedTextProbe,
 } from "@pob4agents/analyzer";
 import { scanResOverrideLinesInItems } from "@pob4agents/build-import/pure";
-import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
+import { BridgeClient, isValidEngineDir, loadQuestRewardsDualAbi } from "@pob4agents/lua-bridge";
 import { DiagnoseOutputSchema, RESISTANCE_POLICY, SummaryOutputSchema } from "@pob4agents/schema";
 import { createStatefulMockBridge } from "./mock_bridge.js";
 
@@ -514,10 +514,8 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
       assert.equal(typeof summary.primaryDps, "number");
       const diag = await diagnoseBuild(client, { engineDir: envEngineDir });
       assert.equal(diag.audit.resistances.policy, RESISTANCE_POLICY);
-      const hasLegacyQuestLua =
-        fs.existsSync(path.join(envEngineDir, "PoE2", "Data", "QuestRewards.lua")) ||
-        fs.existsSync(path.join(envEngineDir, "Data", "QuestRewards.lua"));
-      if (hasLegacyQuestLua) {
+      const dualAbi = loadQuestRewardsDualAbi(envEngineDir, { allowBundledFallback: false });
+      if (dualAbi?.mode === "quest_rewards_lua") {
         assert.equal(diag.audit.questRewards.source, "QuestRewards.lua");
         assert.ok((diag.audit.questRewards.expectedQuestPointsFromLua ?? 0) >= 20);
       } else {

@@ -23,13 +23,13 @@ import { decodeResponseText, verifyFetchedPayloadSignature } from "../net/releas
 import { fetchPobToolsLatestInfo, stagePobToolsAssets } from "../zh_pack/zip.js";
 import {
   buildDowngradeSnapshotFields,
-  collectDeletedEngineRelPaths,
   evaluateEngineDowngradeGuard,
   extractManifestLatestTreeVersion,
 } from "./downgrade_guard.js";
 import { assertEngineLockStillHeld, STAGING_DIRNAME } from "./engine_lock.js";
 import { runParallelAbortable } from "./gitcode_bundle.js";
 import { diffPobManifest, parsePobManifest } from "./manifest.js";
+import { collectManagedOrphanRelPaths } from "./orphan_cleanup.js";
 import { ensurePosixPermissions } from "./posix_runtime.js";
 import {
   applyStagedFilesWithGate,
@@ -245,12 +245,12 @@ export async function bootstrapEngineFromGitHub(
   fs.writeFileSync(manifestOut, manifest.rawXml, "utf8");
   staged.set("PoE2/manifest.xml", manifestOut);
 
-  const deletedRelPaths = collectDeletedEngineRelPaths({
-    needsEngineUpdate: true,
-    remoteManifest: manifest,
-    poe2Dir,
-    gameSubdir: "PoE2",
+  const deletedRelPaths = collectManagedOrphanRelPaths({
+    engDir,
+    staged,
+    newManifest: manifest,
     diffToDelete: diff.toDelete,
+    includeWin32Runtime: plat === "win32",
   });
   const gateProbe: EngineProbeFn =
     params.probeFn ?? ((dir) => defaultEngineGateProbe(dir, { env, platform: plat }));

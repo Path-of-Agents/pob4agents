@@ -36,6 +36,7 @@ import {
   restoreInterruptedApply,
   STAGING_DIRNAME,
 } from "./engine_lock.js";
+import { safeRealpath, verifyPathWithinManagedRoot } from "./orphan_cleanup.js";
 import { buildUserHint, saveUpdateState, type UpdateStateSnapshot } from "./state.js";
 
 export interface EngineProbeResult {
@@ -306,13 +307,17 @@ export async function applyStagedFilesWithGate(
       fs.renameSync(stagedSrc, dst);
     }
 
-    for (const relDel of options.deletedRelPaths ?? []) {
-      const dst = path.join(eng, relDel);
-      if (fs.existsSync(dst) && fs.statSync(dst).isFile()) {
+    const engReal = safeRealpath(eng);
+    if (engReal !== null) {
+      for (const relDel of options.deletedRelPaths ?? []) {
+        const check = verifyPathWithinManagedRoot(eng, engReal, relDel);
+        if (!check.safe || check.lstat === null || !check.lstat.isFile()) {
+          continue;
+        }
         const bak = path.join(bakDir, relDel);
-        backupFile(dst, bak);
-        backedUp.push([dst, bak]);
-        fs.rmSync(dst, { force: true });
+        backupFile(check.fullPath, bak);
+        backedUp.push([check.fullPath, bak]);
+        fs.rmSync(check.fullPath, { force: true });
       }
     }
 

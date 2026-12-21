@@ -25,6 +25,9 @@ import {
   STATE_DEGRADED_ROLLBACK,
   UPSTREAM_PIN_FILENAME,
 } from "../src/constants.js";
+import { withEngineUpdateLock } from "../src/engine/engine_lock.js";
+import { collectManagedOrphanRelPaths } from "../src/engine/orphan_cleanup.js";
+import { applyStagedFilesWithGate } from "../src/engine/staging.js";
 import { makePobToolsTestKeypair } from "./pobtools_test_keys.js";
 
 function sha1(text: string): string {
@@ -443,6 +446,170 @@ describe("@pob4agents/updater orphan deletion and GitHub bootstrap downgrade gua
       assert.equal(blocked.state, STATE_UP_TO_DATE);
       assert.equal(blocked.engineDowngradeBlocked, true);
       assert.equal(blocked.localPobVersion, "0.27.0");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("forwards force when checkAndApplyUpdates falls back to bootstrap on missing engine", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-update-missing-force-"));
+    try {
+      const kp = makePobToolsTestKeypair();
+      const rtDir = path.join(tmp, "rt");
+      const engDir = path.join(rtDir, "engine");
+      const ceilingFetcher = makeGithubManifestFetcher(kp, {
+        version: "0.28.0",
+        launchBody: "-- launch 0.28.0\n",
+        files: [{ rel: "TreeData/1_0/tree.lua", part: "tree", body: "return {}\n" }],
+      });
+
+      await assert.rejects(
+        () =>
+          checkAndApplyUpdates({
+            runtimeDir: rtDir,
+            engineDir: engDir,
+            source: "github",
+            useReleaseBundles: false,
+            platform: "win32",
+            env: {},
+            fetcher: ceilingFetcher,
+            pobToolsPublicKeys: [kp.publicKeyHex],
+            probeFn: () => ({ ok: true }),
+          }),
+        (err: unknown) =>
+          err instanceof UpdateAppError && err.message.includes("exceeds max supported PoB2 ABI"),
+      );
+
+      const forced = await checkAndApplyUpdates({
+        runtimeDir: rtDir,
+        engineDir: engDir,
+        source: "github",
+        useReleaseBundles: false,
+        force: true,
+        platform: "win32",
+        env: {},
+        fetcher: ceilingFetcher,
+        pobToolsPublicKeys: [kp.publicKeyHex],
+        probeFn: () => ({ ok: true }),
+      });
+      assert.equal(forced.state, STATE_UPDATED);
+      assert.equal(forced.localPobVersion, "0.28.0");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("cleans orphans and stale pin across offline --from-dir re-seeding", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-from-dir-orphans-"));
+    try {
+      const rtDir = path.join(tmp, "rt");
+      const engDir = path.join(rtDir, "engine");
+      writeV26EngineInstall(engDir);
+
+      const seedDir = path.join(tmp, "seed-v27");
+      const seedPoe2 = path.join(seedDir, "PoE2");
+      fs.mkdirSync(path.join(seedPoe2, "Data"), { recursive: true });
+      fs.mkdirSync(path.join(seedPoe2, "TreeData", "1_0"), { recursive: true });
+      fs.mkdirSync(path.join(seedDir, "Data", "bridge"), { recursive: true });
+      const v27Launch = "-- launch 0.27.0\n";
+      const v27Tree = "return { nodes = {} }\n";
+      const v27Bloodmarked = "return {}\n";
+      fs.writeFileSync(path.join(seedPoe2, "Launch.lua"), v27Launch, "utf8");
+      fs.writeFileSync(path.join(seedPoe2, "lua51.dll"), "MZ", "utf8");
+      fs.writeFileSync(path.join(seedPoe2, "zlib1.dll"), "MZ", "utf8");
+      fs.writeFileSync(path.join(seedPoe2, "Data", "ModBloodmarked.lua"), v27Bloodmarked, "utf8");
+      fs.writeFileSync(path.join(seedPoe2, "TreeData", "1_0", "tree.lua"), v27Tree, "utf8");
+      fs.writeFileSync(
+        path.join(seedPoe2, "manifest.xml"),
+        makeManifestXml({
+          version: "0.27.0",
+          launchBody: v27Launch,
+          files: [
+            { rel: "Data/ModBloodmarked.lua", part: "program", body: v27Bloodmarked },
+            { rel: "TreeData/1_0/tree.lua", part: "tree", body: v27Tree },
+          ],
+        }),
+        "utf8",
+      );
+      fs.writeFileSync(path.join(seedDir, "Data", "bridge", "bridge.lua"), "-- bridge\n", "utf8");
+
+      const seeded = await bootstrapEngine({
+        runtimeDir: rtDir,
+        targetDir: engDir,
+        fromDir: seedDir,
+        platform: "win32",
+        env: {},
+        probeFn: () => ({ ok: true }),
+      });
+      assert.equal(seeded.state, STATE_UPDATED);
+      assert.ok((seeded.deletedFilesCount ?? 0) >= 3);
+      assert.equal(fs.existsSync(path.join(engDir, "PoE2", "Data", "QuestRewards.lua")), false);
+      assert.equal(fs.existsSync(path.join(engDir, "PoE2", "Data", "UntrackedLegacy.lua")), false);
+      assert.equal(fs.existsSync(path.join(engDir, "PoE2", UPSTREAM_PIN_FILENAME)), false);
+      assert.equal(fs.existsSync(path.join(engDir, "PoE2", "Data", "ModBloodmarked.lua")), true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to scan or delete through junctions/symlinks pointing outside the managed engine root", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-orphan-junction-guard-"));
+    try {
+      const engDir = path.join(tmp, "engine");
+      const poe2Dir = path.join(engDir, "PoE2");
+      const outsideDir = path.join(tmp, "outside-user-data");
+      fs.mkdirSync(poe2Dir, { recursive: true });
+      fs.mkdirSync(outsideDir, { recursive: true });
+      const outsideFile = path.join(outsideDir, "precious.lua");
+      fs.writeFileSync(outsideFile, "-- must never be deleted\n", "utf8");
+      const topEscapeFile = path.join(tmp, "escaped.lua");
+      fs.writeFileSync(topEscapeFile, "-- outside engine root\n", "utf8");
+
+      // Case 1: Managed subdir root PoE2/Data is a junction/symlink to an external directory.
+      const linkedDataDir = path.join(poe2Dir, "Data");
+      fs.symlinkSync(outsideDir, linkedDataDir, process.platform === "win32" ? "junction" : "dir");
+
+      const collected = collectManagedOrphanRelPaths({
+        engDir,
+        staged: new Map<string, string>(),
+        diffToDelete: ["PoE2/Data/precious.lua", "../escaped.lua"],
+        includeWin32Runtime: true,
+      });
+      assert.deepEqual(collected, []);
+
+      // Case 2: Even if a caller passes junction/traversal paths directly to applyStagedFilesWithGate,
+      // the execution boundary refuses to delete them.
+      const applyRes = await withEngineUpdateLock(engDir, () =>
+        applyStagedFilesWithGate(engDir, new Map<string, string>(), {
+          deletedRelPaths: ["PoE2/Data/precious.lua", "../escaped.lua"],
+          probeFn: () => ({ ok: true }),
+        }),
+      );
+      assert.equal(applyRes.ok, true);
+      assert.equal(fs.existsSync(outsideFile), true);
+      assert.equal(fs.readFileSync(outsideFile, "utf8"), "-- must never be deleted\n");
+      assert.equal(fs.existsSync(topEscapeFile), true);
+
+      // Case 3: Real PoE2/Data with a nested junction PoE2/Data/ExternalLink -> outsideDir:
+      // real sibling orphan inside PoE2/Data is cleaned, while ExternalLink target is untouched.
+      fs.unlinkSync(linkedDataDir);
+      fs.mkdirSync(linkedDataDir, { recursive: true });
+      const realOrphan = path.join(linkedDataDir, "QuestRewards.lua");
+      fs.writeFileSync(realOrphan, "-- real orphan\n", "utf8");
+      fs.symlinkSync(
+        outsideDir,
+        path.join(linkedDataDir, "ExternalLink"),
+        process.platform === "win32" ? "junction" : "dir",
+      );
+
+      const nestedCollected = collectManagedOrphanRelPaths({
+        engDir,
+        staged: new Map<string, string>(),
+        diffToDelete: ["PoE2/Data/ExternalLink/precious.lua"],
+        includeWin32Runtime: true,
+      });
+      assert.deepEqual(nestedCollected, ["PoE2/Data/QuestRewards.lua"]);
+      assert.equal(fs.existsSync(outsideFile), true);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
