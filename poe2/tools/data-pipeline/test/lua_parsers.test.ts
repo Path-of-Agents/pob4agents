@@ -256,7 +256,7 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
     const astra = uniques.find((u) => u.name === "Astramentis");
     assert.ok(astra !== undefined);
     assert.equal(astra.baseType, "Stellar Amulet");
-    assert.equal(astra.variantCount, 2);
+    assert.equal(astra.variantCount, 1);
     assert.ok(astra.mods.includes("+100 to all Attributes"));
 
     const gems = parseGemsLua(SAMPLE_GEMS_LUA);
@@ -306,7 +306,7 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
     assert.ok(jewel !== undefined);
     assert.equal(jewel.name, "Controlled Metamorphosis");
     assert.equal(jewel.baseType, "Diamond");
-    assert.equal(jewel.variantCount, 4);
+    assert.equal(jewel.variantCount, 2);
     assert.equal(
       jewel.source,
       "Drops from unique{Xesht, We That Are One} in normal{Twisted Domain}",
@@ -322,8 +322,8 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
       );
     }
     assert.deepEqual(jewel.mods, [
-      "{variant:3}Only affects Passives in Very Small Ring",
-      "{variant:4}Only affects Passives in Medium Ring",
+      "{variant:1}Only affects Passives in Very Small Ring",
+      "{variant:2}Only affects Passives in Medium Ring",
       "Passives in Radius can be Allocated without being connected to your tree",
       "-(20-5)% to all Elemental Resistances",
     ]);
@@ -554,6 +554,12 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
             "20% increased Physical Damage",
             levelReq = 1,
           },
+          ["__proto__"] = {
+            "Polluted prototype line",
+          },
+          ["constructor"] = {
+            "Polluted constructor line",
+          },
         },
       }
     `);
@@ -566,8 +572,10 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
     assert.deepEqual(fox.bondedSlots?.["body armour"], ["+5% to Quality of all Skills"]);
     const iron = runes10.find((r) => r.name === "Iron Rune");
     assert.equal(iron?.limit, undefined);
+    assert.equal(Object.hasOwn(iron?.slots ?? {}, "__proto__"), false);
+    assert.equal(Object.hasOwn(iron?.slots ?? {}, "constructor"), false);
 
-    // Historical version / variant unique mod filtering parity with @pob4agents/game-data
+    // Historical version / variant unique mod filtering parity with @pob4agents/core
     const versionedUniques = parseUniquesLua(
       `return {
 [[
@@ -591,6 +599,22 @@ Variant: Current
 {variant:1}(60-80)% increased Physical Damage
 {variant:2}(120-160)% increased Physical Damage
 ]],
+[[
+Guiding Palm
+Shrine Sceptre
+Variant: Fire (Pre 0.2.1 )
+Variant: Cold (Pre 0.2.1 )
+Variant: Lightning (Pre 0.2.1 )
+Variant: Fire
+Variant: Cold
+Variant: Lightning
+Implicits: 3
+{variant:1,4}Grants Skill: Level (1-20) Purity of Fire
+{variant:2,5}Grants Skill: Level (1-20) Purity of Ice
+{variant:3,6}Grants Skill: Level (1-20) Purity of Lightning
+{variant:1}Old fire mod
+{variant:4}Current fire mod
+]],
 }`,
       "Bow",
     );
@@ -600,7 +624,16 @@ Variant: Current
       "Projectile Attacks with this weapon advance Death's Chords",
     ]);
     const splinter = versionedUniques.find((u) => u.name === "Splinterheart");
+    assert.equal(splinter?.variantCount, 1);
     assert.deepEqual(splinter?.mods, ["(120-160)% increased Physical Damage"]);
+    const palm = versionedUniques.find((u) => u.name === "Guiding Palm");
+    assert.equal(palm?.variantCount, 3);
+    assert.deepEqual(palm?.mods, [
+      "{variant:1}Grants Skill: Level (1-20) Purity of Fire",
+      "{variant:2}Grants Skill: Level (1-20) Purity of Ice",
+      "{variant:3}Grants Skill: Level (1-20) Purity of Lightning",
+      "{variant:1}Current fire mod",
+    ]);
   });
 
   it("extracts a full PoB2 Data/ directory and emits gzipped pipeline bundle in tmpdir", () => {

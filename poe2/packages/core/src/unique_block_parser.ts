@@ -23,6 +23,7 @@ const UNIQUE_METADATA_PREFIXES: readonly string[] = [
   "Has Alt Variant",
   "Selected Alt Variant",
   "Allow Duplicate Variants:",
+  "Crafted:",
   "Limited to:",
   "Radius:",
   "Requires ",
@@ -36,8 +37,8 @@ const VERSION_TAG_RE = /\{version:([^}]*)\}/gi;
 const VARIANT_TAG_RE = /\{variant:([^}]*)\}/gi;
 const CURRENT_LABEL_RE = /^current$/i;
 const HISTORICAL_VARIANT_LABEL_RE =
-  /^(?:pre\s+\d+\.\d+(?:\.\d+)?|(?:legacy\s+)?\d+\.\d+(?:\.\d+)?(?:\s+and\s+earlier)?)$/i;
-const TRAILING_PRE_VERSION_RE = /\(\s*pre\s+\d+\.\d+[^)]*\)\s*$/i;
+  /^(?:pre\s+\d+\.\d+(?:\.\d+)?[a-z]?\.?|(?:legacy\s+)?\d+\.\d+(?:\.\d+)?[a-z]?\.?(?:\s+and\s+earlier)?)$/i;
+const TRAILING_PRE_VERSION_RE = /\(\s*(?:pre\s+|legacy\s+)?\d+\.\d+(?:\.\d+)?[a-z]?\.?\s*\)\s*$/i;
 
 function parseIdSpec(raw: string): number[] {
   const out: number[] = [];
@@ -68,6 +69,20 @@ function extractTagIds(line: string, re: RegExp): number[] | null {
 
 function stripTag(line: string, re: RegExp): string {
   return line.replace(new RegExp(re.source, re.flags), "").trim();
+}
+
+function rewriteVariantTag(line: string, remappedIds: readonly number[]): string {
+  const replacement = `{variant:${remappedIds.join(",")}}`;
+  let replaced = false;
+  return line
+    .replace(new RegExp(VARIANT_TAG_RE.source, VARIANT_TAG_RE.flags), () => {
+      if (!replaced) {
+        replaced = true;
+        return replacement;
+      }
+      return "";
+    })
+    .trim();
 }
 
 function isHistoricalOldVariantLabel(label: string): boolean {
@@ -113,9 +128,11 @@ function resolveActiveVersionIndex(
 
 interface VariantFilterPolicy {
   readonly active: boolean;
+  readonly survivingVariantCount: number;
   readonly dropIndices: ReadonlySet<number>;
   readonly stripVariantTagWhenAllowed: ReadonlySet<number>;
   readonly stripAllVariantTags: boolean;
+  readonly remapIndex: ReadonlyMap<number, number>;
 }
 
 function buildVariantFilterPolicy(variantLabels: readonly string[]): VariantFilterPolicy {
@@ -139,9 +156,11 @@ function buildVariantFilterPolicy(variantLabels: readonly string[]): VariantFilt
   if (historicalOld.size === 0 && historicalCurrent.size === 0) {
     return {
       active: false,
+      survivingVariantCount: Math.max(1, variantLabels.length),
       dropIndices: new Set(),
       stripVariantTagWhenAllowed: new Set(),
       stripAllVariantTags: false,
+      remapIndex: new Map(),
     };
   }
 
@@ -158,19 +177,32 @@ function buildVariantFilterPolicy(variantLabels: readonly string[]): VariantFilt
     }
     return {
       active: true,
+      survivingVariantCount: 1,
       dropIndices,
       stripVariantTagWhenAllowed: new Set([keepIdx]),
       stripAllVariantTags: true,
+      remapIndex: new Map([[keepIdx, 1]]),
     };
   }
 
-  // Mixed Variant: list (e.g. Controlled Metamorphosis, Morior Invictus, The Vertex):
-  // drop only explicitly obsolete historical indices while keeping all selectable options intact.
+  // Mixed Variant: list (e.g. Guiding Palm, Morior Invictus, The Vertex):
+  // drop obsolete historical indices, remap surviving selectable indices contiguously to 1..K,
+  // and strip tags when only 1 selectable variant survives or a mod covers all surviving variants.
+  const selectableSorted = [...selectable].sort((a, b) => a - b);
+  const remapIndex = new Map<number, number>();
+  for (let i = 0; i < selectableSorted.length; i += 1) {
+    const oldIdx = selectableSorted[i];
+    if (oldIdx !== undefined) {
+      remapIndex.set(oldIdx, i + 1);
+    }
+  }
   return {
-    active: historicalOld.size > 0,
+    active: historicalOld.size > 0 || historicalCurrent.size > 0,
+    survivingVariantCount: selectableSorted.length,
     dropIndices: historicalOld,
     stripVariantTagWhenAllowed: historicalCurrent,
-    stripAllVariantTags: false,
+    stripAllVariantTags: selectableSorted.length <= 1,
+    remapIndex,
   };
 }
 
@@ -251,7 +283,7 @@ export function parseUniqueItemBlock(rawBlock: string): ParsedUniqueBlock {
       text = stripTag(text, VERSION_TAG_RE);
     }
 
-    // 2. Filter historical `{variant:...}` lines while keeping selectable variants untouched.
+    // 2. Filter historical `{variant:...}` lines while keeping selectable variants cleanly remapped.
     if (variantPolicy.active) {
       const variantIds = extractTagIds(text, VARIANT_TAG_RE);
       if (variantIds !== null) {
@@ -264,6 +296,20 @@ export function parseUniqueItemBlock(rawBlock: string): ParsedUniqueBlock {
         );
         if (variantPolicy.stripAllVariantTags || onlyHistoricalCurrent) {
           text = stripTag(text, VARIANT_TAG_RE);
+        } else {
+          const remappedSet = new Set<number>();
+          for (const id of surviving) {
+            const mapped = variantPolicy.remapIndex.get(id);
+            if (mapped !== undefined) {
+              remappedSet.add(mapped);
+            }
+          }
+          const remapped = [...remappedSet].sort((a, b) => a - b);
+          if (remapped.length === 0 || remapped.length >= variantPolicy.survivingVariantCount) {
+            text = stripTag(text, VARIANT_TAG_RE);
+          } else {
+            text = rewriteVariantTag(text, remapped);
+          }
         }
       }
     }
@@ -282,7 +328,7 @@ export function parseUniqueItemBlock(rawBlock: string): ParsedUniqueBlock {
     baseType,
     ...(league !== undefined && league.length > 0 ? { league } : {}),
     ...(source !== undefined && source.length > 0 ? { source } : {}),
-    variantCount: Math.max(1, variantLabels.length),
+    variantCount: variantPolicy.survivingVariantCount,
     implicits,
     mods,
   };

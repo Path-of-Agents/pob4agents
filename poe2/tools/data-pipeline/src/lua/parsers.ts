@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { isPrototypePollutionKey, parseUniqueItemBlock } from "@pob4agents/core";
 import {
   type Pob2BaseItem,
   Pob2BaseItemSchema,
@@ -34,7 +35,6 @@ import {
   parseQuestRewardsLua,
   parseSpectresLua,
 } from "./parsers_quests_spectres.js";
-import { parseUniqueItemBlock } from "./unique_block_parser.js";
 
 export {
   loadQuestRewardsFromTreeDir,
@@ -500,11 +500,14 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
       rawTopLimit !== undefined && Number.isInteger(rawTopLimit) && rawTopLimit > 0
         ? rawTopLimit
         : undefined;
-    const slots: Record<string, string[]> = {};
-    const bondedSlots: Record<string, string[]> = {};
+    const slotsMap = new Map<string, string[]>();
+    const bondedSlotsMap = new Map<string, string[]>();
 
     const slotSource: LuaTableValue = isLuaTable(e.slots) ? e.slots : rawVal;
     for (const [slotName, slotVal] of Object.entries(slotSource.entries)) {
+      if (isPrototypePollutionKey(slotName)) {
+        continue;
+      }
       if (
         slotSource === rawVal &&
         (slotName === "name" ||
@@ -558,15 +561,18 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
           }
         }
         if (normalLines.length > 0) {
-          slots[slotName] = normalLines;
+          slotsMap.set(slotName, normalLines);
         }
         if (bondedLines.length > 0) {
-          bondedSlots[slotName] = bondedLines;
+          bondedSlotsMap.set(slotName, bondedLines);
         }
       } else if (typeof slotVal === "string" && slotVal.length > 0) {
-        slots[slotName] = [slotVal];
+        slotsMap.set(slotName, [slotVal]);
       }
     }
+
+    const slots: Record<string, string[]> = Object.fromEntries(slotsMap);
+    const bondedSlots: Record<string, string[]> = Object.fromEntries(bondedSlotsMap);
 
     const kind = classifyRuneKind(name, explicitKind);
     out.push(

@@ -132,7 +132,22 @@ async function fetchText(url: string, proxyUrl?: string | undefined): Promise<st
   return res.html;
 }
 
-export async function runSyncAffinityCli(argv: readonly string[]): Promise<number> {
+function validateExplicitAffinitiesLuaPath(filePath: string): string | null {
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile()) {
+      return `--affinities-lua path is not a file: ${sanitizeDiagnosticText(filePath, 160)}`;
+    }
+    return null;
+  } catch {
+    return `--affinities-lua file not found: ${sanitizeDiagnosticText(filePath, 160)}`;
+  }
+}
+
+export async function runSyncAffinityCli(
+  argv: readonly string[],
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
+): Promise<number> {
   let args: SyncAffinityCliArgs;
   try {
     args = parseSyncAffinityArgs(argv);
@@ -156,6 +171,15 @@ export async function runSyncAffinityCli(argv: readonly string[]): Promise<numbe
     args.fromDir === undefined &&
     !args.check
   ) {
+    const pathErr = validateExplicitAffinitiesLuaPath(args.affinitiesLuaPath);
+    if (pathErr !== null) {
+      if (args.json) {
+        console.log(JSON.stringify({ ok: false, error: pathErr }, null, 2));
+      } else {
+        console.error(`sync-affinity-catalog error: ${pathErr}`);
+      }
+      return 1;
+    }
     const catalogPath = path.join(args.assetsDataDir, AFFINITY_CATALOG_FILE);
     const existing = parseWithSchema(
       PipelineAffinityCatalogSchema,
@@ -185,8 +209,22 @@ export async function runSyncAffinityCli(argv: readonly string[]): Promise<numbe
   }
 
   if (args.check || (!args.live && args.fromDir === undefined)) {
+    let luaPath: string | null;
+    if (args.affinitiesLuaPath !== undefined) {
+      const pathErr = validateExplicitAffinitiesLuaPath(args.affinitiesLuaPath);
+      if (pathErr !== null) {
+        if (args.json) {
+          console.log(JSON.stringify({ ok: false, error: pathErr }, null, 2));
+        } else {
+          console.error(`sync-affinity-catalog error: ${pathErr}`);
+        }
+        return 1;
+      }
+      luaPath = args.affinitiesLuaPath;
+    } else {
+      luaPath = resolveAffinitiesLuaPath(undefined, env);
+    }
     const res = verifyAffinityCatalogOffline(args.assetsDataDir, args.trade2MetaDir);
-    const luaPath = resolveAffinitiesLuaPath(args.affinitiesLuaPath);
     const luaCheck =
       luaPath !== null && res.entryCount > 0
         ? crossCheckAffinityCatalogWithLua(
@@ -203,7 +241,9 @@ export async function runSyncAffinityCli(argv: readonly string[]): Promise<numbe
         : null;
     const allOk = res.ok && (luaCheck === null || luaCheck.ok);
     if (args.json) {
-      console.log(JSON.stringify({ ...res, ...(luaCheck !== null ? { luaCheck } : {}) }, null, 2));
+      console.log(
+        JSON.stringify({ ...res, ok: allOk, ...(luaCheck !== null ? { luaCheck } : {}) }, null, 2),
+      );
     } else {
       console.log(
         `AFFINITY CATALOG CHECK ok=${allOk} entries=${res.entryCount} (L=${res.lesserCount}/M=${res.moderateCount}/G=${res.greaterCount}) trade2=(intl=${res.intlMatchedCount},cn=${res.cnMatchedCount},tw=${res.twMatchedCount}) assets=${res.totalAssetsDataBytes}/${res.budgetBytes}B`,

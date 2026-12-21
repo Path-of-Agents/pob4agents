@@ -139,5 +139,6 @@ export type {
   BridgeResponse,
   BridgeTransport,
 } from "./transport.js";
+export { type ParsedUniqueBlock, parseUniqueItemBlock } from "./unique_block_parser.js";
 export { deflateRaw } from "./zlib/deflate.js";
 export { computeCrc32, inflateGzip } from "./zlib/inflate.js";

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+import { parseUniqueItemBlock } from "@pob4agents/core";
 import { matchingBraceEnd } from "../lua/lua_table.js";
-import { parseUniqueItemBlock } from "./unique_block_parser.js";
 
 export interface CompanionRecord {
   readonly id: string;
