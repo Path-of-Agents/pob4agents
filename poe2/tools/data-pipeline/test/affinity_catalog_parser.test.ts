@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import { isRecord } from "@pob4agents/core";
 import {
   AFFINITY_CATALOG_FILE,
@@ -563,5 +564,186 @@ describe("poe2db Pale Sovereign Affinity HTML parser resilience", () => {
         }),
       /refusing positional pairing/i,
     );
+  });
+
+  it("passes --assets-dir through sync-affinity-catalog CLI when pairing reversed same-tier CN cards with custom templates", () => {
+    const cliPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "src",
+      "sync_affinity_catalog.js",
+    );
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-aff-cli-assets-dir-"));
+    try {
+      const srcDir = path.join(tmp, "src");
+      const assetsDataDir = path.join(tmp, "assets-data");
+      const metaDir = path.join(tmp, "meta");
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.mkdirSync(assetsDataDir, { recursive: true });
+      fs.mkdirSync(metaDir, { recursive: true });
+
+      const intlStatsDoc = {
+        result: [
+          {
+            id: "explicit",
+            entries: [
+              {
+                id: "explicit.stat_1867001943|1",
+                text: "Grants Lesser Cinder Affinity",
+                type: "explicit",
+              },
+              {
+                id: "explicit.stat_1867001943|2",
+                text: "Grants Lesser Rime Affinity",
+                type: "explicit",
+              },
+            ],
+          },
+        ],
+      };
+      const cnLegacyMixedStatsDoc = {
+        result: [
+          {
+            id: "explicit",
+            entries: [
+              {
+                id: "explicit.stat_1867001943|1",
+                text: "获得 Lesser Cinder Affinity",
+                type: "explicit",
+              },
+              {
+                id: "explicit.stat_1867001943|2",
+                text: "获得 Lesser Rime Affinity",
+                type: "explicit",
+              },
+            ],
+          },
+        ],
+      };
+      const twStatsDoc = {
+        result: [
+          {
+            id: "explicit",
+            entries: [
+              {
+                id: "explicit.stat_1867001943|1",
+                text: "賦予低階餘燼親和",
+                type: "explicit",
+              },
+              {
+                id: "explicit.stat_1867001943|2",
+                text: "賦予低階霜結親和",
+                type: "explicit",
+              },
+            ],
+          },
+        ],
+      };
+      const poe2dbUsHtml = [
+        '<div class="keyword-body">Rule EN</div></div>',
+        '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">Lesser Cinder Affinity',
+        '<div><span class="text-secondary">Tag:</span> Fire</div>',
+        '<div><span class="text-secondary">1:</span> +15% to Fire Resistance</div>',
+        '<div><span class="text-secondary">2:</span> 25% reduced Ignite Duration on you</div>',
+        '<div><span class="text-secondary">3:</span> +1% to Maximum Fire Resistance</div>',
+        "</div></div>",
+        '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">Lesser Rime Affinity',
+        '<div><span class="text-secondary">Tag:</span> Cold</div>',
+        '<div><span class="text-secondary">1:</span> +15% to Cold Resistance</div>',
+        '<div><span class="text-secondary">2:</span> 25% reduced Freeze Duration on you</div>',
+        '<div><span class="text-secondary">3:</span> +1% to Maximum Cold Resistance</div>',
+        "</div></div>",
+      ].join("");
+      const poe2dbCnReversedHtml = [
+        '<div class="keyword-body">规则 CN</div></div>',
+        '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低阶霜结亲和',
+        '<div><span class="text-secondary">Tag:</span> 冰霜</div>',
+        '<div><span class="text-secondary">1:</span> +15% 冰霜抗性</div>',
+        '<div><span class="text-secondary">2:</span> 你身上的冰冻持续时间缩短 25%</div>',
+        '<div><span class="text-secondary">3:</span> +1% 最大冰霜抗性</div>',
+        "</div></div>",
+        '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低阶余烬亲和',
+        '<div><span class="text-secondary">Tag:</span> 火焰</div>',
+        '<div><span class="text-secondary">1:</span> +15% 火焰抗性</div>',
+        '<div><span class="text-secondary">2:</span> 你身上的点燃持续时间缩短 25%</div>',
+        '<div><span class="text-secondary">3:</span> +1% 最大火焰抗性</div>',
+        "</div></div>",
+      ].join("");
+      const poe2dbTwReversedHtml = [
+        '<div class="keyword-body">規則 TW</div></div>',
+        '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低階霜結親和',
+        '<div><span class="text-secondary">Tag:</span> 冰霜</div>',
+        '<div><span class="text-secondary">1:</span> +15% 冰霜抗性</div>',
+        '<div><span class="text-secondary">2:</span> 你身上的冰凍持續時間縮短 25%</div>',
+        '<div><span class="text-secondary">3:</span> +1% 最大冰霜抗性</div>',
+        "</div></div>",
+        '<div class="d-flex border-top rounded"><div class="flex-grow-1 ms-2">低階餘燼親和',
+        '<div><span class="text-secondary">Tag:</span> 火焰</div>',
+        '<div><span class="text-secondary">1:</span> +15% 火焰抗性</div>',
+        '<div><span class="text-secondary">2:</span> 你身上的點燃持續時間縮短 25%</div>',
+        '<div><span class="text-secondary">3:</span> +1% 最大火焰抗性</div>',
+        "</div></div>",
+      ].join("");
+
+      for (const dir of [srcDir, metaDir]) {
+        fs.writeFileSync(path.join(dir, "intl_stats.json"), JSON.stringify(intlStatsDoc), "utf8");
+        fs.writeFileSync(
+          path.join(dir, "cn_stats.json"),
+          JSON.stringify(cnLegacyMixedStatsDoc),
+          "utf8",
+        );
+        fs.writeFileSync(path.join(dir, "tw_stats.json"), JSON.stringify(twStatsDoc), "utf8");
+      }
+      fs.writeFileSync(path.join(srcDir, "poe2db_us_psd.html"), poe2dbUsHtml, "utf8");
+      fs.writeFileSync(path.join(srcDir, "poe2db_cn_psd.html"), poe2dbCnReversedHtml, "utf8");
+      fs.writeFileSync(path.join(srcDir, "poe2db_tw_psd.html"), poe2dbTwReversedHtml, "utf8");
+      fs.writeFileSync(
+        path.join(assetsDataDir, "wegame_cn_stat_patch.json.gz"),
+        zlib.gzipSync(
+          Buffer.from(
+            JSON.stringify({
+              templates: {
+                "获得 低阶余烬亲和": "Grants Lesser Cinder Affinity",
+                "获得 低阶霜结亲和": "Grants Lesser Rime Affinity",
+              },
+            }),
+            "utf8",
+          ),
+        ),
+      );
+
+      const run = spawnSync(
+        process.execPath,
+        [
+          cliPath,
+          "--from-dir",
+          srcDir,
+          "--assets-dir",
+          assetsDataDir,
+          "--meta-dir",
+          metaDir,
+          "--write",
+          "--json",
+        ],
+        { encoding: "utf8" },
+      );
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      const written = parseWithSchema(
+        PipelineAffinityCatalogSchema,
+        readGzJsonFile(path.join(assetsDataDir, AFFINITY_CATALOG_FILE), AFFINITY_CATALOG_FILE),
+        AFFINITY_CATALOG_FILE,
+      );
+      const cinder = written.entries.find((e) => e.statId === "explicit.stat_1867001943|1");
+      const rime = written.entries.find((e) => e.statId === "explicit.stat_1867001943|2");
+      assert.ok(cinder !== undefined && rime !== undefined);
+      assert.equal(cinder.nameCn, "低阶余烬亲和");
+      assert.equal(cinder.grantTextCn, "获得 低阶余烬亲和");
+      assert.equal(cinder.thresholds[0]?.effectCn, "+15% 火焰抗性");
+      assert.equal(rime.nameCn, "低阶霜结亲和");
+      assert.equal(rime.grantTextCn, "获得 低阶霜结亲和");
+      assert.equal(rime.thresholds[0]?.effectCn, "+15% 冰霜抗性");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
