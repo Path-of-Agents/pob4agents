@@ -61,6 +61,66 @@ const NON_SPELL_MAIN_SKILL_TAGS: ReadonlySet<string> = new Set([
   "shapeshift",
 ]);
 
+const ATTACK_SKILL_NAME_RE =
+  /\b(?:slam|strike|shot|arrow|boneshatter|sunder|stampede|hammer|earthquake|earthshatter|volcanic fissure|fissure|molten blast|whirling|flurry|shards|cleave|attack|armour breaker|armor breaker|shield wall|resonating shield|shockwave totem|ancestral warrior|totem|ballista|grenade|spear|lance|twister|shred|pounce|maul|rampage|fury of the mountain|rapid assault|tempest bell|falling thunder|flicker|rake|blood hunt|fangs|mace|bow|crossbow)\b/i;
+
+const SPELL_SKILL_NAME_RE =
+  /\b(?:spark|arc|fireball|comet|frostbolt|ice nova|essence drain|contagion|detonate|hexblast|conduit|eye of winter|ball lightning|flame wall|ember|incinerate|cold snap|spell|lightning warp|frost wall|firestorm|mana tempest|orb of storms|solar orb|bonestorm|bone cage|unearth|profane ritual|dark effigy|despair|enfeeble|temporal chains|conductivity|flammability|hypothermia|vulnerability)\b/i;
+
+export interface SkillDamageStyleClassification {
+  readonly hasStructuredStyle: boolean;
+  readonly isAttack: boolean;
+  readonly isSpell: boolean;
+}
+
+/**
+ * Single source of truth for classifying main-skill attack vs spell archetype in strict
+ * precedence order:
+ *   1. Structured skill tags (`skillTypes` / `tags`)
+ *   2. Active skill / gem names
+ *   3. Group label fallback ONLY when neither structured tags nor active skill names exist
+ */
+export function classifyMainSkillDamageStyle(input: {
+  readonly structuredTags?: readonly string[] | undefined;
+  readonly skillNames?: readonly string[] | undefined;
+  readonly fallbackLabel?: string | undefined;
+}): SkillDamageStyleClassification {
+  const normTags = new Set(
+    (input.structuredTags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean),
+  );
+  const tagHasSpell = normTags.has("spell");
+  const tagHasNonSpell = [...normTags].some((t) => NON_SPELL_MAIN_SKILL_TAGS.has(t));
+  if (tagHasSpell || tagHasNonSpell) {
+    return {
+      hasStructuredStyle: true,
+      isAttack: tagHasNonSpell,
+      isSpell: tagHasSpell,
+    };
+  }
+
+  const names = (input.skillNames ?? []).map((n) => n.trim()).filter(Boolean);
+  if (names.length > 0) {
+    let isAttack = false;
+    let isSpell = false;
+    for (const name of names) {
+      if (ATTACK_SKILL_NAME_RE.test(name)) {
+        isAttack = true;
+      }
+      if (SPELL_SKILL_NAME_RE.test(name)) {
+        isSpell = true;
+      }
+    }
+    return { hasStructuredStyle: false, isAttack, isSpell };
+  }
+
+  const label = (input.fallbackLabel ?? "").trim();
+  return {
+    hasStructuredStyle: false,
+    isAttack: label.length > 0 && ATTACK_SKILL_NAME_RE.test(label),
+    isSpell: label.length > 0 && SPELL_SKILL_NAME_RE.test(label),
+  };
+}
+
 function normalizeSpiritOptionBaseName(label: string): string {
   const trimmed = label.trim();
   if (trimmed.endsWith(")")) {
@@ -98,18 +158,28 @@ export function filterCompatibleSpiritOptions(
     context.hasBloodMagic === true || (context.mana !== undefined && context.mana <= 0);
   const noEs = context.energyShield !== undefined && context.energyShield <= 0;
   const noEvasion = context.evasion !== undefined && context.evasion <= 0;
-  const normTags = new Set(
-    (context.mainSkillTags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean),
-  );
-  const tagHasSpell = normTags.has("spell");
-  const tagHasNonSpell = [...normTags].some((t) => NON_SPELL_MAIN_SKILL_TAGS.has(t));
-  const hasStructuredStyle = tagHasSpell || tagHasNonSpell;
-  // Structured skill tags take strict precedence over heuristic name/label booleans
-  // so a user-renamed group label ("Spell") cannot override an Attack/Slam skill.
-  const isSpellMain = hasStructuredStyle ? tagHasSpell : context.mainSkillIsSpell === true;
-  const nonSpellAttack = hasStructuredStyle
-    ? !tagHasSpell && tagHasNonSpell
-    : !isSpellMain && context.mainSkillIsAttack === true;
+  const tagStyle = classifyMainSkillDamageStyle({ structuredTags: context.mainSkillTags });
+  const hasExplicitBool =
+    context.mainSkillIsSpell !== undefined || context.mainSkillIsAttack !== undefined;
+  const nameStyle =
+    !tagStyle.hasStructuredStyle &&
+    !hasExplicitBool &&
+    context.mainSkillName !== undefined &&
+    context.mainSkillName.trim().length > 0
+      ? classifyMainSkillDamageStyle({ skillNames: [context.mainSkillName] })
+      : undefined;
+
+  // Strict precedence: structured skill tags -> explicit booleans -> mainSkillName fallback.
+  const isSpellMain = tagStyle.hasStructuredStyle
+    ? tagStyle.isSpell
+    : hasExplicitBool
+      ? context.mainSkillIsSpell === true
+      : nameStyle?.isSpell === true;
+  const nonSpellAttack = tagStyle.hasStructuredStyle
+    ? !tagStyle.isSpell && tagStyle.isAttack
+    : hasExplicitBool
+      ? !isSpellMain && context.mainSkillIsAttack === true
+      : !isSpellMain && nameStyle?.isAttack === true;
   const clsLow = (context.className ?? "").trim().toLowerCase();
   const ascLow = (context.ascendancy ?? "").trim().toLowerCase();
   const isPureMartialNonSpell =

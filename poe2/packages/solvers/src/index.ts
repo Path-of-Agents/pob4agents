@@ -24,7 +24,10 @@ export {
   parseEngineSpiritReservations,
   type WeaponSetSpiritSnapshot,
 } from "./rebalance/spirit_breakdown.js";
-export type { SpiritCompatibilityContext } from "./rebalance/spirit_compat.js";
+export {
+  classifyMainSkillDamageStyle,
+  type SpiritCompatibilityContext,
+} from "./rebalance/spirit_compat.js";
 export { buildStage5Fallback, POE2_CATALYSTS } from "./rebalance/step_attributes_catalysts.js";
 
 export {

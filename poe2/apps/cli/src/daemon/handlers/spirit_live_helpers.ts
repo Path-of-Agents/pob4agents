@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { auditCampaignQuestRewards } from "@pob4agents/analyzer";
 import { isRecord, readNonBlankString } from "@pob4agents/core";
-import { CAMPAIGN_SPIRIT_QUESTS, isUnknownArray } from "@pob4agents/solvers";
-
-const ATTACK_SKILL_NAME_RE =
-  /\b(?:slam|strike|shot|arrow|boneshatter|sunder|stampede|hammer|earthquake|earthshatter|volcanic fissure|fissure|molten blast|whirling|flurry|shards|cleave|attack|armour breaker|armor breaker|shield wall|resonating shield|shockwave totem|ancestral warrior|totem|ballista|grenade|spear|lance|twister|shred|pounce|maul|rampage|fury of the mountain|rapid assault|tempest bell|falling thunder|flicker|rake|blood hunt|fangs|mace|bow|crossbow)\b/i;
-
-const SPELL_SKILL_NAME_RE =
-  /\b(?:spark|arc|fireball|comet|frostbolt|ice nova|essence drain|contagion|detonate|hexblast|conduit|eye of winter|ball lightning|flame wall|ember|incinerate|cold snap|spell|lightning warp|frost wall|firestorm|mana tempest|orb of storms|solar orb|bonestorm|bone cage|unearth|profane ritual|dark effigy|despair|enfeeble|temporal chains|conductivity|flammability|hypothermia|vulnerability)\b/i;
+import {
+  CAMPAIGN_SPIRIT_QUESTS,
+  classifyMainSkillDamageStyle,
+  isUnknownArray,
+} from "@pob4agents/solvers";
 
 export function extractCampaignSpiritFlags(
   configPayload: Readonly<Record<string, unknown>>,
@@ -109,22 +107,6 @@ export function buildSpiritAuditWarnings(params: {
   return warnings;
 }
 
-const NON_SPELL_STRUCTURED_TAGS: ReadonlySet<string> = new Set([
-  "attack",
-  "melee",
-  "slam",
-  "strike",
-  "mace",
-  "bow",
-  "crossbow",
-  "spear",
-  "quarterstaff",
-  "warcry",
-  "totem",
-  "minion",
-  "shapeshift",
-]);
-
 function readStringArrayField(rec: Readonly<Record<string, unknown>>, key: string): string[] {
   const raw = Object.hasOwn(rec, key) ? rec[key] : undefined;
   if (!isUnknownArray(raw)) {
@@ -208,45 +190,16 @@ export function detectMainSkillDamageStyle(
 
   const dedupedTags = [...new Set(structuredTags)];
   const mainSkillName = activeSkillNames[0];
+  const classified = classifyMainSkillDamageStyle({
+    structuredTags: dedupedTags,
+    skillNames: activeSkillNames,
+    fallbackLabel: grpLabel,
+  });
 
-  // Layer 1: Structured skill tags (authoritative when attack/spell tags are present).
-  const normTags = new Set(dedupedTags.map((t) => t.toLowerCase()));
-  const tagHasSpell = normTags.has("spell");
-  const tagHasNonSpell = [...normTags].some((t) => NON_SPELL_STRUCTURED_TAGS.has(t));
-  if (tagHasSpell || tagHasNonSpell) {
-    return {
-      mainSkillIsAttack: tagHasNonSpell,
-      mainSkillIsSpell: tagHasSpell,
-      mainSkillTags: dedupedTags,
-      ...(mainSkillName !== undefined ? { mainSkillName } : {}),
-    };
-  }
-
-  // Layer 2: Active gem / skill names (never overridden by user group label).
-  if (activeSkillNames.length > 0) {
-    let mainSkillIsAttack = false;
-    let mainSkillIsSpell = false;
-    for (const name of activeSkillNames) {
-      if (ATTACK_SKILL_NAME_RE.test(name)) {
-        mainSkillIsAttack = true;
-      }
-      if (SPELL_SKILL_NAME_RE.test(name)) {
-        mainSkillIsSpell = true;
-      }
-    }
-    return {
-      mainSkillIsAttack,
-      mainSkillIsSpell,
-      mainSkillTags: dedupedTags,
-      ...(mainSkillName !== undefined ? { mainSkillName } : {}),
-    };
-  }
-
-  // Layer 3: Group label fallback only when no structured tags and no active skill names exist.
-  const fallbackLabel = grpLabel ?? "";
   return {
-    mainSkillIsAttack: fallbackLabel.length > 0 && ATTACK_SKILL_NAME_RE.test(fallbackLabel),
-    mainSkillIsSpell: fallbackLabel.length > 0 && SPELL_SKILL_NAME_RE.test(fallbackLabel),
+    mainSkillIsAttack: classified.isAttack,
+    mainSkillIsSpell: classified.isSpell,
     mainSkillTags: dedupedTags,
+    ...(mainSkillName !== undefined ? { mainSkillName } : {}),
   };
 }

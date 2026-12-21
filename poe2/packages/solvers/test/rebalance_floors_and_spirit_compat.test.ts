@@ -345,4 +345,32 @@ describe("Spirit offline preset compatibility filtering (attack vs spell builds)
     );
     assert.ok(excluded.some((e) => e.optionId === "buff_archmage"));
   });
+
+  it("uses mainSkillName fallback when tags and explicit booleans are omitted (Stormweaver Lightning Arrow vs high-mana Warrior Spark)", () => {
+    const stormweaverBow = buildOfflineSpiritPackOptions(catalog.spiritSupports, "CombinedDPS", {
+      className: "Sorceress",
+      ascendancy: "Stormweaver",
+      life: 1100,
+      mana: 4200,
+      energyShield: 3000,
+      mainSkillName: "Lightning Arrow",
+    });
+    assert.equal(
+      stormweaverBow.some((o) => o.optionId === "buff_archmage"),
+      false,
+    );
+
+    const warriorSpark = buildOfflineSpiritPackOptions(catalog.spiritSupports, "CombinedDPS", {
+      className: "Warrior",
+      ascendancy: "Titan",
+      life: 1500,
+      mana: 3500,
+      energyShield: 500,
+      mainSkillName: "Spark",
+    });
+    assert.equal(
+      warriorSpark.some((o) => o.optionId === "buff_archmage"),
+      true,
+    );
+  });
 });

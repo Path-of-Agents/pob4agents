@@ -339,6 +339,64 @@ describe("CLI fix-gaps --build-summary, live spirit archetype filtering, and Tit
     }
   });
 
+  it("classifies offline CLI spirit --build-summary via mainSkillName fallback when tags and explicit booleans are absent", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-spirit-name-"));
+    const hasArchmage = (stdout: string): boolean => {
+      const parsed: unknown = JSON.parse(stdout);
+      if (typeof parsed !== "object" || parsed === null || !("selected" in parsed)) {
+        return false;
+      }
+      const sel = Array.isArray(parsed.selected) ? parsed.selected : [];
+      return sel.some(
+        (s) =>
+          typeof s === "object" && s !== null && "optionId" in s && s.optionId === "buff_archmage",
+      );
+    };
+    try {
+      // 1. Stormweaver (Mana 4200, Life 1100, ES 3000, Spirit 160) with mainSkillName="Lightning Arrow" -> NO Archmage.
+      const stormweaverArrow = JSON.stringify({
+        summary: {
+          build: { level: 93, className: "Sorceress", ascendClassName: "Stormweaver" },
+          defence: {
+            Life: 1100,
+            Mana: 4200,
+            EnergyShield: 3000,
+            Spirit: 160,
+            SpiritUnreserved: 160,
+          },
+          mainSkillName: "Lightning Arrow",
+        },
+      });
+      const swRes = await captureCli(["spirit", "--build-summary", stormweaverArrow, "--json"], {
+        env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      });
+      assert.equal(swRes.code, 0, swRes.stderr);
+      assert.equal(hasArchmage(swRes.stdout), false);
+
+      // 2. High-mana Warrior with mainSkillName="Spark" -> Archmage MUST be allowed (not killed by class fallback).
+      const warriorSpark = JSON.stringify({
+        summary: {
+          build: { level: 93, className: "Warrior", ascendClassName: "Titan" },
+          defence: {
+            Life: 1500,
+            Mana: 3500,
+            EnergyShield: 500,
+            Spirit: 160,
+            SpiritUnreserved: 160,
+          },
+          mainSkillName: "Spark",
+        },
+      });
+      const warRes = await captureCli(["spirit", "--build-summary", warriorSpark, "--json"], {
+        env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      });
+      assert.equal(warRes.code, 0, warRes.stderr);
+      assert.equal(hasArchmage(warRes.stdout), true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("excludes Archmage in live spirit --full-repack for Warrior/Titan Earthshatter while allowing it for Stormweaver Spark", async () => {
     const catalog = loadRuneInstillCatalog({ assetsDir: ASSETS_DIR });
 
