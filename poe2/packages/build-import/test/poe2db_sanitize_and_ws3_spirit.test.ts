@@ -291,12 +291,15 @@ describe("detectAndFix2401Spirit symmetric 3-way Weapon Set 1/2/3 handling", () 
     readonly spiritBreakdownEntries?: readonly Readonly<Record<string, unknown>>[];
     readonly spiritReleaseByGroup?: Readonly<Record<number, number>>;
     readonly failStatsCheckAfterToggle?: boolean;
+    readonly failRollbackEnable?: boolean;
   }): {
     readonly worker: FixupBridgeCaller;
     readonly toggled: Array<Record<string, unknown>>;
     readonly finalEnabled: Map<number, boolean>;
+    readonly calls: Array<{ readonly method: string; readonly args: Record<string, unknown> }>;
   } {
     const toggled: Array<Record<string, unknown>> = [];
+    const calls: Array<{ readonly method: string; readonly args: Record<string, unknown> }> = [];
     const finalEnabled = new Map<number, boolean>();
     for (let i = 0; i < params.skillWeaponSets.length; i += 1) {
       finalEnabled.set(i + 1, params.skillWeaponSets[i]?.enabled === true);
@@ -306,7 +309,10 @@ describe("detectAndFix2401Spirit symmetric 3-way Weapon Set 1/2/3 handling", () 
     let sawSetGroup = false;
 
     const worker: FixupBridgeCaller = {
+      caps: { deepAuditProbe: true },
       async call(method, args) {
+        const argRec = isRecord(args) ? args : {};
+        calls.push({ method, args: { ...argRec } });
         if (method === "get_stats") {
           if (sawSetGroup && params.failStatsCheckAfterToggle === true) {
             throw new Error("simulated get_stats failure during spirit re-check");
@@ -335,10 +341,12 @@ describe("detectAndFix2401Spirit symmetric 3-way Weapon Set 1/2/3 handling", () 
         }
         if (method === "set_group") {
           sawSetGroup = true;
-          const argRec = isRecord(args) ? args : {};
           toggled.push({ ...argRec });
           const idx = readOptionalNumber(argRec, "index") ?? -1;
           const enabled = readOptionalBoolean(argRec, "enabled") === true;
+          if (enabled && params.failRollbackEnable === true) {
+            throw new Error(`simulated set_group rollback failure on group #${idx}`);
+          }
           const prevEnabled = finalEnabled.get(idx) ?? true;
           finalEnabled.set(idx, enabled);
           const delta = params.spiritReleaseByGroup?.[idx] ?? 0;
@@ -352,7 +360,7 @@ describe("detectAndFix2401Spirit symmetric 3-way Weapon Set 1/2/3 handling", () 
         return {};
       },
     };
-    return { worker, toggled, finalEnabled };
+    return { worker, toggled, finalEnabled, calls };
   }
 
   it("preserves active Weapon Set 3 spirit skills and normal WS1/WS2 attacks while disabling only reserving off-set auras", async () => {
@@ -521,5 +529,70 @@ describe("detectAndFix2401Spirit symmetric 3-way Weapon Set 1/2/3 handling", () 
     assert.equal(finalEnabled.get(1), true);
     assert.equal(finalEnabled.get(2), false);
     assert.ok(postRes.fixups.some((f) => f.issue === "#2401" && f.autoFixed === true));
+  });
+
+  it("aborts probing, omits from restoredGroups, flags dirty state, and never reuses stale savedXml when rollback set_group fails", async () => {
+    const staleXml = '<PathOfBuilding2><Build level="90" className="Witch"/></PathOfBuilding2>';
+    const { worker, toggled, finalEnabled, calls } = createMockSpiritWorker({
+      activeWeaponSet: 3,
+      initialUnreserved: -60,
+      skillWeaponSets: [
+        { enabled: true, label: "WS1 Aura A", set1: true, set2: false, set3: false },
+        { enabled: true, label: "WS2 Aura B", set1: false, set2: true, set3: false },
+      ],
+      groups: [
+        { slot: "Weapon 1", label: "Herald of Ice" },
+        { slot: "Weapon 1 Swap", label: "Wind Dancer" },
+      ],
+      spiritBreakdownEntries: [
+        { groupIndex: 1, name: "Herald of Ice", totalGroupReservedFlat: 30 },
+        { groupIndex: 2, name: "Wind Dancer", totalGroupReservedFlat: 30 },
+      ],
+      spiritReleaseByGroup: { 1: 30, 2: 30 },
+      failStatsCheckAfterToggle: true,
+      failRollbackEnable: true,
+    });
+
+    const postRes = await applyPostLoadFixups(worker, {
+      autoFix: true,
+      savedXml: staleXml,
+    });
+
+    // Only group #1 was disabled and attempted to re-enable; group #2 must NOT be probed.
+    assert.deepEqual(
+      toggled.map((t) => ({ index: t.index, enabled: t.enabled })),
+      [
+        { index: 1, enabled: false },
+        { index: 1, enabled: true },
+      ],
+    );
+    assert.equal(finalEnabled.get(1), false);
+    assert.equal(finalEnabled.get(2), true);
+
+    const spiritFixup = postRes.fixups.find((f) => f.issue === "#2401");
+    assert.ok(spiritFixup !== undefined);
+    assert.equal(spiritFixup.kind, "spirit_fixup_rollback_failed");
+    assert.equal(spiritFixup.autoFixed, false);
+    assert.equal(spiritFixup.stateDirty, true);
+    assert.equal(spiritFixup.restoredGroups, undefined);
+    assert.ok(
+      isRecord(spiritFixup.failedRestoreGroup) && spiritFixup.failedRestoreGroup.index === 1,
+    );
+    assert.ok(
+      typeof spiritFixup.rollbackError === "string" &&
+        spiritFixup.rollbackError.includes("group #1"),
+    );
+    assert.ok(
+      postRes.warnings.some(
+        (w) => w.includes("[#2401]") && w.includes("group #1") && w.includes("dirty"),
+      ),
+    );
+
+    // Must NOT reuse stale savedXml and must abort further automatic mutations (#2536 apply=false).
+    assert.equal(postRes.savedXml, null);
+    assert.ok(calls.some((c) => c.method === "save_xml"));
+    const mainSkillCall = calls.find((c) => c.method === "select_best_main_skill");
+    assert.ok(mainSkillCall !== undefined);
+    assert.equal(mainSkillCall.args.apply, false);
   });
 });

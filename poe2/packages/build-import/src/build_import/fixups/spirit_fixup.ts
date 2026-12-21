@@ -265,6 +265,18 @@ function hasSpiritReservationCandidateSignal(
   return isOffGlobalEnable;
 }
 
+interface RollbackFailure {
+  readonly group: OffSetSpiritCandidate;
+  readonly error: string;
+}
+
+export interface Detect2401SpiritResult {
+  readonly fixups: Record<string, unknown>[];
+  readonly warnings: string[];
+  readonly mutated: boolean;
+  readonly rollbackFailed: boolean;
+}
+
 async function probeAndDisableOffSetSpiritGroups(
   worker: FixupBridgeCaller,
   candidates: readonly OffSetSpiritCandidate[],
@@ -273,10 +285,12 @@ async function probeAndDisableOffSetSpiritGroups(
   readonly disabledGroups: OffSetSpiritCandidate[];
   readonly restoredGroups: OffSetSpiritCandidate[];
   readonly afterUnreserved: number;
+  readonly rollbackFailure?: RollbackFailure | undefined;
 }> {
   const disabledGroups: OffSetSpiritCandidate[] = [];
   const restoredGroups: OffSetSpiritCandidate[] = [];
   let currentUnres = initialUnreserved;
+  let rollbackFailure: RollbackFailure | undefined;
 
   for (const cand of candidates) {
     try {
@@ -298,14 +312,23 @@ async function probeAndDisableOffSetSpiritGroups(
     } else {
       try {
         await worker.call("set_group", { index: cand.index, enabled: true });
-      } catch {
-        // Best-effort restore when re-check fails or Spirit did not improve.
+        restoredGroups.push(cand);
+      } catch (err) {
+        rollbackFailure = {
+          group: cand,
+          error: err instanceof Error ? err.message : String(err),
+        };
+        break;
       }
-      restoredGroups.push(cand);
     }
   }
 
-  return { disabledGroups, restoredGroups, afterUnreserved: currentUnres };
+  return {
+    disabledGroups,
+    restoredGroups,
+    afterUnreserved: currentUnres,
+    ...(rollbackFailure !== undefined ? { rollbackFailure } : {}),
+  };
 }
 
 async function buildNegativeActiveSpiritResult(
@@ -314,7 +337,7 @@ async function buildNegativeActiveSpiritResult(
   spiritTotal: number,
   spiritUnres: number,
   restoredGroups: readonly OffSetSpiritCandidate[],
-): Promise<{ readonly fixups: Record<string, unknown>[]; readonly warnings: string[] }> {
+): Promise<Detect2401SpiritResult> {
   let isWeGame = false;
   try {
     const notesResp = await worker.call("get_notes", {});
@@ -341,6 +364,8 @@ async function buildNegativeActiveSpiritResult(
         ? `[spirit-negative] SpiritUnreserved=${Math.round(spiritUnres)} (Spirit=${Math.round(spiritTotal)}): WeGame API does not export persistent Spirit aura toggle states; verify enabled auras.`
         : `[spirit-negative] SpiritUnreserved=${Math.round(spiritUnres)} (Spirit=${Math.round(spiritTotal)}): Active weapon-set persistent Spirit is negative; verify enabled auras.`,
     ],
+    mutated: false,
+    rollbackFailed: false,
   };
 }
 
@@ -353,7 +378,7 @@ async function buildNegativeActiveSpiritResult(
 export async function detectAndFix2401Spirit(
   worker: FixupBridgeCaller,
   autoFix: boolean,
-): Promise<{ readonly fixups: Record<string, unknown>[]; readonly warnings: string[] }> {
+): Promise<Detect2401SpiritResult> {
   const fixups: Record<string, unknown>[] = [];
   const warnings: string[] = [];
   let stats: Record<string, unknown>;
@@ -367,13 +392,13 @@ export async function detectAndFix2401Spirit(
     const skillsResp = await worker.call("list_skills", {});
     skills = isRecord(skillsResp) ? skillsResp : {};
   } catch {
-    return { fixups, warnings };
+    return { fixups, warnings, mutated: false, rollbackFailed: false };
   }
 
   const spiritTotal = readOptionalNumber(stats, "Spirit") ?? 0;
   const spiritUnres = readOptionalNumber(stats, "SpiritUnreserved") ?? spiritTotal;
   if (spiritUnres >= 0) {
-    return { fixups, warnings };
+    return { fixups, warnings, mutated: false, rollbackFailed: false };
   }
 
   const breakdown = await fetchSpiritReservationBreakdown(worker);
@@ -437,10 +462,31 @@ export async function detectAndFix2401Spirit(
     warnings.push(
       `[#2401] Detected ${offSet.length} inactive weapon-set aura/persistent group(s) causing negative SpiritUnreserved (${Math.round(spiritUnres)}).`,
     );
-    return { fixups, warnings };
+    return { fixups, warnings, mutated: false, rollbackFailed: false };
   }
 
   const probe = await probeAndDisableOffSetSpiritGroups(worker, offSet, spiritUnres);
+  if (probe.rollbackFailure !== undefined) {
+    const failed = probe.rollbackFailure;
+    fixups.push({
+      issue: "#2401",
+      kind: "spirit_fixup_rollback_failed",
+      activeWeaponSet: activeWs,
+      spiritUnreservedBefore: spiritUnres,
+      spiritUnreservedAfter: probe.afterUnreserved,
+      detectedGroups: offSet,
+      autoFixed: false,
+      stateDirty: true,
+      disabledGroups: probe.disabledGroups,
+      ...(probe.restoredGroups.length > 0 ? { restoredGroups: probe.restoredGroups } : {}),
+      failedRestoreGroup: failed.group,
+      rollbackError: failed.error,
+    });
+    warnings.push(
+      `[#2401] Rollback failed while re-enabling group #${failed.group.index} '${failed.group.label}' after spirit probe (${failed.error}); aborted remaining auto-fixups because live skill state is dirty.`,
+    );
+    return { fixups, warnings, mutated: true, rollbackFailed: true };
+  }
   if (probe.disabledGroups.length === 0) {
     return buildNegativeActiveSpiritResult(
       worker,
@@ -465,5 +511,5 @@ export async function detectAndFix2401Spirit(
   warnings.push(
     `[#2401] Disabled ${probe.disabledGroups.length} inactive weapon-set aura/persistent group(s) (SpiritUnreserved ${Math.round(spiritUnres)} -> ${Math.round(probe.afterUnreserved)}).`,
   );
-  return { fixups, warnings };
+  return { fixups, warnings, mutated: true, rollbackFailed: false };
 }

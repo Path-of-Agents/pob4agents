@@ -252,9 +252,12 @@ export async function applyPostLoadFixups(
   const r1 = await detectAndFix2401Spirit(worker, autoFix);
   fixups.push(...r1.fixups);
   warnings.push(...r1.warnings);
-  const r1Mutated = r1.fixups.some((f) => f.autoFixed === true);
+  const r1Mutated =
+    r1.mutated || r1.fixups.some((f) => f.autoFixed === true || f.stateDirty === true);
+  const r1RollbackFailed = r1.rollbackFailed || r1.fixups.some((f) => f.stateDirty === true);
+  const effectiveAutoFix = r1RollbackFailed ? false : autoFix;
 
-  const r2 = await detectAndFix2536MainSkill(worker, autoFix);
+  const r2 = await detectAndFix2536MainSkill(worker, effectiveAutoFix);
   fixups.push(...r2.fixups);
   warnings.push(...r2.warnings);
 
@@ -262,11 +265,16 @@ export async function applyPostLoadFixups(
     options.savedXml !== undefined && !r1Mutated
       ? options.savedXml
       : await fetchWorkerSavedXml(worker);
-  const r3 = await detectAndSanitizeNonShamanBonded(worker, autoFix, savedXml, options.buildInfo);
+  const r3 = await detectAndSanitizeNonShamanBonded(
+    worker,
+    effectiveAutoFix,
+    savedXml,
+    options.buildInfo,
+  );
   fixups.push(...r3.fixups);
   warnings.push(...r3.warnings);
 
-  const xmlAfterBonded = r3.mutated ? null : savedXml;
+  const xmlAfterBonded = r3.mutated || r1RollbackFailed ? null : savedXml;
   const resScan = await detectWorkerResOverrideLines(worker, xmlAfterBonded);
   if (resScan.matches.length > 0) {
     fixups.push({
