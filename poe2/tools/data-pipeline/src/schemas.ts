@@ -141,6 +141,7 @@ export const Pob2RuneSchema = z.object({
   kind: Pob2RuneKindSchema,
   reqLevel: z.number().int().nonnegative(),
   isSocketBound: z.boolean(),
+  limit: z.number().int().positive().optional(),
   slots: z.record(z.string(), z.array(z.string())),
   bondedSlots: z.record(z.string(), z.array(z.string())).optional(),
 });

@@ -264,6 +264,7 @@ export const RuneInstillCatalogDocSchema = z.object({
       kind: z.string().min(1),
       is_socket_bound: z.boolean(),
       req_level: z.number().int().nonnegative(),
+      limit: z.number().int().positive().optional(),
       slots: z.record(
         z.string().min(1),
         z.object({

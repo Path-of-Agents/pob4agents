@@ -34,6 +34,8 @@ import {
   type ParsedWeGameTree,
   parseWeGameTreeSection,
   resolveWeGameQuestConfig,
+  type WeGameQuestAbi,
+  type WeGameTreeQuestNodeInput,
 } from "./quest_passives.js";
 import {
   buildBoundWeGameSkillGroups,
@@ -68,6 +70,8 @@ export interface WeGameConvertOptions {
   readonly treeVersion?: string | undefined;
   readonly extraClassSpecs?: readonly ClassSpec[] | undefined;
   readonly jewelSlots?: Readonly<Record<number, number>> | undefined;
+  readonly questAbi?: WeGameQuestAbi | undefined;
+  readonly treeQuestNodes?: readonly WeGameTreeQuestNodeInput[] | undefined;
   readonly questBooleanKeys?: readonly string[] | undefined;
   readonly questOptionKeys?: readonly string[] | undefined;
   readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
@@ -122,6 +126,9 @@ function formatPob2Xml(params: {
     "\t\t\t</Sockets>",
     "\t\t\t<Overrides>",
     `\t\t\t\t<AttributeOverride strNodes="${csv(params.tree.attrNodes.str)}" dexNodes="${csv(params.tree.attrNodes.dex)}" intNodes="${csv(params.tree.attrNodes.int)}"/>`,
+    ...params.tree.variantOverrides.map(
+      (ov) => `\t\t\t\t<VariantOverride nodeId="${ov.nodeId}" effectId="${ov.effectId}"/>`,
+    ),
     "\t\t\t</Overrides>",
     "\t\t</Spec>",
     "\t</Tree>",
@@ -427,7 +434,15 @@ export function convertWeGameBundleToPob2Xml(
       `Explicit treeVersion '0_5' conflicts with PoE2 1.0 class '${classSpec.className}' (classId=${classSpec.classId}); use treeVersion '1_0' or enable the 1.0 tree overlay for full ascendancy/tree support.`,
     );
   }
-  const tree = parseWeGameTreeSection(treeObj, translator, warnings);
+  const effQuestAbi: WeGameQuestAbi =
+    options.questAbi ??
+    (options.treeQuestNodes !== undefined && options.treeQuestNodes.length > 0
+      ? "tree_nodes"
+      : "quest_rewards_lua");
+  const tree = parseWeGameTreeSection(treeObj, translator, warnings, {
+    questAbi: effQuestAbi,
+    treeQuestNodes: options.treeQuestNodes,
+  });
   const jewelSlots =
     options.jewelSlots ??
     (effTreeVersion === "1_0" ? PASSIVE_JEWEL_SLOTS_1_0 : PASSIVE_JEWEL_SLOTS);
@@ -471,6 +486,8 @@ export function convertWeGameBundleToPob2Xml(
   );
 
   const questCfg = resolveWeGameQuestConfig(tree.questMods, {
+    questAbi: effQuestAbi,
+    allocatedTreeQuestSpecs: tree.allocatedTreeQuestSpecs,
     questRewards: options.questRewards,
     fallbackBoolKeys: options.questBooleanKeys ?? DEFAULT_QUEST_BOOLEAN_KEYS,
     fallbackOptKeys: options.questOptionKeys ?? DEFAULT_QUEST_OPTION_KEYS,

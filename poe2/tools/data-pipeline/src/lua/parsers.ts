@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { isPrototypePollutionKey, parseUniqueItemBlock } from "@pob4agents/core";
 import {
   type Pob2BaseItem,
   Pob2BaseItemSchema,
@@ -278,27 +279,6 @@ export function parseBasesLua(source: string): Pob2BaseItem[] {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-const UNIQUE_METADATA_PREFIXES: readonly string[] = [
-  "Selected Variant:",
-  "Selected Variants:",
-  "Selected Alt Variant",
-  "Has Variants:",
-  "Has Alt Variant",
-  "Allow Duplicate Variants:",
-  "Limited to:",
-  "Radius:",
-  "Unreleased:",
-  "Upgrade:",
-  "Implicits:",
-  "Requires ",
-  "LevelReq:",
-  "Sockets:",
-];
-
-function isUniqueMetadataLine(line: string): boolean {
-  return UNIQUE_METADATA_PREFIXES.some((prefix) => line.startsWith(prefix));
-}
-
 export function parseUniquesLua(source: string, itemClassHint = "Unknown"): Pob2UniqueItem[] {
   const tbl = parseLuaReturnTable(source);
   const out: Pob2UniqueItem[] = [];
@@ -308,42 +288,19 @@ export function parseUniquesLua(source: string, itemClassHint = "Unknown"): Pob2
     if (typeof rawBlock !== "string") {
       throw new Error(`Invalid Uniques.lua entry at index ${i}: expected string block`);
     }
-    const lines = rawBlock
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0);
-    const nonRarity = lines.filter((l) => !/^Rarity:/i.test(l));
-    const name = nonRarity[0] ?? "";
-    const baseType = nonRarity[1] ?? "";
-    let league: string | undefined;
-    let sourceStr: string | undefined;
-    let variantCount = 0;
-    const mods: string[] = [];
-
-    for (const line of nonRarity.slice(2)) {
-      if (line.startsWith("League:")) {
-        league = line.slice("League:".length).trim();
-      } else if (line.startsWith("Source:")) {
-        sourceStr = line.slice("Source:".length).trim();
-      } else if (line.startsWith("Variant:")) {
-        variantCount += 1;
-      } else if (!isUniqueMetadataLine(line)) {
-        mods.push(line);
-      }
-    }
-
+    const block = parseUniqueItemBlock(rawBlock);
     const parsed = parseWithSchema(
       Pob2UniqueItemSchema,
       {
-        name,
-        baseType,
+        name: block.name,
+        baseType: block.baseType,
         itemClass: itemClassHint,
-        variantCount: Math.max(1, variantCount),
-        mods,
-        ...(league !== undefined && league.length > 0 ? { league } : {}),
-        ...(sourceStr !== undefined && sourceStr.length > 0 ? { source: sourceStr } : {}),
+        variantCount: block.variantCount,
+        mods: [...block.mods],
+        ...(block.league !== undefined ? { league: block.league } : {}),
+        ...(block.source !== undefined ? { source: block.source } : {}),
       },
-      `Uniques.lua[${name || String(i)}]`,
+      `Uniques.lua[${block.name || String(i)}]`,
     );
     out.push(parsed);
   }
@@ -538,11 +495,19 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
       firstNumericElem(e.rank) ??
       0;
     let isSocketBound = luaBoolean(e.isSocketBound) ?? luaBoolean(e.socketBound) ?? false;
-    const slots: Record<string, string[]> = {};
-    const bondedSlots: Record<string, string[]> = {};
+    const rawTopLimit = luaNumber(e.limit);
+    let limit =
+      rawTopLimit !== undefined && Number.isInteger(rawTopLimit) && rawTopLimit > 0
+        ? rawTopLimit
+        : undefined;
+    const slotsMap = new Map<string, string[]>();
+    const bondedSlotsMap = new Map<string, string[]>();
 
     const slotSource: LuaTableValue = isLuaTable(e.slots) ? e.slots : rawVal;
     for (const [slotName, slotVal] of Object.entries(slotSource.entries)) {
+      if (isPrototypePollutionKey(slotName)) {
+        continue;
+      }
       if (
         slotSource === rawVal &&
         (slotName === "name" ||
@@ -551,6 +516,7 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
           slotName === "reqLevel" ||
           slotName === "levelReq" ||
           slotName === "level" ||
+          slotName === "limit" ||
           slotName === "isSocketBound" ||
           slotName === "socketBound")
       ) {
@@ -565,6 +531,15 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
           luaNumber(slotVal.entries.levelReq) ?? firstNumericElem(slotVal.entries.rank);
         if (reqLevel === 0 && slotRank !== undefined) {
           reqLevel = slotRank;
+        }
+        const slotLimit = luaNumber(slotVal.entries.limit);
+        if (
+          limit === undefined &&
+          slotLimit !== undefined &&
+          Number.isInteger(slotLimit) &&
+          slotLimit > 0
+        ) {
+          limit = slotLimit;
         }
         if (!isSocketBound && luaBoolean(slotVal.entries.isSocketBound) === true) {
           isSocketBound = true;
@@ -586,15 +561,18 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
           }
         }
         if (normalLines.length > 0) {
-          slots[slotName] = normalLines;
+          slotsMap.set(slotName, normalLines);
         }
         if (bondedLines.length > 0) {
-          bondedSlots[slotName] = bondedLines;
+          bondedSlotsMap.set(slotName, bondedLines);
         }
       } else if (typeof slotVal === "string" && slotVal.length > 0) {
-        slots[slotName] = [slotVal];
+        slotsMap.set(slotName, [slotVal]);
       }
     }
+
+    const slots: Record<string, string[]> = Object.fromEntries(slotsMap);
+    const bondedSlots: Record<string, string[]> = Object.fromEntries(bondedSlotsMap);
 
     const kind = classifyRuneKind(name, explicitKind);
     out.push(
@@ -606,6 +584,7 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
           kind,
           reqLevel,
           isSocketBound,
+          ...(limit !== undefined ? { limit } : {}),
           slots,
           ...(Object.keys(bondedSlots).length > 0 ? { bondedSlots } : {}),
         },

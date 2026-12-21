@@ -3,15 +3,26 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  AFFINITY_CATALOG_FILE,
   buildAffinityCatalogFromSources,
+  PipelineAffinityCatalogSchema,
   verifyAffinityCatalogOffline,
   writeAffinityCatalogAndTradeMeta,
 } from "./assets/affinity_catalog.js";
+import {
+  crossCheckAffinityCatalogWithLua,
+  reconcileAffinityCatalogWithLua,
+  resolveAffinitiesLuaPath,
+} from "./assets/affinity_lua.js";
+import { syncAssetsManifestForDataDir } from "./assets/assets_manifest.js";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
+import { writeGzipAtomic } from "./assets/gzip_io.js";
+import { readGzJsonFile } from "./assets/ssot_staging.js";
 import { resolveDefaultTrade2MetaDir } from "./assets/trade2_meta_dirs.js";
 import { sanitizeDiagnosticText } from "./common/text_security.js";
 import { parseJsonSafely } from "./guards.js";
 import { fetchHtmlWithProxy, sanitizeUrlForDiagnostic } from "./poe2db/http_client.js";
+import { parseWithSchema } from "./schemas.js";
 
 const LIVE_FETCH_MAX_BYTES = 16 * 1024 * 1024;
 const LIVE_FETCH_CONNECT_TIMEOUT_MS = 15_000;
@@ -31,6 +42,7 @@ export interface SyncAffinityCliArgs {
   readonly check: boolean;
   readonly live: boolean;
   readonly fromDir: string | undefined;
+  readonly affinitiesLuaPath: string | undefined;
   readonly write: boolean;
   readonly json: boolean;
   readonly patch: string;
@@ -44,6 +56,7 @@ export function parseSyncAffinityArgs(argv: readonly string[]): SyncAffinityCliA
   let check = false;
   let live = false;
   let fromDir: string | undefined;
+  let affinitiesLuaPath: string | undefined;
   let write = false;
   let json = false;
   let patch = "1.0.0";
@@ -64,6 +77,11 @@ export function parseSyncAffinityArgs(argv: readonly string[]): SyncAffinityCliA
       const next = argv[++i];
       if (next === undefined || next.startsWith("-")) throw new Error("--from-dir requires a path");
       fromDir = path.resolve(next);
+    } else if (arg === "--affinities-lua") {
+      const next = argv[++i];
+      if (next === undefined || next.startsWith("-"))
+        throw new Error("--affinities-lua requires a path");
+      affinitiesLuaPath = path.resolve(next);
     } else if (arg === "--patch") {
       const next = argv[++i];
       if (next === undefined || next.startsWith("-")) throw new Error("--patch requires a version");
@@ -85,7 +103,19 @@ export function parseSyncAffinityArgs(argv: readonly string[]): SyncAffinityCliA
       throw new Error(`Unknown argument: ${sanitizeDiagnosticText(arg, 64)}`);
     }
   }
-  return { help, check, live, fromDir, write, json, patch, proxyUrl, assetsDataDir, trade2MetaDir };
+  return {
+    help,
+    check,
+    live,
+    fromDir,
+    affinitiesLuaPath,
+    write,
+    json,
+    patch,
+    proxyUrl,
+    assetsDataDir,
+    trade2MetaDir,
+  };
 }
 
 async function fetchText(url: string, proxyUrl?: string | undefined): Promise<string> {
@@ -102,7 +132,22 @@ async function fetchText(url: string, proxyUrl?: string | undefined): Promise<st
   return res.html;
 }
 
-export async function runSyncAffinityCli(argv: readonly string[]): Promise<number> {
+function validateExplicitAffinitiesLuaPath(filePath: string): string | null {
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile()) {
+      return `--affinities-lua path is not a file: ${sanitizeDiagnosticText(filePath, 160)}`;
+    }
+    return null;
+  } catch {
+    return `--affinities-lua file not found: ${sanitizeDiagnosticText(filePath, 160)}`;
+  }
+}
+
+export async function runSyncAffinityCli(
+  argv: readonly string[],
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
+): Promise<number> {
   let args: SyncAffinityCliArgs;
   try {
     args = parseSyncAffinityArgs(argv);
@@ -115,24 +160,110 @@ export async function runSyncAffinityCli(argv: readonly string[]): Promise<numbe
 
   if (args.help) {
     console.log(
-      "Usage: sync-affinity-catalog (--check | --live | --from-dir <dir>) [--write | --dry-run] [--assets-dir <dir>] [--meta-dir <dir>] [--json]",
+      "Usage: sync-affinity-catalog (--check | --live | --from-dir <dir> | --affinities-lua <path>) [--write | --dry-run] [--assets-dir <dir>] [--meta-dir <dir>] [--json]",
+    );
+    return 0;
+  }
+
+  if (
+    args.affinitiesLuaPath !== undefined &&
+    !args.live &&
+    args.fromDir === undefined &&
+    !args.check
+  ) {
+    const pathErr = validateExplicitAffinitiesLuaPath(args.affinitiesLuaPath);
+    if (pathErr !== null) {
+      if (args.json) {
+        console.log(JSON.stringify({ ok: false, error: pathErr }, null, 2));
+      } else {
+        console.error(`sync-affinity-catalog error: ${pathErr}`);
+      }
+      return 1;
+    }
+    const catalogPath = path.join(args.assetsDataDir, AFFINITY_CATALOG_FILE);
+    const existing = parseWithSchema(
+      PipelineAffinityCatalogSchema,
+      readGzJsonFile(catalogPath, AFFINITY_CATALOG_FILE),
+      AFFINITY_CATALOG_FILE,
+    );
+    const reconciled = reconcileAffinityCatalogWithLua(
+      existing,
+      fs.readFileSync(args.affinitiesLuaPath, "utf8"),
+    );
+    if (args.write) {
+      writeGzipAtomic(catalogPath, reconciled.catalog);
+      syncAssetsManifestForDataDir(args.assetsDataDir);
+    }
+    const summary = {
+      mode: args.write ? "write" : "dry-run",
+      updatedEffectsCount: reconciled.updatedEffectsCount,
+      updatedTagsCount: reconciled.updatedTagsCount,
+      skippedBlankLuaCount: reconciled.skippedBlankLuaCount,
+    };
+    console.log(
+      args.json
+        ? JSON.stringify(summary, null, 2)
+        : `AFFINITY LUA SYNC OK: ${JSON.stringify(summary)}`,
     );
     return 0;
   }
 
   if (args.check || (!args.live && args.fromDir === undefined)) {
+    let luaPath: string | null;
+    if (args.affinitiesLuaPath !== undefined) {
+      const pathErr = validateExplicitAffinitiesLuaPath(args.affinitiesLuaPath);
+      if (pathErr !== null) {
+        if (args.json) {
+          console.log(JSON.stringify({ ok: false, error: pathErr }, null, 2));
+        } else {
+          console.error(`sync-affinity-catalog error: ${pathErr}`);
+        }
+        return 1;
+      }
+      luaPath = args.affinitiesLuaPath;
+    } else {
+      luaPath = resolveAffinitiesLuaPath(undefined, env);
+    }
     const res = verifyAffinityCatalogOffline(args.assetsDataDir, args.trade2MetaDir);
+    const luaCheck =
+      luaPath !== null && res.entryCount > 0
+        ? crossCheckAffinityCatalogWithLua(
+            parseWithSchema(
+              PipelineAffinityCatalogSchema,
+              readGzJsonFile(
+                path.join(args.assetsDataDir, AFFINITY_CATALOG_FILE),
+                AFFINITY_CATALOG_FILE,
+              ),
+              AFFINITY_CATALOG_FILE,
+            ),
+            luaPath,
+          )
+        : null;
+    const allOk = res.ok && (luaCheck === null || luaCheck.ok);
     if (args.json) {
-      console.log(JSON.stringify(res, null, 2));
+      console.log(
+        JSON.stringify({ ...res, ok: allOk, ...(luaCheck !== null ? { luaCheck } : {}) }, null, 2),
+      );
     } else {
       console.log(
-        `AFFINITY CATALOG CHECK ok=${res.ok} entries=${res.entryCount} (L=${res.lesserCount}/M=${res.moderateCount}/G=${res.greaterCount}) trade2=(intl=${res.intlMatchedCount},cn=${res.cnMatchedCount},tw=${res.twMatchedCount}) assets=${res.totalAssetsDataBytes}/${res.budgetBytes}B`,
+        `AFFINITY CATALOG CHECK ok=${allOk} entries=${res.entryCount} (L=${res.lesserCount}/M=${res.moderateCount}/G=${res.greaterCount}) trade2=(intl=${res.intlMatchedCount},cn=${res.cnMatchedCount},tw=${res.twMatchedCount}) assets=${res.totalAssetsDataBytes}/${res.budgetBytes}B`,
       );
+      if (luaCheck !== null) {
+        console.log(
+          `AFFINITY LUA CROSS-CHECK ok=${luaCheck.ok} lua=${luaCheck.luaEntryCount} blankLua=${luaCheck.blankLuaSlotCount} drifts=${luaCheck.drifts.length}`,
+        );
+      }
       for (const v of res.violations) {
         console.error(`  violation: ${v}`);
       }
+      for (const d of luaCheck?.drifts ?? []) {
+        const idxSuffix = d.thresholdIndex !== undefined ? `#${d.thresholdIndex}` : "";
+        console.error(
+          `  lua drift [${d.kind}] ${d.nameEn}${idxSuffix}: catalog='${d.catalogValue}' vs lua='${d.luaValue}'`,
+        );
+      }
     }
-    return res.ok ? 0 : 1;
+    return allOk ? 0 : 1;
   }
 
   try {

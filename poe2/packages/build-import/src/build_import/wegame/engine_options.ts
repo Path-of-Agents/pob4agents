@@ -6,6 +6,7 @@ import {
   discoverLatestTreeVersion,
   findTreeLua,
   loadQuestKeysFromLua,
+  loadQuestRewardNodesFromTree,
   loadTreeGrantedSkillsFromTree,
   parseClassSpecsFromLua,
   parseJewelSlotsFromLua,
@@ -15,11 +16,14 @@ import type { WeGameConvertOptions } from "./convert.js";
 import { createWeGameTranslatorFromStore } from "./fetch.js";
 import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";
 import type { QuestRewardSpecInput } from "./quest_config.js";
+import type { WeGameQuestAbi, WeGameTreeQuestNodeInput } from "./quest_passives.js";
 import type { TreeGrantedSkillRef } from "./skill_binding.js";
 import type { ClassSpec } from "./tables.js";
 
 interface CachedEngineWeGameTables {
   readonly treeVersion: string;
+  readonly questAbi: WeGameQuestAbi;
+  readonly treeQuestNodes?: readonly WeGameTreeQuestNodeInput[] | undefined;
   readonly extraClassSpecs?: readonly ClassSpec[] | undefined;
   readonly jewelSlots?: Readonly<Record<number, number>> | undefined;
   readonly questBooleanKeys?: readonly string[] | undefined;
@@ -96,16 +100,44 @@ function loadCachedEngineWeGameTables(
   }
 
   const dynQuests = loadQuestKeysFromLua(engineDir);
-  const questRewards = storeForEngine.getQuestRewards();
+  const rawQuestRewards = storeForEngine.getQuestRewards();
+  const luaQuestRewards = rawQuestRewards.filter((r) => r.sourceAbi !== "tree_nodes");
+  const hasQuestRewardsLua = dynQuests !== null || luaQuestRewards.length > 0;
+  const loadedTreeQuests = !hasQuestRewardsLua
+    ? loadQuestRewardNodesFromTree(engineDir, {
+        treeVersion,
+        env,
+        allowBundledFallback: false,
+      })
+    : null;
+  const questAbi: WeGameQuestAbi = hasQuestRewardsLua ? "quest_rewards_lua" : "tree_nodes";
+  const treeQuestNodes: readonly WeGameTreeQuestNodeInput[] | undefined =
+    loadedTreeQuests !== null && loadedTreeQuests.nodes.length > 0
+      ? loadedTreeQuests.nodes.map((node) => ({
+          nodeId: node.nodeId,
+          name: node.name,
+          stringId: node.stringId,
+          isFreeAllocate: node.isFreeAllocate,
+          isChoice: node.isChoice,
+          stats: node.stats,
+          options: node.options.flatMap((opt) =>
+            opt.effectId !== undefined
+              ? [{ effectId: opt.effectId, name: opt.name, stats: opt.stats }]
+              : [],
+          ),
+        }))
+      : undefined;
   const treeGrantedSkills = loadTreeGrantedSkillsFromTree(engineDir, treeVersion, treeOpts);
   const tables: CachedEngineWeGameTables = {
     treeVersion,
+    questAbi,
+    ...(treeQuestNodes !== undefined ? { treeQuestNodes } : {}),
     ...(extraClassSpecs !== undefined ? { extraClassSpecs } : {}),
     ...(jewelSlots !== undefined ? { jewelSlots } : {}),
-    ...(dynQuests !== null
+    ...(hasQuestRewardsLua && dynQuests !== null
       ? { questBooleanKeys: dynQuests.booleanKeys, questOptionKeys: dynQuests.optionKeys }
       : {}),
-    ...(questRewards.length > 0 ? { questRewards } : {}),
+    ...(hasQuestRewardsLua && luaQuestRewards.length > 0 ? { questRewards: luaQuestRewards } : {}),
     ...(treeGrantedSkills !== null
       ? { treeGrantedSkills, treeGrantedSkillsVersion: treeVersion }
       : {}),

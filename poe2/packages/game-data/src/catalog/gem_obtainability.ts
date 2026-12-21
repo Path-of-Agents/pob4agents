@@ -84,6 +84,7 @@ const PATCH_1_0_REMOVED_GEMS_BY_LOWER: Readonly<Record<string, string>> = Object
   excise: PN_1_0_OBTAINABLE_NOTE,
   execrate: PN_1_0_OBTAINABLE_NOTE,
   "fire penetration": PN_1_0_ELE_PEN_NOTE,
+  "fire penetration i": PN_1_0_ELE_PEN_NOTE,
   "fire penetration ii": PN_1_0_OBTAINABLE_NOTE,
   incision: PN_1_0_OBTAINABLE_NOTE,
   "inexorable critical": PN_1_0_OBTAINABLE_NOTE,

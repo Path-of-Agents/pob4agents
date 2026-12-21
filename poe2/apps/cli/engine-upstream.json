@@ -1,7 +1,7 @@
 {
   "mode": "commit",
   "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
-  "ref": "3d6df1a6600976d50131baa5698e606f31e51db5",
+  "ref": "fe64d19f40608af7595d4a737441c7651aa33e2f",
   "branch": "master",
-  "note": "PoB2 official Release v0.26.0 (3d6df1a6, +7 commits over 78a76495: #2762 preserve mod rolls on rune items + #2784 clamp removed skill stat sets + #2761 1.0 equipment/character import & CharacterSkillDisplayMods + #2818 multiple-choice variant node import + #2739 charm flat Guard + #2816 shield soul core / Parry SkillStatMap CI fixes + #2819 Release 0.26.0 manifest, QueryMods, TradeSiteStats, LegionPassives)"
+  "note": "PoB2 official Release v0.27.0 (fe64d19f: tree-node quest rewards replacing Data/QuestRewards.lua + 3 Expedition Logbook nodes, isOnlyWeaponSet, Data/Affinities.lua, Data/ModBloodmarked.lua, Data/CharmEmpowerments.lua, ModRunes.lua limit=1, base_deal_no_damage SkillStatMap)"
 }

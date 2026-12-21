@@ -13,6 +13,13 @@ export type {
   WegameCnStatPatchCatalog,
 } from "./catalog/catalog_types.js";
 export {
+  type BloodmarkedModRecord,
+  type CharmEmpowermentRecord,
+  parseCharmEmpowermentsLuaText,
+  parseModBloodmarkedLuaText,
+  parseRenamedBasesLuaText,
+} from "./catalog/engine_data_parsers.js";
+export {
   classifyGemObtainability,
   type FilteredUnobtainableGemSummary,
   type GemObtainabilityInput,
