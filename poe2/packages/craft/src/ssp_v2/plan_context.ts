@@ -9,6 +9,7 @@
 import type { ModPoolEngine } from "../pool/engine.js";
 import { PriceBook } from "../price_book.js";
 import { DEFAULT_CATALYST_REFILL_COST_EX } from "../rules/catalyst_rules.js";
+import { assertRareCraftableBase } from "../rules/errors.js";
 import { cloneCraftingState, createCraftingState } from "../rules/state_helpers.js";
 import type { BaseItemEntry, CraftingState, ModEntry } from "../types.js";
 import { type CompiledJackpotPool, compileJackpotPoolForBase } from "./jackpot_whitelist.js";
@@ -61,6 +62,7 @@ export function buildPlanContext(
   options: SspV2SolveOptions | undefined,
 ): PlanContext {
   const bEntry = typeof base === "string" ? engine.resolveBase(base) : base;
+  assertRareCraftableBase(bEntry.name);
   const gate = resolveGateConfig(options?.gateConfig);
   const priceBook =
     options?.priceBook ??

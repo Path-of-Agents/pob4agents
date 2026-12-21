@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, hasCjk, normalizeZhPunct, stripRichLinks } from "@pob4agents/core";
-import { expandActiveBasePrefixCandidates, POE2_BASE_RENAME_PAIRS } from "@pob4agents/game-data";
+import {
+  expandActiveBasePrefixCandidates,
+  isUniqueOnlyVerisiumBase,
+  POE2_BASE_RENAME_PAIRS,
+} from "@pob4agents/game-data";
 
 /**
  * Pure isomorphic tri-realm base whitelist and CN/TW stat template translator.
@@ -438,6 +442,9 @@ export class CraftL10nIndex {
       const folded = foldHan(q);
       const scored: Array<readonly [number, string]> = [];
       for (const [z, canon] of this.zhToBase.entries()) {
+        if (isUniqueOnlyVerisiumBase(canon)) {
+          continue;
+        }
         const sim = bigramSimilarity(folded, z);
         if (sim >= 0.25) {
           scored.push([sim, `${z} (${canon})`]);
@@ -459,6 +466,9 @@ export class CraftL10nIndex {
     const qLow = q.toLowerCase();
     const scored: Array<readonly [number, string]> = [];
     for (const name of this.baseToSlug.keys()) {
+      if (isUniqueOnlyVerisiumBase(name)) {
+        continue;
+      }
       const sim = bigramSimilarity(qLow, name.toLowerCase());
       if (sim >= 0.35) {
         scored.push([sim, name]);
@@ -472,6 +482,9 @@ export class CraftL10nIndex {
         for (const name of this.baseToSlug.keys()) {
           if (out.length >= limit) {
             break;
+          }
+          if (isUniqueOnlyVerisiumBase(name)) {
+            continue;
           }
           const nLow = name.toLowerCase();
           if (!out.includes(name) && toks.some((t) => nLow.includes(t))) {

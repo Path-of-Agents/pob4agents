@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { boundedErrorMessage, echoPath } from "@pob4agents/core";
+import { boundedErrorMessage, EXIT_CODES, echoPath } from "@pob4agents/core";
 import {
   createRuntimeDirPermissionError,
   isPermissionError,
   refreshFileLock,
   releaseFileLock,
   tryAcquireFileLock,
+  UpdateAppError,
 } from "@pob4agents/platform";
 import { EngineBusyError, EngineLockError } from "../errors.js";
 import type { GitCodeWaiter } from "../net/gitcode_wait.js";
+import { safeRealpath, verifyTargetWithinManagedRoot } from "./orphan_cleanup.js";
 
 export const BACKUP_DIRNAME = ".bak" as const;
 export const STAGING_DIRNAME = ".staging" as const;
@@ -129,13 +131,34 @@ export function restoreInterruptedApply(engineDir: string): number {
   if (!fs.existsSync(bakDir)) {
     return 0;
   }
+  const toRestore = listFilesRecursive(bakDir)
+    .filter((bak) => !bak.endsWith(PARTIAL_SUFFIX))
+    .map((bak) => ({ bak, rel: path.relative(bakDir, bak) }));
+  if (toRestore.length > 0) {
+    const engReal = safeRealpath(eng);
+    if (engReal === null) {
+      throw new UpdateAppError(
+        "POE2-UPDATE-ERROR",
+        "Refused backup restore: cannot resolve managed engine directory realpath.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    for (const { rel } of toRestore) {
+      const check = verifyTargetWithinManagedRoot(eng, engReal, rel, {
+        forbidDirectoryTarget: true,
+      });
+      if (!check.safe) {
+        throw new UpdateAppError(
+          "POE2-UPDATE-ERROR",
+          `Refused backup restore outside managed boundary: ${check.reason ?? rel}`,
+          { exitCode: EXIT_CODES.INVALID_ARGS },
+        );
+      }
+    }
+  }
   let restored = 0;
   let complete = true;
-  for (const bak of listFilesRecursive(bakDir)) {
-    if (bak.endsWith(PARTIAL_SUFFIX)) {
-      continue;
-    }
-    const rel = path.relative(bakDir, bak);
+  for (const { bak, rel } of toRestore) {
     const dst = path.join(eng, rel);
     try {
       fs.mkdirSync(path.dirname(dst), { recursive: true });

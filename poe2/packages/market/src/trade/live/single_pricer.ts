@@ -15,6 +15,10 @@ import {
   type TradeListingEmotionConflict,
 } from "../emotion_conflict.js";
 import {
+  assertNotUniqueOnlyBaseQuery,
+  isImpossibleNonUniqueVerisiumListing,
+} from "../query_builders.js";
+import {
   type CompactListingRow,
   computeRobustPriceBand,
   type RobustPriceBand,
@@ -105,6 +109,7 @@ export interface RecommendForSlotResult {
 export async function priceSingleItem(
   options: PriceSingleItemOptions,
 ): Promise<PriceSingleItemResult> {
+  assertNotUniqueOnlyBaseQuery(options.queryBody);
   const client = options.client ?? createTrade2Client();
   const fetchLimit = Math.max(
     1,
@@ -133,7 +138,10 @@ export async function priceSingleItem(
     };
   }
 
-  const band = computeRobustPriceBand(searchRes.listings);
+  const validListings = searchRes.listings.filter(
+    (row) => !isImpossibleNonUniqueVerisiumListing(row),
+  );
+  const band = computeRobustPriceBand(validListings);
   return {
     tier: "L1",
     authTier: searchRes.authTier,
@@ -309,6 +317,47 @@ export async function recommendForSlot(
     };
   }
 
+  const eligibleListings: CompactListingRow[] = [];
+  const filteredUniqueOnlyBases: string[] = [];
+  for (const row of searchRes.listings) {
+    if (isImpossibleNonUniqueVerisiumListing(row)) {
+      filteredUniqueOnlyBases.push(row.baseType);
+      continue;
+    }
+    eligibleListings.push(row);
+  }
+  const uniqueOnlyFilterWarnings: string[] =
+    filteredUniqueOnlyBases.length > 0
+      ? [
+          `Filtered ${filteredUniqueOnlyBases.length} impossible non-unique Verisium unique-only upgrade base listing(s) (${[...new Set(filteredUniqueOnlyBases)].join(", ")}); unique-rarity items on these bases remain allowed.`,
+        ]
+      : [];
+
+  if (eligibleListings.length === 0) {
+    return {
+      ok: true,
+      game: "poe2",
+      tier: searchRes.tier,
+      slot: options.slot,
+      realm: options.realm,
+      league: options.league,
+      authTier: searchRes.authTier,
+      authFallback: searchRes.authFallback,
+      ...(searchRes.degradedReason !== undefined
+        ? { degradedReason: searchRes.degradedReason }
+        : {}),
+      total: searchRes.total,
+      evaluated: 0,
+      upgrades: 0,
+      luaEvaluated: false,
+      searchUrl: searchRes.searchUrl,
+      tradeUrl: searchRes.tradeUrl,
+      results: [],
+      byBase: [],
+      warnings: [...searchRes.warnings, ...uniqueOnlyFilterWarnings],
+    };
+  }
+
   const rawById = new Map<string, Record<string, unknown>>();
   for (const raw of searchRes.rawEntries) {
     const id = readOptionalString(raw, "id");
@@ -318,13 +367,13 @@ export async function recommendForSlot(
   }
 
   const evalMap = new Map<string, EvaluatedCandidateItem>();
-  const evalWarnings: string[] = [];
+  const evalWarnings: string[] = [...uniqueOnlyFilterWarnings];
   if (options.evaluateItems === undefined) {
     evalWarnings.push(
       "PoB2 engine evaluation (trade_eval_items) was skipped because no live daemon build is available; DPS/EHP deltas were not calculated.",
     );
   } else {
-    const payload = searchRes.listings.map((row) => ({
+    const payload = eligibleListings.map((row) => ({
       id: row.id,
       itemText: tradeListingToPob2ItemText(rawById.get(row.id) ?? {}),
     }));
@@ -356,12 +405,12 @@ export async function recommendForSlot(
 
   const darknessGuard =
     options.darknessGuardrail?.active === true ? options.darknessGuardrail : null;
-  const conflictById = collectListingEmotionConflicts(searchRes.listings, rawById, darknessGuard);
+  const conflictById = collectListingEmotionConflicts(eligibleListings, rawById, darknessGuard);
 
   const luaEvaluated = evalMap.size > 0;
   if (!luaEvaluated) {
     const { rows: unverifiedRows, conflictWarning } = buildUnverifiedListingRows(
-      searchRes.listings,
+      eligibleListings,
       conflictById,
       limit,
       darknessGuard,
@@ -394,7 +443,7 @@ export async function recommendForSlot(
   }
 
   const { rankedResults, byBase, upgradesCount, conflictWarning } = rankEvaluatedListings(
-    searchRes.listings,
+    eligibleListings,
     evalMap,
     conflictById,
     limit,

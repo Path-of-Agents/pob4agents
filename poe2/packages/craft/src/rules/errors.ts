@@ -1,6 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /** Craft domain errors: AppErrors, so every caller reports the right code and exit status. */
 import { AppError, EXIT_CODES, echoText } from "@pob4agents/core";
+import { detectUniqueOnlyVerisiumBase, type UniqueOnlyBaseInfo } from "@pob4agents/game-data";
+
+export class UniqueOnlyBaseError extends AppError {
+  readonly baseInfo: UniqueOnlyBaseInfo;
+
+  constructor(info: UniqueOnlyBaseInfo) {
+    super(
+      "POE2-UNIQUE-ONLY-BASE",
+      "CraftRuleViolation",
+      `[POE2-UNIQUE-ONLY-BASE] ${info.reasonEn} ${info.reasonZh}`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        details: {
+          canonicalEn: info.canonicalEn,
+          rawBase: info.rawBase,
+          tier: info.tier,
+          uniqueCarriers: [...info.uniqueCarriers],
+          baseTypeIds: [...info.baseTypeIds],
+        },
+        ruleId: "POE2_UNIQUE_ONLY_VERISIUM_BASE",
+      },
+    );
+    this.name = "UniqueOnlyBaseError";
+    this.baseInfo = info;
+  }
+}
+
+export function assertRareCraftableBase(
+  rawBase: string,
+  canonicalBaseHint?: string | null | undefined,
+): void {
+  const hit = detectUniqueOnlyVerisiumBase(rawBase, canonicalBaseHint);
+  if (hit !== null) {
+    throw new UniqueOnlyBaseError(hit);
+  }
+}
 
 export class RemovedLeverError extends AppError {
   readonly leverName: string;

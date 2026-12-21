@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { AppError } from "@pob4agents/core";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
 import {
   buildEngineLaunchSpec,
   buildWinCommandLine,
@@ -103,6 +103,20 @@ describe("@pob4agents/lua-bridge", () => {
 
   it("returns usage exit code 2 when _lua-host is called without args", () => {
     assert.equal(runLuaHostCli([]), 2);
+  });
+
+  it("preserves AppError exitCode when _lua-host cannot find runner script or lua51.dll", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-lua-host-exit-"));
+    try {
+      const missingRunner = path.join(tmpRoot, "missing_runner.lua");
+      assert.equal(runLuaHostCli([missingRunner, tmpRoot]), EXIT_CODES.ENGINE_UNAVAILABLE);
+
+      const runner = path.join(tmpRoot, "runner.lua");
+      fs.writeFileSync(runner, "return 0\n", "utf8");
+      assert.equal(runLuaHostCli([runner, tmpRoot]), EXIT_CODES.ENGINE_UNAVAILABLE);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 
   it("discovers bundled POSIX SEA runtime/bin/luajit and wires LUA_CPATH", () => {

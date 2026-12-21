@@ -29,7 +29,8 @@ import {
   runParallelAbortable,
   type VerifiedGitCodeSums,
 } from "./gitcode_fetch.js";
-import { parsePobManifest, SLIM_WIN32_RUNTIME_DLLS } from "./manifest.js";
+import { type PobManifest, parsePobManifest, SLIM_WIN32_RUNTIME_DLLS } from "./manifest.js";
+import { collectManagedOrphanRelPaths } from "./orphan_cleanup.js";
 import { ensurePosixPermissions } from "./posix_runtime.js";
 import {
   applyStagedFilesWithGate,
@@ -137,6 +138,7 @@ async function stageGitCodeDualBundles(
   prefetchedSums?: VerifiedGitCodeSums,
 ): Promise<{
   readonly staged: Map<string, string>;
+  readonly manifest: PobManifest;
   readonly pobVersion: string;
   readonly pobToolsVersion: string | null;
   readonly pobToolsTag: string | null;
@@ -242,6 +244,7 @@ async function stageGitCodeDualBundles(
     const pobToolsSignatureVerified = verifiedSums.sumsSignatureVerified && zhBundle.sha256Verified;
     return {
       staged,
+      manifest,
       pobVersion: manifest.version,
       pobToolsVersion: zhMeta.pobToolsVersion,
       pobToolsTag: zhMeta.pobToolsTag,
@@ -271,7 +274,14 @@ export async function bootstrapEngineFromGitCode(
   const gateProbe: EngineProbeFn =
     options.probeFn ??
     ((dir) => defaultEngineGateProbe(dir, { env: options.env, platform: options.platform }));
+  const deletedRelPaths = collectManagedOrphanRelPaths({
+    engDir: options.engDir,
+    newManifest: prepared.manifest,
+    staged: prepared.staged,
+    includeWin32Runtime: options.platform === "win32",
+  });
   const applyRes = await applyStagedFilesWithGate(options.engDir, prepared.staged, {
+    deletedRelPaths,
     probeFn: gateProbe,
   });
   if (!applyRes.ok) {
@@ -303,6 +313,7 @@ export async function bootstrapEngineFromGitCode(
       ? { latestTreeVersion: prepared.latestTreeVersion }
       : {}),
     updatedFilesCount: prepared.staged.size,
+    deletedFilesCount: deletedRelPaths.length,
     signatureVerified: prepared.signatureVerified,
     manifestSignatureVerified: prepared.manifestSignatureVerified,
     pobToolsSignatureVerified: prepared.pobToolsSignatureVerified,
@@ -419,7 +430,14 @@ export async function checkAndApplyGitCodeUpdates(
   try {
     return await withEngineUpdateLock(options.engDir, async () => {
       const prepared = await stageGitCodeDualBundles(tag, options, verifiedSums);
+      const deletedRelPaths = collectManagedOrphanRelPaths({
+        engDir: options.engDir,
+        newManifest: prepared.manifest,
+        staged: prepared.staged,
+        includeWin32Runtime: options.platform === "win32",
+      });
       const applyRes = await applyStagedFilesWithGate(options.engDir, prepared.staged, {
+        deletedRelPaths,
         probeFn: options.probeFn,
       });
       if (!applyRes.ok) {
@@ -455,6 +473,7 @@ export async function checkAndApplyGitCodeUpdates(
           ? { latestTreeVersion: prepared.latestTreeVersion }
           : {}),
         updatedFilesCount: prepared.staged.size,
+        deletedFilesCount: deletedRelPaths.length,
         signatureVerified: prepared.signatureVerified,
         manifestSignatureVerified: prepared.manifestSignatureVerified,
         pobToolsSignatureVerified: prepared.pobToolsSignatureVerified,

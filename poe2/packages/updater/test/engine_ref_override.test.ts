@@ -289,8 +289,8 @@ describe("@pob4agents/updater --engine-ref override", () => {
       const restored = await bootstrapEngine({ ...options, engineRef: "master" });
       assert.equal(restored.state, STATE_UPDATED);
       assert.equal(fs.readFileSync(launchFile, "utf8"), masterLaunch);
-      assert.equal(fs.readFileSync(path.join(poeDir, "Retired.lua"), "utf8"), oldContents);
-      assert.equal(fs.readFileSync(path.join(poeDir, "Edited.lua"), "utf8"), "-- edited\n");
+      assert.equal(fs.existsSync(path.join(poeDir, "Retired.lua")), false);
+      assert.equal(fs.existsSync(path.join(poeDir, "Edited.lua")), false);
       assert.equal(fs.readFileSync(path.join(poeDir, "Personal.lua"), "utf8"), "-- personal\n");
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });

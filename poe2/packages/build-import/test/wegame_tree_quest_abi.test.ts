@@ -122,4 +122,103 @@ describe("@pob4agents/build-import WeGame tree_nodes quest reward ABI", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("prefers tree_nodes ABI over orphaned Data/QuestRewards.lua after 0.26.0 -> 0.27.0 upgrade and preserves v0.26.0 compatibility", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-wegame-abi-priority-"));
+    const legacyQuestLua = [
+      "return {",
+      '  ["Act 1"] = {',
+      "    {",
+      '      ["Act"] = 1,',
+      '      ["Area"] = "Freythorn",',
+      '      ["Description"] = "Act 1",',
+      '      ["Info"] = "King In The Mists",',
+      '      ["useConfig"] = true,',
+      '      ["Stat"] = "+30 to Spirit",',
+      "    },",
+      "  },",
+      "}",
+    ].join("\n");
+    try {
+      // 1. Upgraded v0.27.0 engine with BOTH isQuestReward tree nodes AND orphaned Data/QuestRewards.lua
+      const upgradedDir = path.join(tmp, "upgraded");
+      fs.mkdirSync(path.join(upgradedDir, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.mkdirSync(path.join(upgradedDir, "PoE2", "Data"), { recursive: true });
+      fs.writeFileSync(path.join(upgradedDir, "PoE2", "Data", "QuestRewards.lua"), legacyQuestLua);
+      fs.writeFileSync(
+        path.join(upgradedDir, "PoE2", "TreeData", "1_0", "tree.lua"),
+        [
+          "return {",
+          '  classes = { [1] = { name = "Duelist", integerId = 3, ascendancies = { [1] = { name = "Master at Arms", internalId = "Duelist1" } } } },',
+          "  jewelSlots = { [1] = 26725 },",
+          "  nodes = {",
+          '    [7753] = { name = "Uhtred\'s Boon", stringId = "QuestFlagRewardPassiveLogbookQuestRune3Used", isFreeAllocate = true, isQuestReward = true, stats = { [1] = "+10 to Spirit" } },',
+          '    [46213] = { name = "Gembloom Skull", stringId = "QuestFlagRewardPassiveSpiritDraught1Used", isFreeAllocate = true, isQuestReward = true, stats = { [1] = "+30 to Spirit" } },',
+          "  },",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+
+      clearGameDataStoreCache();
+      const upgradedOpts = buildWeGameConvertOptionsFromEngine({
+        engineDir: upgradedDir,
+        treeVersion: "1_0",
+      });
+      assert.equal(upgradedOpts.questAbi, "tree_nodes");
+      assert.equal(upgradedOpts.questBooleanKeys, undefined);
+      assert.equal(upgradedOpts.questOptionKeys, undefined);
+      assert.equal(upgradedOpts.questRewards, undefined);
+      assert.equal(upgradedOpts.treeQuestNodes?.length, 2);
+
+      // 2. Upgraded v0.27.0 manifest.xml + orphaned Data/QuestRewards.lua (without native tree.lua)
+      const manifestOnlyDir = path.join(tmp, "manifest-027");
+      fs.mkdirSync(path.join(manifestOnlyDir, "PoE2", "Data"), { recursive: true });
+      fs.writeFileSync(
+        path.join(manifestOnlyDir, "PoE2", "manifest.xml"),
+        '<?xml version="1.0" encoding="UTF-8"?>\n<PoBVersion><Version number="0.27.0" /></PoBVersion>\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(manifestOnlyDir, "PoE2", "Data", "QuestRewards.lua"),
+        legacyQuestLua,
+      );
+
+      clearGameDataStoreCache();
+      const manifestOpts = buildWeGameConvertOptionsFromEngine({
+        engineDir: manifestOnlyDir,
+        treeVersion: "1_0",
+      });
+      assert.equal(manifestOpts.questAbi, "tree_nodes");
+      assert.equal(manifestOpts.questBooleanKeys, undefined);
+      assert.equal(manifestOpts.questRewards, undefined);
+
+      // 3. Pure v0.26.0 engine (manifest 0.26.0, tree.lua without isQuestReward, Data/QuestRewards.lua present)
+      const v26Dir = path.join(tmp, "v26");
+      fs.mkdirSync(path.join(v26Dir, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.mkdirSync(path.join(v26Dir, "PoE2", "Data"), { recursive: true });
+      fs.writeFileSync(
+        path.join(v26Dir, "PoE2", "manifest.xml"),
+        '<?xml version="1.0" encoding="UTF-8"?>\n<PoBVersion><Version number="0.26.0" /></PoBVersion>\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(v26Dir, "PoE2", "TreeData", "1_0", "tree.lua"),
+        'return {\n  nodes = { [100] = { name = "Strength", stats = { [1] = "+5 to Strength" } } },\n}\n',
+        "utf8",
+      );
+      fs.writeFileSync(path.join(v26Dir, "PoE2", "Data", "QuestRewards.lua"), legacyQuestLua);
+
+      clearGameDataStoreCache();
+      const v26Opts = buildWeGameConvertOptionsFromEngine({
+        engineDir: v26Dir,
+        treeVersion: "1_0",
+      });
+      assert.equal(v26Opts.questAbi, "quest_rewards_lua");
+      assert.deepEqual(v26Opts.questBooleanKeys, ["questAct 1FreythornKing In The Mists"]);
+    } finally {
+      clearGameDataStoreCache();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

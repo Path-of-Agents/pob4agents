@@ -2,10 +2,12 @@
 import { AppError, EXIT_CODES, isRecord, isUnknownArray, readStringOr } from "@pob4agents/core";
 import {
   detectDarknessBuildState,
+  detectUniqueOnlyVerisiumBase,
   extractActiveDarknessItemsFromListing,
   extractAllocatedNodeIdsFromTree,
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
+  formatUniqueOnlyBaseMessage,
 } from "@pob4agents/game-data";
 import { getGameDataStore, resolvePassiveNodesByIds } from "@pob4agents/game-store";
 import {
@@ -487,6 +489,15 @@ export async function resolveTradeQueryWithDarknessGuard(
       type: options.typeRaw,
       name: options.nameRaw,
     });
+    if (
+      options.typeRaw !== undefined &&
+      (options.nameRaw === undefined || options.nameRaw.trim().length === 0)
+    ) {
+      const uniqueOnlyHit = detectUniqueOnlyVerisiumBase(options.typeRaw);
+      if (uniqueOnlyHit !== null) {
+        warnings.push(formatUniqueOnlyBaseMessage(uniqueOnlyHit));
+      }
+    }
     if (darknessCtx.active) {
       const uniqueWarn = buildKnownRageUniqueTradeWarning(options.nameRaw, darknessCtx.currentStr);
       if (uniqueWarn !== null) {

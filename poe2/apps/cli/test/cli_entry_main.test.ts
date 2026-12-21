@@ -5,6 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it, type TestContext } from "node:test";
+import { EXIT_CODES } from "@pob4agents/core";
+import { checkSupportedNodeVersion } from "../src/cli/index.js";
 import { CLI_VERSION } from "../src/version.js";
 
 // This file runs from dist/test/, next to the built entry in dist/src/cli/.
@@ -61,5 +63,17 @@ describe("the built CLI runs however node is pointed at its entry", () => {
       throw err;
     }
     assertVersionPrinted(path.join(linked, "src", "cli", "index.js"), runtimeDir);
+  });
+
+  it("enforces Node >= 26 in non-SEA mode while allowing SEA binaries and Node 26+", () => {
+    const oldErr = checkSupportedNodeVersion("22.14.0", false);
+    assert.ok(oldErr !== null);
+    assert.equal(oldErr.exitCode, EXIT_CODES.INVALID_ARGS);
+    assert.ok(oldErr.message.includes(">= 26"));
+    assert.ok(oldErr.message.includes("22.14.0"));
+
+    assert.equal(checkSupportedNodeVersion("26.0.0", false), null);
+    assert.equal(checkSupportedNodeVersion("26.14.0", false), null);
+    assert.equal(checkSupportedNodeVersion("20.11.0", true), null);
   });
 });

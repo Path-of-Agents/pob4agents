@@ -788,6 +788,64 @@ describe("v0.27.0 dual-ABI quest rewards, isOnlyWeaponSet, and isHideConnection"
       assert.equal(ids.has(7753), true);
       assert.equal(ids.has(44745), true);
       assert.equal(ids.has(57906), true);
+
+      // In-place upgrade residual: v0.27.0 TreeData/1_0/tree.lua (with isQuestReward) + orphan Data/QuestRewards.lua
+      const upgradedDir = path.join(tmpDir, "upgraded-residual");
+      fs.mkdirSync(path.join(upgradedDir, "PoE2", "Data"), { recursive: true });
+      fs.mkdirSync(path.join(upgradedDir, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(
+        path.join(upgradedDir, "PoE2", "Data", "QuestRewards.lua"),
+        `return {\n  ["Act 1"] = {\n    {\n      ["Act"] = 1,\n      ["Area"] = "Freythorn",\n      ["Description"] = "Act 1",\n      ["Info"] = "King In The Mists",\n      ["useConfig"] = true,\n      ["Stat"] = "+30 to Spirit",\n    },\n  },\n}\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(upgradedDir, "PoE2", "TreeData", "1_0", "tree.lua"),
+        `return {\n  nodes = {\n    [7753] = { name = "Uhtred's Boon", stringId = "QuestFlagRewardPassiveLogbookQuestRune3Used", isFreeAllocate = true, isQuestReward = true, stats = { [1] = "+10 to Spirit" } },\n    [46213] = { name = "Gembloom Skull", stringId = "QuestFlagRewardPassiveSpiritDraught1Used", isFreeAllocate = true, isQuestReward = true, stats = { [1] = "+30 to Spirit" } },\n  },\n}\n`,
+        "utf8",
+      );
+      const upgradedAbi = loadQuestRewardsDualAbi(upgradedDir, { allowBundledFallback: false });
+      assert.equal(upgradedAbi?.mode, "tree_nodes");
+      assert.equal(upgradedAbi?.treeNodes?.length, 2);
+      assert.equal(upgradedAbi?.totalSpiritAvailable, 40);
+
+      // manifest.xml >= 0.27.0 + orphan Data/QuestRewards.lua (even without native tree.lua) -> tree_nodes
+      const manifestOnlyDir = path.join(tmpDir, "manifest-027-orphan");
+      fs.mkdirSync(path.join(manifestOnlyDir, "PoE2", "Data"), { recursive: true });
+      fs.writeFileSync(
+        path.join(manifestOnlyDir, "PoE2", "manifest.xml"),
+        `<?xml version="1.0" encoding="UTF-8"?>\n<PoBVersion><Version number="0.27.0" /></PoBVersion>\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(manifestOnlyDir, "PoE2", "Data", "QuestRewards.lua"),
+        `return {\n  ["Act 1"] = {\n    {\n      ["Act"] = 1,\n      ["Area"] = "Freythorn",\n      ["Description"] = "Act 1",\n      ["Info"] = "King In The Mists",\n      ["useConfig"] = true,\n      ["Stat"] = "+30 to Spirit",\n    },\n  },\n}\n`,
+        "utf8",
+      );
+      const manifestAbi = loadQuestRewardsDualAbi(manifestOnlyDir);
+      assert.equal(manifestAbi?.mode, "tree_nodes");
+      assert.equal(manifestAbi?.treeNodes?.length, 19);
+
+      // Pure v0.26.0 engine (manifest 0.26.0, tree.lua without isQuestReward, Data/QuestRewards.lua present) -> quest_rewards_lua
+      const v26TreeDir = path.join(tmpDir, "v26-with-tree");
+      fs.mkdirSync(path.join(v26TreeDir, "PoE2", "Data"), { recursive: true });
+      fs.mkdirSync(path.join(v26TreeDir, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(
+        path.join(v26TreeDir, "PoE2", "manifest.xml"),
+        `<?xml version="1.0" encoding="UTF-8"?>\n<PoBVersion><Version number="0.26.0+dev.3d6df1a66009" /></PoBVersion>\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(v26TreeDir, "PoE2", "TreeData", "1_0", "tree.lua"),
+        `return {\n  nodes = {\n    [100] = { name = "Small Node", stats = { [1] = "+5 to Strength" } },\n  },\n}\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(v26TreeDir, "PoE2", "Data", "QuestRewards.lua"),
+        `return {\n  ["Act 1"] = {\n    {\n      ["Act"] = 1,\n      ["Area"] = "Freythorn",\n      ["Description"] = "Act 1",\n      ["Info"] = "King In The Mists",\n      ["useConfig"] = true,\n      ["Stat"] = "+30 to Spirit",\n    },\n  },\n}\n`,
+        "utf8",
+      );
+      const v26Abi = loadQuestRewardsDualAbi(v26TreeDir);
+      assert.equal(v26Abi?.mode, "quest_rewards_lua");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

@@ -72,8 +72,11 @@ export class ModPoolEngine implements PoolActionHost {
     return this.store.resolveBase(baseNameOrSlug);
   }
 
-  resolveBaseDetailed(baseNameOrSlug: string): BaseResolutionResult {
-    return this.store.resolveBaseDetailed(baseNameOrSlug);
+  resolveBaseDetailed(
+    baseNameOrSlug: string,
+    opts?: { readonly allowUniqueOnlyBase?: boolean | undefined },
+  ): BaseResolutionResult {
+    return this.store.resolveBaseDetailed(baseNameOrSlug, opts);
   }
 
   getModTiers(baseSlug: string, sourcePool?: string): ModEntry[] {

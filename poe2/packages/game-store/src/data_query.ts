@@ -4,7 +4,9 @@ import type { FilteredUnobtainableGemSummary } from "@pob4agents/game-data";
 import {
   checkPoe1BaseHallucination,
   detectStaleBase,
+  detectUniqueOnlyVerisiumBase,
   expandActiveBasePrefixCandidates,
+  formatUniqueOnlyBaseMessage,
   POE2_RUNE_RENAME_PAIRS,
   resolveTabletOrRelicBase,
   searchPoe2ClassOrAscendancyI18n,
@@ -124,12 +126,29 @@ function queryBases(
     });
   }
 
+  const uniqueOnlyFields = (enName: string): Record<string, unknown> => {
+    const uo = detectUniqueOnlyVerisiumBase(enName);
+    if (uo === null) {
+      return {};
+    }
+    return {
+      uniqueOnlyUpgradeBase: true,
+      ...(uo.uniqueCarriers.length > 0 ? { uniqueCarriers: [...uo.uniqueCarriers] } : {}),
+      note: uo.reasonZh,
+    };
+  };
+
   if (resolvedDirect !== null && !seen.has(resolvedDirect.canonicalEn)) {
     seen.add(resolvedDirect.canonicalEn);
+    const uo = detectUniqueOnlyVerisiumBase(rawQuery, resolvedDirect.canonicalEn);
+    if (uo !== null) {
+      warnings.push(formatUniqueOnlyBaseMessage(uo));
+    }
     items.push({
       name: resolvedDirect.canonicalEn,
       slug: resolvedDirect.slug,
       ...(resolvedDirect.canonicalEn !== rawQuery.trim() ? { matchedFrom: rawQuery.trim() } : {}),
+      ...uniqueOnlyFields(resolvedDirect.canonicalEn),
     });
   }
 
@@ -152,6 +171,7 @@ function queryBases(
         ...(tri !== null
           ? { localizedName: tri.realmNames[realm], realmNames: tri.realmNames, kind: tri.kind }
           : {}),
+        ...uniqueOnlyFields(enName),
       });
     }
   }
@@ -166,7 +186,12 @@ function queryBases(
       }
       if (matchesNeedle(zhName, needleLow, needleFolded)) {
         seen.add(enName);
-        items.push({ name: enName, localizedName: zhName, slug: l10n.baseToSlug[enName] ?? "" });
+        items.push({
+          name: enName,
+          localizedName: zhName,
+          slug: l10n.baseToSlug[enName] ?? "",
+          ...uniqueOnlyFields(enName),
+        });
       }
     }
   }
