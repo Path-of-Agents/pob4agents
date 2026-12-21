@@ -4,7 +4,8 @@ import { describe, it } from "node:test";
 import { auditLineageSupportConflicts } from "../src/audit/l2_quest_lineage.js";
 import { detectQualityBreakpoints } from "../src/audit/quality_breakpoints.js";
 import { auditCampaignQuestRewards } from "../src/audit/quest_rewards.js";
-import { parseXmlAttributes } from "../src/xml_utils.js";
+import { spliceDimensionXml } from "../src/xml_splice.js";
+import { findXmlTagBlocks, parseXmlAttributes, setTagAttribute } from "../src/xml_utils.js";
 
 describe("@pob4agents/analyzer linear audit and XML attribute parsing", () => {
   it("strips Support suffix linearly in lineage and quality breakpoint audits", () => {
@@ -128,5 +129,219 @@ describe("@pob4agents/analyzer linear audit and XML attribute parsing", () => {
 
     const longIdent = "A".repeat(20_000);
     assert.deepEqual(Object.keys(parseXmlAttributes(longIdent)), []);
+  });
+
+  it("parses and updates both double-quoted and single-quoted XML attributes", () => {
+    const attrs = parseXmlAttributes(
+      ` level='95' className="Sorceress" ascendClassName='Stormweaver' __proto__='ignored' `,
+    );
+    assert.equal(attrs.level, "95");
+    assert.equal(attrs.className, "Sorceress");
+    assert.equal(attrs.ascendClassName, "Stormweaver");
+    assert.equal(Object.hasOwn(attrs, "__proto__"), false);
+
+    const updated = setTagAttribute("<Build level='90' className='Witch'/>", "level", "96");
+    assert.equal(updated, "<Build level=\"96\" className='Witch'/>");
+    assert.equal((updated.match(/\blevel=/g) ?? []).length, 1);
+
+    const added = setTagAttribute("<Build className='Witch'/>", "level", "96");
+    assert.equal(added, "<Build className='Witch' level=\"96\"/>");
+  });
+
+  it("keeps Cast on Critical multi-active gems and classifies first-position item-granted supports", () => {
+    const mainCocXml = `<PathOfBuilding2>
+  <Build level='92' className='Sorceress' ascendClassName='Stormweaver' mainSocketGroup='1'/>
+  <Skills activeSkillSet='1'>
+    <SkillSet id='1'>
+      <Skill enabled='true' mainActiveSkill='2'>
+        <Gem nameSpec='Cast on Critical' gemId='Metadata/Items/Gems/SkillGemCastOnCritical' skillId='MetaCastOnCritPlayer' level='20' quality='20' enabled='true'/>
+        <Gem nameSpec='Comet' gemId='Metadata/Items/Gems/SkillGemComet' skillId='CometPlayer' level='20' quality='20' enabled='true'/>
+        <Gem nameSpec='Controlled Destruction' gemId='Metadata/Items/Gems/SupportGemControlledDestruction' skillId='SupportControlledDestructionPlayer' level='20' quality='0' enabled='true'/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+
+    const refSupportsXml = `<PathOfBuilding2>
+  <Build level="95" className="Sorceress" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" slot="Weapon 1" source="Item:1:Ember Pillar, Ashen Staff">
+        <Gem nameSpec="Rakiata&apos;s Flow" level="20" quality="0" enabled="true"/>
+        <Gem nameSpec="Considered Casting" level="20" quality="0" enabled="true"/>
+        <Gem nameSpec="Custom Support Tag" support="true" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+
+    const withRefSupports = spliceDimensionXml(mainCocXml, refSupportsXml, "supports");
+    const gemsAfterSupports = findXmlTagBlocks(withRefSupports, "Gem").map(
+      (g) => parseXmlAttributes(g.header).nameSpec,
+    );
+    assert.deepEqual(gemsAfterSupports, [
+      "Cast on Critical",
+      "Comet",
+      "Rakiata&apos;s Flow",
+      "Considered Casting",
+      "Custom Support Tag",
+    ]);
+
+    const itemGrantedWithRefActive = spliceDimensionXml(refSupportsXml, mainCocXml, "main_skill");
+    const gemsAfterMainSkill = findXmlTagBlocks(itemGrantedWithRefActive, "Gem").map(
+      (g) => parseXmlAttributes(g.header).nameSpec,
+    );
+    assert.deepEqual(gemsAfterMainSkill, [
+      "Cast on Critical",
+      "Comet",
+      "Rakiata&apos;s Flow",
+      "Considered Casting",
+      "Custom Support Tag",
+    ]);
+  });
+
+  it("remaps or strips conflicting Sockets itemIds and reconciles Skill item sources on items/tree splicing", () => {
+    const mainXml = `<PathOfBuilding2>
+  <Build level="90" className="Witch" ascendClassName="Blood Mage" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" nodes="10,100,300">
+      <Sockets>
+        <Socket nodeId="100" itemId="2"/>
+        <Socket nodeId="300" itemId="5"/>
+      </Sockets>
+    </Spec>
+  </Tree>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+Ember Pillar
+Ashen Staff
+Implicits: 1
+Grants Skill: Level 10 Firebolt
+    </Item>
+    <Item id="2">
+Rarity: RARE
+Main Emerald
+Emerald
+Implicits: 0
++10% to Critical Damage Bonus
+    </Item>
+    <Item id="3">
+Rarity: RARE
+Storm Conduit
+Jade Amulet
+Implicits: 1
+Grants Skill: Level 10 Lightning Bolt
+    </Item>
+    <Item id="4">
+Rarity: RARE
+Main Body Armour
+Rusted Cuirass
+    </Item>
+    <Item id="5">
+Rarity: RARE
+Main Ruby
+Ruby
+    </Item>
+    <Item id="7">
+Rarity: RARE
+Main Boots
+Wrapped Boots
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Amulet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Boots" itemId="7"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" slot="Weapon 1" source="Item:1:Ember Pillar, Ashen Staff">
+        <Gem nameSpec="Controlled Destruction" level="20" quality="0" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" slot="Amulet" source="Item:3:Storm Conduit, Jade Amulet">
+        <Gem nameSpec="Considered Casting" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+
+    const refXml = `<PathOfBuilding2>
+  <Build level="95" className="Sorceress" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" nodes="10,100,200">
+      <Sockets>
+        <Socket nodeId='100' itemId='4'/>
+        <Socket nodeId='200' itemId='7'/>
+      </Sockets>
+    </Spec>
+  </Tree>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+Ref Ring
+Ruby Ring
+    </Item>
+    <Item id="4">
+Rarity: RARE
+Ref Sapphire
+Sapphire
+    </Item>
+    <Item id="5">
+Rarity: RARE
+Ref Bow
+Warmonger Bow
+    </Item>
+    <Item id="6">
+Rarity: RARE
+Inferno Pillar
+Ashen Staff
+Implicits: 1
+Grants Skill: Level 14 Firebolt
+    </Item>
+    <Item id="7">
+Rarity: RARE
+Ref Diamond
+Time-Lost Diamond
+    </Item>
+    <Item id="8">
+Rarity: RARE
+Plain Amulet
+Jade Amulet
+Implicits: 0
++50 to maximum Life
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Ring 1" itemId="1"/>
+      <Slot name="Weapon 1" itemId="6"/>
+      <Slot name="Amulet" itemId="8"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+
+    // Tree splice keeps Main's Items: socket 100 remaps Ref itemId 4 -> Main jewel 2;
+    // socket 200 (absent in Main) is stripped so it cannot mispoint to Main's Boots (id=7).
+    const splicedTree = spliceDimensionXml(mainXml, refXml, "tree");
+    const treeSockets = findXmlTagBlocks(splicedTree, "Socket").map((s) => ({
+      ...parseXmlAttributes(s.header),
+    }));
+    assert.deepEqual(treeSockets, [{ nodeId: "100", itemId: "2" }]);
+
+    // Items splice keeps Main's Tree & Skills: socket 100 remaps Main itemId 2 -> Ref jewel 4;
+    // socket 300 (absent in Ref) is stripped so it cannot mispoint to Ref's Bow (id=5);
+    // Weapon 1 Skill source remaps to Ref's skill-granting Staff (id=6), while Amulet's stale
+    // Item:3 source is stripped because Ref's Amulet grants no skill.
+    const splicedItems = spliceDimensionXml(mainXml, refXml, "items");
+    const itemSockets = findXmlTagBlocks(splicedItems, "Socket").map((s) => ({
+      ...parseXmlAttributes(s.header),
+    }));
+    assert.deepEqual(itemSockets, [{ nodeId: "100", itemId: "4" }]);
+
+    const skillsAfterItems = findXmlTagBlocks(splicedItems, "Skill").map((s) =>
+      parseXmlAttributes(s.header),
+    );
+    assert.equal(skillsAfterItems[0]?.source, "Item:6:Inferno Pillar, Ashen Staff");
+    assert.equal(skillsAfterItems[1]?.source, undefined);
   });
 });

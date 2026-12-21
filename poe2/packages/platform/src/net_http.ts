@@ -575,39 +575,20 @@ export class NetHttpClient {
       );
     }
 
+    let resp: HttpResponsePayload;
     try {
-      const resp = await this.request({
+      resp = await this.request({
         method: "GET",
         url: options.url,
         headers: options.headers,
         timeoutMs: options.timeoutMs,
       });
-      if (resp.status >= 200 && resp.status < 300) {
-        const payload: unknown = JSON.parse(resp.body.toString("utf8"));
-        try {
-          writeDiskCacheEnvelope(filePath, payload, nowMs);
-        } catch {
-          // Best-effort cache write (read-only dir should not fail request).
-        }
-        return { data: payload, fromCache: false, stale: false, cachedAtMs: nowMs };
-      }
-      if (existing !== null && isTransientHttpStatus(resp.status)) {
-        return {
-          data: existing.payload,
-          fromCache: true,
-          stale: true,
-          staleReason: `http_${resp.status}`,
-          cachedAtMs: existing.cachedAtMs,
-        };
-      }
-      throw new AppError(
-        "POE2-IMPORT-ERROR",
-        "ImportError",
-        `HTTP ${resp.status} fetching ${this.redact(options.url)}`,
-        { exitCode: EXIT_CODES.INVALID_ARGS, details: { status: resp.status } },
-      );
     } catch (err) {
-      if (existing !== null) {
+      if (
+        existing !== null &&
+        !isAbortError(err) &&
+        !(err instanceof AppError && err.code === "POE2-OFFLINE-BLOCKED")
+      ) {
         const reason = err instanceof Error ? this.redact(err.message) : "transient_error";
         return {
           data: existing.payload,
@@ -619,6 +600,31 @@ export class NetHttpClient {
       }
       throw err;
     }
+
+    if (resp.status >= 200 && resp.status < 300) {
+      const payload: unknown = JSON.parse(resp.body.toString("utf8"));
+      try {
+        writeDiskCacheEnvelope(filePath, payload, nowMs);
+      } catch {
+        // Best-effort cache write (read-only dir should not fail request).
+      }
+      return { data: payload, fromCache: false, stale: false, cachedAtMs: nowMs };
+    }
+    if (existing !== null && isTransientHttpStatus(resp.status)) {
+      return {
+        data: existing.payload,
+        fromCache: true,
+        stale: true,
+        staleReason: `http_${resp.status}`,
+        cachedAtMs: existing.cachedAtMs,
+      };
+    }
+    throw new AppError(
+      "POE2-IMPORT-ERROR",
+      "ImportError",
+      `HTTP ${resp.status} fetching ${this.redact(options.url)}`,
+      { exitCode: EXIT_CODES.INVALID_ARGS, details: { status: resp.status } },
+    );
   }
 }
 

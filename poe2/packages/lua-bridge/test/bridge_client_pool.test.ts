@@ -695,6 +695,104 @@ describe("@pob4agents/lua-bridge BridgePool & AsyncMutex", () => {
     ]);
     await pool.closeAll();
   });
+
+  it("drains busy pooled workers before runExclusive and holds acquireWorker until it ends", async () => {
+    const pool = new BridgePool({
+      maxWorkers: 1,
+      clientFactory: (slotName) =>
+        new BridgeClient({
+          slotName,
+          engineDir: os.tmpdir(),
+          runtimeDir: os.tmpdir(),
+          launchSpecOverride: makeFakeLaunchSpec(),
+        }),
+    });
+    const events: string[] = [];
+    const lease1 = await pool.acquireWorker();
+    events.push("lease1-acquired");
+
+    const queuedWaiter = pool.acquireWorker().then((lease) => {
+      events.push("queued-acquired");
+      return lease;
+    });
+
+    let finishExclusive = (): void => undefined;
+    const exclusive = pool.runExclusive(async () => {
+      events.push("exclusive-start");
+      await new Promise<void>((resolve) => {
+        finishExclusive = resolve;
+      });
+      events.push("exclusive-throw");
+      throw new Error("exclusive-boom");
+    });
+    const exclusiveRejection = assert.rejects(exclusive, /exclusive-boom/);
+
+    // New acquireWorker calls while exclusive is pending/running must wait for it.
+    const afterExclusive = pool.acquireWorker().then((lease) => {
+      events.push("after-acquired");
+      return lease;
+    });
+
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, ["lease1-acquired"]);
+
+    lease1.release();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, ["lease1-acquired", "exclusive-start"]);
+
+    finishExclusive();
+    await exclusiveRejection;
+
+    const lease2 = await queuedWaiter;
+    assert.equal(events.includes("queued-acquired"), true);
+    assert.equal(events.indexOf("exclusive-throw") < events.indexOf("queued-acquired"), true);
+    lease2.release();
+
+    const lease3 = await afterExclusive;
+    assert.equal(events.indexOf("queued-acquired") < events.indexOf("after-acquired"), true);
+    lease3.release();
+    await pool.closeAll();
+  });
+
+  it("rejects pending acquireWorker waiters and draining runExclusive on closeAll", async () => {
+    const pool = new BridgePool({
+      maxWorkers: 1,
+      clientFactory: (slotName) =>
+        new BridgeClient({
+          slotName,
+          engineDir: os.tmpdir(),
+          runtimeDir: os.tmpdir(),
+          launchSpecOverride: makeFakeLaunchSpec(),
+        }),
+    });
+
+    const lease = await pool.acquireWorker();
+    const waiter1 = pool.acquireWorker();
+    const waiter2 = pool.acquireWorker();
+    const drainingExclusive = pool.runExclusive(async () => "never");
+
+    const r1 = assert.rejects(
+      waiter1,
+      (err: unknown) => err instanceof AppError && err.code === "POE2-BRIDGE-ERROR",
+    );
+    const r2 = assert.rejects(
+      waiter2,
+      (err: unknown) => err instanceof AppError && err.code === "POE2-BRIDGE-ERROR",
+    );
+    const rEx = assert.rejects(
+      drainingExclusive,
+      (err: unknown) => err instanceof AppError && err.code === "POE2-BRIDGE-ERROR",
+    );
+
+    await pool.closeAll();
+    await Promise.all([r1, r2, rEx]);
+    lease.release();
+
+    await assert.rejects(
+      () => pool.acquireWorker(),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-BRIDGE-ERROR",
+    );
+  });
 });
 
 describe("@pob4agents/lua-bridge parseEngineCaps", () => {

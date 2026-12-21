@@ -180,4 +180,143 @@ describe("@pob4agents/platform HTTP client", () => {
       },
     );
   });
+
+  it("throws on non-transient 401/403/404 and malformed 200 JSON even when stale cache exists", async () => {
+    const tmp = makeTempDir("pob2-http-no-swallow-");
+    try {
+      let nextStatus = 200;
+      let nextBody = JSON.stringify({ value: 1 });
+      const client = createNetHttpClient({
+        cacheDir: tmp,
+        offline: false,
+        transport: async () => ({
+          status: nextStatus,
+          headers: { "content-type": "application/json" },
+          body: Buffer.from(nextBody, "utf8"),
+        }),
+      });
+
+      const seeded = await client.getCachedJson({
+        url: "https://example.test/auth",
+        cacheKey: "auth_cache",
+        ttlMs: 1_000,
+        nowMs: 10_000,
+      });
+      assert.equal(seeded.fromCache, false);
+      assert.deepEqual(seeded.data, { value: 1 });
+
+      for (const status of [401, 403, 404]) {
+        nextStatus = status;
+        nextBody = JSON.stringify({ error: `status_${status}` });
+        await assert.rejects(
+          () =>
+            client.getCachedJson({
+              url: "https://example.test/auth",
+              cacheKey: "auth_cache",
+              ttlMs: 1_000,
+              nowMs: 20_000,
+            }),
+          (err: unknown) =>
+            err instanceof AppError &&
+            err.code === "POE2-IMPORT-ERROR" &&
+            err.details?.status === status,
+        );
+      }
+
+      nextStatus = 200;
+      for (const badBody of ["<html><body>Sign in</body></html>", "{truncated"]) {
+        nextBody = badBody;
+        await assert.rejects(
+          () =>
+            client.getCachedJson({
+              url: "https://example.test/auth",
+              cacheKey: "auth_cache",
+              ttlMs: 1_000,
+              nowMs: 30_000,
+            }),
+          SyntaxError,
+        );
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to stale cache on 429, 503, and transient transport failure", async () => {
+    const tmp = makeTempDir("pob2-http-transient-stale-");
+    try {
+      let mode: "ok" | "429" | "503" | "net_err" = "ok";
+      const client = createNetHttpClient({
+        cacheDir: tmp,
+        offline: false,
+        transientRetryDelayMs: 0,
+        retrySleep: async () => undefined,
+        transport: async () => {
+          if (mode === "ok") {
+            return {
+              status: 200,
+              headers: { "content-type": "application/json" },
+              body: Buffer.from(JSON.stringify({ value: 7 }), "utf8"),
+            };
+          }
+          if (mode === "429" || mode === "503") {
+            return {
+              status: Number(mode),
+              headers: { "content-type": "text/plain" },
+              body: Buffer.from("retry later", "utf8"),
+            };
+          }
+          const err = new Error("socket reset by peer");
+          Object.defineProperty(err, "code", { value: "ECONNRESET", configurable: true });
+          throw err;
+        },
+      });
+
+      const seeded = await client.getCachedJson({
+        url: "https://example.test/feed",
+        cacheKey: "transient_cache",
+        ttlMs: 1_000,
+        nowMs: 10_000,
+      });
+      assert.deepEqual(seeded.data, { value: 7 });
+
+      mode = "429";
+      const stale429 = await client.getCachedJson({
+        url: "https://example.test/feed",
+        cacheKey: "transient_cache",
+        ttlMs: 1_000,
+        nowMs: 20_000,
+      });
+      assert.equal(stale429.fromCache, true);
+      assert.equal(stale429.stale, true);
+      assert.equal(stale429.staleReason, "http_429");
+      assert.deepEqual(stale429.data, { value: 7 });
+
+      mode = "503";
+      const stale503 = await client.getCachedJson({
+        url: "https://example.test/feed",
+        cacheKey: "transient_cache",
+        ttlMs: 1_000,
+        nowMs: 30_000,
+      });
+      assert.equal(stale503.fromCache, true);
+      assert.equal(stale503.stale, true);
+      assert.equal(stale503.staleReason, "http_503");
+      assert.deepEqual(stale503.data, { value: 7 });
+
+      mode = "net_err";
+      const staleNet = await client.getCachedJson({
+        url: "https://example.test/feed",
+        cacheKey: "transient_cache",
+        ttlMs: 1_000,
+        nowMs: 40_000,
+      });
+      assert.equal(staleNet.fromCache, true);
+      assert.equal(staleNet.stale, true);
+      assert.match(staleNet.staleReason ?? "", /socket reset by peer/);
+      assert.deepEqual(staleNet.data, { value: 7 });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
