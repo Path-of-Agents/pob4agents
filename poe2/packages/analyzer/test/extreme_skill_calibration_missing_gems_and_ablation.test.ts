@@ -9,6 +9,7 @@ import {
   createBridgeClientWorkerAdapter,
   diagnoseBuild,
   generateItemAblationVariants,
+  inspectSkillGroups,
   runExtremePipeline,
   triageRedTextProbe,
 } from "@pob4agents/analyzer";
@@ -672,6 +673,7 @@ LevelReq: 14
 Implicits: 1
 Grants Skill: Level 20 Storm Caster
 Storm Skills have +1 to Limit
+Cannot be Shocked
 </Item>
     <Item id="2">Rarity: RARE
 Slipstrike Vest
@@ -707,6 +709,18 @@ Implicits: 3
       await client.call("import_code", { code, mode: "replace" }, 30_000);
       const worker = createBridgeClientWorkerAdapter(client, { engineDir: LIVE_ENGINE_DIR });
       worker.lastGoodCode = code;
+
+      // Guard fixture fidelity across PoB2 versions: Byrnabas must stay on Lightning Storm Caster
+      // with all 5 supports intact (not replaced by an empty Cold variant group).
+      const loadedSkills = await inspectSkillGroups(worker);
+      const firstGroupGems = Array.isArray(loadedSkills.groups[0]?.gems)
+        ? loadedSkills.groups[0].gems
+        : [];
+      assert.equal(
+        firstGroupGems.length,
+        6,
+        `Expected 1 active + 5 supports in SkillGroup#1, got ${JSON.stringify(loadedSkills.groups)}`,
+      );
 
       // 1. Red-text probe: match installed engine's actual baseFlags status (catches missing flags on
       //    v0.26.0 with Storm Caster ranked #1, and cleanly self-retires on v0.27.0+ once upstream fills baseFlags).
