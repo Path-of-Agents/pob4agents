@@ -6,7 +6,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import {
-  decodeXmlEntitiesLinear,
   evaluateTriggerModel,
   hasTriggerSkillAssociation,
   insertSupportGemIntoSkillGroupXml,
@@ -22,6 +21,7 @@ import {
   type ExtremeVetoContext,
   evaluateCandidateSevenGates,
 } from "../src/extreme/p4_veto.js";
+import { decodeXmlEntitiesLinear } from "../src/extreme/xml_hygiene.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CATALOG_PATH = path.resolve(HERE, "../../../../assets/data/rune_instill_catalog.json.gz");
@@ -91,6 +91,80 @@ describe("extreme 5-support cap, in-place replacement, trigger association, crit
 
     const updatedMain = updateBuildMainSocketGroupXml(okReplace.xml, 2);
     assert.ok(updatedMain.includes('mainSocketGroup="2"'));
+
+    // Must refuse to overwrite an unrelated support when expectedReplaceName does not match
+    const mismatchReplace = replaceSupportGemInSkillGroupXml(
+      sixLinkXml,
+      1,
+      3,
+      {
+        nameSpec: "Lightning Mastery",
+        skillId: "SupportLightningMasteryPlayer",
+      },
+      "Nonexistent Support Name",
+    );
+    assert.equal(mismatchReplace.replaced, false);
+    assert.equal(mismatchReplace.xml, sixLinkXml);
+
+    // Must count ALL <Gem> entities (including disabled ones) toward the 5-support / 6-gem cap
+    const disabledSixthXml = sixLinkXml.replace(
+      'nameSpec="Execute III" skillId="SupportExecutePlayerThree" gemId="Metadata/Items/Gems/SupportGemExecuteThree" level="1" quality="0" enabled="true"',
+      'nameSpec="Execute III" skillId="SupportExecutePlayerThree" gemId="Metadata/Items/Gems/SupportGemExecuteThree" level="1" quality="0" enabled="false"',
+    );
+    const disabledAdd = insertSupportGemIntoSkillGroupXml(disabledSixthXml, 1, {
+      nameSpec: "Lightning Mastery",
+      skillId: "SupportLightningMasteryPlayer",
+    });
+    assert.equal(disabledAdd.inserted, false);
+    assert.equal(disabledAdd.xml, disabledSixthXml);
+  });
+
+  it("scopes skill group insert and replace strictly to the active <SkillSet>", () => {
+    const dualSkillSetXml = `<PathOfBuilding2>
+  <Build level="92" mainSocketGroup="1"/>
+  <Skills activeSkillSet="2">
+    <SkillSet id="1">
+      <Skill enabled="true" label="Set1 Group1">
+        <Gem nameSpec="Spark" skillId="SparkPlayer" enabled="true"/>
+        <Gem nameSpec="Arcane Tempo" skillId="SupportArcaneTempoPlayer" enabled="true"/>
+      </Skill>
+    </SkillSet>
+    <SkillSet id="2">
+      <Skill enabled="true" label="Set2 Group1">
+        <Gem nameSpec="Storm Caster" skillId="ByrnabasTornadoLightningPlayer" enabled="true"/>
+        <Gem nameSpec="Projectile Acceleration" skillId="SupportProjectileAccelerationPlayer" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+
+    const set1BlockBefore = /<SkillSet id="1">[\s\S]*?<\/SkillSet>/.exec(dualSkillSetXml)?.[0];
+    assert.ok(set1BlockBefore !== undefined);
+
+    const ins = insertSupportGemIntoSkillGroupXml(dualSkillSetXml, 1, {
+      nameSpec: "Lightning Mastery",
+      skillId: "SupportLightningMasteryPlayer",
+    });
+    assert.equal(ins.inserted, true);
+    assert.equal(/<SkillSet id="1">[\s\S]*?<\/SkillSet>/.exec(ins.xml)?.[0], set1BlockBefore);
+    const set2AfterIns = /<SkillSet id="2">[\s\S]*?<\/SkillSet>/.exec(ins.xml)?.[0] ?? "";
+    assert.ok(set2AfterIns.includes('nameSpec="Lightning Mastery"'));
+
+    const rep = replaceSupportGemInSkillGroupXml(
+      dualSkillSetXml,
+      1,
+      2,
+      {
+        nameSpec: "Lightning Mastery",
+        skillId: "SupportLightningMasteryPlayer",
+      },
+      "Projectile Acceleration",
+    );
+    assert.equal(rep.replaced, true);
+    assert.equal(/<SkillSet id="1">[\s\S]*?<\/SkillSet>/.exec(rep.xml)?.[0], set1BlockBefore);
+    const set2AfterRep = /<SkillSet id="2">[\s\S]*?<\/SkillSet>/.exec(rep.xml)?.[0] ?? "";
+    assert.ok(set2AfterRep.includes('nameSpec="Lightning Mastery"'));
+    assert.equal(set2AfterRep.includes('nameSpec="Projectile Acceleration"'), false);
   });
 
   it("only associates trigger skills with genuinely triggered primary skills (rejects Shroud + Leap Slam mismatch)", () => {
@@ -173,6 +247,11 @@ describe("extreme 5-support cap, in-place replacement, trigger association, crit
     // Bounds check: surrogate & out-of-range numeric refs stay untouched
     assert.equal(decodeXmlEntitiesLinear("x&#99999999;y&#xD800;z"), "x&#99999999;y&#xD800;z");
 
+    // Strictly O(n) bounded semicolon window on pathological bare '&' runs
+    const bareAmps = "&".repeat(25_000);
+    const decodedLong = decodeXmlEntitiesLinear(`${bareAmps}Pale Sovereign&apos;s Demand`);
+    assert.equal(decodedLong, `${bareAmps}Pale Sovereign's Demand`);
+
     const xml = `<PathOfBuilding2>
   <Items activeItemSet="1">
     <Item id="1">
@@ -224,11 +303,38 @@ Goldcast Cuffs
 LevelReq: 33
 Implicits: 0
     </Item>
+    <Item id="8">
+Rarity: UNIQUE
+Corrupted Bracers
+Goldcast Cuffs
+LevelReq: 33
+Implicits: 0
+Corrupted
+    </Item>
+    <Item id="9">
+Rarity: UNIQUE
+Twice Corrupted Boots
+Velvet Slippers
+LevelReq: 33
+Implicits: 0
+Twice Corrupted
+    </Item>
+    <Item id="10">
+Rarity: UNIQUE
+Sanctified Helm
+Twig Circlet
+LevelReq: 33
+Implicits: 0
+Sanctified
+    </Item>
     <ItemSet id="1">
       <Slot name="Ring 2" itemId="1"/>
       <Slot name="Amulet" itemId="2"/>
       <Slot name="Belt" itemId="3"/>
       <Slot name="Gloves" itemId="7"/>
+      <Slot name="Weapon 1" itemId="8"/>
+      <Slot name="Boots" itemId="9"/>
+      <Slot name="Helmet" itemId="10"/>
     </ItemSet>
   </Items>
   <Tree activeSpec="1">

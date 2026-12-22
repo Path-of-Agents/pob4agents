@@ -47,8 +47,8 @@ import {
   roundTo,
 } from "../worker_adapter.js";
 import type { ExtremeP0Result } from "./p0_hygiene.js";
+import { calibrateMainSocketGroupInShadow } from "./p1_skill_calibrate.js";
 import {
-  calibrateMainSocketGroupInShadow,
   detectEngineMissingGemsFull,
   extractSkillIntervalMetadataFromEngine,
   resolveEquippedSlotItems,

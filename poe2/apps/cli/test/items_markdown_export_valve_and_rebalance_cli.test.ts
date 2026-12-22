@@ -215,6 +215,24 @@ describe("CLI fix-gaps --build-summary, live spirit archetype filtering, and Tit
       assert.ok(typeof floorParsed === "object" && floorParsed !== null);
       assert.equal(Object.fromEntries(Object.entries(floorParsed)).chaosTarget, 50);
 
+      const zeroFloorRes = await captureCli(
+        [
+          "fix-gaps",
+          "--build-summary",
+          diagJson,
+          "--overcap",
+          "20",
+          "--chaos-floor",
+          "0",
+          "--json",
+        ],
+        { env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" } },
+      );
+      assert.equal(zeroFloorRes.code, 0, zeroFloorRes.stderr);
+      const zeroFloorParsed: unknown = JSON.parse(zeroFloorRes.stdout);
+      assert.ok(typeof zeroFloorParsed === "object" && zeroFloorParsed !== null);
+      assert.equal(Object.fromEntries(Object.entries(zeroFloorParsed)).chaosTarget, 0);
+
       const ablMd = formatAblationMarkdown({
         slot: "Body Armour",
         itemName: "Test Armour",

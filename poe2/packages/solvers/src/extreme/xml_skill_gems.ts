@@ -34,7 +34,7 @@ export interface SupportGemXmlSpec {
   readonly quality?: number | undefined;
 }
 
-function isTagBoundary(code: number): boolean {
+export function isXmlTagBoundary(code: number): boolean {
   return (
     Number.isNaN(code) ||
     code === 32 ||
@@ -46,7 +46,7 @@ function isTagBoundary(code: number): boolean {
   );
 }
 
-function readAttrLinear(attrs: string, attrName: string): string {
+export function readXmlAttrLinear(attrs: string, attrName: string): string {
   const needle = `${attrName.toLowerCase()}="`;
   const low = attrs.toLowerCase();
   const idx = low.indexOf(needle);
@@ -92,14 +92,111 @@ function looksLikeSupportGem(gemId: string, skillId: string, variantId: string):
   return false;
 }
 
-export function scanSkillBlockSpansLinear(xml: string): readonly ParsedSkillBlockSpan[] {
+interface TagBlockSpan {
+  readonly attrs: string;
+  readonly bodyStart: number;
+  readonly bodyEnd: number;
+  readonly end: number;
+}
+
+function findNextTagBlock(
+  xml: string,
+  low: string,
+  tagName: string,
+  from: number,
+  limitEnd: number,
+): TagBlockSpan | null {
+  const openNeedle = `<${tagName}`;
+  const closeNeedle = `</${tagName}>`;
+  let cursor = from;
+  while (cursor < limitEnd) {
+    const openIdx = low.indexOf(openNeedle, cursor);
+    if (openIdx < 0 || openIdx >= limitEnd) {
+      return null;
+    }
+    if (!isXmlTagBoundary(low.charCodeAt(openIdx + openNeedle.length))) {
+      cursor = openIdx + openNeedle.length;
+      continue;
+    }
+    const gtIdx = xml.indexOf(">", openIdx + openNeedle.length);
+    if (gtIdx < 0 || gtIdx >= limitEnd) {
+      return null;
+    }
+    if (xml.charCodeAt(gtIdx - 1) === 47) {
+      cursor = gtIdx + 1;
+      continue;
+    }
+    const closeIdx = low.indexOf(closeNeedle, gtIdx + 1);
+    if (closeIdx < 0 || closeIdx >= limitEnd) {
+      return null;
+    }
+    return {
+      attrs: xml.slice(openIdx + openNeedle.length, gtIdx),
+      bodyStart: gtIdx + 1,
+      bodyEnd: closeIdx,
+      end: closeIdx + closeNeedle.length,
+    };
+  }
+  return null;
+}
+
+function resolveActiveSkillSetBounds(
+  xml: string,
+  low: string,
+): { readonly start: number; readonly end: number } | null {
+  const skillsBlk = findNextTagBlock(xml, low, "skills", 0, xml.length);
+  const scopeStart = skillsBlk?.bodyStart ?? 0;
+  const scopeEnd = skillsBlk?.bodyEnd ?? xml.length;
+  const activeSkillSet =
+    skillsBlk !== null ? readXmlAttrLinear(skillsBlk.attrs, "activeSkillSet").trim() : "";
+
+  const skillSets: Array<{
+    readonly id: string;
+    readonly start: number;
+    readonly end: number;
+  }> = [];
+  let cursor = scopeStart;
+  while (cursor < scopeEnd) {
+    const ss = findNextTagBlock(xml, low, "skillset", cursor, scopeEnd);
+    if (ss === null) {
+      break;
+    }
+    skillSets.push({
+      id: readXmlAttrLinear(ss.attrs, "id").trim(),
+      start: ss.bodyStart,
+      end: ss.bodyEnd,
+    });
+    cursor = ss.end;
+  }
+
+  if (skillSets.length === 0) {
+    return { start: scopeStart, end: scopeEnd };
+  }
+  if (activeSkillSet.length > 0) {
+    const matched = skillSets.find((s) => s.id === activeSkillSet);
+    return matched !== undefined ? { start: matched.start, end: matched.end } : null;
+  }
+  const first = skillSets[0];
+  return first !== undefined ? { start: first.start, end: first.end } : null;
+}
+
+export function scanSkillBlockSpansLinear(
+  xml: string,
+  options?: { readonly activeSkillSetOnly?: boolean | undefined },
+): readonly ParsedSkillBlockSpan[] {
   const blocks: ParsedSkillBlockSpan[] = [];
   const low = xml.toLowerCase();
-  let cursor = 0;
+  const activeOnly = options?.activeSkillSetOnly ?? true;
+  const bounds = activeOnly ? resolveActiveSkillSetBounds(xml, low) : { start: 0, end: xml.length };
+  if (bounds === null) {
+    return [];
+  }
+
+  let cursor = bounds.start;
   let groupIndex = 0;
-  while (cursor < low.length) {
+  while (cursor < bounds.end) {
     const openIdx = low.indexOf("<skill", cursor);
-    if (openIdx < 0) {
+    if (openIdx < 0 || openIdx >= bounds.end) {
       break;
     }
     const afterTag = low.charCodeAt(openIdx + 6);
@@ -114,7 +211,7 @@ export function scanSkillBlockSpansLinear(xml: string): readonly ParsedSkillBloc
       continue;
     }
     const gtIdx = xml.indexOf(">", openIdx + 6);
-    if (gtIdx < 0) {
+    if (gtIdx < 0 || gtIdx >= bounds.end) {
       break;
     }
     if (xml.charCodeAt(gtIdx - 1) === 47) {
@@ -122,7 +219,7 @@ export function scanSkillBlockSpansLinear(xml: string): readonly ParsedSkillBloc
       continue;
     }
     const closeIdx = low.indexOf("</skill>", gtIdx + 1);
-    if (closeIdx < 0) {
+    if (closeIdx < 0 || closeIdx >= bounds.end) {
       break;
     }
     groupIndex += 1;
@@ -150,7 +247,7 @@ export function scanGemTagsInSkillBody(body: string): readonly ParsedGemTagSpan[
     if (openIdx < 0) {
       break;
     }
-    if (!isTagBoundary(low.charCodeAt(openIdx + 4))) {
+    if (!isXmlTagBoundary(low.charCodeAt(openIdx + 4))) {
       cursor = openIdx + 4;
       continue;
     }
@@ -168,11 +265,11 @@ export function scanGemTagsInSkillBody(body: string): readonly ParsedGemTagSpan[
     }
     index += 1;
     const attrs = body.slice(openIdx + 4, isSelfClosing ? gtIdx - 1 : gtIdx);
-    const nameSpec = decodeBasicXmlEntities(readAttrLinear(attrs, "nameSpec")).trim();
-    const gemId = readAttrLinear(attrs, "gemId").trim();
-    const skillId = readAttrLinear(attrs, "skillId").trim();
-    const variantId = readAttrLinear(attrs, "variantId").trim();
-    const enabledRaw = readAttrLinear(attrs, "enabled").trim().toLowerCase();
+    const nameSpec = decodeBasicXmlEntities(readXmlAttrLinear(attrs, "nameSpec")).trim();
+    const gemId = readXmlAttrLinear(attrs, "gemId").trim();
+    const skillId = readXmlAttrLinear(attrs, "skillId").trim();
+    const variantId = readXmlAttrLinear(attrs, "variantId").trim();
+    const enabledRaw = readXmlAttrLinear(attrs, "enabled").trim().toLowerCase();
     const enabled = enabledRaw !== "false";
     const hasMetadata = gemId.length > 0 || skillId.length > 0 || variantId.length > 0;
     const isSupport = hasMetadata ? looksLikeSupportGem(gemId, skillId, variantId) : index > 1;
@@ -214,14 +311,15 @@ function buildSupportGemTag(gem: SupportGemXmlSpec): string {
 
 /**
  * Pure linear XML helper to append a support `<Gem .../>` inside a specific 1-based `<Skill>`
- * group, strictly enforcing PoE2's 5-support (6-link) hard cap.
+ * group in the active `<SkillSet>`, strictly enforcing PoE2's 5-support (6-gem) hard cap across
+ * all `<Gem>` entries (including disabled gems).
  */
 export function insertSupportGemIntoSkillGroupXml(
   xml: string,
   groupIndex: number,
   gem: SupportGemXmlSpec,
 ): { readonly xml: string; readonly inserted: boolean } {
-  const blocks = scanSkillBlockSpansLinear(xml);
+  const blocks = scanSkillBlockSpansLinear(xml, { activeSkillSetOnly: true });
   const target = blocks[groupIndex - 1];
   if (target === undefined) {
     return { xml, inserted: false };
@@ -231,11 +329,10 @@ export function insertSupportGemIntoSkillGroupXml(
   if (existingGems.some((g) => g.nameSpec.toLowerCase() === targetNameLow)) {
     return { xml, inserted: false };
   }
-  const enabledGems = existingGems.filter((g) => g.enabled);
-  const enabledSupportCount = enabledGems.filter((g) => g.isSupport).length;
+  const totalSupportCount = existingGems.filter((g) => g.isSupport).length;
   if (
-    enabledSupportCount >= MAX_SUPPORTS_PER_ACTIVE_GROUP ||
-    enabledGems.length >= MAX_GEMS_PER_ACTIVE_GROUP
+    totalSupportCount >= MAX_SUPPORTS_PER_ACTIVE_GROUP ||
+    existingGems.length >= MAX_GEMS_PER_ACTIVE_GROUP
   ) {
     return { xml, inserted: false };
   }
@@ -249,7 +346,8 @@ export function insertSupportGemIntoSkillGroupXml(
 
 /**
  * Pure linear XML helper to replace an existing support `<Gem .../>` in-place inside a 1-based
- * `<Skill>` group so full 5-support (6-link) groups never exceed 6 total gems.
+ * `<Skill>` group of the active `<SkillSet>` so full 5-support (6-link) groups never exceed 6
+ * total gems. Refuses to write if `expectedReplaceName` does not match any support in the group.
  */
 export function replaceSupportGemInSkillGroupXml(
   xml: string,
@@ -258,7 +356,7 @@ export function replaceSupportGemInSkillGroupXml(
   gem: SupportGemXmlSpec,
   expectedReplaceName?: string,
 ): { readonly xml: string; readonly replaced: boolean } {
-  const blocks = scanSkillBlockSpansLinear(xml);
+  const blocks = scanSkillBlockSpansLinear(xml, { activeSkillSetOnly: true });
   const target = blocks[groupIndex - 1];
   if (target === undefined) {
     return { xml, replaced: false };
@@ -268,18 +366,14 @@ export function replaceSupportGemInSkillGroupXml(
   if (existingGems.some((g) => g.nameSpec.toLowerCase() === newNameLow)) {
     return { xml, replaced: false };
   }
-  let targetGem = existingGems[replaceGemIndex - 1];
-  if (
-    expectedReplaceName !== undefined &&
-    expectedReplaceName.trim().length > 0 &&
-    (targetGem === undefined ||
-      targetGem.nameSpec.toLowerCase() !== expectedReplaceName.trim().toLowerCase())
-  ) {
-    const byName = existingGems.find(
-      (g) => g.isSupport && g.nameSpec.toLowerCase() === expectedReplaceName.trim().toLowerCase(),
-    );
-    if (byName !== undefined) {
-      targetGem = byName;
+  let targetGem: ParsedGemTagSpan | undefined = existingGems[replaceGemIndex - 1];
+  const expectedTrimmed = expectedReplaceName?.trim() ?? "";
+  if (expectedTrimmed.length > 0) {
+    const expectedLow = expectedTrimmed.toLowerCase();
+    const indexMatches =
+      targetGem?.isSupport === true && targetGem.nameSpec.toLowerCase() === expectedLow;
+    if (!indexMatches) {
+      targetGem = existingGems.find((g) => g.isSupport && g.nameSpec.toLowerCase() === expectedLow);
     }
   }
   if (targetGem === undefined || !targetGem.isSupport) {

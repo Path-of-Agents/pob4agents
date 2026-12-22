@@ -36,33 +36,9 @@ function appendNoteToBuildXml(xml: string, noteLine: string): string {
 }
 
 /**
- * Linear case-insensitive `nameSpec="<orig>"` replacement (zero regex backtracking).
- */
-function replaceNameSpecAttrLinear(
-  xml: string,
-  originalName: string,
-  replacementName: string,
-): string {
-  const needle = `namespec="${originalName.toLowerCase()}"`;
-  const low = xml.toLowerCase();
-  let out = "";
-  let cursor = 0;
-  while (cursor < low.length) {
-    const idx = low.indexOf(needle, cursor);
-    if (idx < 0) {
-      out += xml.slice(cursor);
-      break;
-    }
-    const prefix = xml.slice(idx, idx + 'nameSpec="'.length);
-    out += `${xml.slice(cursor, idx)}${prefix}${replacementName}"`;
-    cursor = idx + needle.length;
-  }
-  return out;
-}
-
-/**
- * Replace engine-missing 1.0 gem names in exported XML with safe placeholder gems and record
- * the mapping both in XML `<Notes>` and `exportPlaceholders[]`.
+ * Record engine-missing 1.0 gems in XML `<Notes>` and `exportPlaceholders[]` WITHOUT mutating
+ * any `<Gem nameSpec="...">` tags, so neither `extreme-base.xml` nor `extreme-cand-*.xml` ever
+ * corrupts valid gems in other groups or leaves mismatched `skillId` attributes behind.
  */
 export function applyExportGemPlaceholders(
   xml: string,
@@ -76,14 +52,17 @@ export function applyExportGemPlaceholders(
   }
   let outXml = xml;
   const placeholders: ExtremeExportPlaceholder[] = [];
+  const seen = new Set<string>();
 
   for (const miss of missingGems) {
-    const replaced = replaceNameSpecAttrLinear(outXml, miss.gemName, miss.fallbackPlaceholder);
-    if (replaced === outXml) {
+    const key = `${miss.groupIndex ?? 0}:${miss.gemName.toLowerCase()}`;
+    if (seen.has(key)) {
       continue;
     }
-    const note = `[pob2 extreme placeholder] Replaced missing 1.0 gem '${miss.gemName}' with '${miss.fallbackPlaceholder}' for PoB2 import safety.`;
-    outXml = appendNoteToBuildXml(replaced, note);
+    seen.add(key);
+    const groupTag = miss.groupIndex !== undefined ? ` (SkillGroup#${miss.groupIndex})` : "";
+    const note = `[pob2 extreme missing-gem] Gem '${miss.gemName}'${groupTag} is absent from local PoB2 engine data; preserved untouched in exported XML (suggested manual fallback: '${miss.fallbackPlaceholder}').`;
+    outXml = appendNoteToBuildXml(outXml, note);
     placeholders.push({
       originalGemName: miss.gemName,
       placeholderGemName: miss.fallbackPlaceholder,

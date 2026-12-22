@@ -210,7 +210,6 @@ export function extractBlueflameConversionPctLinear(text: string): number | null
 
 export {
   applyInjectAllocatesToXml,
-  decodeXmlEntitiesLinear,
   detectAndStripCloneSkillGroups,
   insertSupportGemIntoSkillGroupXml,
   inspectXmlHygiene,

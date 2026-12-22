@@ -11,7 +11,6 @@ export {
 } from "./p5_stacking.js";
 export {
   applyInjectAllocatesToXml,
-  decodeXmlEntitiesLinear,
   insertSupportGemIntoSkillGroupXml,
   inspectXmlHygiene,
   MAX_SUPPORTS_PER_ACTIVE_GROUP,

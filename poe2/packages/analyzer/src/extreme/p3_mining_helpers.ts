@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readBooleanOr, readStringOr } from "@pob4agents/core";
+import { AppError, EXIT_CODES, readBooleanOr, readStringOr } from "@pob4agents/core";
 import { PriceBook } from "@pob4agents/craft";
 import { detectImmutableItemFlag } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
@@ -113,6 +113,31 @@ function collectEnabledSupportsInGroup(
   return supports;
 }
 
+async function reEnableSupportGemStrict(
+  worker: AnalyzerWorker,
+  groupIndex: number,
+  sup: WeakestSupportChoice,
+): Promise<void> {
+  try {
+    const restRes = await worker.call(
+      "set_gem",
+      { group: groupIndex, index: sup.gemIndex, enabled: true },
+      10_000,
+    );
+    if (restRes.ok === false) {
+      throw new Error("bridge returned ok=false");
+    }
+  } catch (cause: unknown) {
+    const msg = cause instanceof Error ? cause.message : String(cause);
+    throw new AppError(
+      "POE2-BRIDGE-ERROR",
+      "BridgeError",
+      `Failed to re-enable support gem #${sup.gemIndex} ('${sup.name}') in SkillGroup#${groupIndex}: ${msg}`,
+      { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+    );
+  }
+}
+
 async function selectWeakestSupportToReplace(
   worker: AnalyzerWorker,
   groupIndex: number,
@@ -132,12 +157,17 @@ async function selectWeakestSupportToReplace(
     if (isCoreTriggerEnablerSupport(sup.name)) {
       continue;
     }
+    let disabledInWorker = false;
     try {
-      await worker.call(
+      const disRes = await worker.call(
         "set_gem",
         { group: groupIndex, index: sup.gemIndex, enabled: false },
         10_000,
       );
+      if (disRes.ok === false) {
+        break;
+      }
+      disabledInWorker = true;
       const stPayload = await worker.call("get_stats", {}, 10_000);
       const rawSt = readRecord(stPayload, "stats");
       const stMap = Object.keys(rawSt).length > 0 ? rawSt : stPayload;
@@ -154,12 +184,12 @@ async function selectWeakestSupportToReplace(
         bestChoice = sup;
       }
     } catch {
-      // If set_gem fails on a mock worker, keep fallback selection.
+      // If set_gem or get_stats fails on a mock worker, abort probing and keep fallback selection.
       break;
     } finally {
-      await worker
-        .call("set_gem", { group: groupIndex, index: sup.gemIndex, enabled: true }, 10_000)
-        .catch(() => null);
+      if (disabledInWorker) {
+        await reEnableSupportGemStrict(worker, groupIndex, sup);
+      }
     }
   }
   return bestChoice;
@@ -172,7 +202,7 @@ async function selectWeakestSupportToReplace(
  */
 export async function mineSupportCandidatesWithCap(
   worker: AnalyzerWorker,
-  p1: ExtremeP1Result,
+  p1: Pick<ExtremeP1Result, "selectedMainSocketGroup" | "skills" | "baseline">,
   shadows: readonly ExtremeShadowConfigSpec[],
   options: SupportMiningTimeBudget,
   appliedShadowNames: Set<string>,

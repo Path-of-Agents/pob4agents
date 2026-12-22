@@ -5,7 +5,6 @@ import type { RelicPackRequest, RelicPlacement, RelicSolver } from "./types.js";
 
 export {
   applyInjectAllocatesToXml,
-  decodeXmlEntitiesLinear,
   detectKnownTriggerSkillFromText,
   type ExtremeCandidateInput,
   type ExtremeCandidateMutation,

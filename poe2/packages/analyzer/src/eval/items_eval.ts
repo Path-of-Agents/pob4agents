@@ -243,20 +243,20 @@ export function generateItemAblationVariants(
         if (onlyHeaderIdx !== undefined && onlyHeaderIdx !== i) {
           deleteIndices.push(onlyHeaderIdx);
         }
-      } else if (runeHeaderIndices.length === runeModIndices.length) {
-        const matchedHeaderIdx = runeHeaderIndices[runeOrd];
-        if (matchedHeaderIdx !== undefined && matchedHeaderIdx !== i) {
-          deleteIndices.push(matchedHeaderIdx);
-        }
       } else if (uniqueRuneNames.size === 1) {
-        // All Rune: headers on this item belong to the same single rune type (e.g. 4x Greater Iron
-        // Rune merged into combined primary + Bonded {enchant}{rune} lines). Remove all matching
-        // Rune: headers so PoB2 does not call UpdateRunes() and regenerate the ablated line, while
-        // preserving sibling {enchant}{rune} lines intact for isolated marginal measurement.
+        // All Rune: headers on this item belong to the same single rune type (e.g. 2x/4x Greater
+        // Iron Rune merged into combined primary + Bonded {enchant}{rune} lines). Remove all
+        // matching Rune: headers even when header count happens to equal mod-line count, so PoB2
+        // does not call UpdateRunes() and regenerate the ablated line while preserving siblings.
         for (const hdrIdx of runeHeaderIndices) {
           if (hdrIdx !== i) {
             deleteIndices.push(hdrIdx);
           }
+        }
+      } else if (runeHeaderIndices.length === runeModIndices.length) {
+        const matchedHeaderIdx = runeHeaderIndices[runeOrd];
+        if (matchedHeaderIdx !== undefined && matchedHeaderIdx !== i) {
+          deleteIndices.push(matchedHeaderIdx);
         }
       } else {
         // Multi-header non-1:1 distinct-rune mapping (e.g. Rune A + Rune B with 3 {rune} lines):

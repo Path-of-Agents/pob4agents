@@ -147,8 +147,16 @@ Implicits: 2
 {rune}+12% to Lightning Resistance
 82% of Cold Damage Converted to Fire Damage
         </Item>
+        <Item id="3">
+Rarity: UNIQUE
+Wanderlust
+Wrapped Sandals
+LevelReq: 11
+Implicits: 0
+        </Item>
         <Slot name="Jewel 1" itemId="1"/>
         <Slot name="Gloves" itemId="2"/>
+        <Slot name="Boots" itemId="3"/>
       </Items>
       <Skills>
         <Skill enabled="true" label="Main">

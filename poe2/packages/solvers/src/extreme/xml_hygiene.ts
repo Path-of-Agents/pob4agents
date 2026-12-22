@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { detectImmutableItemFlag } from "@pob4agents/game-data";
 import type { ExtremeCloneRemovalDelta, ExtremeInjectAllocateSpec } from "@pob4agents/schema";
 import { extractBlueflameConversionPctLinear, PRESERVED_RAW_TAG_CHECKS } from "./rules.js";
+import {
+  isXmlTagBoundary,
+  readXmlAttrLinear,
+  scanSkillBlockSpansLinear,
+} from "./xml_skill_gems.js";
 
 export {
   insertSupportGemIntoSkillGroupXml,
@@ -60,8 +66,15 @@ export function decodeXmlEntitiesLinear(text: string): string {
       out += text.slice(cursor);
       break;
     }
-    const semi = text.indexOf(";", amp + 1);
-    if (semi < 0 || semi - amp > 12) {
+    const maxSemi = Math.min(text.length, amp + 13);
+    let semi = -1;
+    for (let j = amp + 1; j < maxSemi; j += 1) {
+      if (text.charCodeAt(j) === 59) {
+        semi = j;
+        break;
+      }
+    }
+    if (semi < 0) {
       out += text.slice(cursor, amp + 1);
       cursor = amp + 1;
       continue;
@@ -123,30 +136,6 @@ interface ParsedItemXmlBlock {
   readonly body: string;
   readonly closeTag: string;
   readonly id: string;
-}
-
-function isXmlTagBoundary(code: number): boolean {
-  return (
-    Number.isNaN(code) ||
-    code === 32 ||
-    code === 9 ||
-    code === 10 ||
-    code === 13 ||
-    code === 62 ||
-    code === 47
-  );
-}
-
-function readXmlAttrSimple(attrs: string, attrName: string): string {
-  const needle = `${attrName.toLowerCase()}="`;
-  const low = attrs.toLowerCase();
-  const idx = low.indexOf(needle);
-  if (idx < 0) {
-    return "";
-  }
-  const valStart = idx + needle.length;
-  const valEnd = attrs.indexOf('"', valStart);
-  return valEnd > valStart ? attrs.slice(valStart, valEnd) : "";
 }
 
 /**
@@ -217,7 +206,7 @@ function scanItemBlocksLinear(xml: string): readonly ParsedItemXmlBlock[] {
       attrs,
       body: xml.slice(gtIdx + 1, closeIdx),
       closeTag: xml.slice(closeIdx, end),
-      id: readXmlAttrSimple(attrs, "id").trim(),
+      id: readXmlAttrLinear(attrs, "id").trim(),
     });
     cursor = end;
   }
@@ -249,60 +238,24 @@ function extractGemSignatureLinear(body: string): string {
 }
 
 function scanSkillBlocksLinear(xml: string): ParsedSkillXmlBlock[] {
-  const blocks: ParsedSkillXmlBlock[] = [];
-  const low = xml.toLowerCase();
-  let cursor = 0;
-  let groupIndex = 0;
-  while (cursor < low.length) {
-    const openIdx = low.indexOf("<skill", cursor);
-    if (openIdx < 0) {
-      break;
-    }
-    const afterTag = low.charCodeAt(openIdx + 6);
-    if (
-      afterTag !== 32 &&
-      afterTag !== 9 &&
-      afterTag !== 10 &&
-      afterTag !== 13 &&
-      afterTag !== 62
-    ) {
-      cursor = openIdx + 6;
-      continue;
-    }
-    const gtIdx = xml.indexOf(">", openIdx + 6);
-    if (gtIdx < 0) {
-      break;
-    }
-    if (xml.charCodeAt(gtIdx - 1) === 47) {
-      cursor = gtIdx + 1;
-      continue;
-    }
-    const closeIdx = low.indexOf("</skill>", gtIdx + 1);
-    if (closeIdx < 0) {
-      break;
-    }
-    groupIndex += 1;
-    const attrs = xml.slice(openIdx + 6, gtIdx);
-    const body = xml.slice(gtIdx + 1, closeIdx);
-    const label = readXmlAttrSimple(attrs, "label") || `Group #${groupIndex}`;
-    const slotAttr = readXmlAttrSimple(attrs, "slot").trim();
-    const sourceAttr = readXmlAttrSimple(attrs, "source").trim();
-    const removedAttr = readXmlAttrSimple(attrs, "removed").trim().toLowerCase();
-    blocks.push({
-      start: openIdx,
-      end: closeIdx + "</skill>".length,
-      groupIndex,
-      attrs,
-      body,
+  return scanSkillBlockSpansLinear(xml, { activeSkillSetOnly: false }).map((span) => {
+    const label = readXmlAttrLinear(span.attrs, "label") || `Group #${span.groupIndex}`;
+    const slotAttr = readXmlAttrLinear(span.attrs, "slot").trim();
+    const sourceAttr = readXmlAttrLinear(span.attrs, "source").trim();
+    const removedAttr = readXmlAttrLinear(span.attrs, "removed").trim().toLowerCase();
+    return {
+      start: span.start,
+      end: span.end,
+      groupIndex: span.groupIndex,
+      attrs: span.attrs,
+      body: span.body,
       label,
       hasSlotOrSource: slotAttr.length > 0 || sourceAttr.length > 0,
       isRemovedFlag: removedAttr === "true",
       isSupportsSuffix: label.trim().toLowerCase().endsWith("(supports)"),
-      gemSignature: extractGemSignatureLinear(body),
-    });
-    cursor = closeIdx + "</skill>".length;
-  }
-  return blocks;
+      gemSignature: extractGemSignatureLinear(span.body),
+    };
+  });
 }
 
 /**
@@ -393,15 +346,15 @@ export function detectAndStripCloneSkillGroups(xml: string): {
 function collectSlotNameToItemIdMap(xml: string): ReadonlyMap<string, string> {
   const slotToItemId = new Map<string, string>();
   for (const attrs of scanOpeningTagAttrsLinear(xml, "slot")) {
-    const name = decodeXmlEntitiesLinear(readXmlAttrSimple(attrs, "name")).trim().toLowerCase();
-    const id = readXmlAttrSimple(attrs, "itemId").trim();
+    const name = decodeXmlEntitiesLinear(readXmlAttrLinear(attrs, "name")).trim().toLowerCase();
+    const id = readXmlAttrLinear(attrs, "itemId").trim();
     if (name.length > 0 && id.length > 0 && id !== "0" && !slotToItemId.has(name)) {
       slotToItemId.set(name, id);
     }
   }
   for (const attrs of scanOpeningTagAttrsLinear(xml, "socket")) {
-    const nodeId = readXmlAttrSimple(attrs, "nodeId").trim();
-    const id = readXmlAttrSimple(attrs, "itemId").trim();
+    const nodeId = readXmlAttrLinear(attrs, "nodeId").trim();
+    const id = readXmlAttrLinear(attrs, "itemId").trim();
     if (nodeId.length > 0 && id.length > 0 && id !== "0") {
       const jewelKey = `jewel ${nodeId}`.toLowerCase();
       if (!slotToItemId.has(jewelKey)) {
@@ -415,15 +368,15 @@ function collectSlotNameToItemIdMap(xml: string): ReadonlyMap<string, string> {
 function collectItemIdToSlotMap(xml: string): ReadonlyMap<string, string> {
   const itemIdToSlot = new Map<string, string>();
   for (const attrs of scanOpeningTagAttrsLinear(xml, "slot")) {
-    const name = decodeXmlEntitiesLinear(readXmlAttrSimple(attrs, "name")).trim();
-    const id = readXmlAttrSimple(attrs, "itemId").trim();
+    const name = decodeXmlEntitiesLinear(readXmlAttrLinear(attrs, "name")).trim();
+    const id = readXmlAttrLinear(attrs, "itemId").trim();
     if (name.length > 0 && id.length > 0 && id !== "0" && !itemIdToSlot.has(id)) {
       itemIdToSlot.set(id, name);
     }
   }
   for (const attrs of scanOpeningTagAttrsLinear(xml, "socket")) {
-    const nodeId = readXmlAttrSimple(attrs, "nodeId").trim();
-    const id = readXmlAttrSimple(attrs, "itemId").trim();
+    const nodeId = readXmlAttrLinear(attrs, "nodeId").trim();
+    const id = readXmlAttrLinear(attrs, "itemId").trim();
     if (nodeId.length > 0 && id.length > 0 && id !== "0" && !itemIdToSlot.has(id)) {
       itemIdToSlot.set(id, `Jewel ${nodeId}`);
     }
@@ -501,10 +454,10 @@ export function inspectXmlHygiene(xml: string): ParsedXmlHygieneSummary {
   const cloneRes = detectAndStripCloneSkillGroups(xml);
   const customModifierBlocks: string[] = [];
   for (const attrs of scanOpeningTagAttrsLinear(xml, "input")) {
-    if (readXmlAttrSimple(attrs, "name").toLowerCase() !== "custommods") {
+    if (readXmlAttrLinear(attrs, "name").toLowerCase() !== "custommods") {
       continue;
     }
-    const val = readXmlAttrSimple(attrs, "string").trim();
+    const val = readXmlAttrLinear(attrs, "string").trim();
     if (val.length > 0) {
       customModifierBlocks.push(val.slice(0, 200));
     }
@@ -562,10 +515,10 @@ export function inspectXmlHygiene(xml: string): ParsedXmlHygieneSummary {
     const reqLvlMatch = /LevelReq:\s*(\d+)/i.exec(body);
     const reqLvl = reqLvlMatch?.[1] !== undefined ? Number.parseInt(reqLvlMatch[1], 10) : null;
     const isUnique = /Rarity:\s*UNIQUE/i.test(body);
-    const isMirrored = /^\s*Mirrored\s*$/im.test(body);
+    const immutableFlag = detectImmutableItemFlag(body);
     if (
       isUnique &&
-      !isMirrored &&
+      immutableFlag === null &&
       reqLvl !== null &&
       reqLvl <= 55 &&
       !bodyLow.includes("runic ward") &&
