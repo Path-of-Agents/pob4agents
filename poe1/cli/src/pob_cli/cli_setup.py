@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,60 @@ def skill_files(src: Path) -> dict[str, bytes]:
     files = {p.relative_to(src).as_posix(): p.read_bytes() for p in sorted(src.rglob("*.md")) if p.is_file()}
     if "SKILL.md" not in files:
         raise click.ClickException(f"This pob install has no bundled skill ({src / 'SKILL.md'} is missing).")
+    problem = unparseable_frontmatter(files["SKILL.md"])
+    if problem is not None:
+        raise click.ClickException(
+            f"This pob install ships a skill whose YAML frontmatter cannot be parsed ({problem}). "
+            "A host that loads the skill would drop it silently."
+        )
     return files
+
+
+_FRONTMATTER_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]*)\s*:\s*(.*)$")
+
+
+def unparseable_frontmatter(raw: bytes) -> str | None:
+    """Why the SKILL.md frontmatter cannot be parsed as YAML, or None when it parses.
+
+    A plain (unquoted) block-mapping scalar must not contain ": " — YAML reads
+    that colon as a nested mapping key and rejects the whole document. A host
+    that parses the frontmatter before registering the skill drops the file on a
+    parse error, so a skill that cannot be parsed simply disappears from the
+    agent's catalog. The check is linear and does not try to be a YAML parser:
+    it only rejects the shapes that YAML itself rejects.
+    """
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return "the file is not valid UTF-8"
+    lines = text.replace("\r\n", "\n").split("\n")
+    if not lines or lines[0].strip() != "---":
+        return "the file has no YAML frontmatter"
+    end = next((i for i, line in enumerate(lines[1:], start=1) if line.strip() == "---"), -1)
+    if end < 0:
+        return "the frontmatter is not terminated"
+    for index, line in enumerate(lines[1:end], start=2):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = _FRONTMATTER_KEY_RE.match(stripped)
+        if match is None:
+            continue
+        key = match.group(1)
+        value = match.group(2).strip()
+        if not value:
+            continue
+        head = value[0]
+        if head in ('"', "'"):
+            if len(value) < 2 or not value.endswith(head):
+                return f"'{key}' has an unbalanced {head} quote"
+            continue
+        if head in "[{|>&*!":
+            continue
+        plain = value.split(" #")[0]
+        if ": " in plain or plain.endswith(":"):
+            return f"'{key}' is an unquoted scalar containing ': '"
+    return None
 
 
 def deploy_skill(

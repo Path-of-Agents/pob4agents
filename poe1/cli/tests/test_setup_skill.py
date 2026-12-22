@@ -10,7 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 from pob_cli.cli import main
-from pob_cli.cli_setup import SKILL_ROOTS, bundled_skill_dir
+from pob_cli.cli_setup import SKILL_ROOTS, bundled_skill_dir, unparseable_frontmatter
 
 
 def _run(args: list[str]) -> dict:
@@ -23,6 +23,30 @@ def test_bundled_skill_is_the_package_skill() -> None:
     src = bundled_skill_dir()
     assert (src / "SKILL.md").is_file()
     assert (src / "references" / "timeless.md").is_file()
+
+
+def test_bundled_skill_frontmatter_parses() -> None:
+    """The shipped skill must survive a host's YAML frontmatter parse."""
+    raw = (bundled_skill_dir() / "SKILL.md").read_bytes()
+    assert unparseable_frontmatter(raw) is None
+
+
+def test_unparseable_frontmatter_is_reported() -> None:
+    """An unquoted scalar holding ': ' is exactly what YAML rejects."""
+    broken = b"---\nname: pob-poe1\ndescription: Path of Exile 1 (PoE1): the skill\n---\n\n# x\n"
+    problem = unparseable_frontmatter(broken)
+    assert problem is not None
+    assert "': '" in problem
+
+    quoted = b"---\nname: pob-poe1\ndescription: \"Path of Exile 1 (PoE1): the skill\"\n---\n\n# x\n"
+    assert unparseable_frontmatter(quoted) is None
+
+    assert unparseable_frontmatter(b"# no frontmatter\n") is not None
+    assert unparseable_frontmatter(b"---\nname: x\n") is not None
+    # A block scalar, a flow collection and an anchor are all valid YAML.
+    for value in ("|", ">", "[", "{", "&", "*", "!"):
+        ok = f"---\nname: pob-poe1\ndescription: {value} value\n---\n".encode()
+        assert unparseable_frontmatter(ok) is None, value
 
 
 def test_setup_deploys_to_every_workspace_root(tmp_path: Path) -> None:
