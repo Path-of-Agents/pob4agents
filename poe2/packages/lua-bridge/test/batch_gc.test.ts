@@ -188,7 +188,12 @@ describe("@pob4agents/lua-bridge H.with_batch_gc and kernel full-GC removal", ()
     assert.match(hostSrc, /collectgarbage\("step",\s*step\)/);
     assert.match(hostSrc, /collectgarbage\("restart"\)/);
 
-    for (const file of ["support_rank_kernel.lua", "trade_kernel.lua", "unique_rank_kernel.lua"]) {
+    for (const file of [
+      "notable_batch_eval.lua",
+      "support_rank_kernel.lua",
+      "trade_kernel.lua",
+      "unique_rank_kernel.lua",
+    ]) {
       const src = fs.readFileSync(path.join(assets.luaDir, file), "utf8");
       assert.doesNotMatch(
         src,
