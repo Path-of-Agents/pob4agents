@@ -166,6 +166,22 @@ export function formatLoadIntakeMarkdown(
   const banner = formatRedTextBanner(res.redTextGate);
   if (banner !== null) blocks.push(banner);
 
+  if (res.intakeDegraded === true) {
+    const revStr = typeof res.rev === "number" ? ` (rev ${res.rev})` : "";
+    const lines = [
+      `### PoE2 Intake (Degraded) — slot \`${target}\` (${srcKind}): ${cls} / ${asc} Lv${lvl}`,
+      `- Build loaded into slot \`${target}\`${revStr}, but composite intake diagnostics failed.`,
+    ];
+    const warns = isUnknownArray(res.warnings)
+      ? res.warnings.filter((w): w is string => typeof w === "string" && w.trim().length > 0)
+      : [];
+    for (const w of warns) {
+      lines.push(`- ${w}`);
+    }
+    blocks.push(lines.join("\n"));
+    return appendReviewBoundaryLine(blocks.join("\n\n"), res);
+  }
+
   const panel = isRecord(res.panel) ? res.panel : {};
   const dpsKey = readStringOr(panel, "dpsKey", "CombinedDPS");
   const dps = readNumberOr(panel, "dps", 0);

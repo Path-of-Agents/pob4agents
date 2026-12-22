@@ -540,6 +540,65 @@ describe("post-load calibration and red-text gate state", () => {
       "Greater Iron Rune",
       "+25% increased Physical Damage",
     ]);
+
+    const wardCases: ReadonlyArray<{
+      readonly line: string;
+      readonly expectedWard: number | undefined;
+      readonly expectedHasFlag: true | undefined;
+      readonly expectedActive: boolean | undefined;
+    }> = [
+      {
+        line: "Runic Ward: 0",
+        expectedWard: undefined,
+        expectedHasFlag: undefined,
+        expectedActive: undefined,
+      },
+      {
+        line: "Runic Ward: 000",
+        expectedWard: undefined,
+        expectedHasFlag: undefined,
+        expectedActive: undefined,
+      },
+      {
+        line: "Ward: 0",
+        expectedWard: undefined,
+        expectedHasFlag: undefined,
+        expectedActive: undefined,
+      },
+      {
+        line: "Runic Ward: abc",
+        expectedWard: undefined,
+        expectedHasFlag: true,
+        expectedActive: true,
+      },
+      {
+        line: "Runic Ward: 520",
+        expectedWard: 520,
+        expectedHasFlag: undefined,
+        expectedActive: true,
+      },
+    ];
+    for (const tc of wardCases) {
+      const res = buildCompactItemsTriage({
+        equippedItems: [
+          {
+            slotName: "Helmet",
+            itemName: "Test Helm",
+            baseName: "Tiara",
+            rarity: "RARE",
+            type: "Helmet",
+            rawText: `Rarity: RARE\nTest Helm\nTiara\n${tc.line}`,
+          },
+        ],
+        itemsPayload: {
+          slots: [{ name: "Helmet", selItemId: 1 }],
+          items: [{ id: 1, name: "Test Helm", type: "Helmet" }],
+        },
+      });
+      assert.equal(res.slots[0]?.runicWard, tc.expectedWard, tc.line);
+      assert.equal(res.slots[0]?.hasRunicWard, tc.expectedHasFlag, tc.line);
+      assert.equal(res.runicWardActive, tc.expectedActive, tc.line);
+    }
   });
 
   it("red-text gate tracks verified gates, acks, and degraded probes on generic RedTextGateSlotState", async () => {

@@ -46,6 +46,11 @@ import {
   formatNotesMarkdown,
 } from "./build_io_format.js";
 import { handleD2CoreNotesCommand } from "./d2core_notes.js";
+import {
+  CLI_INTAKE_WARNING_MAX_CHARS,
+  enforceCliIntakeByteBudget,
+  truncateWarningChars,
+} from "./intake_budget.js";
 import { formatLoadIntakeMarkdown } from "./intake_format.js";
 
 export { formatLoadMarkdown };
@@ -58,7 +63,7 @@ function resolveTargetSlotFlag(
   return resolveTargetSlot(raw, env);
 }
 
-function mergePreResolvedLoadResult(
+export function mergePreResolvedLoadResult(
   rawRes: Record<string, unknown>,
   preResolved: ResolvedBuildSource | null,
   intake: boolean,
@@ -75,10 +80,17 @@ function mergePreResolvedLoadResult(
   const mergedImportWarns = Array.from(new Set([...preResolved.warnings, ...existingImportWarns]));
   const mergedAllWarns = Array.from(new Set([...preResolved.warnings, ...existingWarns]));
   if (intake) {
+    const cappedWarns = Array.from(
+      new Set(
+        mergedAllWarns
+          .map((w) => truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS))
+          .filter((w) => w.length > 0),
+      ),
+    ).slice(0, 6);
     return {
       ...rawRes,
       sourceKind: preResolved.sourceKind,
-      ...(mergedAllWarns.length > 0 ? { warnings: mergedAllWarns.slice(0, 6) } : {}),
+      ...(cappedWarns.length > 0 ? { warnings: cappedWarns } : {}),
     };
   }
   return {
@@ -275,6 +287,9 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
       ...res,
       build: normalizeLocalizedBuildClassFields(res.build, lang),
     };
+  }
+  if (intake) {
+    res = enforceCliIntakeByteBudget(res);
   }
 
   return emitCommandOutput(

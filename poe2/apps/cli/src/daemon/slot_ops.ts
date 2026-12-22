@@ -4,6 +4,7 @@ import {
   buildLoadFixupExtras,
   clearSlotRedTextGate,
   ensureCodeAndXml,
+  evaluateRedTextGate,
   extractNotesFromXmlFallback,
   markSlotRedTextProbeDegraded,
   mergeUniqueWarnings,
@@ -54,6 +55,15 @@ function pushUndoSnapshot(rec: DaemonSlotRecord): void {
   }
 }
 
+function sanitizeDegradedErrorMessage(raw: string): string {
+  const clean = raw.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+  const cps = [...clean];
+  if (cps.length <= 160) {
+    return clean.length > 0 ? clean : "unknown error";
+  }
+  return `${cps.slice(0, 157).join("")}...`;
+}
+
 async function runIntakeWithGateFallback(
   host: DaemonSlotOpsHost,
   client: BridgeClient,
@@ -68,6 +78,11 @@ async function runIntakeWithGateFallback(
     readonly notes: Record<string, unknown>;
     readonly baselineStats?: Record<string, unknown> | undefined;
     readonly warnings: readonly string[];
+    readonly loadExtras: Readonly<Record<string, unknown>>;
+    readonly fixupWarnings: readonly string[];
+    readonly importWarnings: readonly string[];
+    readonly importStats: Readonly<Record<string, unknown>>;
+    readonly importSummary: Readonly<Record<string, unknown>>;
   },
 ): Promise<Record<string, unknown>> {
   const baseLoadResult: Record<string, unknown> = {
@@ -108,10 +123,55 @@ async function runIntakeWithGateFallback(
       persistSlotsRecovery: () => host.persistSlotsRecovery(),
     });
   } catch (err) {
-    if (rec.redTextGate?.rev !== rec.rev) {
-      await refreshSlotRedTextGate(rec, client).catch(() => markSlotRedTextProbeDegraded(rec));
+    let gateSummary =
+      rec.redTextGate !== undefined && rec.redTextGate.rev === rec.rev
+        ? rec.redTextGate.summary
+        : undefined;
+    if (gateSummary === undefined) {
+      gateSummary = await refreshSlotRedTextGate(rec, client).catch(() => {
+        markSlotRedTextProbeDegraded(rec);
+        return { required: false, coreCount: 0, gateKey: null };
+      });
+      if (rec.redTextGate?.rev !== rec.rev) {
+        markSlotRedTextProbeDegraded(rec);
+      }
     }
-    throw err;
+    const ack = readOptionalString(input.params, "red_text_ack");
+    const autonomous = readOptionalBoolean(input.params, "autonomous") === true;
+    const decision = evaluateRedTextGate(rec, gateSummary, { ack, autonomous });
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const safeMsg = sanitizeDegradedErrorMessage(rawMsg);
+    const degradedWarn =
+      `[intake-degraded] Build loaded into slot '${input.target}' (rev ${rec.rev}), ` +
+      `but composite intake failed (${safeMsg}); run 'pob2 diagnose' to retry.`;
+    const extraWarns =
+      decision.warning !== null ? [degradedWarn, decision.warning] : [degradedWarn];
+    const mergedWarnings = mergeUniqueWarnings(input.warnings, extraWarns);
+    return {
+      ok: true,
+      game: GAME_ID,
+      redTextGate: decision.summary,
+      loaded: true,
+      intake: true,
+      intakeDegraded: true,
+      ...(input.reused ? { reused: true } : {}),
+      target: input.target,
+      sourceKind: input.sourceKind,
+      sourceLabel: input.sourceLabel,
+      rev: rec.rev,
+      undoDepth: rec.undoStack.length,
+      redoDepth: rec.redoStack.length,
+      buildInfo: input.buildInfo,
+      notes: input.notes,
+      importWarnings: input.importWarnings,
+      ...(Object.keys(input.importStats).length > 0 ? { importStats: input.importStats } : {}),
+      fixupWarnings: input.fixupWarnings,
+      ...(Object.keys(input.importSummary).length > 0
+        ? { importSummary: input.importSummary }
+        : {}),
+      ...input.loadExtras,
+      warnings: mergedWarnings,
+    };
   }
 }
 
@@ -268,6 +328,11 @@ export async function executeDaemonSlotLoad(
           notes,
           ...(baselineStats !== undefined ? { baselineStats } : {}),
           warnings: mergeUniqueWarnings(resolved.warnings, fixupWarnings),
+          loadExtras,
+          fixupWarnings,
+          importWarnings: resolved.warnings,
+          importStats: resolved.stats,
+          importSummary: resolved.summary,
         });
       }
     });

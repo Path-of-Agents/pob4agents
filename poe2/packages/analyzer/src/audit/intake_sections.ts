@@ -68,7 +68,7 @@ function parseColonHeaderValue(
   return rest.length > 0 ? rest : null;
 }
 
-function parseLeadingPositiveInt(text: string): number | undefined {
+function parseLeadingNonNegativeInt(text: string): number | undefined {
   let end = 0;
   while (end < text.length) {
     const code = text.charCodeAt(end);
@@ -77,7 +77,7 @@ function parseLeadingPositiveInt(text: string): number | undefined {
   }
   if (end === 0) return undefined;
   const parsed = Number.parseInt(text.slice(0, end), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
 export interface CompactItemSlotTriage {
@@ -252,10 +252,12 @@ function extractItemAnnotations(
       const wardRaw =
         parseColonHeaderValue(line, low, "runic ward") ?? parseColonHeaderValue(line, low, "ward");
       if (wardRaw !== null) {
-        const parsed = parseLeadingPositiveInt(wardRaw);
+        const parsed = parseLeadingNonNegativeInt(wardRaw);
         if (parsed !== undefined) {
-          runicWard = parsed;
-          hasRunicWard = true;
+          if (parsed > 0) {
+            runicWard = parsed;
+            hasRunicWard = true;
+          }
           continue;
         }
       }
