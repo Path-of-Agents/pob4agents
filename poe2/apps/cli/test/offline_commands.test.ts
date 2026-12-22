@@ -186,6 +186,22 @@ describe("Stage 2B CLI Contract Matrix & Offline Commands", () => {
       assert.equal(obj.ok, true);
       assert.equal(obj.game, "poe2");
     }
+
+    // Positional numeric node ID with --neighbors matches explicit --id 49363 --neighbors
+    const [posTreeRes, flagTreeRes] = await Promise.all([
+      captureCli(["data", "tree", "49363", "--neighbors", "--json"]),
+      captureCli(["data", "tree", "--id", "49363", "--neighbors", "--json"]),
+    ]);
+    assert.equal(posTreeRes.code, 0, posTreeRes.stderr || posTreeRes.stdout);
+    assert.equal(flagTreeRes.code, 0, flagTreeRes.stderr || flagTreeRes.stdout);
+    const posTreeObj = parseJsonObj(posTreeRes.stdout);
+    const flagTreeObj = parseJsonObj(flagTreeRes.stdout);
+    assert.equal(posTreeObj.query, "49363");
+    assert.equal(flagTreeObj.query, "");
+    assert.equal(posTreeObj.count, 1);
+    assert.equal(flagTreeObj.count, 1);
+    assert.deepEqual(posTreeObj.items, flagTreeObj.items);
+    assert.deepEqual(posTreeObj.warnings, flagTreeObj.warnings);
   });
 
   it("supports #32 zero-auth local Builds/*.xml listing/import and enforces #TG-TS1 & cross-game blocks", async () => {
