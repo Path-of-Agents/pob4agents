@@ -127,10 +127,10 @@ local k_necro = NBE.make_node_cache_key({ id = 39935, type = "Notable", modKey =
 local k_skill = NBE.make_node_cache_key({ id = 103, type = "Notable", modKey = "IncLife:10", grantedSkills = { { skillId = "X" } } }, rads)
 local k_ks = NBE.make_node_cache_key({ id = 104, type = "Keystone", modKey = "KS", keystoneMod = { name = "X" } }, rads)
 
--- 4. fastEnv hygiene: initEnv wrapper clears all 5 fields when accelerate does NOT skip node/item rebuild
---    (nil, { skipEHP = true }, { fullDPSOnly = true }), preserves all 5 fields when accelerate skips rebuild
---    (everything / nodeAlloc / requirementsItems, e.g. calcFullDPS same-weapon-set skill transitions),
---    and restores original calcs_mod.initEnv on normal and error exits.
+-- 4. fastEnv hygiene: initEnv wrapper clears all 5 fields when accelerate does NOT skip item rebuild
+--    (nil, { skipEHP = true }, { fullDPSOnly = true }, { nodeAlloc = true }), preserves all 5 fields when
+--    accelerate skips item rebuild (everything / requirementsItems, e.g. calcFullDPS same-weapon-set skill
+--    transitions), and restores original calcs_mod.initEnv on normal and error exits.
 local function check_all_cleared(fe)
   return fe.talismanModList == nil
     and fe.theIronMass == nil
@@ -150,9 +150,9 @@ end
 local seen_cleared_nil_accel = false
 local seen_cleared_skip_ehp = false
 local seen_cleared_full_dps_only = false
+local seen_cleared_node_alloc = false
 local seen_preserved_everything = false
 local seen_preserved_calc_fulldps = false
-local seen_preserved_node_alloc = false
 local seen_preserved_req_items = false
 local current_case = ""
 local current_sentinels = nil
@@ -168,6 +168,8 @@ local fake_calcs = {
         seen_cleared_skip_ehp = check_all_cleared(fe)
       elseif current_case == "full_dps_only" then
         seen_cleared_full_dps_only = check_all_cleared(fe)
+      elseif current_case == "node_alloc" then
+        seen_cleared_node_alloc = check_all_cleared(fe)
       elseif current_sentinels ~= nil then
         local same = fe.talismanModList == current_sentinels.talismanModList
           and fe.theIronMass == current_sentinels.theIronMass
@@ -178,8 +180,6 @@ local fake_calcs = {
           seen_preserved_everything = same
         elseif current_case == "calc_fulldps" then
           seen_preserved_calc_fulldps = same
-        elseif current_case == "node_alloc" then
-          seen_preserved_node_alloc = same
         elseif current_case == "req_items" then
           seen_preserved_req_items = same
         end
@@ -199,10 +199,12 @@ NBE.with_isolated_batch_guards(spec_inherited, fake_calcs, function(tick)
   current_case = "full_dps_only"
   fake_calcs.initEnv(nil, "CALCULATOR", {}, { env = make_sentinels(), accelerate = { fullDPSOnly = true } })
 
+  current_case = "node_alloc"
+  fake_calcs.initEnv(nil, "CALCULATOR", {}, { env = make_sentinels(), accelerate = { nodeAlloc = true } })
+
   local preserve_cases = {
     { name = "everything", accel = { everything = true } },
     { name = "calc_fulldps", accel = { nodeAlloc = true, requirementsItems = true, requirementsGems = true, skills = true, everything = true } },
-    { name = "node_alloc", accel = { nodeAlloc = true } },
     { name = "req_items", accel = { requirementsItems = true } },
   }
   for _, pc in ipairs(preserve_cases) do
@@ -320,9 +322,9 @@ io.stdout:write(dkjson.encode({
   seenClearedNilAccel = seen_cleared_nil_accel,
   seenClearedSkipEhp = seen_cleared_skip_ehp,
   seenClearedFullDpsOnly = seen_cleared_full_dps_only,
+  seenClearedNodeAlloc = seen_cleared_node_alloc,
   seenPreservedEverything = seen_preserved_everything,
   seenPreservedCalcFullDps = seen_preserved_calc_fulldps,
-  seenPreservedNodeAlloc = seen_preserved_node_alloc,
   seenPreservedReqItems = seen_preserved_req_items,
   origInitCalls = orig_init_calls,
   initRestoredAfterNorm = init_restored_after_norm,
@@ -461,9 +463,9 @@ describe("@pob4agents/lua-bridge notable_batch_eval fast-channel schema and Lua 
       assert.equal(ownValue(out, "seenClearedNilAccel"), true);
       assert.equal(ownValue(out, "seenClearedSkipEhp"), true);
       assert.equal(ownValue(out, "seenClearedFullDpsOnly"), true);
+      assert.equal(ownValue(out, "seenClearedNodeAlloc"), true);
       assert.equal(ownValue(out, "seenPreservedEverything"), true);
       assert.equal(ownValue(out, "seenPreservedCalcFullDps"), true);
-      assert.equal(ownValue(out, "seenPreservedNodeAlloc"), true);
       assert.equal(ownValue(out, "seenPreservedReqItems"), true);
       assert.equal(readOptionalNumber(out, "origInitCalls"), 7);
       assert.equal(ownValue(out, "initRestoredAfterNorm"), true);
