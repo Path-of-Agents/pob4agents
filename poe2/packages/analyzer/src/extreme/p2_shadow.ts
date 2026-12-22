@@ -10,20 +10,11 @@ import type { ExtremeP1Result } from "./p1_audit.js";
  * shadow environment cleanly against the engine.
  */
 export function buildExtremeShadowConfigs(p1: ExtremeP1Result): readonly ExtremeShadowConfigSpec[] {
-  const dmgType = p1.buildProfile.primaryDamageType;
-  const subzeroOverrides: Record<string, boolean | number | string> = {};
-
-  if (dmgType === "lightning") {
-    subzeroOverrides.enemyLightningResist = -20;
-  } else if (dmgType === "fire") {
-    subzeroOverrides.enemyFireResist = -20;
-  } else if (dmgType === "cold") {
-    subzeroOverrides.enemyColdResist = -20;
-  } else {
-    subzeroOverrides.enemyFireResist = -20;
-    subzeroOverrides.enemyColdResist = -20;
-    subzeroOverrides.enemyLightningResist = -20;
-  }
+  const subzeroOverrides: Record<string, boolean | number | string> = {
+    enemyFireResist: -20,
+    enemyColdResist: -20,
+    enemyLightningResist: -20,
+  };
 
   const bossOverrides: Record<string, boolean | number | string> = {
     enemyIsBoss: "Pinnacle",

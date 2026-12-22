@@ -247,6 +247,12 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
       ...(input.skillLevelBreakdown !== undefined && input.skillLevelBreakdown.length > 0
         ? { skillLevelBreakdown: input.skillLevelBreakdown }
         : {}),
+      ...(input.durationSec !== undefined && input.durationSec > 0
+        ? { durationSec: roundDecimals(input.durationSec, 3) }
+        : {}),
+      ...(input.cdrPct !== undefined
+        ? { cdrPct: roundDecimals(Math.max(0, input.cdrPct), 2) }
+        : {}),
       cappedByMinUseTime,
       notes,
     };
@@ -279,8 +285,9 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
         "Temporalis flat cooldown reduction only reduces fixed skill cooldowns; non-fixed interval spawns do not benefit from flat CD reduction.",
       );
     }
+    const cdrNote = cdrPct > 0 ? `, CDR=${roundDecimals(cdrPct, 1)}%` : "";
     notes.push(
-      `Interval/duration/cap model: avgActive = min(${activeLimit}, ${roundDecimals(durationSec, 2)}s / ${roundDecimals(effectiveInterval, 3)}s) = ${roundDecimals(avgActiveCount, 2)}.`,
+      `Interval/duration/cap model: avgActive = min(${activeLimit}, ${roundDecimals(durationSec, 2)}s / ${roundDecimals(effectiveInterval, 3)}s${cdrNote}) = ${roundDecimals(avgActiveCount, 2)}.`,
     );
 
     return {
@@ -312,6 +319,12 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
     ...(input.skillLevelCap !== undefined ? { skillLevelCap: input.skillLevelCap } : {}),
     ...(input.skillLevelBreakdown !== undefined && input.skillLevelBreakdown.length > 0
       ? { skillLevelBreakdown: input.skillLevelBreakdown }
+      : {}),
+    ...(input.durationSec !== undefined && input.durationSec > 0
+      ? { durationSec: roundDecimals(input.durationSec, 3) }
+      : {}),
+    ...(input.cdrPct !== undefined && input.cdrPct > 0
+      ? { cdrPct: roundDecimals(input.cdrPct, 2) }
       : {}),
     cappedByMinUseTime: false,
     notes,

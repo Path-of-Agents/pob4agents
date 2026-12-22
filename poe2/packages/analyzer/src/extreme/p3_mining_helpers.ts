@@ -452,6 +452,10 @@ export async function mineInstillCandidatesLive(
       seenNames.add(nameLow);
       const estimatedCostDiv =
         divineRateEx > 0 && cand.costEx > 0 ? roundTo(cand.costEx / divineRateEx, 3) : undefined;
+      const rawStats = cand.details.stats;
+      const modLines = Array.isArray(rawStats)
+        ? rawStats.filter((m): m is string => typeof m === "string" && m.trim().length > 0)
+        : undefined;
       out.push({
         id: `instill:${nameLow.replace(/[^a-z0-9]+/g, "_")}`,
         label: `Instill Amulet: ${cand.name}`,
@@ -462,6 +466,7 @@ export async function mineInstillCandidatesLive(
         deltaDpsPct: roundTo(cand.gainPct, 2),
         deltaEhpPct: roundTo(cand.deltaEhpPct ?? 0, 2),
         ...(estimatedCostDiv !== undefined ? { estimatedCostDiv } : {}),
+        ...(modLines !== undefined && modLines.length > 0 ? { modLines } : {}),
         mutation: { kind: "equip_item", slot: "Amulet", rawItemText: applied.value },
       });
     }

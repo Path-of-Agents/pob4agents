@@ -128,11 +128,20 @@ interface RedTextMechanicTagRule {
   readonly nodeRe: RegExp;
 }
 
+const CHARM_OR_FLASK_DURATION_RE = /\b(?:charm|flask)\s+(?:effect\s+)?duration\b/i;
+
 const RED_TEXT_MECHANIC_TAG_RULES: readonly RedTextMechanicTagRule[] = [
   {
     tag: "spell",
     redTextRe: /\b(?:spell|cast speed|triggered spell|meta skill|invocation)\b/i,
     nodeRe: /\b(?:spell damage|spell critical|cast speed|spells?\b|level of all spell)\b/i,
+  },
+  {
+    tag: "projectile",
+    redTextRe:
+      /\b(?:projectile|proj\s+speed|pierce|chain|fork|split|return(?:ing)?\s+projectile)\b/i,
+    nodeRe:
+      /\b(?:projectiles?|projectile\s+speed|projectile\s+damage|pierc(?:e|es|ing)|chains?\s+(?:an\s+)?additional|fork(?:s|ing)?|split(?:s|ting)?)\b/i,
   },
   {
     tag: "cdr",
@@ -142,12 +151,13 @@ const RED_TEXT_MECHANIC_TAG_RULES: readonly RedTextMechanicTagRule[] = [
   {
     tag: "duration",
     redTextRe: /\b(?:duration|expir(?:e|ing|ation)|linger|remnant)\b/i,
-    nodeRe: /\b(?:skill effect duration|buff duration|ailment duration|duration)\b/i,
+    nodeRe:
+      /\b(?:skill\s+effect\s+duration|buff\s+duration|ailment\s+duration|ignite\s+duration|shock\s+duration|poison\s+duration|bleed(?:ing)?\s+duration|freeze\s+duration|curse\s+duration|hazard\s+duration|effect\s+duration)\b/i,
   },
   {
     tag: "trigger",
     redTextRe: /\b(?:trigger|meta skill|energy gain|cast on|invocation)\b/i,
-    nodeRe: /\b(?:triggered|meta skill|energy gain|invocation)\b/i,
+    nodeRe: /\b(?:triggered|meta skill|energy gain|invocation|trigger)\b/i,
   },
   {
     tag: "warcry",
@@ -181,8 +191,9 @@ const RED_TEXT_MECHANIC_TAG_RULES: readonly RedTextMechanicTagRule[] = [
   },
   {
     tag: "ailment",
-    redTextRe: /\b(?:ignite|shock|freeze|electrocute|bleed|poison|ailment|exposure|infusion)\b/i,
-    nodeRe: /\b(?:ignite|shock|freeze|electrocute|bleed|poison|ailment|exposure|infusion)\b/i,
+    redTextRe:
+      /\b(?:ignite|shock|freeze|chill|electrocute|bleed|poison|ailment|exposure|infusion)\b/i,
+    nodeRe: /\b(?:ignite|shock|freeze|chill|electrocute|bleed|poison|ailment|exposure|infusion)\b/i,
   },
   {
     tag: "rage",
@@ -301,6 +312,7 @@ export interface StructuralPruneGuardrailContext {
   readonly occupiedSocketNames?: ReadonlyMap<number, string> | undefined;
   readonly activeRedTextTags?: ReadonlySet<string> | undefined;
   readonly redTextProtectedNodeIds?: ReadonlySet<number> | undefined;
+  readonly zeroDeltaProtectedMechanicTags?: ReadonlySet<string> | undefined;
   readonly activeWeaponSet?: 1 | 2 | 3 | undefined;
   readonly inactiveWeaponSetNodeModes?: ReadonlyMap<number, 1 | 2 | 3> | undefined;
   readonly weaponSetProtectionDegraded?: boolean | undefined;
@@ -310,6 +322,7 @@ export function applyStructuralPruneGuardrails(
   br: PrunableBranch,
   base: PruneGuardrailResult,
   ctx: StructuralPruneGuardrailContext,
+  metrics?: { readonly dpsPct: number; readonly ehpPct: number } | undefined,
 ): PruneGuardrailResult {
   const violations = [...base.violations];
   const reasons = new Set<PruneProtectionReason>(base.protectionReasons);
@@ -375,6 +388,36 @@ export function applyStructuralPruneGuardrails(
     }
   }
 
+  const zeroDeltaTags = ctx.zeroDeltaProtectedMechanicTags;
+  const isZeroDelta =
+    metrics === undefined || (Math.abs(metrics.dpsPct) < 0.1 && Math.abs(metrics.ehpPct) < 0.1);
+  if (
+    isZeroDelta &&
+    zeroDeltaTags !== undefined &&
+    zeroDeltaTags.size > 0 &&
+    ctx.graph !== undefined
+  ) {
+    const matchedZeroNotes: string[] = [];
+    for (const id of br.nodeIds) {
+      const nd = ctx.graph.nodes.get(id);
+      if (nd === undefined) {
+        continue;
+      }
+      const tags = matchNodeRedTextMechanicTags(nd, zeroDeltaTags, { includeSmall: true });
+      if (tags.length > 0) {
+        matchedZeroNotes.push(`${nd.name} [${tags.join("/")}]`);
+      }
+    }
+    if (matchedZeroNotes.length > 0) {
+      violations.push(
+        `Unmodeled/0%-delta build mechanic passive protected (${matchedZeroNotes.slice(0, 3).join(", ")})`,
+      );
+      reasons.add("red_text");
+      tag =
+        tag !== undefined ? `${tag} [Mechanic passive protected]` : "[Mechanic passive protected]";
+    }
+  }
+
   if (ctx.weaponSetProtectionDegraded === true) {
     violations.push(
       "Weapon Set state unavailable (get_weapon_set_state degraded); fail-closed protection active — cannot verify active vs inactive Weapon Set ownership",
@@ -417,17 +460,32 @@ export function applyStructuralPruneGuardrails(
   };
 }
 
+function nodeMatchesRule(node: TreeNode, rule: RedTextMechanicTagRule): boolean {
+  if (rule.tag === "duration") {
+    const lines = [node.name, ...node.stats];
+    return lines.some((ln) => !CHARM_OR_FLASK_DURATION_RE.test(ln) && rule.nodeRe.test(ln));
+  }
+  return rule.nodeRe.test(`${node.name} ${node.stats.join(" ")}`);
+}
+
 export function matchNodeRedTextMechanicTags(
   node: TreeNode,
   activeTags: ReadonlySet<string>,
+  options: { readonly includeSmall?: boolean | undefined } = {},
 ): readonly string[] {
-  if (activeTags.size === 0 || (node.kind !== "notable" && node.kind !== "keystone")) {
+  if (activeTags.size === 0) {
     return [];
   }
-  const combined = `${node.name} ${node.stats.join(" ")}`;
+  const allowedKind =
+    node.kind === "notable" ||
+    node.kind === "keystone" ||
+    (options.includeSmall === true && node.kind === "small");
+  if (!allowedKind) {
+    return [];
+  }
   const matched: string[] = [];
   for (const rule of RED_TEXT_MECHANIC_TAG_RULES) {
-    if (activeTags.has(rule.tag) && rule.nodeRe.test(combined)) {
+    if (activeTags.has(rule.tag) && nodeMatchesRule(node, rule)) {
       matched.push(rule.tag);
     }
   }
