@@ -23,6 +23,72 @@ function M.frame()
 	launch:OnFrame()
 end
 
+local BATCH_GC_EVERY = 24
+local BATCH_GC_MEM_KB = 48 * 1024
+local BATCH_GC_STEP = 400
+local batch_gc_depth = 0
+
+-- Pause automatic LuaJIT GC during hot evaluation loops and advance GC incrementally every
+-- `every` iterations (default 24) or `memDeltaKb` allocation growth (default 48 MiB).
+-- Uses xpcall so collectgarbage("restart") always runs on both normal exit and thrown errors.
+function M.with_batch_gc(fn, opts)
+	if type(fn) ~= "function" then
+		error("with_batch_gc requires a function", 0)
+	end
+	local every = (type(opts) == "table" and tonumber(opts.every)) or BATCH_GC_EVERY
+	if every < 1 then every = 1 end
+	local mem_kb = (type(opts) == "table" and tonumber(opts.memDeltaKb)) or BATCH_GC_MEM_KB
+	if mem_kb < 1 then mem_kb = 1 end
+	local step = (type(opts) == "table" and tonumber(opts.step)) or BATCH_GC_STEP
+	if step < 1 then step = 1 end
+
+	local iters = 0
+	local base_kb = collectgarbage("count")
+	local function tick()
+		iters = iters + 1
+		local cur_kb = collectgarbage("count")
+		if iters >= every or (cur_kb - base_kb) >= mem_kb then
+			local finished = collectgarbage("step", step)
+			-- Lua 5.1 / LuaJIT auto-restarts GC when a step finishes a full cycle; re-stop inside batch scope.
+			if finished and batch_gc_depth > 0 then
+				collectgarbage("stop")
+			end
+			iters = 0
+			base_kb = collectgarbage("count")
+		end
+	end
+
+	local entered_outer = (batch_gc_depth == 0)
+	batch_gc_depth = batch_gc_depth + 1
+	if entered_outer then
+		collectgarbage("stop")
+	end
+
+	local packed = nil
+	local ok, err = xpcall(function()
+		local function pack(...)
+			return { n = select("#", ...), ... }
+		end
+		packed = pack(fn(tick))
+		if (entered_outer or batch_gc_depth == 1) and iters > 0 then
+			collectgarbage("step", step)
+		end
+	end, function(e)
+		return e
+	end)
+
+	batch_gc_depth = batch_gc_depth - 1
+	if batch_gc_depth < 0 then batch_gc_depth = 0 end
+	if entered_outer or batch_gc_depth == 0 then
+		collectgarbage("restart")
+	end
+
+	if not ok then
+		error(err, 0)
+	end
+	return unpack(packed, 1, packed.n)
+end
+
 function M.make_obj(className, ...)
 	local info = debug.getinfo(new, "u")
 	if info and info.isvararg then

@@ -81,7 +81,7 @@ local function eval_unique(calc_func, item, slot_name, use_full_dps)
 	return out
 end
 
-local function run_rank_uniques_slot(params)
+local function run_rank_uniques_slot(params, gc_tick)
 	params = type(params) == "table" and params or {}
 	local build, t0 = get_build(), now_ms()
 	local items_tab = build.itemsTab
@@ -160,6 +160,7 @@ local function run_rank_uniques_slot(params)
 				deltaEhpPct = (base_ehp > 1e-6) and (math.floor((d_ehp / base_ehp) * 1000 + 0.5) / 10) or 0,
 			}
 		end
+		if gc_tick then gc_tick() end
 	end
 
 	table.sort(candidates, function(a, b)
@@ -202,6 +203,7 @@ local function run_rank_uniques_slot(params)
 					maxEhpUpsidePct = (row.totalEhp > 1e-6) and (math.floor(((hi_ehp - row.totalEhp) / row.totalEhp) * 1000 + 0.5) / 10) or 0,
 				}
 			end
+			if gc_tick then gc_tick() end
 		end
 		top_list[i] = row
 	end
@@ -220,11 +222,9 @@ local function run_rank_uniques_slot(params)
 end
 
 local function handle_rank_uniques_slot(params)
-	local ok, res = pcall(run_rank_uniques_slot, params)
-	-- Release transient candidate/calculator heap on both success and error paths.
-	collectgarbage("collect")
-	if not ok then error(res, 0) end
-	return res
+	return H.with_batch_gc(function(gc_tick)
+		return run_rank_uniques_slot(params, gc_tick)
+	end)
 end
 
 M.rpc_handlers = {

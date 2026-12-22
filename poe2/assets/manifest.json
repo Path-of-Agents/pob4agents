@@ -85,8 +85,8 @@
     },
     {
       "file": "lua/pob_host.lua",
-      "bytes": 8650,
-      "sha256": "473c162a34e8da226bdcf85a0343fec36daed3d8cc3dc4bf4987228e98e46b6a"
+      "bytes": 10669,
+      "sha256": "0f317d7c9d9e9d45bf5903c96ec84f71457d01a17aa95b2aa7113f5771fb18db"
     },
     {
       "file": "lua/poe2_corpse_explosion_shield.lua",
@@ -150,13 +150,13 @@
     },
     {
       "file": "lua/support_rank_kernel.lua",
-      "bytes": 21582,
-      "sha256": "b19f303602c449617b7a66ce8e785663d9134d0cfe6d8e919bafb0672c60dc82"
+      "bytes": 21622,
+      "sha256": "4a214a388f0339941f0d15731c21a25a831b1bd3c2f32e80252569eb6633c5fa"
     },
     {
       "file": "lua/trade_kernel.lua",
-      "bytes": 22009,
-      "sha256": "e814cd85cf8f1bd789273cfce5695f1e80db433f77a842adc159a40b954a8d92"
+      "bytes": 22051,
+      "sha256": "1f3ad085cd03cd2cfe1fc8b74686747848b91f2f1cb007b15841a70c4a83ad9c"
     },
     {
       "file": "lua/tree_eval_kernel.lua",
@@ -175,8 +175,8 @@
     },
     {
       "file": "lua/unique_rank_kernel.lua",
-      "bytes": 8560,
-      "sha256": "e327299e729f8377ab0138ba6449a32d0cf1ab600cb082c5c99a42a90d3bc0d3"
+      "bytes": 8522,
+      "sha256": "82c6c126ba5f7daef50d1d71149f546518234a39c5846531986fedccdddff344"
     },
     {
       "file": "lua/unsimulated_skill_probe.lua",

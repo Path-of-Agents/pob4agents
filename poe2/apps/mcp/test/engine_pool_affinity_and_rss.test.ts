@@ -8,16 +8,16 @@ import type { AnalyzerWorker, BridgeLoadClient } from "@pob4agents/analyzer";
 import { xmlToShareCode } from "@pob4agents/core";
 import type { EngineCaller } from "@pob4agents/lua-bridge";
 import {
+  parseProcStatmRssBytes,
+  parseProcStatusVmRssBytes,
+  readProcessRssBytes,
+} from "@pob4agents/platform";
+import {
   BuildCacheStore,
   McpEnginePool,
   type McpEngineWorker,
   McpGuardError,
 } from "../src/index.js";
-import {
-  parseProcStatmRssBytes,
-  parseProcStatusVmRssBytes,
-  readProcessRssBytes,
-} from "../src/runtime/worker_rss.js";
 
 const BUILD_A_XML = [
   '<?xml version="1.0" encoding="UTF-8"?>',

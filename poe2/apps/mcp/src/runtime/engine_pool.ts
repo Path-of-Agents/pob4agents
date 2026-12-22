@@ -8,6 +8,11 @@ import {
   refreshSlotRedTextGate,
   runBridgeLoadWithFixups,
 } from "@pob4agents/analyzer";
+import {
+  DEFAULT_MAX_IDLE_WORKER_RSS_BYTES,
+  readProcessRssBytes,
+  type WorkerRssReader,
+} from "@pob4agents/platform";
 import { McpGuardError } from "../security.js";
 import type { CachedBuildRecord } from "./build_cache.js";
 import {
@@ -23,11 +28,6 @@ import {
   takeNextWaiter,
   type WorkerSlot,
 } from "./pool_helpers.js";
-import {
-  DEFAULT_MAX_IDLE_WORKER_RSS_BYTES,
-  readProcessRssBytes,
-  type WorkerRssReader,
-} from "./worker_rss.js";
 
 export {
   createLiveBridgeEngineWorker,

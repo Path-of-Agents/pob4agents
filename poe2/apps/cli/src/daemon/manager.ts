@@ -17,6 +17,7 @@ import {
   normalizeSlotName,
   resolveEngineRoot,
 } from "@pob4agents/lua-bridge";
+import { DEFAULT_MAX_IDLE_WORKER_RSS_BYTES, readProcessRssBytes } from "@pob4agents/platform";
 import { DAEMON_RPC_PARAMS, type DaemonRpcAction, isDaemonRpcAction } from "@pob4agents/schema";
 import type { HttpFetcher } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../assets/ssot_assets.js";
@@ -128,12 +129,17 @@ export class DaemonManager implements DaemonRpcHost {
       options.bridgeClientFactory !== undefined ||
       isValidEngineDir(this.engineDir, { env: this.env, platform: this.platform });
     const maxLiveSlots = resolveMaxLiveSlots(options.maxLiveSlots, this.env);
+    const maxIdleWorkerRssBytes =
+      options.maxIdleWorkerRssBytes ?? DEFAULT_MAX_IDLE_WORKER_RSS_BYTES;
+    const readWorkerRssBytes = options.readWorkerRssBytes ?? readProcessRssBytes;
 
     if (options.bridgeClientFactory !== undefined) {
       this.bridgePool = new BridgePool({
         clientFactory: options.bridgeClientFactory,
         initialSlots: ["main"],
         ...(maxLiveSlots !== undefined ? { maxLiveSlots } : {}),
+        maxIdleWorkerRssBytes,
+        readWorkerRssBytes,
       });
     } else if (engineReady) {
       this.bridgePool = new BridgePool({
@@ -149,6 +155,8 @@ export class DaemonManager implements DaemonRpcHost {
         },
         initialSlots: ["main"],
         ...(maxLiveSlots !== undefined ? { maxLiveSlots } : {}),
+        maxIdleWorkerRssBytes,
+        readWorkerRssBytes,
       });
     } else {
       this.bridgePool = null;

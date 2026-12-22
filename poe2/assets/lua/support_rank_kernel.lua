@@ -442,6 +442,7 @@ local function evaluate_candidates_loop(ctx)
 				}
 			end
 		end
+		if ctx.gc_tick then ctx.gc_tick() end
 	end
 	return results
 end
@@ -470,7 +471,7 @@ local function collect_baseline_drift(orig_metrics, post_metrics, sg_gems, saved
 	return drift
 end
 
-local function run_rank_supports(params)
+local function run_rank_supports(params, gc_tick)
 	params = type(params) == "table" and params or {}
 	local build, t0 = get_build(), now_ms()
 	local st = build and build.skillsTab
@@ -536,6 +537,7 @@ local function run_rank_supports(params)
 			use_full_dps = use_full_dps,
 			fast_opts = fast_opts,
 			candidates = candidates,
+			gc_tick = gc_tick,
 		})
 	end)
 
@@ -582,10 +584,9 @@ local function run_rank_supports(params)
 end
 
 local function handle_rank_supports(params)
-	local ok, res = pcall(run_rank_supports, params)
-	collectgarbage("collect")
-	if not ok then error(res, 0) end
-	return res
+	return H.with_batch_gc(function(gc_tick)
+		return run_rank_supports(params, gc_tick)
+	end)
 end
 
 M.rpc_handlers = {

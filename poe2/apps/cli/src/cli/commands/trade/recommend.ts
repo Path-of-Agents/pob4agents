@@ -185,10 +185,9 @@ interface ResolvedRecommendQuery {
   readonly warnings: readonly string[];
 }
 
-async function resolveRecommendBaseQuery(
+async function deriveDaemonWeightedRecommendQuery(
   ctx: CliCommandContext,
   options: {
-    readonly queryRaw: string | undefined;
     readonly canonSlot: string;
     readonly league: string;
     readonly statName: string | undefined;
@@ -197,43 +196,6 @@ async function resolveRecommendBaseQuery(
     readonly explicitTarget: string | undefined;
   },
 ): Promise<ResolvedRecommendQuery> {
-  if (options.queryRaw !== undefined) {
-    const baseQuery = lockSecurableQuery(parseJsonOrFile(options.queryRaw, ctx.cwd));
-    const daemonAvailable = readDaemonState(ctx.runtimeDir) !== null;
-    return {
-      baseQuery,
-      filters: [],
-      daemonAvailable,
-      isUserSuppliedQuery: true,
-      warnings: daemonAvailable
-        ? []
-        : [
-            "PoB2 daemon is not running; Lua DPS/EHP evaluation (trade_eval_items) will be skipped.",
-          ],
-    };
-  }
-  if (readDaemonState(ctx.runtimeDir) === null) {
-    if (options.explicitTarget !== undefined) {
-      throw new AppError(
-        "POE2-DAEMON-ERROR",
-        "DaemonError",
-        `PoB2 daemon is not running; cannot query build slot '${options.target}' for trade recommend.`,
-        {
-          exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-          hint: `Run 'pob2 load <source> --target ${options.target}' first, or omit --target for an offline category-only search.`,
-        },
-      );
-    }
-    return {
-      baseQuery: buildBasicSecurableQuery({ slot: options.canonSlot }),
-      filters: [],
-      daemonAvailable: false,
-      isUserSuppliedQuery: false,
-      warnings: [
-        "PoB2 daemon is not running; used category-only search without build stat weights and skipped Lua DPS/EHP evaluation.",
-      ],
-    };
-  }
   try {
     const gen = await callDaemon(
       "rpc",
@@ -317,6 +279,126 @@ async function resolveRecommendBaseQuery(
   }
 }
 
+async function loadRecommendMetaBundleSafe(
+  ctx: CliCommandContext,
+  session: ReturnType<typeof createCliTrade2Session>,
+  realm: ReturnType<typeof parseTrade2RealmFlag>,
+  explicitMetaDir: string | undefined,
+): Promise<LoadedTrade2MetaBundle | null> {
+  try {
+    return await loadCliTrade2MetaBundle(ctx, session, realm, explicitMetaDir);
+  } catch {
+    return null;
+  }
+}
+
+interface RecommendParallelInputs {
+  readonly resolved: ResolvedRecommendQuery;
+  readonly darknessCtx: LiveDarknessTradeContext;
+  readonly metaBundle: LoadedTrade2MetaBundle | null;
+  readonly priceBook: Awaited<ReturnType<typeof resolveCliCxPriceBook>>;
+}
+
+async function resolveRecommendParallelInputs(
+  ctx: CliCommandContext,
+  session: ReturnType<typeof createCliTrade2Session>,
+  options: {
+    readonly queryRaw: string | undefined;
+    readonly explicitMetaDir: string | undefined;
+    readonly canonSlot: string;
+    readonly realm: ReturnType<typeof parseTrade2RealmFlag>;
+    readonly league: string;
+    readonly statName: string | undefined;
+    readonly ehpWeight: number;
+    readonly target: string;
+    readonly explicitTarget: string | undefined;
+  },
+): Promise<RecommendParallelInputs> {
+  if (options.queryRaw !== undefined) {
+    // Parse and lock synchronously first so invalid JSON fails before any remote fetch.
+    const baseQuery = lockSecurableQuery(parseJsonOrFile(options.queryRaw, ctx.cwd));
+    const daemonAvailable = readDaemonState(ctx.runtimeDir) !== null;
+    const hasStatFilters = (baseQuery.query.stats ?? []).some((g) => g.filters.length > 0);
+    const shouldLoadMeta =
+      hasStatFilters && !session.offline && options.explicitMetaDir === undefined;
+    const [darknessCtx, metaBundle, priceBook] = await Promise.all([
+      daemonAvailable
+        ? detectLiveDarknessTradeContext(ctx, options.target)
+        : Promise.resolve<LiveDarknessTradeContext>({ active: false, currentStr: null }),
+      shouldLoadMeta
+        ? loadRecommendMetaBundleSafe(ctx, session, options.realm, undefined)
+        : Promise.resolve<LoadedTrade2MetaBundle | null>(null),
+      resolveCliCxPriceBook(ctx, options.league, options.realm),
+    ]);
+    return {
+      resolved: {
+        baseQuery,
+        filters: [],
+        daemonAvailable,
+        isUserSuppliedQuery: true,
+        warnings: daemonAvailable
+          ? []
+          : [
+              "PoB2 daemon is not running; Lua DPS/EHP evaluation (trade_eval_items) will be skipped.",
+            ],
+      },
+      darknessCtx,
+      metaBundle,
+      priceBook,
+    };
+  }
+
+  if (readDaemonState(ctx.runtimeDir) === null) {
+    if (options.explicitTarget !== undefined) {
+      throw new AppError(
+        "POE2-DAEMON-ERROR",
+        "DaemonError",
+        `PoB2 daemon is not running; cannot query build slot '${options.target}' for trade recommend.`,
+        {
+          exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+          hint: `Run 'pob2 load <source> --target ${options.target}' first, or omit --target for an offline category-only search.`,
+        },
+      );
+    }
+    const priceBook = await resolveCliCxPriceBook(ctx, options.league, options.realm);
+    return {
+      resolved: {
+        baseQuery: buildBasicSecurableQuery({ slot: options.canonSlot }),
+        filters: [],
+        daemonAvailable: false,
+        isUserSuppliedQuery: false,
+        warnings: [
+          "PoB2 daemon is not running; used category-only search without build stat weights and skipped Lua DPS/EHP evaluation.",
+        ],
+      },
+      darknessCtx: { active: false, currentStr: null },
+      metaBundle: null,
+      priceBook,
+    };
+  }
+
+  // Overlap local daemon weighted-query derivation with remote Trade2 metadata (live leagues +
+  // stats/items) and CX price book fetches. Both remote branches catch internally so a daemon
+  // error never leaks an unhandled rejection, while securable locks and zero-cache league fetches
+  // remain unchanged.
+  const [resolved, metaBundle, priceBook] = await Promise.all([
+    deriveDaemonWeightedRecommendQuery(ctx, {
+      canonSlot: options.canonSlot,
+      league: options.league,
+      statName: options.statName,
+      ehpWeight: options.ehpWeight,
+      target: options.target,
+      explicitTarget: options.explicitTarget,
+    }),
+    loadRecommendMetaBundleSafe(ctx, session, options.realm, options.explicitMetaDir),
+    resolveCliCxPriceBook(ctx, options.league, options.realm),
+  ]);
+  const darknessCtx: LiveDarknessTradeContext = resolved.daemonAvailable
+    ? await detectLiveDarknessTradeContext(ctx, options.target)
+    : { active: false, currentStr: null };
+  return { resolved, darknessCtx, metaBundle, priceBook };
+}
+
 export async function handleTradeRecommend(
   ctx: CliCommandContext,
   args: readonly string[],
@@ -375,20 +457,24 @@ export async function handleTradeRecommend(
   const explicitTarget = parsed.strings.get("--target");
   const target = resolveTargetSlot(explicitTarget, ctx.env);
   const includeRage = parsed.booleans.get("--include-rage") === true;
+  const explicitMetaDir = parsed.strings.get("--meta-dir");
 
-  const resolved = await resolveRecommendBaseQuery(ctx, {
-    queryRaw: parsed.strings.get("--query"),
-    canonSlot,
-    league,
-    statName,
-    ehpWeight,
-    target,
-    explicitTarget,
-  });
+  const { resolved, darknessCtx, metaBundle, priceBook } = await resolveRecommendParallelInputs(
+    ctx,
+    session,
+    {
+      queryRaw: parsed.strings.get("--query"),
+      explicitMetaDir,
+      canonSlot,
+      realm,
+      league,
+      statName,
+      ehpWeight,
+      target,
+      explicitTarget,
+    },
+  );
   const daemonAvailable = resolved.daemonAvailable;
-  const darknessCtx: LiveDarknessTradeContext = daemonAvailable
-    ? await detectLiveDarknessTradeContext(ctx, target)
-    : { active: false, currentStr: null };
   const guardedQuery = darknessCtx.active
     ? filterDarknessConflictingTradeQuery(resolved.baseQuery, resolved.filters, { includeRage })
     : { query: resolved.baseQuery, warnings: [] };
@@ -402,24 +488,11 @@ export async function handleTradeRecommend(
 
   const hasStatFilters = (baseQuery.query.stats ?? []).some((g) => g.filters.length > 0);
   if (hasStatFilters) {
-    const explicitMetaDir = parsed.strings.get("--meta-dir");
     if (resolved.isUserSuppliedQuery) {
       if (!session.offline && explicitMetaDir === undefined) {
-        let metaBundle: LoadedTrade2MetaBundle | null = null;
-        try {
-          metaBundle = await loadCliTrade2MetaBundle(ctx, session, realm, undefined);
-        } catch {
-          metaBundle = null;
-        }
         baseQuery = validateRecommendUserQuery(baseQuery, metaBundle);
       }
     } else {
-      let metaBundle: LoadedTrade2MetaBundle | null = null;
-      try {
-        metaBundle = await loadCliTrade2MetaBundle(ctx, session, realm, explicitMetaDir);
-      } catch {
-        metaBundle = null;
-      }
       const sanitized = sanitizeRecommendQueryKeeps(baseQuery, effectiveWeightedPlan, metaBundle);
       baseQuery = sanitized.query;
       effectiveWeightedPlan = sanitized.weightedPlan;
@@ -463,7 +536,6 @@ export async function handleTradeRecommend(
       }
     : undefined;
 
-  const priceBook = await resolveCliCxPriceBook(ctx, league, realm);
   const rec = await recommendForSlot({
     slot: canonSlot,
     realm,

@@ -56,3 +56,10 @@ export {
   splitHttpSchemeAuthorityRest,
 } from "./url_parts.js";
 export { USER_AGENT } from "./user_agent.js";
+export {
+  DEFAULT_MAX_IDLE_WORKER_RSS_BYTES,
+  parseProcStatmRssBytes,
+  parseProcStatusVmRssBytes,
+  readProcessRssBytes,
+  type WorkerRssReader,
+} from "./worker_rss.js";

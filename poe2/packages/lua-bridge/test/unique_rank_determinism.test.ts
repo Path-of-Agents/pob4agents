@@ -166,6 +166,7 @@ local function run_case(order, max_scan, top_n, stat_name)
     now_ms = function() return 0 end,
     get_build = function() return build end,
     frame = function() end,
+    with_batch_gc = function(fn) return fn(function() end) end,
   }
   local k = dofile(kernel_path)
   return k.rpc_handlers.rank_uniques_slot({

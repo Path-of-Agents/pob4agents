@@ -251,6 +251,8 @@ export async function startDaemonServer(
       platform: options.platform,
       bridgeClientFactory: options.bridgeClientFactory,
       warmMainWorker: options.warmMainWorker,
+      maxIdleWorkerRssBytes: options.maxIdleWorkerRssBytes,
+      readWorkerRssBytes: options.readWorkerRssBytes,
     });
     await manager.start();
   } catch (err) {

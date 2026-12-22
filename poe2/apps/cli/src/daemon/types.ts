@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type http from "node:http";
 import type { BridgeClient, BridgeClientFactory, BridgePool } from "@pob4agents/lua-bridge";
+import type { WorkerRssReader } from "@pob4agents/platform";
 import type {
   DaemonRpcAction,
   DaemonStateFile,
@@ -84,6 +85,8 @@ export interface DaemonManagerOptions {
   readonly bridgeClientFactory?: BridgeClientFactory | undefined;
   readonly warmMainWorker?: boolean | undefined;
   readonly maxLiveSlots?: number | undefined;
+  readonly maxIdleWorkerRssBytes?: number | undefined;
+  readonly readWorkerRssBytes?: WorkerRssReader | undefined;
   readonly fetcher?: HttpFetcher | undefined;
   readonly publicKeys?: readonly string[] | undefined;
 }
@@ -105,6 +108,8 @@ export interface DaemonServerOptions {
   readonly bridgeClientFactory?: BridgeClientFactory | undefined;
   readonly warmMainWorker?: boolean | undefined;
   readonly prewarmMainWorker?: boolean | undefined;
+  readonly maxIdleWorkerRssBytes?: number | undefined;
+  readonly readWorkerRssBytes?: WorkerRssReader | undefined;
   readonly announceStderr?: ((text: string) => void) | undefined;
 }
 
