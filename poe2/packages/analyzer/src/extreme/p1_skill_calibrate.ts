@@ -138,7 +138,7 @@ export async function calibrateMainSocketGroupInShadow(params: {
   let bestDps = originalDps;
   let bestName = originalSkillName;
   let probeSupported = true;
-  let currentGroup = originalGroup;
+  let currentGroup: number | null = originalGroup;
   let desiredFinalGroup = originalGroup;
   let shouldCalibrate = false;
 
@@ -151,6 +151,9 @@ export async function calibrateMainSocketGroupInShadow(params: {
       if (grpName.length === 0) continue;
       const isDefault = readStringOr(grp, "source").trim().toLowerCase().includes("default attack");
       try {
+        // Mark worker state unconfirmed BEFORE sending the mutating RPC so a timeout/reject after
+        // the worker applied the switch never lets `finally` skip restoration.
+        currentGroup = null;
         const setRes = await worker.call(
           "set_build_field",
           { field: "mainSocketGroup", value: gi },

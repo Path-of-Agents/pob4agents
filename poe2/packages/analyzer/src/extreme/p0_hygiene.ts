@@ -34,15 +34,20 @@ export function sha256Hex(text: string): string {
 }
 
 /**
- * Normalize PoB2 `SaveDB()`'s two harmless first-round-trip default attributes
- * (`includeInFullDPS="nil"` -> `"false"` and default `socketFilterDistance="0"`) so
- * SHA-256 detects every real build change while remaining invariant across PoB2's own
- * `import_code` restore serialization.
+ * Normalize PoB2 `SaveDB()`'s harmless first-round-trip Lua `tostring(nil)` / default
+ * serialization artifacts (`includeInFullDPS="nil"` -> `"false"`, `mainActiveSkillCalcs="nil"`
+ * -> `"1"`, default `socketFilterDistance="0"`, and unset `statSetIndex="nil"` /
+ * `statSetIndexCalcs="nil"` from `SkillsTab.lua:511,529-530`) so Invariant I1 SHA-256 detects
+ * every real build change (including non-nil `statSetIndex="2"` or `mainActiveSkillCalcs="2"`)
+ * while remaining invariant across PoB2's own `import_code` restore serialization.
  */
 export function canonicalizePob2XmlForHash(xml: string): string {
   return xml
     .replaceAll(' includeInFullDPS="nil"', ' includeInFullDPS="false"')
-    .replaceAll(' socketFilterDistance="0"', "");
+    .replaceAll(' mainActiveSkillCalcs="nil"', ' mainActiveSkillCalcs="1"')
+    .replaceAll(' socketFilterDistance="0"', "")
+    .replaceAll(' statSetIndex="nil"', "")
+    .replaceAll(' statSetIndexCalcs="nil"', "");
 }
 
 function readMainDps(statsPayload: Readonly<Record<string, unknown>>): number {

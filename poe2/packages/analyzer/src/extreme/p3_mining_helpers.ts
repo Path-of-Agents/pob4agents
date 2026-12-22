@@ -159,6 +159,9 @@ async function selectWeakestSupportToReplace(
     }
     let disabledInWorker = false;
     try {
+      // Mark dirty BEFORE sending the mutating RPC so a timeout/reject after the worker disabled
+      // the gem never lets `finally` skip re-enabling it before ranking continues.
+      disabledInWorker = true;
       const disRes = await worker.call(
         "set_gem",
         { group: groupIndex, index: sup.gemIndex, enabled: false },
@@ -167,7 +170,6 @@ async function selectWeakestSupportToReplace(
       if (disRes.ok === false) {
         break;
       }
-      disabledInWorker = true;
       const stPayload = await worker.call("get_stats", {}, 10_000);
       const rawSt = readRecord(stPayload, "stats");
       const stMap = Object.keys(rawSt).length > 0 ? rawSt : stPayload;
