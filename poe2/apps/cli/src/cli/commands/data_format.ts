@@ -153,13 +153,17 @@ export function formatDataItemLines(
 
   if (kind === "gem") {
     const name = readStringOr(item, "name") || "Gem";
+    const variantLabel = readStringOr(item, "variantLabel");
+    const variantPart = variantLabel.length > 0 ? ` [${variantLabel}]` : "";
     const zh = readStringOr(item, "zhCn") || readStringOr(item, "zhTw");
     const kindLabel = item.isSupport === true ? "Support" : "Active";
     const unobtainableTag =
       item.obtainable === false
         ? ` ${readStringOr(item, "obtainabilityLabel") || UNOBTAINABLE_1_0_LABEL}`
         : "";
-    const lines = [`- **${name}**${zh ? ` (${zh})` : ""} [${kindLabel}]${unobtainableTag}`];
+    const lines = [
+      `- **${name}**${variantPart}${zh ? ` (${zh})` : ""} [${kindLabel}]${unobtainableTag}`,
+    ];
     const unobtainableNote = readStringOr(item, "unobtainableNote");
     if (item.obtainable === false && unobtainableNote.length > 0) {
       lines.push(`  - Obtainability: ${unobtainableNote}`);
@@ -200,6 +204,26 @@ export function formatDataItemLines(
       lines.push(`  - ${st}`);
     }
     return lines;
+  }
+
+  if (kind === "mod") {
+    const name = readStringOr(item, "name") || readStringOr(item, "modId") || "mod";
+    const slug = readStringOr(item, "itemClassSlug");
+    const affix = readStringOr(item, "affix");
+    const ilvl = readOptionalNumber(item, "ilvl");
+    const metaParts: string[] = [];
+    if (slug.length > 0) metaParts.push(slug);
+    if (affix.length > 0) metaParts.push(affix);
+    if (ilvl !== undefined && ilvl > 0) metaParts.push(`iLvl ${Math.trunc(ilvl)}`);
+    const metaTag = metaParts.length > 0 ? ` [${metaParts.join(" · ")}]` : "";
+    const text = readStringOr(item, "text").replace(/\s*\n\s*/g, " / ");
+    const statId = readStringOr(item, "statId");
+    const unlockNote = readStringOr(item, "unlockNote");
+    const suffixParts: string[] = [];
+    if (statId.length > 0) suffixParts.push(`\`${statId}\``);
+    if (unlockNote.length > 0) suffixParts.push(unlockNote);
+    const suffix = suffixParts.length > 0 ? ` (${suffixParts.join(" · ")})` : "";
+    return [`- **${name}**${metaTag}${text ? ` — ${text}` : ""}${suffix}`];
   }
 
   if (kind === "translate") {

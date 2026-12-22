@@ -66,6 +66,9 @@ export interface ModPoolSummaryEntry {
   readonly weight: number;
   readonly text: string;
   readonly itemClassSlug: string;
+  readonly pool?: string | undefined;
+  readonly statId?: string | undefined;
+  readonly unlockNote?: string | undefined;
 }
 
 export interface CraftL10nCatalog {

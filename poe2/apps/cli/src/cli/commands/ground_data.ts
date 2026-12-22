@@ -451,15 +451,21 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
       }
     }
   }
-  if (includeNeighbors && treeNodeIds.length === 0) {
+  const query = parsed.positionals.join(" ").trim();
+  const positionalTreeIdStr = query.startsWith("#") ? query.slice(1).trim() : query;
+  const hasPositionalNumericTreeId =
+    rawKind === "tree" &&
+    treeNodeIds.length === 0 &&
+    /^\d+$/.test(positionalTreeIdStr) &&
+    Number.parseInt(positionalTreeIdStr, 10) > 0;
+  if (includeNeighbors && treeNodeIds.length === 0 && !hasPositionalNumericTreeId) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "Option '--neighbors' requires '--id <id1,id2,...>'.",
+      "Option '--neighbors' requires '--id <id1,id2,...>' or a numeric node ID query.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  const query = parsed.positionals.join(" ").trim();
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const limit =
     parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 100, fallback: 20 }) ??
@@ -498,7 +504,12 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
           includeNeighbors,
           preferBundledTree: engineDirRaw === undefined,
         }
-      : {}),
+      : hasPositionalNumericTreeId
+        ? {
+            includeNeighbors,
+            preferBundledTree: engineDirRaw === undefined,
+          }
+        : {}),
   });
 
   const countLabel =

@@ -339,6 +339,95 @@ function pickSafeBaseTypeZhAlias(
 }
 
 /**
+ * Pure offline SSOT gem enrichment (zero disk/Lua I/O): attaches built-in 1.0 `fromItem`
+ * baseTypeName aliases (`Compose Requiem`, `Skeletal Warrior Minion`) and ascendancy gems
+ * absent from `wegame_runes_gems.json.gz` (`Summon Squire`).
+ */
+export function enrichCatalogGemsOfflineSsot<T extends EnrichedTranslatorGem>(
+  rawGems: readonly T[],
+): readonly EnrichedTranslatorGem[] {
+  const zhOwners = buildGemZhOwnerMap(rawGems);
+  const seenSkillIds = new Set<string>();
+  const enrichedList: EnrichedTranslatorGem[] = rawGems.map((g) => {
+    if (g.skillId.length > 0) {
+      seenSkillIds.add(g.skillId);
+    }
+    const fallback = ITEM_GRANTED_BASE_ALIAS_FALLBACKS.get(g.skillId);
+    const builtinGem = BUILTIN_GEM_L10N_FALLBACKS.get(g.skillId);
+    const baseTypeName = g.baseTypeName ?? fallback?.baseTypeName;
+    const gameId = g.gameId ?? builtinGem?.gameId;
+    const nameLow = g.name.trim().toLowerCase();
+    const zhCn = g.zhCn.trim().length > 0 ? g.zhCn : (builtinGem?.zhCn ?? g.zhCn);
+    const zhTw = g.zhTw.trim().length > 0 ? g.zhTw : (builtinGem?.zhTw ?? g.zhTw);
+
+    let baseTypeNameZhCn = g.baseTypeNameZhCn;
+    let baseTypeNameZhTw = g.baseTypeNameZhTw;
+    if (
+      baseTypeName !== undefined &&
+      baseTypeName.trim().length > 0 &&
+      baseTypeName.trim().toLowerCase() !== nameLow
+    ) {
+      if (baseTypeNameZhCn === undefined) {
+        baseTypeNameZhCn = pickSafeBaseTypeZhAlias(
+          fallback?.zhCn,
+          [zhCn, zhTw],
+          g.isSupport,
+          g.skillId,
+          zhOwners,
+        );
+      }
+      if (baseTypeNameZhTw === undefined) {
+        baseTypeNameZhTw = pickSafeBaseTypeZhAlias(
+          fallback?.zhTw,
+          [zhCn, zhTw],
+          g.isSupport,
+          g.skillId,
+          zhOwners,
+        );
+      }
+    }
+
+    if (
+      zhCn === g.zhCn &&
+      zhTw === g.zhTw &&
+      baseTypeName === g.baseTypeName &&
+      baseTypeNameZhCn === g.baseTypeNameZhCn &&
+      baseTypeNameZhTw === g.baseTypeNameZhTw &&
+      gameId === g.gameId
+    ) {
+      return g;
+    }
+    return {
+      ...g,
+      zhCn,
+      zhTw,
+      ...(baseTypeName !== undefined ? { baseTypeName } : {}),
+      ...(baseTypeNameZhCn !== undefined ? { baseTypeNameZhCn } : {}),
+      ...(baseTypeNameZhTw !== undefined ? { baseTypeNameZhTw } : {}),
+      ...(gameId !== undefined ? { gameId } : {}),
+    };
+  });
+
+  for (const [sid, builtin] of BUILTIN_GEM_L10N_FALLBACKS.entries()) {
+    if (seenSkillIds.has(sid)) {
+      continue;
+    }
+    enrichedList.push({
+      name: builtin.name,
+      isSupport: builtin.isSupport,
+      gemId: builtin.gemId,
+      gameId: builtin.gameId,
+      skillId: builtin.skillId,
+      variantId: builtin.variantId,
+      isItemGranted: builtin.isItemGranted,
+      zhCn: builtin.zhCn,
+      zhTw: builtin.zhTw,
+    });
+  }
+  return enrichedList;
+}
+
+/**
  * Enrich catalog gems with PoB2 engine `baseTypeName`/`gameId` metadata, localized `baseTypeName`
  * CN/TW overlays (e.g. `Compose Requiem` <-> `谱写镇魂曲` / `安魂之奏`), and optional engine-only
  * `Data/Skills/other.lua` triggered active skills (e.g. Conqueror weapon prefix `Crater`).
