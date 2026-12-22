@@ -3,6 +3,7 @@ import { readStringOr, xmlToShareCode } from "@pob4agents/core";
 import { PriceBook } from "@pob4agents/craft";
 import { detectImmutableItemFlag } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import type { ExtremeCandidateResult } from "@pob4agents/schema";
 import {
   applyRunesToItemRaw,
   auditResistances,
@@ -13,6 +14,7 @@ import {
   insertSupportGemIntoSkillGroupXml,
   replaceSupportGemInSkillGroupXml,
   resolveItemAugmentTypes,
+  resolveRuneEffectsForItem,
   resolveRunePriceEx,
   type StatSnapshot,
   spiritDeficit,
@@ -119,7 +121,11 @@ export async function applyMutationToWorker(
       raw: mutation.rawItemText,
       slotName: mutation.slot,
     });
-    const itemId = readInteger(added, "id", 0) || readInteger(added, "itemId", 0);
+    const addedItem = readRecord(added, "item");
+    const itemId =
+      readInteger(added, "id", 0) ||
+      readInteger(added, "itemId", 0) ||
+      readInteger(addedItem, "id", 0);
     if (itemId > 0) {
       await worker.call("equip_item", { id: itemId, slotName: mutation.slot });
     }
@@ -150,6 +156,55 @@ export function markProtectedSocket(
     return;
   }
   map.set(slotKey, new Set<number>([socketIndex]));
+}
+
+export function mergeProtectedSocketMaps(
+  primary: ReadonlyMap<string, ReadonlySet<number>>,
+  secondary: ReadonlyMap<string, ReadonlySet<number>>,
+): Map<string, Set<number>> {
+  const merged = new Map<string, Set<number>>();
+  for (const [k, set] of primary) {
+    merged.set(k, new Set<number>(set));
+  }
+  for (const [k, set] of secondary) {
+    const existing = merged.get(k);
+    if (existing !== undefined) {
+      for (const idx of set) existing.add(idx);
+    } else {
+      merged.set(k, new Set<number>(set));
+    }
+  }
+  return merged;
+}
+
+export function reclaimOverwrittenPrimaryRune(params: {
+  readonly primaryRuneSocketsBySlot: Map<string, Set<number>>;
+  readonly appliedCandidates: ExtremeCandidateResult[];
+  readonly slotKey: string;
+  readonly targetSocketIndex: number;
+  readonly targetElement: string;
+  readonly round: number;
+  readonly spentDiv: number;
+  readonly notes: string[];
+}): number {
+  params.primaryRuneSocketsBySlot.get(params.slotKey)?.delete(params.targetSocketIndex);
+  const overwrittenIdx = params.appliedCandidates.findIndex(
+    (c) =>
+      c.kind === "rune" &&
+      c.slot?.toLowerCase() === params.slotKey &&
+      extractSocketIndexFromLabel(c.label) === params.targetSocketIndex,
+  );
+  if (overwrittenIdx < 0) {
+    return params.spentDiv;
+  }
+  const removed = params.appliedCandidates.splice(overwrittenIdx, 1)[0];
+  if (removed === undefined) {
+    return params.spentDiv;
+  }
+  params.notes.push(
+    `Round ${params.round}: reclaimed '${removed.label}' socket to satisfy unmet ${params.targetElement} hard floor.`,
+  );
+  return Math.max(0, roundTo(params.spentDiv - (removed.estimatedCostDiv ?? 0), 4));
 }
 
 export function extractSocketIndexFromLabel(label: string): number | null {
@@ -220,17 +275,27 @@ export function detectRemediationHardRegression(
   return regressions.length > 0 ? regressions.join("; ") : null;
 }
 
-function deficitKeywordForElement(element: string): string {
-  if (element === "chaos") {
-    return "chaos resistance";
+function matchesPositivePlayerResistMods(mods: readonly string[], element: string): boolean {
+  const el = element.trim().toLowerCase();
+  const exactRe =
+    el === "chaos"
+      ? /^\+\d+(?:\.\d+)?%\s+to\s+chaos\s+resistance$/i
+      : new RegExp(
+          `^\\+\\d+(?:\\.\\d+)?%\\s+to\\s+(?:${el}\\s+resistance|all\\s+elemental\\s+resistances)$`,
+          "i",
+        );
+  const negativeResRe = /^-\d+(?:\.\d+)?%\s+to\s+.*resistances?/i;
+  let hasPositive = false;
+  for (const rawLine of mods) {
+    const st = rawLine.trim();
+    if (negativeResRe.test(st)) {
+      return false;
+    }
+    if (exactRe.test(st)) {
+      hasPositive = true;
+    }
   }
-  if (element === "fire") {
-    return "fire resistance";
-  }
-  if (element === "cold") {
-    return "cold resistance";
-  }
-  return "lightning resistance";
+  return hasPositive;
 }
 
 /**
@@ -273,18 +338,17 @@ export async function buildIncrementalRemediationCandidate(params: {
     includeRaw: true,
     full: false,
   });
-  const isShaman = params.p1.baseline.ascendClassName.toLowerCase().includes("shaman");
+  const isShaman = params.p1.baseline.ascendClassName.trim().toLowerCase() === "shaman";
   const charLevel = params.p1.baseline.level || 90;
   const divineRateEx = PriceBook.build().divineRateEx;
 
   for (const deficit of deficits) {
-    const runeKeyword = deficitKeywordForElement(deficit.element);
     const matchingRunes = catalog.runes
       .filter(
         (r) =>
           !r.isSocketBound &&
           Object.values(r.slots).some((s) =>
-            s.stats.some((st) => st.toLowerCase().includes(runeKeyword)),
+            matchesPositivePlayerResistMods(s.stats, deficit.element),
           ),
       )
       .sort((a, b) => resolveRunePriceEx(a)[0] - resolveRunePriceEx(b)[0]);
@@ -325,6 +389,10 @@ export async function buildIncrementalRemediationCandidate(params: {
       const immutableFlag = rawImmutableFlag === "mirrored" ? rawImmutableFlag : undefined;
 
       for (const rune of matchingRunes) {
+        const eff = resolveRuneEffectsForItem(rune, parity, charLevel, isShaman);
+        if (eff.reasons.length > 0 || !matchesPositivePlayerResistMods(eff.mods, deficit.element)) {
+          continue;
+        }
         const plan = buildSingleSocketRunePlan(parity, rune.name, blockedSockets);
         if (plan === null) {
           continue;
@@ -346,7 +414,7 @@ export async function buildIncrementalRemediationCandidate(params: {
         const [costEx] = resolveRunePriceEx(rune);
         const estimatedCostDiv =
           divineRateEx > 0 && costEx > 0 ? roundTo(costEx / divineRateEx, 3) : 0.01;
-        const effectiveMods = Object.values(rune.slots)[0]?.stats ?? [];
+        const effectiveMods = eff.mods;
 
         const itemRarity = readStringOr(eq.item, "rarity").trim().toUpperCase() || undefined;
         return {

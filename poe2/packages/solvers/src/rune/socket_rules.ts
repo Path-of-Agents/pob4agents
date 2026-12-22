@@ -530,11 +530,14 @@ export function applyRunesToItemRaw(
   const impEnd = Math.min(outHeader.length, impStart + origImplicitCount);
   const keepModLine = (ln: string): boolean => {
     const st = ln.trim();
-    return (
-      !st.toLowerCase().includes("{rune}") &&
-      parseColonHeaderValue(st, "Sockets") === null &&
-      !IMPLICITS_RE.test(st)
-    );
+    const low = st.toLowerCase();
+    if (low.includes("{rune}") || parseColonHeaderValue(st, "Sockets") !== null) {
+      return false;
+    }
+    if (!isShaman && /(?:^|\})bonded:\s*/i.test(st)) {
+      return false;
+    }
+    return !IMPLICITS_RE.test(st);
   };
   const keptImplicits = outHeader.slice(impStart, impEnd).filter(keepModLine);
   const tailAfter = outHeader.slice(impEnd).filter(keepModLine);

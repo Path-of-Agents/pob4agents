@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { partitionItemBondedLines } from "@pob4agents/build-import";
+
+interface XmlItemSpan {
+  readonly start: number;
+  readonly end: number;
+  readonly openTag: string;
+  readonly body: string;
+  readonly closeTag: string;
+  readonly id: string;
+}
+
+function isTagBoundary(code: number): boolean {
+  return (
+    Number.isNaN(code) ||
+    code === 32 ||
+    code === 9 ||
+    code === 10 ||
+    code === 13 ||
+    code === 62 ||
+    code === 47
+  );
+}
+
+function readAttrLinear(attrs: string, attrName: string): string {
+  const needle = `${attrName.toLowerCase()}="`;
+  const low = attrs.toLowerCase();
+  let cursor = 0;
+  while (cursor < low.length) {
+    const idx = low.indexOf(needle, cursor);
+    if (idx < 0) {
+      return "";
+    }
+    const prev = idx > 0 ? low.charCodeAt(idx - 1) : 32;
+    if (prev !== 32 && prev !== 9 && prev !== 10 && prev !== 13) {
+      cursor = idx + needle.length;
+      continue;
+    }
+    const valStart = idx + needle.length;
+    const valEnd = attrs.indexOf('"', valStart);
+    return valEnd > valStart ? attrs.slice(valStart, valEnd) : "";
+  }
+  return "";
+}
+
+function decodeBasicXmlEntities(text: string): string {
+  if (!text.includes("&")) {
+    return text;
+  }
+  return text
+    .replaceAll("&apos;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
+}
+
+function escapeXmlTextPreservingLines(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function scanOpeningTagAttrs(xml: string, tagName: string): readonly string[] {
+  const results: string[] = [];
+  const low = xml.toLowerCase();
+  const needle = `<${tagName.toLowerCase()}`;
+  const needleLen = needle.length;
+  let cursor = 0;
+  while (cursor < low.length) {
+    const openIdx = low.indexOf(needle, cursor);
+    if (openIdx < 0) {
+      break;
+    }
+    if (!isTagBoundary(low.charCodeAt(openIdx + needleLen))) {
+      cursor = openIdx + needleLen;
+      continue;
+    }
+    const gtIdx = xml.indexOf(">", openIdx + needleLen);
+    if (gtIdx < 0) {
+      break;
+    }
+    const rawEnd = xml.charCodeAt(gtIdx - 1) === 47 ? gtIdx - 1 : gtIdx;
+    results.push(xml.slice(openIdx + needleLen, rawEnd));
+    cursor = gtIdx + 1;
+  }
+  return results;
+}
+
+function scanItemSpans(xml: string): readonly XmlItemSpan[] {
+  const spans: XmlItemSpan[] = [];
+  const low = xml.toLowerCase();
+  const openNeedle = "<item";
+  const closeNeedle = "</item>";
+  let cursor = 0;
+  while (cursor < low.length) {
+    const openIdx = low.indexOf(openNeedle, cursor);
+    if (openIdx < 0) {
+      break;
+    }
+    if (!isTagBoundary(low.charCodeAt(openIdx + openNeedle.length))) {
+      cursor = openIdx + openNeedle.length;
+      continue;
+    }
+    const gtIdx = xml.indexOf(">", openIdx + openNeedle.length);
+    if (gtIdx < 0) {
+      break;
+    }
+    if (xml.charCodeAt(gtIdx - 1) === 47) {
+      cursor = gtIdx + 1;
+      continue;
+    }
+    const closeIdx = low.indexOf(closeNeedle, gtIdx + 1);
+    if (closeIdx < 0) {
+      break;
+    }
+    const attrs = xml.slice(openIdx + openNeedle.length, gtIdx);
+    const end = closeIdx + closeNeedle.length;
+    spans.push({
+      start: openIdx,
+      end,
+      openTag: xml.slice(openIdx, gtIdx + 1),
+      body: xml.slice(gtIdx + 1, closeIdx),
+      closeTag: xml.slice(closeIdx, end),
+      id: readAttrLinear(attrs, "id").trim(),
+    });
+    cursor = end;
+  }
+  return spans;
+}
+
+/**
+ * Collect all `<Item id="...">` IDs present in build XML (e.g. before P5 stacking begins).
+ */
+export function collectXmlItemIds(xml: string): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const span of scanItemSpans(xml)) {
+    if (span.id.length > 0) {
+      ids.add(span.id);
+    }
+  }
+  return ids;
+}
+
+function collectReferencedItemIdsAndSlots(xml: string): {
+  readonly referencedIds: ReadonlySet<string>;
+  readonly itemIdToSlot: ReadonlyMap<string, string>;
+} {
+  const referencedIds = new Set<string>();
+  const itemIdToSlot = new Map<string, string>();
+
+  // Covers every <Slot> across ALL <ItemSet> blocks (active, inactive, [Squire], Swap, Set 3).
+  for (const attrs of scanOpeningTagAttrs(xml, "slot")) {
+    const id = readAttrLinear(attrs, "itemId").trim();
+    const name = decodeBasicXmlEntities(readAttrLinear(attrs, "name")).trim();
+    if (id.length > 0 && id !== "0") {
+      referencedIds.add(id);
+      if (name.length > 0 && !itemIdToSlot.has(id)) {
+        itemIdToSlot.set(id, name);
+      }
+    }
+  }
+
+  // Covers tree jewel <Socket nodeId="..." itemId="..."/> bindings.
+  for (const attrs of scanOpeningTagAttrs(xml, "socket")) {
+    const id = readAttrLinear(attrs, "itemId").trim();
+    const nodeId = readAttrLinear(attrs, "nodeId").trim();
+    if (id.length > 0 && id !== "0") {
+      referencedIds.add(id);
+      if (nodeId.length > 0 && !itemIdToSlot.has(id)) {
+        itemIdToSlot.set(id, `Jewel ${nodeId}`);
+      }
+    }
+  }
+
+  // Covers item-granted skill references <Skill source="Item:<id>:..."/>.
+  for (const attrs of scanOpeningTagAttrs(xml, "skill")) {
+    const src = readAttrLinear(attrs, "source").trim();
+    const match = /^Item:(\d+):/i.exec(src);
+    if (match?.[1] !== undefined) {
+      referencedIds.add(match[1]);
+    }
+  }
+
+  return { referencedIds, itemIdToSlot };
+}
+
+function sanitizeItemBlockBodyForNonShaman(body: string, slotName: string): string {
+  const low = body.toLowerCase();
+  const childTagIdx = low.indexOf("<modrange");
+  const textPart = childTagIdx >= 0 ? body.slice(0, childTagIdx) : body;
+  const tailPart = childTagIdx >= 0 ? body.slice(childTagIdx) : "";
+  if (!textPart.includes("Bonded:")) {
+    return body;
+  }
+  const hasLeadingNewline = textPart.startsWith("\r\n") || textPart.startsWith("\n");
+  const hasTrailingNewline = textPart.endsWith("\n");
+  const decoded = decodeBasicXmlEntities(textPart);
+  const part = partitionItemBondedLines(slotName, decoded);
+  if (part.inactiveBondedLines.length === 0) {
+    return body;
+  }
+  let cleaned = escapeXmlTextPreservingLines(part.cleanedWithoutInactive);
+  if (hasLeadingNewline && !cleaned.startsWith("\n") && !cleaned.startsWith("\r\n")) {
+    cleaned = `\n${cleaned}`;
+  }
+  if (hasTrailingNewline && !cleaned.endsWith("\n")) {
+    cleaned = `${cleaned}\n`;
+  }
+  return `${cleaned}${tailPart}`;
+}
+
+export interface SanitizeExtremeExportXmlOptions {
+  readonly xml: string;
+  readonly originalItemIds: ReadonlySet<string>;
+  readonly ascendClassName: string;
+  readonly canUseBonded?: boolean | undefined;
+}
+
+/**
+ * Post-export XML sanitizer for Phase P5 tier exports:
+ * 1. Prunes orphan intermediate cloned `<Item id="N">` nodes created during stacked rune/item
+ *    edits (STRICTLY requiring `!originalItemIds.has(N)` AND unreferenced by ANY `<ItemSet>/<Slot>`,
+ *    `<Socket>`, or `<Skill source="Item:N:...">`, so original spare items, inactive `[Squire]` sets,
+ *    and weapon-swap sets are never touched).
+ * 2. Strips PoB2 `Item:UpdateRunes()` re-injected inactive `Bonded:` lines from cloned/mutated items
+ *    on non-Shaman builds via `@pob4agents/build-import`'s `partitionItemBondedLines` SSOT
+ *    (preserving Shaman `Bonded:` lines and Body Armour `Fox Idol` local Idol `Bonded:` lines).
+ */
+export function sanitizeExtremeClonedItemsXml(opts: SanitizeExtremeExportXmlOptions): string {
+  const spans = scanItemSpans(opts.xml);
+  if (spans.length === 0) {
+    return opts.xml;
+  }
+  const { referencedIds, itemIdToSlot } = collectReferencedItemIdsAndSlots(opts.xml);
+  const allowBonded =
+    opts.canUseBonded === true || opts.ascendClassName.trim().toLowerCase() === "shaman";
+
+  let out = "";
+  let cursor = 0;
+  let changed = false;
+
+  for (const span of spans) {
+    const isNewClone = span.id.length > 0 && !opts.originalItemIds.has(span.id);
+    const isReferenced = span.id.length > 0 && referencedIds.has(span.id);
+
+    if (isNewClone && !isReferenced) {
+      let removeStart = span.start;
+      while (
+        removeStart > cursor &&
+        (opts.xml.charCodeAt(removeStart - 1) === 32 || opts.xml.charCodeAt(removeStart - 1) === 9)
+      ) {
+        removeStart -= 1;
+      }
+      let removeEnd = span.end;
+      if (opts.xml.startsWith("\r\n", removeEnd)) {
+        removeEnd += 2;
+      } else if (opts.xml.charCodeAt(removeEnd) === 10) {
+        removeEnd += 1;
+      }
+      out += opts.xml.slice(cursor, removeStart);
+      cursor = removeEnd;
+      changed = true;
+      continue;
+    }
+
+    if (!allowBonded) {
+      const slotName = itemIdToSlot.get(span.id) ?? "";
+      const sanitizedBody = sanitizeItemBlockBodyForNonShaman(span.body, slotName);
+      if (sanitizedBody !== span.body) {
+        out += opts.xml.slice(cursor, span.start);
+        out += `${span.openTag}${sanitizedBody}${span.closeTag}`;
+        cursor = span.end;
+        changed = true;
+      }
+    }
+  }
+
+  if (!changed) {
+    return opts.xml;
+  }
+  out += opts.xml.slice(cursor);
+  return out;
+}

@@ -55,7 +55,7 @@ async function mineRuneCandidatesLive(
   }
 
   const out: ExtremeCandidateInput[] = [];
-  const isShaman = p1.baseline.ascendClassName.toLowerCase().includes("shaman");
+  const isShaman = p1.baseline.ascendClassName.trim().toLowerCase() === "shaman";
   const divineRateEx = PriceBook.build().divineRateEx;
   let slotsEvaluated = 0;
 

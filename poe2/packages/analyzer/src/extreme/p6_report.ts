@@ -159,6 +159,13 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
     `# PoE2 Extreme Optimization Report (\`--target ${output.targetSlot}\`, profile=\`${output.profile}\`)`,
     "",
     `- **Baseline**: Lv${output.baseline.level} ${output.baseline.className} (${output.baseline.ascendClassName || "Unascended"}) | DPS \`${output.baseline.dps}\` | EHP \`${output.baseline.ehp}\` | Life \`${output.baseline.life}\` | ES \`${output.baseline.energyShield}\` | Mana \`${output.baseline.mana}\` | Unreserved Spirit \`${output.baseline.spiritUnreserved}\` | HardFloorsMet=\`${String(output.baseline.hardFloorsMet)}\``,
+    ...(output.baseline.mainSocketGroupCalibrated === true &&
+    output.baseline.originalMainSocketGroup !== undefined &&
+    output.baseline.selectedMainSocketGroup !== undefined
+      ? [
+          `- **Main Skill Calibration**: \`SkillGroup#${output.baseline.originalMainSocketGroup}${output.baseline.originalMainSkillName ? ` (${output.baseline.originalMainSkillName})` : ""} -> SkillGroup#${output.baseline.selectedMainSocketGroup}${output.baseline.selectedMainSkillName ? ` (${output.baseline.selectedMainSkillName})` : ""}\` (\`extreme-base.xml\` aligned for side-by-side GUI comparison; source slot unmodified)`,
+        ]
+      : []),
     `- **Red-Text Gate**: state=\`${output.gate.state ?? "CLEAR"}\`, coreCount=\`${output.gate.coreCount}\`, gateKey=\`${output.gate.gateKey ?? "none"}\``,
     `- **Source Integrity (I1)**: unmodified=\`${String(output.hygiene.sourceUnmodified)}\` (SHA-256 \`${output.hygiene.sourceSha256Before.slice(0, 12)}...\`)`,
     `- **Trigger / Frequency Model**: kind=\`${output.triggerModel.kind}\`, skill=\`${output.triggerModel.skillName}\`, rawDPS=\`${output.triggerModel.rawPanelDps}\`, modeledRealDPS=\`${output.triggerModel.modeledRealDps}\`, cappedByMinUseTime=\`${String(output.triggerModel.cappedByMinUseTime)}\``,

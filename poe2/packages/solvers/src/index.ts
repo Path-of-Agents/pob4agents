@@ -139,6 +139,7 @@ export {
   eligibleRunesForItem,
   extractExistingAnoint,
   resolveItemAugmentTypes,
+  resolveRuneEffectsForItem,
   socketEffectMultiplier,
 } from "./rune/socket_rules.js";
 export { detectEhpMonotonicityAnomaly } from "./shared/ehp_monotonicity.js";

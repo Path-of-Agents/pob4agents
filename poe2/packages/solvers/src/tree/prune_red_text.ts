@@ -301,6 +301,8 @@ export interface StructuralPruneGuardrailContext {
   readonly occupiedSocketNames?: ReadonlyMap<number, string> | undefined;
   readonly activeRedTextTags?: ReadonlySet<string> | undefined;
   readonly redTextProtectedNodeIds?: ReadonlySet<number> | undefined;
+  readonly activeWeaponSet?: 1 | 2 | 3 | undefined;
+  readonly inactiveWeaponSetNodeModes?: ReadonlyMap<number, 1 | 2 | 3> | undefined;
 }
 
 export function applyStructuralPruneGuardrails(
@@ -369,6 +371,29 @@ export function applyStructuralPruneGuardrails(
         tag !== undefined
           ? `${tag} [Red-text mechanic protected]`
           : "[Red-text mechanic protected]";
+    }
+  }
+
+  const inactiveWsModes = ctx.inactiveWeaponSetNodeModes;
+  if (inactiveWsModes !== undefined && inactiveWsModes.size > 0) {
+    const activeWs = ctx.activeWeaponSet ?? 1;
+    const hitSets = new Set<number>();
+    const matchedNodes: string[] = [];
+    for (const id of br.nodeIds) {
+      const mode = inactiveWsModes.get(id);
+      if (mode !== undefined && mode !== activeWs) {
+        hitSets.add(mode);
+        const nd = ctx.graph?.nodes.get(id);
+        matchedNodes.push(nd !== undefined ? `${nd.name} (#${id})` : `#${id}`);
+      }
+    }
+    if (matchedNodes.length > 0) {
+      const wsLabels = [...hitSets].sort((a, b) => a - b).map((ws) => `WS${ws}`);
+      violations.push(
+        `Inactive Weapon Set node(s) (${wsLabels.join("/")}-only while WS${activeWs} is active) protected: ${matchedNodes.slice(0, 3).join(", ")}`,
+      );
+      reasons.add("weapon_set");
+      tag = tag !== undefined ? `${tag} [Weapon Set protected]` : "[Weapon Set protected]";
     }
   }
 
