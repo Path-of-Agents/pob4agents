@@ -112,8 +112,11 @@ end
 --     does not mutate passive tree topology; restored unconditionally via xpcall)
 --  3. Temporary `_G.ConPrintf` mute (prevents CalcPerform's per-skill stderr flush spam)
 --  4. Per-reuse `fastEnv` hygiene on `calcs_mod.initEnv` (resets `talismanModList`/`theIronMass`/
---     `weaponModList1` to nil and `explodeSources`/`itemWarnings` to `{}` because upstream
---     `wipeEnv` leaves truthy `{}` for `talismanModList` and never clears `explodeSources`).
+--     `weaponModList1` to nil and `explodeSources`/`itemWarnings` to `{}` whenever `initEnv`
+--     performs a full node+item rebuild, i.e., `spec_env.accelerate` does not skip `everything`,
+--     `nodeAlloc`, or `requirementsItems`, because upstream `wipeEnv` leaves truthy `{}` for
+--     `talismanModList` and never clears `explodeSources`, while `calcFullDPS` same-weapon-set
+--     skill transitions pass `accelerate.everything = true` to intentionally preserve them).
 local function with_isolated_batch_guards(spec, calcs_mod, fn)
 	if type(calcs_mod) == "function" and fn == nil then
 		fn = calcs_mod
@@ -136,12 +139,15 @@ local function with_isolated_batch_guards(spec, calcs_mod, fn)
 	if init_env_fn ~= nil then
 		rawset(calcs_mod, "initEnv", function(b, mode, ov, spec_env)
 			if type(spec_env) == "table" and type(spec_env.env) == "table" then
-				local fe = spec_env.env
-				fe.talismanModList = nil
-				fe.theIronMass = nil
-				fe.weaponModList1 = nil
-				fe.explodeSources = {}
-				fe.itemWarnings = {}
+				local accel = type(spec_env.accelerate) == "table" and spec_env.accelerate or nil
+				if not (accel and (accel.everything or accel.nodeAlloc or accel.requirementsItems)) then
+					local fe = spec_env.env
+					fe.talismanModList = nil
+					fe.theIronMass = nil
+					fe.weaponModList1 = nil
+					fe.explodeSources = {}
+					fe.itemWarnings = {}
+				end
 			end
 			return init_env_fn(b, mode, ov, spec_env)
 		end)
