@@ -29,6 +29,15 @@
 3. **Phase 2 (After User Confirmation)**: Lock confirmed core uniques/passives (`tree prune --protect <ids>`, skip locked slots), pass `--red-text-ack <gateKey>`. Only run `what-if config --custom-mods "<txt>"` when explicitly requested, always preserving `hypothetical: true` / `[用户假设推演，非 PoB2 原生实算]`.
    - **Enemy-Side Mod Hard Ban (`wont-do E-01`)**: `customMods` injects strictly into player `modList` and ignores `enemyModList` (`ConfigOptions.lua:2280-2296`); never put monster/map mods into `--custom-mods`.
 
+### 1.5.1 偏差定位四步法（PoB2 面板 ≠ 国服面板时）
+当同一角色的 **PoB2 面板** 与 **国服游戏自己的面板** 对不上时，按顺序走，不要跳步：
+1. **mod 级 tabulate**：用 `pob2 item inspect`（或 `--full` 的 `items`）把两边逐条 mod 摊平，按 stat 文本对齐，找出**只在一侧出现**的 mod 行。
+2. **算术闭合**：对差值字段做一次算术还原（哪个 mod 的数值 × 哪个乘区能凑出差值）。凑不出来的差值不要归给任何一条 mod。
+3. **交叉验证**：换一个口径再验一次（`pob2 what-if` 换装同族装备 / `pob2 ablate` 摘掉可疑来源）。两次口径一致才认定是 PoB2 侧差异。
+4. **三分类定责**：把每条差异归到 **① PoB2 引擎侧**（不回灌、不改上游数据）、**② PoB2 未建模**（走 §1.5 红字/未模拟清单，标 `[PoB2未模拟]`）、**③ 本地数据侧**（词典/基底/quest 喂错，改数据并复跑闸门）。
+   - 判定"PoB2 引擎侧"必须有**受控实验**证据（改一个因子、其余固定、差值按预期移动）；只有单角色观测**不足以**定责。
+   - 角色专属的差值数字（例："life +218"）**只进本地报告**，不进 `mechanics_facts.json` 这类全局事实卡。
+
 ## 1.6 JSON Envelope, Exit Codes & CLI Migration
 - **Envelope**: `rc=0`: `{"ok":true,"game":"poe2",...}`; `rc=1`: `{"ok":false,"game":"poe2","errorKind":"...","code":"POE2-...","error":"..."}`.
 - **Common `rc=1` Codes**: `POE2-REQUEST-ERROR`, `POE2-INVALID-ARGS`, `POE2-INVALID-FIELD`, `POE2-NO-BUILD`, `POE2-UNKNOWN-BASE`, `POE2-CROSS-GAME-BLOCK`, `POE2-NO-OP`, `POE2-CLI-MIGRATION`, `POE2-RUNTIME-DIR-PERMISSION`, `POE2-INPUT-TOO-LARGE`, `POE2-INVALID-CLIPBOARD`, `POE2-OFFLINE-BLOCKED`.
