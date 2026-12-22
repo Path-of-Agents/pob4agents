@@ -30,6 +30,7 @@ export interface RuneEntry {
   readonly isSocketBound: boolean;
   readonly reqLevel: number;
   readonly limit?: number | undefined;
+  readonly limitId?: string | undefined;
   readonly slots: Readonly<Record<string, RuneSlotEffect>>;
 }
 
@@ -217,6 +218,9 @@ export function parseRuneInstillCatalog(raw: unknown): Result<RuneInstillCatalog
       }
       const rawLimit = readNumberOr(r, "limit", 0);
       const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+      const rawLimitId =
+        readOptionalString(r, "limit_id")?.trim() || readOptionalString(r, "limitId")?.trim();
+      const limitId = rawLimitId !== undefined && rawLimitId.length > 0 ? rawLimitId : undefined;
       const entry: RuneEntry = {
         name,
         zhCn: readStringOr(r, "zh_cn"),
@@ -225,6 +229,7 @@ export function parseRuneInstillCatalog(raw: unknown): Result<RuneInstillCatalog
         isSocketBound: readBooleanOr(r, "is_socket_bound", false),
         reqLevel: Math.floor(readNumberOr(r, "req_level", 0)),
         ...(limit !== undefined ? { limit } : {}),
+        ...(limitId !== undefined ? { limitId } : {}),
         slots: slotsObj,
       };
       runes.push(entry);

@@ -113,6 +113,14 @@ export {
   searchInstills,
 } from "./rune/catalog.js";
 export {
+  checkSocketableLimitConflict,
+  getSocketableLimitInfo,
+  isLimitOneSocketable,
+  remainingRunesOnTargetItem,
+  type SocketableLimitConflict,
+  type SocketableLimitInfo,
+} from "./rune/limit_rules.js";
+export {
   formatOrderedRecipe,
   isExcludedJewelEmotion,
   normalizeEmotionName,

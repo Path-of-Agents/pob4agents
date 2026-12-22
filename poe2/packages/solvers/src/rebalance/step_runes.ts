@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { RuneEntry, RuneInstillCatalog } from "../rune/catalog.js";
+import { checkSocketableLimitConflict } from "../rune/limit_rules.js";
 import { type PriceLookup, resolveRunePriceEx } from "../rune/pricing.js";
 import { eligibleRunesForItem, socketEffectMultiplier } from "../rune/socket_rules.js";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
@@ -105,9 +106,11 @@ export interface SolveRuneAllocationOptions {
 }
 
 function runOvercapBufferPhase(
+  catalog: RuneInstillCatalog,
   openSockets: ReadonlyArray<readonly [EquippedSlotAudit, number]>,
   optsCache: ReadonlyMap<string, readonly AugmentOption[]>,
   used: Set<number>,
+  activeRunes: string[],
   remOver: Record<ElementalKey, number>,
   overcapMaxSingleEx: number,
   upgradeMaxSingleEx: number,
@@ -127,7 +130,8 @@ function runOvercapBufferPhase(
         if (
           opt.priceEx > overcapMaxSingleEx ||
           opt.penaltyEx > 0.0 ||
-          REBALANCE_STAT_KEYS.some((k) => opt.gains[k] < 0)
+          REBALANCE_STAT_KEYS.some((k) => opt.gains[k] < 0) ||
+          checkSocketableLimitConflict(catalog, opt.rune, activeRunes) !== null
         ) {
           continue;
         }
@@ -150,6 +154,7 @@ function runOvercapBufferPhase(
     }
     const [sl, sockI] = sockPair;
     used.add(best.idx);
+    activeRunes.push(best.opt.rune.name);
     addedCostEx += best.opt.priceEx;
     assignments.push({
       slotName: sl.slotName,
@@ -181,12 +186,18 @@ function runOvercapBufferPhase(
     for (let ai = 0; ai < assignments.length; ai += 1) {
       const cur = assignments[ai];
       if (cur === undefined || weaponSlotNames.has(cur.slotName)) continue;
+      const removeIdx = activeRunes.indexOf(cur.runeName);
+      const others =
+        removeIdx >= 0
+          ? [...activeRunes.slice(0, removeIdx), ...activeRunes.slice(removeIdx + 1)]
+          : activeRunes;
       for (const opt of optsCache.get(cur.slotName) ?? []) {
         if (
           opt.rune.name === cur.runeName ||
           opt.priceEx > upgradeMaxSingleEx ||
           opt.penaltyEx > 0.0 ||
-          REBALANCE_STAT_KEYS.some((k) => opt.gains[k] < 0 || opt.gains[k] < cur.gains[k])
+          REBALANCE_STAT_KEYS.some((k) => opt.gains[k] < 0 || opt.gains[k] < cur.gains[k]) ||
+          checkSocketableLimitConflict(catalog, opt.rune, others) !== null
         ) {
           continue;
         }
@@ -210,6 +221,12 @@ function runOvercapBufferPhase(
     if (bestUpgrade === null) break;
     const prev = assignments[bestUpgrade.asgnIdx];
     if (prev === undefined) break;
+    const prevIdx = activeRunes.indexOf(prev.runeName);
+    if (prevIdx >= 0) {
+      activeRunes[prevIdx] = bestUpgrade.opt.rune.name;
+    } else {
+      activeRunes.push(bestUpgrade.opt.rune.name);
+    }
     addedCostEx += bestUpgrade.costDiff;
     assignments[bestUpgrade.asgnIdx] = {
       ...prev,
@@ -265,10 +282,13 @@ export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2Run
 
   const openSockets: Array<readonly [EquippedSlotAudit, number]> = [];
   const optsCache = new Map<string, readonly AugmentOption[]>();
+  const activeRunes: string[] = [];
   for (const sl of orderedSlots) {
     if (sl.editableSocketCount <= 0) {
+      activeRunes.push(...sl.parity.existingRunes);
       continue;
     }
+    activeRunes.push(...sl.preservedBoundRunes);
     const startIdx = sl.preservedBoundRunes.length;
     for (let k = 0; k < sl.editableSocketCount; k += 1) {
       openSockets.push([sl, startIdx + k]);
@@ -320,6 +340,9 @@ export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2Run
       }
       const [sl] = pair;
       for (const opt of optsCache.get(sl.slotName) ?? []) {
+        if (checkSocketableLimitConflict(opts.catalog, opt.rune, activeRunes) !== null) {
+          continue;
+        }
         let posCov = 0;
         let negLoss = 0;
         for (const k of REBALANCE_STAT_KEYS) {
@@ -371,6 +394,7 @@ export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2Run
     }
     const [sl, sockI] = sockPair;
     used.add(chosen.idx);
+    activeRunes.push(chosen.opt.rune.name);
     totalEx += chosen.opt.priceEx;
     assignments.push({
       slotName: sl.slotName,
@@ -391,9 +415,11 @@ export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2Run
   }
 
   totalEx += runOvercapBufferPhase(
+    opts.catalog,
     openSockets,
     optsCache,
     used,
+    activeRunes,
     remOver,
     overcapMaxSingleEx,
     maxSingleEx,

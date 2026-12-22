@@ -40,6 +40,7 @@ export {
   GAME_ID,
   GAME_NAME,
   inferQuestRewardActFromStringId,
+  isExpeditionLogbookQuestReward,
   isTruthyEnv,
   LICENSE_SPDX,
   PACKAGE_NAME,

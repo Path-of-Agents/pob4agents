@@ -89,6 +89,15 @@ export const POE2BRAIN_ATTRIBUTION =
   "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)" as const;
 
 /**
+ * True iff a PoB2 `TreeData/1_0/tree.lua` `isQuestReward` node `stringId` (or audit key)
+ * belongs to the endgame Expedition Logbook boons (`LogbookQuestRune*` — 10-Rune Verisium
+ * Remnant drops, not regular campaign quest rewards).
+ */
+export function isExpeditionLogbookQuestReward(stringIdOrKey: string): boolean {
+  return stringIdOrKey.toLowerCase().includes("logbookquestrune");
+}
+
+/**
  * Infer PoE2 1.0 campaign act number (1..5, or 6 for Expedition Logbook / endgame fallback)
  * and display label from a PoB2 `TreeData/1_0/tree.lua` `isQuestReward` node's `stringId`.
  */
@@ -97,7 +106,7 @@ export function inferQuestRewardActFromStringId(stringId: string): {
   readonly label: string;
 } {
   const sid = stringId.toLowerCase();
-  if (sid.includes("logbookquestrune")) {
+  if (isExpeditionLogbookQuestReward(sid)) {
     return { act: 6, label: "Expedition Logbook" };
   }
   if (

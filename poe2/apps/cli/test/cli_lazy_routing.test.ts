@@ -186,7 +186,7 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
 
       const extremeHelpRun = runCliWithModuleTrace(["extreme", "--help"], env);
       assert.equal(extremeHelpRun.status, 0, extremeHelpRun.stderr);
-      assert.ok(extremeHelpRun.stdout.includes("EXPERIMENTAL:"));
+      assert.ok(extremeHelpRun.stdout.includes("Beta (xQc Mode):"));
       assert.deepEqual(findLoadedMatching(extremeHelpRun.loadedUrls, forbiddenHeavy), []);
     } finally {
       fs.rmSync(rt, { recursive: true, force: true });

@@ -1,8 +1,11 @@
-# PoE2 Extreme Mode (`pob2 extreme`) — Experimental Reference
+# PoE2 xQc Mode (`pob2 extreme`, Beta) — Reference
 
-> **WARNING (EXPERIMENTAL)**: `pob2 extreme` is a **highly experimental** multi-round deep Pareto optimization pipeline. It consumes **extreme tokens/quota** when driven by an AI agent loop and is **recommended only before a quota reset**.
+> **Beta (xQc Mode)**: single-daemon read-only local optimization (~1-2 min, ~4K-7K tokens, zero source mutation); multi-subagent clients may optionally fan out on top for cross-archetype deep research (outer loop drives token cost). Feedback welcome.
 >
-> **【高度实验性警告】**：`pob2 extreme` 为高度实验性功能，会狂爆消耗 Token / 额度，建议仅在额度重置前使用。
+> **【xQc 模式（公测中）】**：CLI 约 1-2 分钟只读光速打底（仅约 4K-7K Tokens，不改原档）；支持多子代理的客户端可在此之上并发多路深挖跨流派更优解（仅多路并发深研明显耗额度），欢迎试用并反馈误判。
+
+- **底层（CLI 本体）**：单 Daemon 本地只读演算，约 1–2 分钟光速打底、仅输出约 4K–7K Tokens，原档 SHA-256 零篡改，自动产出多档优化底稿与红字雷区清单。
+- **上层（可选多子代理并发深挖）**：支持多子代理的 AI 客户端可在此只读底稿之上并发拉起多路子代理，同步搜天梯、比双服市集、拆未模拟机制寻找跨流派更优解（单跑底层很省额度，仅多路并发深研才会明显消耗 Token）。
 
 ## 1. Command Signature
 
@@ -30,4 +33,10 @@ pob2 extreme --target <slot> [options]
 4. **P3 Serial Candidate Mining**: Mines supports under shadow configs, multi-socket runes/soul cores/idols, occupied-socket-aware jewels, and protected gear upgrades on a single serial daemon (Invariant I3).
 5. **P4 7-Gate Adversarial Veto**: Deterministic veto ledger across `G1_ILLUSION`, `G2_TAG_LOCK`, `G3_LEGALITY`, `G4_CLIFF`, `G5_AFFINITY`, `G6_COST_REALISM`, and `G7_TRUE_DPS` (with transparent `--override-json` audit trail).
 6. **P5 Joint Stacking & Cliff Re-Check**: Greedy + backtracking tier stacking honoring 3-prefix rare caps, `limit=1` Lineage/unique caps, and `<2%` convergence / `--max-rounds` / `--max-seconds` circuit breakers.
-7. **P6 Pareto Report & Artifact Export**: Emits clean `--json` (`schemaVersion: "1.0"`) or Markdown report with prominent experimental warning, safe placeholder gem mapping for engine-missing 1.0 gems, and full Invariant I8 secret/token redaction (zero cookies or `hideout_token`).
+7. **P6 Pareto Report & Artifact Export**: Emits clean `--json` (`schemaVersion: "1.0"`) or Markdown report with the two-tier xQc Mode (Beta) banner, safe placeholder gem mapping for engine-missing 1.0 gems, and full Invariant I8 secret/token redaction (zero cookies or `hideout_token`).
+
+## 3. 上层多子代理并发用法提示（Optional Client Fan-Out）
+
+- `pob2 extreme` CLI 本体严格单 Daemon 本地只读运行，**不会**自行拉起任何子代理或联网发包。
+- 仅在支持多子代理的 AI 客户端、且用户明确要求深度跨流派寻优时，可在 `pob2 extreme --out-dir <dir>` 产出的只读底稿（`extreme-base.xml`、`extreme-cand-*.xml`、`veto-ledger.json`）之上并发分派只读子代理（例如同步调研天梯构筑、对比国际服/国服 `securable` 市集价差、拆解 `NEEDS-IN-GAME-CHECK` 未模拟机制）。
+- 并发研究全程以底稿与报告为输入，**严禁**写回或污染原始构建槽位（`--target` 保持 SHA-256 零篡改）；所有最终改动仍需玩家确认后再落地。

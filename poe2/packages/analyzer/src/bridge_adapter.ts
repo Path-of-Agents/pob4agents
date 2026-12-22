@@ -492,7 +492,7 @@ export async function resolveFullPoe2BuildSource(
           code: local.code,
           sourceKind: "local_builds_xml",
           sourceLabel: local.entry.relativePath || local.entry.name,
-          warnings: [],
+          warnings: local.warnings,
           stats: {},
           summary: {
             name: local.entry.name,

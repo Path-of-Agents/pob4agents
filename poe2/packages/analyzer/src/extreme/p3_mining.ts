@@ -8,7 +8,9 @@ import {
   applyRunesToItemRaw,
   buildPoe2ProxyJewelTemplate,
   buildSingleSocketRunePlan,
+  checkSocketableLimitConflict,
   type ExtremeCandidateInput,
+  remainingRunesOnTargetItem,
   resolveItemAugmentTypes,
 } from "@pob4agents/solvers";
 import { evalItemRawDeltasLive, evaluateRunesLive } from "../eval/live_eval.js";
@@ -57,9 +59,23 @@ async function mineRuneCandidatesLive(
   const out: ExtremeCandidateInput[] = [];
   const isShaman = p1.baseline.ascendClassName.trim().toLowerCase() === "shaman";
   const divineRateEx = PriceBook.build().divineRateEx;
+  const equippedSlots = resolveEquippedSlotItems(p1.items);
+  const existingRunesBySlot = new Map<string, readonly string[]>();
+  for (const eq of equippedSlots) {
+    if (eq.slot.length === 0 || eq.raw.length === 0) continue;
+    const eqParity = resolveItemAugmentTypes({
+      itemType: eq.itemType,
+      rawText: eq.raw,
+      baseName: eq.baseName,
+      socketBoundNames: catalog.socketBoundNames,
+    });
+    if (eqParity.existingRunes.length > 0) {
+      existingRunesBySlot.set(eq.slot.toLowerCase(), eqParity.existingRunes);
+    }
+  }
   let slotsEvaluated = 0;
 
-  for (const eq of resolveEquippedSlotItems(p1.items)) {
+  for (const eq of equippedSlots) {
     if (!hasRemainingTime(options, 4) || slotsEvaluated >= 6) {
       break;
     }
@@ -92,6 +108,12 @@ async function mineRuneCandidatesLive(
 
     slotsEvaluated += 1;
     const immutableFlag = detectImmutableItemFlag(rawText) ?? undefined;
+    const equippedRunesElsewhere: string[] = [];
+    for (const [otherSlotKey, otherRunes] of existingRunesBySlot.entries()) {
+      if (otherSlotKey !== slotLow) {
+        equippedRunesElsewhere.push(...otherRunes);
+      }
+    }
     try {
       const liveReport = await evaluateRunesLive(worker, {
         catalog,
@@ -101,6 +123,7 @@ async function mineRuneCandidatesLive(
         baseName,
         charLevel: p1.baseline.level || 90,
         isShaman,
+        equippedRunesElsewhere,
         topLiveEval: 6,
         limit: 3,
       });
@@ -152,6 +175,14 @@ async function mineRuneCandidatesLive(
           warnings.push(
             `[rune-skipped] No editable rune socket available on '${slot}' for '${cand.name}'.`,
           );
+          continue;
+        }
+        const limitConflict = checkSocketableLimitConflict(catalog, cand.name, [
+          ...equippedRunesElsewhere,
+          ...remainingRunesOnTargetItem(parity, plan.targetSocketIndex),
+        ]);
+        if (limitConflict !== null) {
+          warnings.push(`[rune-limit-blocked] ${limitConflict.reason}`);
           continue;
         }
         const appliedRaw = applyRunesToItemRaw(rawText, plan.targetRunes, catalog, {

@@ -23,6 +23,7 @@ import type { IncursionLimbsAudit, ManaSustainabilityAudit } from "./mana_limbs.
 import type { QualityBreakpointsAudit } from "./quality_breakpoints.js";
 import {
   buildCampaignQuestRewardsFinding,
+  buildExpeditionLogbookBoonsFinding,
   type CampaignQuestFindingContext,
 } from "./quest_rewards.js";
 import { buildRedTextSummaryFinding } from "./red_text_rules.js";
@@ -441,6 +442,10 @@ export function appendExtensionFindings(
   const questFinding = buildCampaignQuestRewardsFinding(questRewards, buildContext);
   if (questFinding !== null) {
     findings.push(questFinding);
+  }
+  const logbookFinding = buildExpeditionLogbookBoonsFinding(questRewards);
+  if (logbookFinding !== null) {
+    findings.push(logbookFinding);
   }
   for (const conflict of lineage.conflicts) {
     findings.push({

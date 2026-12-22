@@ -4,22 +4,14 @@ import {
   matchQuestRewardsFromStats,
   type QuestRewardSpecInput,
 } from "@pob4agents/build-import/pure";
-import { inferQuestRewardActFromStringId } from "@pob4agents/core";
+import { inferQuestRewardActFromStringId, isExpeditionLogbookQuestReward } from "@pob4agents/core";
 import type { TreeQuestRewardNode } from "@pob4agents/lua-bridge";
+import type { MissedQuestReward } from "@pob4agents/schema";
 import { extractActiveCustomModLines, isCustomModCommentLine } from "../custom_mods.js";
 import { readRecord } from "../worker_adapter.js";
 import { extractConfigValuesFromSections } from "../xml_utils.js";
 
-export interface TreeQuestMissedEntry {
-  readonly key: string;
-  readonly act: string;
-  readonly label: string;
-  readonly kind: "boolean" | "option";
-  readonly category: "spirit" | "resistance" | "skill_points" | "life" | "choice";
-  readonly spiritBonus?: number | undefined;
-  readonly skillPointsBonus?: number | undefined;
-  readonly resistBonus?: Readonly<Record<string, number>> | undefined;
-}
+export type TreeQuestMissedEntry = MissedQuestReward;
 
 export interface TreeQuestAuditInput {
   readonly configPayload: Readonly<Record<string, unknown>>;
@@ -36,6 +28,9 @@ export interface TreeQuestAuditCoreResult {
   readonly missingSpiritTotal: number;
   readonly missingSkillPointsTotal: number;
   readonly missingResists: Readonly<Record<string, number>>;
+  readonly missedLogbookBoons?: readonly TreeQuestMissedEntry[];
+  readonly missingLogbookSpiritTotal?: number;
+  readonly missingLogbookResists?: Readonly<Record<string, number>>;
 }
 
 export interface QuestConfigAttributionContext {
@@ -292,12 +287,15 @@ export function auditTreeNodeQuestRewards(input: TreeQuestAuditInput): TreeQuest
   let missingSpiritTotal = 0;
   let missingSkillPointsTotal = 0;
   const missingResistsMap = new Map<string, number>();
+  const missedLogbookBoons: TreeQuestMissedEntry[] = [];
+  let missingLogbookSpiritTotal = 0;
+  const missingLogbookResistsMap = new Map<string, number>();
 
   for (const spec of unsatisfied) {
     if (matchedKeys.has(spec.key)) {
       continue;
     }
-    missedRewards.push({
+    const entry: TreeQuestMissedEntry = {
       key: spec.key,
       act: spec.act,
       label: spec.label,
@@ -305,7 +303,18 @@ export function auditTreeNodeQuestRewards(input: TreeQuestAuditInput): TreeQuest
       category: spec.category,
       ...(spec.spiritBonus !== undefined ? { spiritBonus: spec.spiritBonus } : {}),
       ...(spec.resistBonus !== undefined ? { resistBonus: spec.resistBonus } : {}),
-    });
+    };
+    if (isExpeditionLogbookQuestReward(spec.key)) {
+      missedLogbookBoons.push(entry);
+      if (spec.spiritBonus !== undefined) missingLogbookSpiritTotal += spec.spiritBonus;
+      if (spec.resistBonus !== undefined) {
+        for (const [el, amt] of Object.entries(spec.resistBonus)) {
+          missingLogbookResistsMap.set(el, (missingLogbookResistsMap.get(el) ?? 0) + amt);
+        }
+      }
+      continue;
+    }
+    missedRewards.push(entry);
     if (spec.spiritBonus !== undefined) missingSpiritTotal += spec.spiritBonus;
     if (spec.resistBonus !== undefined) {
       for (const [el, amt] of Object.entries(spec.resistBonus)) {
@@ -324,6 +333,10 @@ export function auditTreeNodeQuestRewards(input: TreeQuestAuditInput): TreeQuest
   for (const [el, amt] of missingResistsMap.entries()) {
     missingResists[el] = amt;
   }
+  const missingLogbookResists: Record<string, number> = {};
+  for (const [el, amt] of missingLogbookResistsMap.entries()) {
+    missingLogbookResists[el] = amt;
+  }
 
   return {
     checkedCount: input.treeNodes.length,
@@ -331,5 +344,8 @@ export function auditTreeNodeQuestRewards(input: TreeQuestAuditInput): TreeQuest
     missingSpiritTotal,
     missingSkillPointsTotal,
     missingResists,
+    ...(missedLogbookBoons.length > 0 ? { missedLogbookBoons } : {}),
+    ...(missingLogbookSpiritTotal > 0 ? { missingLogbookSpiritTotal } : {}),
+    ...(Object.keys(missingLogbookResists).length > 0 ? { missingLogbookResists } : {}),
   };
 }

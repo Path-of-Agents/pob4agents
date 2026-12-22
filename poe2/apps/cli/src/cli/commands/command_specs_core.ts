@@ -409,12 +409,9 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
   {
     group: "extreme",
     name: "extreme",
-    summary: `[EXPERIMENTAL] Native 7-phase CoW Pareto optimizer & 7-gate veto auditor (${EXTREME_EXPERIMENTAL_WARNING_EN})`,
+    summary: `[Beta · xQc Mode] Native 7-phase CoW Pareto optimizer & 7-gate veto auditor (${EXTREME_EXPERIMENTAL_WARNING_EN})`,
     usage:
       "[--target <slot>] [--autonomous] [--profile <budget|balanced|endgame|boss|all>] [--budget-div <n>] [--overcap <n>] [--chaos-floor <n>] [--max-rounds <n>] [--max-seconds <n>] [--inject-allocates <slot:n1,n2>]... [--override-json <file|json>] [--allow-in-game-unverified] [--out-dir <path>] [--json]",
-    helpNotice: [
-      `WARNING: ${EXTREME_EXPERIMENTAL_WARNING_EN}`,
-      `注意：${EXTREME_EXPERIMENTAL_WARNING_ZH}`,
-    ].join("\n"),
+    helpNotice: [EXTREME_EXPERIMENTAL_WARNING_EN, EXTREME_EXPERIMENTAL_WARNING_ZH].join("\n"),
   },
 ];
