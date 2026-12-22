@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { RED_TEXT_PROBE_DEGRADED_PREFIX } from "@pob4agents/analyzer";
 import {
   isRecord,
   isUnknownArray,
@@ -11,6 +12,35 @@ import { normalizeCliEnvelope } from "../../output.js";
 
 export const CLI_INTAKE_MAX_JSON_BYTES = 5_500;
 export const CLI_INTAKE_WARNING_MAX_CHARS = 180;
+
+const PINNED_INTAKE_WARNING_PREFIXES = [
+  "[intake-degraded]",
+  RED_TEXT_PROBE_DEGRADED_PREFIX,
+  "[RED-TEXT-GATE",
+] as const;
+
+const PINNED_WARNING_MIN_BYTES = 160;
+
+function isPinnedIntakeWarning(warning: string): boolean {
+  const trimmed = warning.trimStart();
+  return PINNED_INTAKE_WARNING_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+}
+
+export function prioritizeIntakeWarnings(warnings: readonly string[]): {
+  readonly pinned: readonly string[];
+  readonly others: readonly string[];
+} {
+  const pinned: string[] = [];
+  const others: string[] = [];
+  for (const w of warnings) {
+    if (isPinnedIntakeWarning(w)) {
+      pinned.push(w);
+    } else {
+      others.push(w);
+    }
+  }
+  return { pinned, others };
+}
 
 export function truncateWarningChars(raw: string, maxChars = CLI_INTAKE_WARNING_MAX_CHARS): string {
   const clean = raw.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
@@ -59,13 +89,8 @@ function trimIntakeWarningsForBudget(next: Record<string, unknown>, maxBytes: nu
     return measureFinalIntakeStdoutBytes(next) <= maxBytes;
   }
   const rawWarns = next.warnings.filter((w): w is string => typeof w === "string");
-  const isDegraded = next.intakeDegraded === true;
-  const prioritized = isDegraded
-    ? [
-        ...rawWarns.filter((w) => w.startsWith("[intake-degraded]")),
-        ...rawWarns.filter((w) => !w.startsWith("[intake-degraded]")),
-      ]
-    : rawWarns;
+  const { pinned, others } = prioritizeIntakeWarnings(rawWarns);
+  const prioritized = [...pinned, ...others];
 
   for (const [count, byteCap] of [
     [6, 180],
@@ -73,7 +98,21 @@ function trimIntakeWarningsForBudget(next: Record<string, unknown>, maxBytes: nu
     [2, 120],
     [1, 100],
   ] as const) {
-    next.warnings = prioritized.slice(0, count).map((w) => truncateUtf8Bytes(w, byteCap));
+    const keepCount = Math.max(count, pinned.length);
+    next.warnings = prioritized
+      .slice(0, keepCount)
+      .map((w, idx) =>
+        truncateUtf8Bytes(
+          w,
+          idx < pinned.length ? Math.max(byteCap, PINNED_WARNING_MIN_BYTES) : byteCap,
+        ),
+      );
+    if (measureFinalIntakeStdoutBytes(next) <= maxBytes) {
+      return true;
+    }
+  }
+  if (pinned.length > 0) {
+    next.warnings = pinned.map((w) => truncateUtf8Bytes(w, PINNED_WARNING_MIN_BYTES));
     if (measureFinalIntakeStdoutBytes(next) <= maxBytes) {
       return true;
     }
@@ -182,6 +221,22 @@ export function enforceCliIntakeByteBudget(
   }
   const next: Record<string, unknown> = { ...payload };
 
+  // Drop bulky non-core raw-load sections first so long notes or import metadata do not
+  // crush core intake warnings before the space is reclaimed.
+  for (const key of [
+    "notes",
+    "importStats",
+    "importSummary",
+    "importWarnings",
+    "fixupWarnings",
+    "postLoadFixups",
+  ] as const) {
+    if (Object.hasOwn(next, key)) {
+      delete next[key];
+      if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
+    }
+  }
+
   if (trimIntakeWarningsForBudget(next, maxBytes)) return next;
 
   trimItemsAndSkillsForBudget(next);
@@ -189,36 +244,50 @@ export function enforceCliIntakeByteBudget(
 
   if (trimSecondarySectionsForBudget(next, maxBytes)) return next;
 
-  const isDegraded = next.intakeDegraded === true;
-  if (!isDegraded) {
-    delete next.warnings;
+  if (isUnknownArray(next.warnings)) {
+    const rawWarns = next.warnings.filter((w): w is string => typeof w === "string");
+    const { pinned } = prioritizeIntakeWarnings(rawWarns);
+    if (pinned.length === 0 && next.intakeDegraded !== true) {
+      delete next.warnings;
+    } else if (pinned.length > 0) {
+      next.warnings = pinned.map((w) => truncateUtf8Bytes(w, PINNED_WARNING_MIN_BYTES));
+    }
     if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
   }
   if (isRecord(next.skills) && isRecord(next.skills.mainGroup)) {
     next.skills = { ...next.skills, mainGroup: { ...next.skills.mainGroup, gems: [] } };
   }
   for (const key of [
-    "notes",
     "affinity",
-    "importWarnings",
-    "fixupWarnings",
-    "postLoadFixups",
-    "importStats",
-    "importSummary",
     "skills",
     "spirit",
     "items",
     "reviewFlag",
     "findingsTotal",
   ] as const) {
-    delete next[key];
-    if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
+    if (Object.hasOwn(next, key)) {
+      delete next[key];
+      if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
+    }
   }
   capStringField(next, "sourceLabel", 24);
   if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
-  for (const key of ["versionStamp", "redText", "warnings", "buildInfo"] as const) {
-    delete next[key];
-    if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
+  for (const key of ["versionStamp", "redText", "buildInfo"] as const) {
+    if (Object.hasOwn(next, key)) {
+      delete next[key];
+      if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
+    }
+  }
+  if (isUnknownArray(next.warnings)) {
+    const rawWarns = next.warnings.filter((w): w is string => typeof w === "string");
+    const { pinned } = prioritizeIntakeWarnings(rawWarns);
+    if (pinned.length > 0) {
+      for (const byteCap of [120, 80, 48] as const) {
+        next.warnings = pinned.map((w) => truncateUtf8Bytes(w, byteCap));
+        if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
+      }
+    }
+    delete next.warnings;
   }
   return next;
 }

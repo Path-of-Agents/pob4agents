@@ -44,6 +44,7 @@ interface FaultControls {
   failRedTextProbe: boolean;
   longItemNames: boolean;
   longChineseWarnings: boolean;
+  longChineseNotes?: boolean;
 }
 
 function buildMockItems(longNames: boolean): readonly Record<string, unknown>[] {
@@ -108,7 +109,13 @@ function buildFaultableRpcResult(
         : [],
     };
   }
-  if (method === "get_notes") return { text: "Sample build notes" };
+  if (method === "get_notes") {
+    return {
+      text: faults.longChineseNotes
+        ? `超长中文构筑笔记：${"开荒过渡手法、天赋切换顺序、装备词缀优先级与头目机制应对详解。".repeat(80)}`
+        : "Sample build notes",
+    };
+  }
   if (method === "get_engine_diagnostics") return { ok: true, game: "poe2" };
   if (method === "get_weapon_set_state") {
     return { activeWeaponSet: 1, skillWeaponSets: [{ index: 1, set1: true }] };
@@ -278,6 +285,90 @@ function parseJsonObj(raw: string): Record<string, unknown> {
   return parsed;
 }
 
+async function startFaultableDaemon(tmpDir: string, faults: FaultControls) {
+  const spawner = createFaultableSpawner(faults);
+  const factory: BridgeClientFactory = (slotName) =>
+    new BridgeClient({
+      slotName,
+      engineDir: tmpDir,
+      runtimeDir: tmpDir,
+      spawnChild: spawner,
+      launchSpecOverride: {
+        exe: "mock",
+        args: [],
+        cwd: tmpDir,
+        env: {},
+        gameDir: tmpDir,
+        dataRoot: tmpDir,
+        bridgeLua: path.join(tmpDir, "bridge.lua"),
+        runnerLua: path.join(tmpDir, "runner.lua"),
+        backend: "custom-cmd",
+      },
+      skipVersionProbe: true,
+    });
+  return startDaemonServer({
+    runtimeDir: tmpDir,
+    engineDir: tmpDir,
+    bridgeClientFactory: factory,
+    disableGlobalIdle: true,
+    offline: true,
+    announceStderr: () => {},
+  });
+}
+
+function emitIntakeJson(tmpDir: string, payload: Record<string, unknown>): string {
+  let out = "";
+  const ctx: CliCommandContext = {
+    command: "load",
+    rawArgv: ["load", "--intake", "--json"],
+    subArgs: ["--intake"],
+    flags: {
+      json: true,
+      compact: false,
+      fields: undefined,
+      section: undefined,
+      outPath: undefined,
+      redTextAck: undefined,
+      autonomous: false,
+      offline: true,
+      quiet: false,
+      help: false,
+      version: false,
+    },
+    version: "0.0.0-test",
+    cwd: tmpDir,
+    runtimeDir: tmpDir,
+    env: {},
+    io: {
+      stdout: (chunk) => {
+        out += chunk;
+      },
+      stderr: () => {},
+    },
+    options: {},
+    registry: {
+      register() {},
+      get() {
+        return undefined;
+      },
+      list() {
+        return [];
+      },
+      formatBriefHelp() {
+        return "";
+      },
+      formatFullHelp() {
+        return "";
+      },
+      formatCommandHelp() {
+        return null;
+      },
+    },
+  };
+  assert.equal(emitCommandOutput(ctx, payload), 0);
+  return out;
+}
+
 describe("load --intake degradation fallback and CLI final byte budget", () => {
   it("returns structured intakeDegraded partial success after commitRecord on get_sidebar failure, gate refresh failure, and reused slot", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-intake-degrade-"));
@@ -287,34 +378,7 @@ describe("load --intake degradation fallback and CLI final byte budget", () => {
       longItemNames: false,
       longChineseWarnings: false,
     };
-    const spawner = createFaultableSpawner(faults);
-    const factory: BridgeClientFactory = (slotName) =>
-      new BridgeClient({
-        slotName,
-        engineDir: tmpDir,
-        runtimeDir: tmpDir,
-        spawnChild: spawner,
-        launchSpecOverride: {
-          exe: "mock",
-          args: [],
-          cwd: tmpDir,
-          env: {},
-          gameDir: tmpDir,
-          dataRoot: tmpDir,
-          bridgeLua: path.join(tmpDir, "bridge.lua"),
-          runnerLua: path.join(tmpDir, "runner.lua"),
-          backend: "custom-cmd",
-        },
-        skipVersionProbe: true,
-      });
-    const server = await startDaemonServer({
-      runtimeDir: tmpDir,
-      engineDir: tmpDir,
-      bridgeClientFactory: factory,
-      disableGlobalIdle: true,
-      offline: true,
-      announceStderr: () => {},
-    });
+    const server = await startFaultableDaemon(tmpDir, faults);
 
     try {
       const cliOpts = {
@@ -522,56 +586,7 @@ describe("load --intake degradation fallback and CLI final byte budget", () => {
       }
 
       const bounded = enforceCliIntakeByteBudget(merged, CLI_INTAKE_MAX_JSON_BYTES);
-      let finalStdout = "";
-      const fakeCtx: CliCommandContext = {
-        command: "load",
-        rawArgv: ["load", "--intake", "--json"],
-        subArgs: ["--intake"],
-        flags: {
-          json: true,
-          compact: false,
-          fields: undefined,
-          section: undefined,
-          outPath: undefined,
-          redTextAck: undefined,
-          autonomous: false,
-          offline: true,
-          quiet: false,
-          help: false,
-          version: false,
-        },
-        version: "0.0.0-test",
-        cwd: tmpDir,
-        runtimeDir: tmpDir,
-        env: {},
-        io: {
-          stdout: (chunk) => {
-            finalStdout += chunk;
-          },
-          stderr: () => {},
-        },
-        options: {},
-        registry: {
-          register() {},
-          get() {
-            return undefined;
-          },
-          list() {
-            return [];
-          },
-          formatBriefHelp() {
-            return "";
-          },
-          formatFullHelp() {
-            return "";
-          },
-          formatCommandHelp() {
-            return null;
-          },
-        },
-      };
-      const exitCode = emitCommandOutput(fakeCtx, bounded);
-      assert.equal(exitCode, 0);
+      const finalStdout = emitIntakeJson(tmpDir, bounded);
       const finalBytes = Buffer.byteLength(finalStdout, "utf8");
       assert.ok(
         finalBytes <= CLI_INTAKE_MAX_JSON_BYTES,
@@ -581,6 +596,151 @@ describe("load --intake degradation fallback and CLI final byte budget", () => {
       assert.equal(finalObj.ok, true);
       assert.ok(isRecord(finalObj.redTextGate));
       assert.ok(isRecord(finalObj.panel));
+    } finally {
+      await server.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("drops bulky notes and import blocks before trimming warnings and preserves both degraded alerts under 5500B", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-intake-degrade-budget-"));
+    const faults: FaultControls = {
+      failSidebar: true,
+      failRedTextProbe: true,
+      longItemNames: false,
+      longChineseWarnings: false,
+      longChineseNotes: true,
+    };
+    const server = await startFaultableDaemon(tmpDir, faults);
+
+    try {
+      const cliOpts = {
+        runtimeDir: tmpDir,
+        cwd: tmpDir,
+        env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      };
+      const xmlFile = path.join(tmpDir, "degrade_heavy_notes.xml");
+      fs.writeFileSync(xmlFile, SAMPLE_XML, "utf8");
+
+      // 1. Live daemon + CLI path: diagnose fails + gate refresh fails + multi-KB Chinese notes.
+      const degradedCap = await captureCli(["load", xmlFile, "--intake", "--json"], cliOpts);
+      assert.equal(degradedCap.code, 0, degradedCap.stdout + degradedCap.stderr);
+      assert.equal(degradedCap.stderr, "");
+      assert.ok(
+        Buffer.byteLength(degradedCap.stdout, "utf8") <= CLI_INTAKE_MAX_JSON_BYTES,
+        `Degraded CLI stdout exceeded ${CLI_INTAKE_MAX_JSON_BYTES}B`,
+      );
+      const degradedObj = parseJsonObj(degradedCap.stdout);
+      assert.equal(degradedObj.ok, true);
+      assert.equal(degradedObj.intakeDegraded, true);
+      assert.equal(degradedObj.notes, undefined);
+      const liveWarns = Array.isArray(degradedObj.warnings)
+        ? degradedObj.warnings.filter((w): w is string => typeof w === "string")
+        : [];
+      assert.ok(
+        liveWarns.some((w) => w.startsWith("[intake-degraded]") && w.includes("get_sidebar")),
+        `Expected [intake-degraded] warning to survive, got: ${JSON.stringify(liveWarns)}`,
+      );
+      assert.ok(
+        liveWarns.some(
+          (w) =>
+            w.startsWith("[red-text-probe-degraded]") &&
+            w.includes("red_text_probe failed") &&
+            w.includes("pob2 audit"),
+        ),
+        `Expected intact [red-text-probe-degraded] warning to survive, got: ${JSON.stringify(liveWarns)}`,
+      );
+
+      // 2. Merged pre-resolved load path: multi-KB Chinese notes + bulky importStats/importSummary
+      //    + 6 pre-resolved warnings + both degraded alerts + [RED-TEXT-GATE].
+      const longNotesText = `超长中文构筑说明：${"技能循环与装备替换说明以及武器套装切换细节。".repeat(90)}`;
+      const sixPreResolvedWarnings = Array.from(
+        { length: 6 },
+        (_, i) =>
+          `预解析警告${i + 1}：${"导入阶段存在未能直接映射的暗金词缀与插槽符文属性说明".repeat(8)}`,
+      );
+      const merged = mergePreResolvedLoadResult(
+        {
+          ...degradedObj,
+          notes: {
+            text: longNotesText,
+            preview: longNotesText.slice(0, 200),
+            lineCount: 40,
+            rawLength: longNotesText.length,
+            hasNotes: true,
+          },
+          importStats: { rawPayload: "统计明细".repeat(300) },
+          importSummary: { detail: "导入摘要".repeat(300) },
+          importWarnings: sixPreResolvedWarnings,
+          warnings: [
+            ...liveWarns,
+            "[RED-TEXT-GATE] 1 core red-text lines unconfirmed (gateKey=abcdef123456; see pob2 audit)",
+          ],
+        },
+        {
+          sourceKind: "d2core_url",
+          sourceLabel: "https://www.d2core.com/poe2/planner?bd=test",
+          code: xmlToShareCode(SAMPLE_XML),
+          xml: SAMPLE_XML,
+          warnings: sixPreResolvedWarnings,
+          stats: { parsedItems: 9 },
+          summary: { source: "d2core" },
+        },
+        true,
+      );
+      const bounded = enforceCliIntakeByteBudget(merged, CLI_INTAKE_MAX_JSON_BYTES);
+      const emittedStdout = emitIntakeJson(tmpDir, bounded);
+      assert.ok(
+        Buffer.byteLength(emittedStdout, "utf8") <= CLI_INTAKE_MAX_JSON_BYTES,
+        `Emitted degraded+preResolved stdout exceeded ${CLI_INTAKE_MAX_JSON_BYTES}B`,
+      );
+      const emittedObj = parseJsonObj(emittedStdout);
+      assert.equal(emittedObj.ok, true);
+      assert.equal(emittedObj.intakeDegraded, true);
+      assert.equal(emittedObj.notes, undefined);
+      const emittedWarns = Array.isArray(emittedObj.warnings)
+        ? emittedObj.warnings.filter((w): w is string => typeof w === "string")
+        : [];
+      assert.ok(
+        emittedWarns.some((w) => w.startsWith("[intake-degraded]") && w.includes("get_sidebar")),
+      );
+      assert.ok(
+        emittedWarns.some(
+          (w) =>
+            w.startsWith("[red-text-probe-degraded]") &&
+            w.includes("red_text_probe failed") &&
+            w.includes("pob2 audit"),
+        ),
+      );
+      assert.ok(
+        emittedWarns.some((w) => w.startsWith("[RED-TEXT-GATE") && w.includes("abcdef123456")),
+      );
+
+      // 3. Even when heavy items push trimIntakeWarningsForBudget to minimum tier, all pinned alerts survive.
+      const tightBounded = enforceCliIntakeByteBudget(
+        {
+          ...bounded,
+          items: {
+            coreSlotCount: 9,
+            missingCoreSlots: [],
+            slots: buildMockItems(true).map((it) => ({
+              slot: it.slot,
+              name: it.name,
+              nameZh: it.nameZh,
+            })),
+          },
+        },
+        CLI_INTAKE_MAX_JSON_BYTES,
+      );
+      const tightStdout = emitIntakeJson(tmpDir, tightBounded);
+      assert.ok(Buffer.byteLength(tightStdout, "utf8") <= CLI_INTAKE_MAX_JSON_BYTES);
+      const tightObj = parseJsonObj(tightStdout);
+      const tightWarns = Array.isArray(tightObj.warnings)
+        ? tightObj.warnings.filter((w): w is string => typeof w === "string")
+        : [];
+      assert.ok(tightWarns.some((w) => w.startsWith("[intake-degraded]")));
+      assert.ok(tightWarns.some((w) => w.startsWith("[red-text-probe-degraded]")));
+      assert.ok(tightWarns.some((w) => w.startsWith("[RED-TEXT-GATE")));
     } finally {
       await server.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });

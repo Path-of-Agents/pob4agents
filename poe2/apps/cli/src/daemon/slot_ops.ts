@@ -123,6 +123,12 @@ async function runIntakeWithGateFallback(
       persistSlotsRecovery: () => host.persistSlotsRecovery(),
     });
   } catch (err) {
+    if (
+      err instanceof AppError &&
+      (err.code === "POE2-INVALID-ARGS" || err.category === "InvalidArgs")
+    ) {
+      throw err;
+    }
     let gateSummary =
       rec.redTextGate !== undefined && rec.redTextGate.rev === rec.rev
         ? rec.redTextGate.summary

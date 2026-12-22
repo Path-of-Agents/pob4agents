@@ -49,6 +49,7 @@ import { handleD2CoreNotesCommand } from "./d2core_notes.js";
 import {
   CLI_INTAKE_WARNING_MAX_CHARS,
   enforceCliIntakeByteBudget,
+  prioritizeIntakeWarnings,
   truncateWarningChars,
 } from "./intake_budget.js";
 import { formatLoadIntakeMarkdown } from "./intake_format.js";
@@ -80,13 +81,15 @@ export function mergePreResolvedLoadResult(
   const mergedImportWarns = Array.from(new Set([...preResolved.warnings, ...existingImportWarns]));
   const mergedAllWarns = Array.from(new Set([...preResolved.warnings, ...existingWarns]));
   if (intake) {
-    const cappedWarns = Array.from(
+    const dedupedWarns = Array.from(
       new Set(
         mergedAllWarns
           .map((w) => truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS))
           .filter((w) => w.length > 0),
       ),
-    ).slice(0, 6);
+    );
+    const { pinned, others } = prioritizeIntakeWarnings(dedupedWarns);
+    const cappedWarns = [...pinned, ...others].slice(0, Math.max(6, pinned.length));
     return {
       ...rawRes,
       sourceKind: preResolved.sourceKind,
