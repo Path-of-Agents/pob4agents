@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
+import type { WorkerRssReader } from "@pob4agents/platform";
 import { BridgeClient, type BridgeClientOptions } from "./client.js";
+import { IdleWorkerRssGuard } from "./idle_rss_guard.js";
 import { BEFORE_START_HOOK } from "./protocol.js";
+import { AsyncMutex, normalizeSlotName } from "./slot_mutex.js";
 
-const SLOT_NAME_RE = /^[a-zA-Z0-9._-]{1,48}$/;
+export { AsyncMutex, normalizeSlotName } from "./slot_mutex.js";
+
 /**
  * Default cap on simultaneously live named-slot LuaJIT workers.
  * Each PoB2 1.0+0.5 worker commits ~370–425 MB; capping live idle workers at 4
@@ -11,75 +15,6 @@ const SLOT_NAME_RE = /^[a-zA-Z0-9._-]{1,48}$/;
  * while evicted slots transparently rehydrate on next access.
  */
 const DEFAULT_MAX_LIVE_SLOTS = 4;
-
-export function normalizeSlotName(slot?: string | null): string {
-  if (slot === undefined || slot === null) {
-    return "main";
-  }
-  const cleaned = slot.trim();
-  if (cleaned.length === 0) {
-    return "main";
-  }
-  if (cleaned === "." || cleaned === ".." || !SLOT_NAME_RE.test(cleaned)) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Invalid slot name '${echoArg(slot)}': must match ^[a-zA-Z0-9._-]{1,48}$ and not be '.' or '..'.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS, details: { slot: echoArg(slot) } },
-    );
-  }
-  return cleaned.toLowerCase();
-}
-
-export class AsyncMutex {
-  private locked = false;
-  private readonly waiters: Array<() => void> = [];
-
-  isLocked(): boolean {
-    return this.locked;
-  }
-
-  pendingCount(): number {
-    return this.waiters.length;
-  }
-
-  tryAcquire(): (() => void) | null {
-    if (this.locked) {
-      return null;
-    }
-    this.locked = true;
-    return () => this.release();
-  }
-
-  async acquire(): Promise<() => void> {
-    if (!this.locked) {
-      this.locked = true;
-      return () => this.release();
-    }
-    await new Promise<void>((resolve) => {
-      this.waiters.push(resolve);
-    });
-    return () => this.release();
-  }
-
-  private release(): void {
-    const next = this.waiters.shift();
-    if (next !== undefined) {
-      next();
-    } else {
-      this.locked = false;
-    }
-  }
-
-  async runExclusive<T>(fn: () => Promise<T>): Promise<T> {
-    const release = await this.acquire();
-    try {
-      return await fn();
-    } finally {
-      release();
-    }
-  }
-}
 
 export type BridgeClientFactory = (slotName: string) => BridgeClient;
 
@@ -89,6 +24,8 @@ export interface BridgePoolOptions {
   readonly maxWorkers?: number | undefined;
   readonly maxLiveSlots?: number | undefined;
   readonly initialSlots?: readonly string[] | undefined;
+  readonly maxIdleWorkerRssBytes?: number | undefined;
+  readonly readWorkerRssBytes?: WorkerRssReader | undefined;
 }
 
 export interface PooledWorkerLease {
@@ -127,6 +64,7 @@ export class BridgePool {
   private readonly poolWaiters: PoolWorkerWaiter[] = [];
   private readonly poolDrainWaiters: Array<() => void> = [];
   private readonly exclusiveWaiters: ExclusiveBarrierWaiter[] = [];
+  private readonly idleRssGuard: IdleWorkerRssGuard<PoolWorkerEntry> | null;
   private slotUseSeq = 0;
   private workerSeq = 0;
   private closed = false;
@@ -170,6 +108,36 @@ export class BridgePool {
       );
     }
     this.maxLiveSlots = maxLive;
+
+    const maxIdleRss = options.maxIdleWorkerRssBytes ?? 0;
+    if (!Number.isFinite(maxIdleRss) || maxIdleRss < 0) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "maxIdleWorkerRssBytes must be a finite number >= 0.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    this.idleRssGuard =
+      maxIdleRss > 0
+        ? new IdleWorkerRssGuard<PoolWorkerEntry>({
+            maxIdleWorkerRssBytes: maxIdleRss,
+            readWorkerRssBytes: options.readWorkerRssBytes,
+            isClosed: () => this.closed,
+            isExclusiveActive: () => this.exclusiveActive,
+            isSlotBusyOrLocked: (s) => this.isSlotBusyOrLocked(s),
+            getSlotClient: (s) => this.namedSlots.get(s),
+            tryAcquireSlotForEvict: (s) => this.getSlotMutex(s).tryAcquire(),
+            markSlotEvicting: (s, on) =>
+              on ? this.evictingSlots.add(s) : this.evictingSlots.delete(s),
+            hasPoolWaiters: () => this.poolWaiters.length > 0,
+            hasPoolWorker: (entry) => this.poolWorkers.includes(entry),
+            onPoolWorkerRecycled: () => {
+              this.dispatchIdleWorkersToWaiters();
+              this.notifyPoolDrainedIfIdle();
+            },
+          })
+        : null;
 
     const initial = options.initialSlots ?? ["main"];
     for (const rawSlot of initial) {
@@ -320,6 +288,18 @@ export class BridgePool {
     });
   }
 
+  private isSlotBusyOrLocked(slot: string): boolean {
+    if (
+      this.activeSlots.has(slot) ||
+      this.startingSlots.has(slot) ||
+      this.evictingSlots.has(slot)
+    ) {
+      return true;
+    }
+    const mutex = this.slotMutexes.get(slot);
+    return mutex !== undefined && (mutex.isLocked() || mutex.pendingCount() > 0);
+  }
+
   private async evictIdleSlots(protectedSlots: ReadonlySet<string>): Promise<void> {
     while (!this.closed && this.countOccupiedSlots() > this.maxLiveSlots) {
       const candidates: Array<{
@@ -329,17 +309,7 @@ export class BridgePool {
         readonly lastUsed: number;
       }> = [];
       for (const [name, client] of this.namedSlots.entries()) {
-        if (
-          protectedSlots.has(name) ||
-          this.activeSlots.has(name) ||
-          this.startingSlots.has(name) ||
-          this.evictingSlots.has(name) ||
-          !client.isAlive()
-        ) {
-          continue;
-        }
-        const mutex = this.slotMutexes.get(name);
-        if (mutex !== undefined && (mutex.isLocked() || mutex.pendingCount() > 0)) {
+        if (protectedSlots.has(name) || this.isSlotBusyOrLocked(name) || !client.isAlive()) {
           continue;
         }
         candidates.push({
@@ -427,6 +397,7 @@ export class BridgePool {
       }
       this.releaseExclusiveBarrier();
       this.dispatchIdleWorkersToWaiters();
+      this.idleRssGuard?.rescanDeferred();
     }
   }
 
@@ -439,20 +410,24 @@ export class BridgePool {
     }
     const norm = normalizeSlotName(slot);
     const mutex = this.getSlotMutex(norm);
-    return mutex.runExclusive(async () => {
-      const client = this.getSlot(norm);
-      this.touchSlot(norm);
-      this.activeSlots.add(norm);
-      try {
-        return await fn(client);
-      } finally {
-        this.activeSlots.delete(norm);
+    try {
+      return await mutex.runExclusive(async () => {
+        const client = this.getSlot(norm);
         this.touchSlot(norm);
-        if (!this.closed && this.countLiveSlots() > this.maxLiveSlots) {
-          await this.evictIdleSlots(new Set([norm]));
+        this.activeSlots.add(norm);
+        try {
+          return await fn(client);
+        } finally {
+          this.activeSlots.delete(norm);
+          this.touchSlot(norm);
+          if (!this.closed && this.countLiveSlots() > this.maxLiveSlots) {
+            await this.evictIdleSlots(new Set([norm]));
+          }
         }
-      }
-    });
+      });
+    } finally {
+      this.idleRssGuard?.scheduleSlotCheck(norm);
+    }
   }
 
   async runOnDualSlots<T>(
@@ -478,27 +453,32 @@ export class BridgePool {
     const ordered = [normA, normB].sort();
     const first = ordered[0] ?? normA;
     const second = ordered[1] ?? normB;
-    return this.getSlotMutex(first).runExclusive(async () =>
-      this.getSlotMutex(second).runExclusive(async () => {
-        const clientA = this.getSlot(normA);
-        const clientB = this.getSlot(normB);
-        this.touchSlot(normA);
-        this.touchSlot(normB);
-        this.activeSlots.add(normA);
-        this.activeSlots.add(normB);
-        try {
-          return await fn(clientA, clientB);
-        } finally {
-          this.activeSlots.delete(normA);
-          this.activeSlots.delete(normB);
+    try {
+      return await this.getSlotMutex(first).runExclusive(async () =>
+        this.getSlotMutex(second).runExclusive(async () => {
+          const clientA = this.getSlot(normA);
+          const clientB = this.getSlot(normB);
           this.touchSlot(normA);
           this.touchSlot(normB);
-          if (!this.closed && this.countLiveSlots() > this.maxLiveSlots) {
-            await this.evictIdleSlots(new Set([normA, normB]));
+          this.activeSlots.add(normA);
+          this.activeSlots.add(normB);
+          try {
+            return await fn(clientA, clientB);
+          } finally {
+            this.activeSlots.delete(normA);
+            this.activeSlots.delete(normB);
+            this.touchSlot(normA);
+            this.touchSlot(normB);
+            if (!this.closed && this.countLiveSlots() > this.maxLiveSlots) {
+              await this.evictIdleSlots(new Set([normA, normB]));
+            }
           }
-        }
-      }),
-    );
+        }),
+      );
+    } finally {
+      this.idleRssGuard?.scheduleSlotCheck(normA);
+      this.idleRssGuard?.scheduleSlotCheck(normB);
+    }
   }
 
   async acquireWorker(): Promise<PooledWorkerLease> {
@@ -561,6 +541,7 @@ export class BridgePool {
         } else {
           entry.busy = false;
           this.notifyPoolDrainedIfIdle();
+          this.idleRssGuard?.schedulePoolWorkerCheck(entry);
         }
       },
     };
@@ -610,6 +591,9 @@ export class BridgePool {
     }
     this.poolWorkers.length = 0;
     this.notifyPoolDrainedIfIdle();
+    if (this.idleRssGuard !== null) {
+      closers.push(this.idleRssGuard.awaitAllChecks());
+    }
     await Promise.all(closers);
   }
 }

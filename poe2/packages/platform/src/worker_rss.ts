@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs/promises";
 
-export const DEFAULT_MAX_IDLE_WORKER_RSS_BYTES = 512 * 1024 * 1024;
+/**
+ * Shared idle LuaJIT worker RSS recycle ceiling (`650 MiB`) for both CLI Daemon and MCP pools.
+ * Sized above a warm PoE2 1.0 build + batch-GC working set so healthy workers are reused while
+ * oversized idle workers are retired cleanly without disturbing in-flight requests.
+ */
+export const DEFAULT_MAX_IDLE_WORKER_RSS_BYTES = 650 * 1024 * 1024;
 const DEFAULT_LINUX_PAGE_SIZE_BYTES = 4096;
 
 export type WorkerRssReader = (pid: number) => Promise<number | null>;

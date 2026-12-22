@@ -477,7 +477,7 @@ local function dps_key(base_out)
 	return "CombinedDPS"
 end
 
-local function eval_items(build, slot_name, params)
+local function eval_items(build, slot_name, params, gc_tick)
 	local power_stat, stat_weights = build_stat_weights(build, params)
 	local calc_func, base_out = build.calcsTab:GetMiscCalculator()
 	local base_score = weighted_ratio(build, base_out, base_out, stat_weights)
@@ -518,6 +518,7 @@ local function eval_items(build, slot_name, params)
 			end
 		end
 		results[i] = row
+		if gc_tick then gc_tick() end
 	end
 	return {
 		slotName = slot_name,
@@ -537,17 +538,17 @@ local function handle_trade_eval_items(params)
 	end
 	local auto_groups = (params.stat == nil or params.stat == "") and full_dps_groups(build) or nil
 	if not auto_groups then
-		local ok, res = pcall(eval_items, build, slot_name, params)
-		collectgarbage("collect")
-		if not ok then error(res, 0) end
-		return res
+		return H.with_batch_gc(function(gc_tick)
+			return eval_items(build, slot_name, params, gc_tick)
+		end)
 	end
 	local ok, res = pcall(function()
 		set_full_dps(build, auto_groups, true)
-		return eval_items(build, slot_name, params)
+		return H.with_batch_gc(function(gc_tick)
+			return eval_items(build, slot_name, params, gc_tick)
+		end)
 	end)
 	set_full_dps(build, auto_groups, false)
-	collectgarbage("collect")
 	if not ok then error(res, 0) end
 	res.autoFullDps = true
 	return res
