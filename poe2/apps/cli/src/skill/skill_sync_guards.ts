@@ -162,6 +162,218 @@ export function normalizeBundleFiles(
   return out;
 }
 
+const MAX_FRONTMATTER_KEY_CHARS = 64;
+
+function isFrontmatterKeyStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isFrontmatterKeyBody(code: number): boolean {
+  return (
+    isFrontmatterKeyStart(code) ||
+    (code >= 48 && code <= 57) ||
+    code === 45 || // -
+    code === 46 // .
+  );
+}
+
+function parseFrontmatterMappingLine(
+  line: string,
+): { readonly key: string; readonly value: string } | null {
+  if (line.length === 0 || !isFrontmatterKeyStart(line.charCodeAt(0))) {
+    return null;
+  }
+  let i = 1;
+  while (i < line.length && isFrontmatterKeyBody(line.charCodeAt(i))) {
+    i += 1;
+  }
+  const key = line.slice(0, i);
+  while (i < line.length && (line[i] === " " || line[i] === "\t")) {
+    i += 1;
+  }
+  if (i >= line.length || line[i] !== ":") {
+    return null;
+  }
+  return { key, value: line.slice(i + 1).trim() };
+}
+
+function isTrailingSpaceOrComment(value: string, startIdx: number): boolean {
+  if (startIdx >= value.length) {
+    return true;
+  }
+  let i = startIdx;
+  while (i < value.length && (value[i] === " " || value[i] === "\t")) {
+    i += 1;
+  }
+  if (i >= value.length) {
+    return true;
+  }
+  return i > startIdx && value[i] === "#";
+}
+
+interface FrontmatterQuoteScan {
+  readonly ok: boolean;
+  readonly endIdx: number;
+}
+
+function scanFrontmatterDoubleQuoted(
+  lines: readonly string[],
+  startIdx: number,
+  endExclusive: number,
+  firstLineValue: string,
+): FrontmatterQuoteScan {
+  let lineIdx = startIdx;
+  let text = firstLineValue;
+  let pos = 1;
+  while (lineIdx < endExclusive) {
+    let escaped = false;
+    for (let i = pos; i < text.length; i += 1) {
+      const ch = text[i];
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        return { ok: isTrailingSpaceOrComment(text, i + 1), endIdx: lineIdx };
+      }
+    }
+    lineIdx += 1;
+    if (lineIdx >= endExclusive) {
+      break;
+    }
+    text = (lines[lineIdx] ?? "").trimEnd();
+    pos = 0;
+  }
+  return { ok: false, endIdx: endExclusive - 1 };
+}
+
+function scanFrontmatterSingleQuoted(
+  lines: readonly string[],
+  startIdx: number,
+  endExclusive: number,
+  firstLineValue: string,
+): FrontmatterQuoteScan {
+  let lineIdx = startIdx;
+  let text = firstLineValue;
+  let pos = 1;
+  while (lineIdx < endExclusive) {
+    let i = pos;
+    while (i < text.length) {
+      if (text[i] === "'") {
+        if (text[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        return { ok: isTrailingSpaceOrComment(text, i + 1), endIdx: lineIdx };
+      }
+      i += 1;
+    }
+    lineIdx += 1;
+    if (lineIdx >= endExclusive) {
+      break;
+    }
+    text = (lines[lineIdx] ?? "").trimEnd();
+    pos = 0;
+  }
+  return { ok: false, endIdx: endExclusive - 1 };
+}
+
+function stripPlainInlineComment(value: string): string {
+  for (let i = 1; i < value.length; i += 1) {
+    if (value[i] === "#" && (value[i - 1] === " " || value[i - 1] === "\t")) {
+      return value.slice(0, i).trimEnd();
+    }
+  }
+  return value.trimEnd();
+}
+
+function boundFrontmatterKey(key: string): string {
+  return key.length <= MAX_FRONTMATTER_KEY_CHARS
+    ? key
+    : `${key.slice(0, MAX_FRONTMATTER_KEY_CHARS - 3)}...`;
+}
+
+/**
+ * Describe why a SKILL.md YAML frontmatter cannot be parsed by host skill loaders, or null.
+ *
+ * Mirrored in `tools/arch-lint/src/rules_skill.ts`, which intentionally stays zero-workspace-dep
+ * under `TOOL_DAG_ALLOWLIST`.
+ */
+function describeFrontmatterProblem(content: string): string | null {
+  const normalized = content.startsWith("\uFEFF") ? content.slice(1) : content;
+  const lines = normalized.replaceAll("\r\n", "\n").split("\n");
+  if ((lines[0] ?? "").trim() !== "---") {
+    return null;
+  }
+  const endIdx = lines.findIndex((ln, idx) => idx > 0 && ln.trim() === "---");
+  if (endIdx <= 0) {
+    return "Refused to deploy a skill whose YAML frontmatter is missing a closing '---' delimiter.";
+  }
+
+  for (let idx = 1; idx < endIdx; idx += 1) {
+    const line = (lines[idx] ?? "").trimEnd();
+    const trimmed = line.trimStart();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) {
+      continue;
+    }
+    const parsed = parseFrontmatterMappingLine(line);
+    if (parsed === null || parsed.value.length === 0) {
+      continue;
+    }
+    const safeKey = boundFrontmatterKey(parsed.key);
+    const value = parsed.value;
+    const head = value[0] ?? "";
+    if (head === '"' || head === "'") {
+      const scan =
+        head === '"'
+          ? scanFrontmatterDoubleQuoted(lines, idx, endIdx, value)
+          : scanFrontmatterSingleQuoted(lines, idx, endIdx, value);
+      if (!scan.ok) {
+        return `Refused to deploy a skill whose YAML frontmatter has an unbalanced ${head} quote on '${safeKey}'.`;
+      }
+      idx = scan.endIdx;
+      continue;
+    }
+    if (
+      head === "#" ||
+      head === "[" ||
+      head === "{" ||
+      head === "|" ||
+      head === ">" ||
+      head === "&" ||
+      head === "*" ||
+      head === "!"
+    ) {
+      continue;
+    }
+    const plain = stripPlainInlineComment(value);
+    if (plain.includes(": ") || plain.includes(":\t") || plain.endsWith(":")) {
+      return `Refused to deploy a skill whose YAML frontmatter '${safeKey}' is an unquoted scalar containing ': ' or ending with ':'; the host would drop the skill file.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Find a bundled SKILL.md whose YAML frontmatter would fail host parsing, or null when deployable.
+ */
+export function findUnparseableSkillFrontmatter(
+  bundleFiles: readonly SkillSyncFileEntry[],
+): string | null {
+  for (const entry of bundleFiles) {
+    const segments = entry.relPath.replaceAll("\\", "/").split("/");
+    const base = (segments[segments.length - 1] ?? "").toLowerCase();
+    if (base !== "skill.md") {
+      continue;
+    }
+    const reason = describeFrontmatterProblem(entry.content);
+    if (reason !== null) {
+      return reason;
+    }
+  }
+  return null;
+}
+
 export function inspectCandidateTarget(
   rootDir: string,
   relSegments: readonly string[],
