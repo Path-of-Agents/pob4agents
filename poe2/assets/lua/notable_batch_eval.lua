@@ -91,6 +91,18 @@ local function clone_node_for_eval(nd, alloc_mode)
 	if type(nd.keystoneMod) == "table" and type(copyTable) == "function" then
 		cp.keystoneMod = copyTable(nd.keystoneMod)
 	end
+	-- Protect node.grantedSkills from CalcSetup.lua:311 in-place wipeTable(node.grantedSkills).
+	if type(nd.grantedSkills) == "table" then
+		if type(copyTable) == "function" then
+			cp.grantedSkills = copyTable(nd.grantedSkills)
+		else
+			local gs = {}
+			for i = 1, #nd.grantedSkills do
+				gs[i] = nd.grantedSkills[i]
+			end
+			cp.grantedSkills = gs
+		end
+	end
 	return cp
 end
 
@@ -99,17 +111,40 @@ end
 --  2. Temporary `spec.BuildAllDependsAndPaths` no-op shadow (isolated granted-notable eval
 --     does not mutate passive tree topology; restored unconditionally via xpcall)
 --  3. Temporary `_G.ConPrintf` mute (prevents CalcPerform's per-skill stderr flush spam)
-local function with_isolated_batch_guards(spec, fn)
+--  4. Per-reuse `fastEnv` hygiene on `calcs_mod.initEnv` (resets `talismanModList`/`theIronMass`/
+--     `weaponModList1` to nil and `explodeSources`/`itemWarnings` to `{}` because upstream
+--     `wipeEnv` leaves truthy `{}` for `talismanModList` and never clears `explodeSources`).
+local function with_isolated_batch_guards(spec, calcs_mod, fn)
+	if type(calcs_mod) == "function" and fn == nil then
+		fn = calcs_mod
+		calcs_mod = nil
+	end
 	local orig_badap_raw = type(spec) == "table" and rawget(spec, "BuildAllDependsAndPaths") or nil
 	local has_badap = type(spec) == "table" and type(spec.BuildAllDependsAndPaths) == "function"
 	local orig_con = _G.ConPrintf
 	local muted_con = type(orig_con) == "function"
+	local orig_init_env_raw = type(calcs_mod) == "table" and rawget(calcs_mod, "initEnv") or nil
+	local init_env_fn = type(calcs_mod) == "table" and type(calcs_mod.initEnv) == "function"
+		and calcs_mod.initEnv or nil
 
 	if has_badap then
 		rawset(spec, "BuildAllDependsAndPaths", noop)
 	end
 	if muted_con then
 		_G.ConPrintf = noop
+	end
+	if init_env_fn ~= nil then
+		rawset(calcs_mod, "initEnv", function(b, mode, ov, spec_env)
+			if type(spec_env) == "table" and type(spec_env.env) == "table" then
+				local fe = spec_env.env
+				fe.talismanModList = nil
+				fe.theIronMass = nil
+				fe.weaponModList1 = nil
+				fe.explodeSources = {}
+				fe.itemWarnings = {}
+			end
+			return init_env_fn(b, mode, ov, spec_env)
+		end)
 	end
 
 	local result = nil
@@ -119,6 +154,9 @@ local function with_isolated_batch_guards(spec, fn)
 		return e
 	end)
 
+	if init_env_fn ~= nil then
+		rawset(calcs_mod, "initEnv", orig_init_env_raw)
+	end
 	if muted_con then
 		_G.ConPrintf = orig_con
 	end
@@ -145,7 +183,7 @@ local function make_node_cache_key(node, radius_jewels)
 		return nil
 	end
 	local mk = node.modKey
-	if type(mk) ~= "string" then
+	if type(mk) ~= "string" or mk == "" then
 		return nil
 	end
 	local key = mk
@@ -331,14 +369,15 @@ local function handle_eval_unallocated_notables(params)
 		end
 	end
 
-	local allow_cache = can_use_node_cache(build, replace_slot)
+	local calcs_mod = (type(calcs_tab.calcs) == "table" and calcs_tab.calcs) or calcs
+	local allow_cache = can_use_node_cache(build, replace_slot) and rep_item == nil
 	local radius_jewels = (type(main_env) == "table" and type(main_env.radiusJewelList) == "table")
 		and main_env.radiusJewelList or {}
 
 	local rows = {}
 	local error_count = 0
 
-	with_isolated_batch_guards(spec, function(gc_tick)
+	with_isolated_batch_guards(spec, calcs_mod, function(gc_tick)
 		local out_cache = allow_cache and {} or nil
 		for _, nid in ipairs(candidate_ids) do
 			local node = spec.nodes[nid]
@@ -416,6 +455,7 @@ local function handle_eval_unallocated_notables(params)
 	return res
 end
 
+M.clone_node_for_eval = clone_node_for_eval
 M.with_isolated_batch_guards = with_isolated_batch_guards
 M.make_node_cache_key = make_node_cache_key
 M.handle_eval_unallocated_notables = handle_eval_unallocated_notables

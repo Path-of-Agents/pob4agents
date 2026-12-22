@@ -25,7 +25,10 @@ import {
   isValidEngineDir,
   locatePoe2Assets,
 } from "@pob4agents/lua-bridge";
-import { EvalUnallocatedNotablesRequestSchema } from "@pob4agents/schema";
+import {
+  type EvalUnallocatedNotableItem,
+  EvalUnallocatedNotablesRequestSchema,
+} from "@pob4agents/schema";
 import { parseRuneInstillCatalog, type RankedCandidate } from "@pob4agents/solvers";
 
 function resolveLiveEngineDir(): string {
@@ -212,6 +215,344 @@ function assertCandidateClose(
   );
 }
 
+function assertExactNodeMatchesCandidate(
+  cand: RankedCandidate,
+  exactRow: EvalUnallocatedNotableItem,
+  metric: "CombinedDPS" | "FullDPS" | "balanced" | "TotalEHP" | "Spirit",
+  label: string,
+): void {
+  const expectedGain =
+    metric === "balanced"
+      ? exactRow.dpsPct + 0.6 * exactRow.ehpPct
+      : metric === "TotalEHP"
+        ? exactRow.ehpDelta
+        : metric === "Spirit"
+          ? (exactRow.metricDelta ?? 0)
+          : exactRow.dpsDelta;
+  const expectedGainPct =
+    metric === "balanced"
+      ? exactRow.dpsPct + 0.6 * exactRow.ehpPct
+      : metric === "TotalEHP"
+        ? exactRow.ehpPct
+        : metric === "Spirit"
+          ? (exactRow.metricPct ?? 0)
+          : exactRow.dpsPct;
+  assert.ok(
+    Math.abs(cand.gain - expectedGain) <= 1e-3 * Math.max(1, Math.abs(expectedGain)),
+    `${label} gain vs exactBatch mismatch: got ${cand.gain}, exact ${expectedGain}`,
+  );
+  assert.ok(
+    Math.abs(cand.gainPct - expectedGainPct) <= 1e-2,
+    `${label} gainPct vs exactBatch mismatch: got ${cand.gainPct}, exact ${expectedGainPct}`,
+  );
+  assert.ok(
+    Math.abs((cand.deltaEhp ?? 0) - exactRow.ehpDelta) <=
+      1e-1 * Math.max(1, Math.abs(exactRow.ehpDelta)),
+    `${label} deltaEhp vs exactBatch mismatch: got ${cand.deltaEhp}, exact ${exactRow.ehpDelta}`,
+  );
+  assert.ok(
+    Math.abs((cand.deltaEhpPct ?? 0) - exactRow.ehpPct) <= 2e-2,
+    `${label} deltaEhpPct vs exactBatch mismatch: got ${cand.deltaEhpPct}, exact ${exactRow.ehpPct}`,
+  );
+}
+
+function assertNodeRowClose(
+  actual: EvalUnallocatedNotableItem,
+  expected: EvalUnallocatedNotableItem,
+  label: string,
+): void {
+  assert.equal(actual.id, expected.id, `${label} id`);
+  assert.ok(
+    Math.abs(actual.dps - expected.dps) <= 1e-6 * Math.max(1, Math.abs(expected.dps)),
+    `${label} dps: ${actual.dps} vs ${expected.dps}`,
+  );
+  assert.ok(
+    Math.abs(actual.dpsDelta - expected.dpsDelta) <=
+      1e-6 * Math.max(1, Math.abs(expected.dpsDelta)),
+    `${label} dpsDelta: ${actual.dpsDelta} vs ${expected.dpsDelta}`,
+  );
+  assert.ok(
+    Math.abs(actual.ehp - expected.ehp) <= 1e-6 * Math.max(1, Math.abs(expected.ehp)),
+    `${label} ehp: ${actual.ehp} vs ${expected.ehp}`,
+  );
+  assert.ok(
+    Math.abs(actual.ehpDelta - expected.ehpDelta) <=
+      1e-6 * Math.max(1, Math.abs(expected.ehpDelta)),
+    `${label} ehpDelta: ${actual.ehpDelta} vs ${expected.ehpDelta}`,
+  );
+  if (expected.metric !== undefined) {
+    assert.ok(
+      Math.abs((actual.metric ?? 0) - expected.metric) <=
+        1e-6 * Math.max(1, Math.abs(expected.metric)),
+      `${label} metric: ${actual.metric} vs ${expected.metric}`,
+    );
+  }
+}
+
+const UNACCEL_CHUNK = 40;
+
+const LIVE_EQUIV_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="92" targetVersion="0_1" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="0_5" classId="2" ascendClassId="1" nodes="50459,13828,1140,56651,38143"/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1" includeInFullDPS="true">
+        <Gem nameSpec="Lightning Arrow" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Martial Tempo" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1" includeInFullDPS="true">
+        <Gem nameSpec="Lightning Rod" level="20" quality="20" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Tempest Bow
+Gemini Bow
+Quality: 20
+Sockets: S S
+Implicits: 0
+Adds 30 to 60 Physical Damage
+Adds 20 to 50 Lightning Damage
+</Item>
+    <Item id="2">Rarity: RARE
+Storm Coat
+Sleek Jacket
+Quality: 20
+Sockets: S S
+Implicits: 0
++90 to maximum Life
++30 to Spirit
++30% to Fire Resistance
+</Item>
+    <Item id="3">Rarity: RARE
+Solar Pendant
+Gold Amulet
+Implicits: 1
+Allocates Heart of Thunder
++50 to maximum Life
++35 to Spirit
++25% to Lightning Resistance
+</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Body Armour" itemId="2"/>
+      <Slot name="Amulet" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default"/>
+  </Config>
+</PathOfBuilding2>`;
+
+const LIVE_UNANOINTED_RAW = [
+  "Rarity: RARE",
+  "Solar Pendant",
+  "Gold Amulet",
+  "Implicits: 0",
+  "+50 to maximum Life",
+  "+35 to Spirit",
+  "+25% to Lightning Resistance",
+].join("\n");
+
+function createUnaccelReferenceWorker(
+  worker: AnalyzerWorker,
+  client: BridgeClient,
+): AnalyzerWorker {
+  return {
+    ...worker,
+    async call(method, params, timeoutMs) {
+      if (method === "eval_unallocated_notables") {
+        const parsed = EvalUnallocatedNotablesRequestSchema.parse(params);
+        const { skipEHP: _drop, nodeIds, ...rest } = parsed;
+        if (nodeIds !== undefined && nodeIds.length > UNACCEL_CHUNK) {
+          const mergedNodes: EvalUnallocatedNotableItem[] = [];
+          let firstRes: Awaited<ReturnType<typeof callEvalUnallocatedNotables>> | null = null;
+          let skippedLockedCount = 0;
+          let errorCount = 0;
+          let elapsedMs = 0;
+          for (let i = 0; i < nodeIds.length; i += UNACCEL_CHUNK) {
+            const chunk = nodeIds.slice(i, i + UNACCEL_CHUNK);
+            const part = await callEvalUnallocatedNotables(
+              client,
+              { ...rest, nodeIds: chunk },
+              timeoutMs ?? 60_000,
+            );
+            if (firstRes === null) firstRes = part;
+            mergedNodes.push(...part.nodes);
+            skippedLockedCount += part.skippedLockedCount;
+            errorCount += part.errorCount;
+            elapsedMs += part.elapsedMs;
+          }
+          assert.ok(firstRes !== null);
+          return {
+            ...firstRes,
+            nodes: mergedNodes,
+            evaluatedCount: mergedNodes.length,
+            skippedLockedCount,
+            errorCount,
+            elapsedMs,
+          };
+        }
+        return client.call("eval_unallocated_notables", { ...rest, nodeIds }, timeoutMs);
+      }
+      return worker.call(method, params, timeoutMs);
+    },
+  };
+}
+
+async function verifyMetricLiveEquivalence(params: {
+  readonly client: BridgeClient;
+  readonly worker: AnalyzerWorker;
+  readonly refWorker: AnalyzerWorker;
+  readonly catalog: ReturnType<typeof loadRuneInstillCatalogFromDir>;
+  readonly engineDir: string;
+  readonly metric: "CombinedDPS" | "FullDPS" | "balanced" | "TotalEHP" | "Spirit";
+}): Promise<void> {
+  const { client, worker, refWorker, catalog, engineDir, metric } = params;
+  const fastRep = await evaluateInstillsLive(worker, { catalog, metric, limit: 15, engineDir });
+  const verifyIds = Array.from(
+    new Set(
+      [...fastRep.topCandidates, ...fastRep.paretoFrontier]
+        .map((c) => c.details.nodeId)
+        .filter((n): n is number => typeof n === "number"),
+    ),
+  );
+  assert.ok(
+    verifyIds.length > 0 && verifyIds.length <= UNACCEL_CHUNK,
+    `${metric} verifyIds must stay <= ${UNACCEL_CHUNK} to force unaccelerated baseline`,
+  );
+  const exactBatch = await callEvalUnallocatedNotables(
+    client,
+    {
+      nodeIds: verifyIds,
+      includeKeystones: false,
+      useFullDPS: metric === "FullDPS",
+      ...(metric === "Spirit" ? { metric: "Spirit" } : {}),
+      replaceSlotName: "Amulet",
+      replaceItemRaw: LIVE_UNANOINTED_RAW,
+    },
+    60_000,
+  );
+  assert.equal(exactBatch.errorCount, 0);
+  const exactById = new Map(exactBatch.nodes.map((n) => [n.id, n]));
+  for (const cand of [...fastRep.topCandidates, ...fastRep.paretoFrontier]) {
+    const nid = cand.details.nodeId;
+    assert.equal(typeof nid, "number", `${metric} candidate ${cand.name} must carry nodeId`);
+    const exactRow = typeof nid === "number" ? exactById.get(nid) : undefined;
+    assert.ok(exactRow !== undefined, `${metric} exactBatch missing node ${String(nid)}`);
+    assertExactNodeMatchesCandidate(cand, exactRow, metric, `${metric}:${cand.name}`);
+  }
+
+  const refRep = await evaluateInstillsLive(refWorker, { catalog, metric, limit: 15, engineDir });
+  assert.equal(fastRep.evaluatedCount, refRep.evaluatedCount, `${metric} evaluatedCount`);
+  assert.equal(
+    fastRep.topCandidates.length,
+    refRep.topCandidates.length,
+    `${metric} topCandidates length`,
+  );
+  assertCandidateClose(fastRep.bisAnchor, refRep.bisAnchor, `${metric} bisAnchor`);
+  assertCandidateClose(fastRep.budgetChampion, refRep.budgetChampion, `${metric} budgetChampion`);
+  assert.equal(
+    fastRep.paretoFrontier.length,
+    refRep.paretoFrontier.length,
+    `${metric} paretoFrontier length`,
+  );
+  for (let i = 0; i < refRep.topCandidates.length; i += 1) {
+    assertCandidateClose(fastRep.topCandidates[i], refRep.topCandidates[i], `${metric} top[${i}]`);
+  }
+  for (let i = 0; i < refRep.paretoFrontier.length; i += 1) {
+    assertCandidateClose(
+      fastRep.paretoFrontier[i],
+      refRep.paretoFrontier[i],
+      `${metric} pareto[${i}]`,
+    );
+  }
+}
+
+async function verifyBoundaryAndHygieneLive(
+  client: BridgeClient,
+  catalog: ReturnType<typeof loadRuneInstillCatalogFromDir>,
+): Promise<void> {
+  const sampleIds41 = catalog.instills.slice(0, 41).map((i) => i.nodeId);
+  const batch40a = await callEvalUnallocatedNotables(
+    client,
+    { nodeIds: sampleIds41.slice(0, 40), includeKeystones: false, useFullDPS: false },
+    60_000,
+  );
+  const batch40b = await callEvalUnallocatedNotables(
+    client,
+    { nodeIds: sampleIds41.slice(40, 41), includeKeystones: false, useFullDPS: false },
+    60_000,
+  );
+  const batch41 = await callEvalUnallocatedNotables(
+    client,
+    { nodeIds: sampleIds41, includeKeystones: false, useFullDPS: false },
+    60_000,
+  );
+  const ref40Map = new Map([...batch40a.nodes, ...batch40b.nodes].map((n) => [n.id, n]));
+  assert.equal(batch41.nodes.length, ref40Map.size, "40/41 boundary evaluated count");
+  for (const row of batch41.nodes) {
+    const exp = ref40Map.get(row.id);
+    assert.ok(exp !== undefined, `40/41 missing ref node ${row.id}`);
+    assertNodeRowClose(row, exp, `boundary40_41:${row.id}`);
+  }
+
+  // Necromantic Talisman (#39935) inside a >40 fastEnv batch must not poison subsequent nodes.
+  const talismanBatchIds = Array.from(new Set([39935, ...sampleIds41]));
+  const talismanFast = await callEvalUnallocatedNotables(
+    client,
+    { nodeIds: talismanBatchIds, includeKeystones: true, useFullDPS: false },
+    60_000,
+  );
+  for (const row of talismanFast.nodes) {
+    const exp = ref40Map.get(row.id);
+    if (exp !== undefined) {
+      assertNodeRowClose(row, exp, `postTalisman:${row.id}`);
+    }
+  }
+
+  // Same-modKey dual-node equivalence (live engine): cached pair batch matches 1-by-1 uncached calls.
+  const byStatSig = new Map<string, number[]>();
+  for (const inst of catalog.instills) {
+    if (inst.stats.length === 0) continue;
+    const sig = inst.stats.join("|");
+    const list = byStatSig.get(sig) ?? [];
+    list.push(inst.nodeId);
+    byStatSig.set(sig, list);
+  }
+  const dupPair = Array.from(byStatSig.values()).find((ids) => ids.length >= 2);
+  if (dupPair !== undefined && dupPair[0] !== undefined && dupPair[1] !== undefined) {
+    const [idA, idB] = dupPair;
+    const singleA = await callEvalUnallocatedNotables(
+      client,
+      { nodeIds: [idA], includeKeystones: false, useFullDPS: false },
+      30_000,
+    );
+    const singleB = await callEvalUnallocatedNotables(
+      client,
+      { nodeIds: [idB], includeKeystones: false, useFullDPS: false },
+      30_000,
+    );
+    const pairBatch = await callEvalUnallocatedNotables(
+      client,
+      { nodeIds: [idA, idB], includeKeystones: false, useFullDPS: false },
+      30_000,
+    );
+    const pairMap = new Map(pairBatch.nodes.map((n) => [n.id, n]));
+    for (const singleRes of [singleA, singleB]) {
+      for (const exp of singleRes.nodes) {
+        const got = pairMap.get(exp.id);
+        assert.ok(got !== undefined, `dupPair missing node ${exp.id}`);
+        assertNodeRowClose(got, exp, `dupPair:${exp.id}`);
+      }
+    }
+  }
+}
+
 describe("instill rank two-pass fast screening and exact verification", () => {
   it("screens full pool with skipEHP=true then verifies Top-N + Pareto frontier with exact EHP and tradeoff warnings", async () => {
     const catalog = makeMockCatalog(50);
@@ -304,66 +645,9 @@ describe("instill rank two-pass fast screening and exact verification", () => {
   });
 
   const engineDir = resolveLiveEngineDir();
-  it("matches full single-pass evaluation with zero ranking/value drift on live PoB2 engine across CombinedDPS, FullDPS, balanced, TotalEHP, and Spirit", {
+  it("matches unaccelerated single-pass evaluation with zero ranking/value drift on live PoB2 engine across all metrics, 40/41 threshold, Necromantic Talisman, and duplicate modKeys", {
     skip: engineDir.length === 0 ? "PoB2 engine not installed in environment" : false,
   }, async () => {
-    const LIVE_XML = `<?xml version="1.0" encoding="UTF-8"?>
-<PathOfBuilding2>
-  <Build level="92" targetVersion="0_1" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1"/>
-  <Tree activeSpec="1">
-    <Spec treeVersion="0_5" classId="2" ascendClassId="1" nodes="50459,13828,1140,56651,38143"/>
-  </Tree>
-  <Skills activeSkillSet="1">
-    <SkillSet id="1">
-      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1" includeInFullDPS="true">
-        <Gem nameSpec="Lightning Arrow" level="20" quality="20" enabled="true"/>
-        <Gem nameSpec="Martial Tempo" level="20" quality="20" enabled="true"/>
-      </Skill>
-      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1" includeInFullDPS="true">
-        <Gem nameSpec="Lightning Rod" level="20" quality="20" enabled="true"/>
-      </Skill>
-    </SkillSet>
-  </Skills>
-  <Items activeItemSet="1">
-    <Item id="1">Rarity: RARE
-Tempest Bow
-Gemini Bow
-Quality: 20
-Sockets: S S
-Implicits: 0
-Adds 30 to 60 Physical Damage
-Adds 20 to 50 Lightning Damage
-</Item>
-    <Item id="2">Rarity: RARE
-Storm Coat
-Sleek Jacket
-Quality: 20
-Sockets: S S
-Implicits: 0
-+90 to maximum Life
-+30 to Spirit
-+30% to Fire Resistance
-</Item>
-    <Item id="3">Rarity: RARE
-Solar Pendant
-Gold Amulet
-Implicits: 1
-Allocates Heart of Thunder
-+50 to maximum Life
-+35 to Spirit
-+25% to Lightning Resistance
-</Item>
-    <ItemSet id="1">
-      <Slot name="Weapon 1" itemId="1"/>
-      <Slot name="Body Armour" itemId="2"/>
-      <Slot name="Amulet" itemId="3"/>
-    </ItemSet>
-  </Items>
-  <Config activeConfigSet="1">
-    <ConfigSet id="1" title="Default"/>
-  </Config>
-</PathOfBuilding2>`;
-
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-instill-fast-eq-"));
     const client = new BridgeClient({
       slotName: "main",
@@ -374,104 +658,26 @@ Allocates Heart of Thunder
     });
     try {
       await client.start();
-      await client.call("import_code", { code: xmlToShareCode(LIVE_XML), mode: "replace" });
+      await client.call("import_code", { code: xmlToShareCode(LIVE_EQUIV_XML), mode: "replace" });
       const worker = createBridgeClientWorkerAdapter(client, { engineDir });
+      const refWorker = createUnaccelReferenceWorker(worker, client);
       const assets = locatePoe2Assets({});
       const catalog = loadRuneInstillCatalogFromDir(assets.dataDir);
       const beforeStats = await client.call("get_stats", {});
       const beforeTree = await client.call("get_tree_state", {});
 
-      // Reference single-pass worker: delegates all calls except stripping `skipEHP` on eval_unallocated_notables.
-      const refWorker: AnalyzerWorker = {
-        ...worker,
-        call(method, params, timeoutMs) {
-          if (method === "eval_unallocated_notables") {
-            const parsed = EvalUnallocatedNotablesRequestSchema.parse(params);
-            const { skipEHP: _drop, ...rest } = parsed;
-            return client.call("eval_unallocated_notables", rest, timeoutMs);
-          }
-          return worker.call(method, params, timeoutMs);
-        },
-      };
-
       for (const metric of ["CombinedDPS", "FullDPS", "balanced", "TotalEHP", "Spirit"] as const) {
-        const fastRep = await evaluateInstillsLive(worker, {
-          catalog,
-          metric,
-          limit: 15,
-          engineDir,
-        });
-        // Reference single-pass evaluation on the exact Top-15 + Pareto nodeIds via unaccelerated exact pass
-        const verifyIds = Array.from(
-          new Set(
-            [...fastRep.topCandidates, ...fastRep.paretoFrontier]
-              .map((c) => c.details.nodeId)
-              .filter((n): n is number => typeof n === "number"),
-          ),
-        );
-        const exactBatch = await callEvalUnallocatedNotables(
+        await verifyMetricLiveEquivalence({
           client,
-          {
-            nodeIds: verifyIds,
-            includeKeystones: false,
-            useFullDPS: metric === "FullDPS",
-            ...(metric === "Spirit" ? { metric: "Spirit" } : {}),
-            replaceSlotName: "Amulet",
-            replaceItemRaw: [
-              "Rarity: RARE",
-              "Solar Pendant",
-              "Gold Amulet",
-              "Implicits: 0",
-              "+50 to maximum Life",
-              "+35 to Spirit",
-              "+25% to Lightning Resistance",
-            ].join("\n"),
-          },
-          60_000,
-        );
-        assert.equal(exactBatch.errorCount, 0);
-
-        const refRep = await evaluateInstillsLive(refWorker, {
+          worker,
+          refWorker,
           catalog,
-          metric,
-          limit: 15,
           engineDir,
+          metric,
         });
-
-        assert.equal(fastRep.evaluatedCount, refRep.evaluatedCount, `${metric} evaluatedCount`);
-        assert.equal(
-          fastRep.topCandidates.length,
-          refRep.topCandidates.length,
-          `${metric} topCandidates length`,
-        );
-        assertCandidateClose(fastRep.bisAnchor, refRep.bisAnchor, `${metric} bisAnchor`);
-        assertCandidateClose(
-          fastRep.budgetChampion,
-          refRep.budgetChampion,
-          `${metric} budgetChampion`,
-        );
-        assert.equal(
-          fastRep.paretoFrontier.length,
-          refRep.paretoFrontier.length,
-          `${metric} paretoFrontier length`,
-        );
-        for (let i = 0; i < refRep.topCandidates.length; i += 1) {
-          assertCandidateClose(
-            fastRep.topCandidates[i],
-            refRep.topCandidates[i],
-            `${metric} top[${i}]`,
-          );
-        }
-        for (let i = 0; i < refRep.paretoFrontier.length; i += 1) {
-          assertCandidateClose(
-            fastRep.paretoFrontier[i],
-            refRep.paretoFrontier[i],
-            `${metric} pareto[${i}]`,
-          );
-        }
       }
+      await verifyBoundaryAndHygieneLive(client, catalog);
 
-      // Zero baseline drift and intact tree topology after all evaluations
       const afterStats = await client.call("get_stats", {});
       const afterTree = await client.call("get_tree_state", {});
       assert.deepEqual(
