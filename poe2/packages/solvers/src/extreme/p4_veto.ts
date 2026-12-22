@@ -24,6 +24,7 @@ import {
   extractBlueflameConversionPctLinear,
 } from "./rules.js";
 import { evaluateCandidateTrueDps } from "./trigger_model.js";
+import { detectAttackOnlyRiderOnSpell, detectNegativeResistAntiSynergyMod } from "./veto_checks.js";
 
 export type ExtremeCandidateMutation =
   | {
@@ -115,12 +116,15 @@ export interface ExtremeVetoContext {
   readonly budgetDivCap?: number | undefined;
   readonly targetTier?: ExtremeTierName | undefined;
   readonly hasRakiataInversion: boolean;
+  readonly hasNegativeEnemyResist?: boolean | undefined;
   readonly hasLuckyAlready: boolean;
   readonly hasRunicWard: boolean;
   readonly hasUhtredsChalice?: boolean | undefined;
   readonly hasKalandrasTouch: boolean;
+  readonly isSpellBuild?: boolean | undefined;
   readonly isCritBuild?: boolean | undefined;
   readonly hasCritTriggerOrDependency?: boolean | undefined;
+  readonly hasExistingControlledDestruction?: boolean | undefined;
   readonly currentWeaponHandedness?: "1h" | "2h" | undefined;
   readonly affinityAudit?: AffinityAuditResult | null | undefined;
   readonly userOverrides?: ExtremeUserOverrides | undefined;
@@ -225,6 +229,14 @@ function checkGate1Illusion(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
   ) {
     return "Resistance-inversion anti-synergy: lowering enemy resistance (e.g. Dimensional Weakspot / Exposure) reverses into a net DPS loss under HitsInvertEleResChance > 0.5.";
   }
+  if (ctx.hasNegativeEnemyResist === true) {
+    const negResVeto = detectNegativeResistAntiSynergyMod(cand, {
+      preInversionNegative: !ctx.hasRakiataInversion,
+    });
+    if (negResVeto !== null) {
+      return negResVeto;
+    }
+  }
   if (
     cand.deltaDpsPct > 1.5 &&
     cand.shadowSubzeroDpsPct !== undefined &&
@@ -252,10 +264,17 @@ function looksLikeCritDisabler(cand: ExtremeCandidateInput): boolean {
 
 function checkGate2TagLock(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext): string | null {
   if (
+    ctx.hasExistingControlledDestruction !== true &&
     (ctx.isCritBuild === true || ctx.hasCritTriggerOrDependency === true) &&
     looksLikeCritDisabler(cand)
   ) {
     return `Crit-build compatibility lock: '${cand.gemName ?? cand.label}' disables Critical Strikes (CritChance -> 0%), breaking Crit scaling / crit-triggered mechanics.`;
+  }
+  if (ctx.isSpellBuild === true) {
+    const attackRiderVeto = detectAttackOnlyRiderOnSpell(cand);
+    if (attackRiderVeto !== null) {
+      return attackRiderVeto;
+    }
   }
   if (cand.targetItemImmutableFlag !== undefined && cand.targetItemImmutableFlag.length > 0) {
     return `Target slot '${cand.slot ?? "unknown"}' is ${cand.targetItemImmutableFlag} and cannot be modified.`;

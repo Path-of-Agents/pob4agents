@@ -24,6 +24,7 @@ import {
   applyMutationToWorker,
   buildIncrementalRemediationCandidate,
   detectRemediationHardRegression,
+  detectRemediationUnmetEhpDrop,
   extractSocketIndexFromLabel,
   findOverwrittenPrimaryRuneCostDiv,
   type MeasuredBuildState,
@@ -112,6 +113,39 @@ async function selectNextRemediationProposal(params: {
     assetsDir: params.input.assetsDir,
   });
   return { proposal: fallback, reclaimedPrimarySocket: fallback !== null };
+}
+
+function evaluateRemediationRejectionReason(params: {
+  readonly before: MeasuredBuildState;
+  readonly after: MeasuredBuildState;
+  readonly baseEhp: number;
+  readonly deficitBefore: number;
+  readonly deficitAfter: number;
+  readonly currentHardMet: boolean;
+  readonly nextHardMet: boolean;
+}): { readonly reason: string; readonly excludeSocket: boolean } | null {
+  const nextEhpPct = pctDelta(params.after.ehp, params.baseEhp);
+  const hardRegression = detectRemediationHardRegression(params.before.snap, params.after.snap);
+  const improved =
+    params.deficitAfter < params.deficitBefore || (!params.currentHardMet && params.nextHardMet);
+  const unmetEhpDrop = improved
+    ? detectRemediationUnmetEhpDrop(params.before.ehp, params.after.ehp, params.nextHardMet)
+    : null;
+  if (!improved || hardRegression !== null || unmetEhpDrop !== null || nextEhpPct <= -15) {
+    const reason =
+      hardRegression !== null
+        ? `introduced/worsened hard deficit (${hardRegression})`
+        : !improved
+          ? "did not reduce target deficit"
+          : unmetEhpDrop !== null
+            ? unmetEhpDrop
+            : `EHP ${nextEhpPct}% <= -15%`;
+    return {
+      reason,
+      excludeSocket: hardRegression !== null || unmetEhpDrop !== null || nextEhpPct <= -15,
+    };
+  }
+  return null;
 }
 
 async function runRemediationRound(params: {
@@ -238,27 +272,26 @@ async function runRemediationRound(params: {
       params.input.baseContext.chaosFloor,
       params.input.baseContext.overcapTarget,
     );
-    const nextEhpPct = pctDelta(nextStats.ehp, params.baseEhp);
-    const hardRegression = detectRemediationHardRegression(lastStats.snap, nextStats.snap);
-    const improved = deficitAfter < deficitBefore || (!currentHardMet && nextHardMet);
-    if (!improved || hardRegression !== null || nextEhpPct <= -15) {
+    const rejection = evaluateRemediationRejectionReason({
+      before: lastStats,
+      after: nextStats,
+      baseEhp: params.baseEhp,
+      deficitBefore,
+      deficitAfter,
+      currentHardMet,
+      nextHardMet,
+    });
+    if (rejection !== null) {
       await params.w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
-      if (hardRegression !== null || nextEhpPct <= -15) {
-        // Temporarily skip this socket under the current state only; cleared after any committed change.
+      if (rejection.excludeSocket) {
         markProtectedSocket(
           params.tempExcludedSocketsBySlot,
           proposal.slotKey,
           proposal.targetSocketIndex,
         );
       }
-      const reason =
-        hardRegression !== null
-          ? `introduced/worsened hard deficit (${hardRegression})`
-          : !improved
-            ? "did not reduce target deficit"
-            : `EHP ${nextEhpPct}% <= -15%`;
       params.notes.push(
-        `Round ${params.round}: reverted remediation '${proposal.candidate.label}' (${reason}).`,
+        `Round ${params.round}: reverted remediation '${proposal.candidate.label}' (${rejection.reason}).`,
       );
       continue;
     }

@@ -14,6 +14,7 @@ import {
   type ExtremeVetoContext,
   evaluateCandidateSevenGates,
 } from "./p4_veto.js";
+import { detectSupportFeelTradeoffAdvisory } from "./veto_checks.js";
 
 export interface StackingInput {
   readonly profile: ExtremeProfile;
@@ -68,7 +69,11 @@ function tierAllowsCandidate(tier: ExtremeTierName, cand: ExtremeCandidateInput)
 function toCandidateResult(
   cand: ExtremeCandidateInput,
   ev: ReturnType<typeof evaluateCandidateSevenGates>,
+  tier: ExtremeTierName,
 ): ExtremeCandidateResult {
+  const feelTradeoff = detectSupportFeelTradeoffAdvisory(cand, tier);
+  const notes =
+    feelTradeoff !== null ? [...ev.notes, `[feel-tradeoff] ${feelTradeoff.summary}`] : ev.notes;
   return {
     id: cand.id,
     label: cand.label,
@@ -98,7 +103,8 @@ function toCandidateResult(
           },
         }
       : {}),
-    ...(ev.notes.length > 0 ? { notes: ev.notes } : {}),
+    ...(feelTradeoff !== null ? { feelTradeoff } : {}),
+    ...(notes.length > 0 ? { notes } : {}),
   };
 }
 
@@ -151,7 +157,7 @@ export function selectTierStackingCandidates(params: {
         : params.tier === "endgame"
           ? ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.25
           : ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.35;
-    evaluatedPool.push({ raw: cand, result: toCandidateResult(cand, ev), score });
+    evaluatedPool.push({ raw: cand, result: toCandidateResult(cand, ev, params.tier), score });
   }
   evaluatedPool.sort((a, b) => b.score - a.score || a.raw.id.localeCompare(b.raw.id));
 
