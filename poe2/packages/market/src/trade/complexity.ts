@@ -7,7 +7,12 @@ import type {
   Trade2StatFilter,
   Trade2StatGroup,
 } from "@pob4agents/schema";
-import { buildTrade2Shortlink, lockSecurableQuery, withDefaultTrade2Sort } from "./securable.js";
+import {
+  buildTrade2Shortlink,
+  lockSecurableQuery,
+  withDefaultTrade2Sort,
+  withoutRejectedTrade2Sort,
+} from "./securable.js";
 
 export const COMPLEXITY_BUDGET_AUTH = 160;
 export const COMPLEXITY_BUDGET_GUEST = 45;
@@ -214,8 +219,11 @@ function consolidateBucketInGroup(
  *   (skipping any attribute locked by a hard single-attribute floor in an `and` group).
  * Keeps `query.status.option = "securable"` hard-locked.
  */
-export function consolidatePseudoStats(body: Trade2QueryBody): ConsolidatedQueryResult {
-  const locked = withDefaultTrade2Sort(lockSecurableQuery(body));
+export function consolidatePseudoStats(
+  body: Trade2QueryBody,
+  realm?: Trade2Realm,
+): ConsolidatedQueryResult {
+  const locked = withDefaultTrade2Sort(lockSecurableQuery(body), realm);
   const groups = locked.query.stats ?? [];
   if (groups.length === 0) {
     return { queryPayload: locked, consolidatedStats: [], filtersRemoved: 0 };
@@ -385,7 +393,7 @@ export function prepareDualModeQuery(
     readonly guestTopK?: number | undefined;
   },
 ): DualModePreparedQuery {
-  const locked = withDefaultTrade2Sort(lockSecurableQuery(body));
+  const locked = withDefaultTrade2Sort(lockSecurableQuery(body), options.realm);
   // Extract pre-consolidation weights so Guest L1 local 24-dim rerank retains full per-stat resolution.
   const localWeights: Record<string, number> = {};
   for (const grp of locked.query.stats ?? []) {
@@ -399,7 +407,7 @@ export function prepareDualModeQuery(
   }
 
   // Stage 1: Pseudo-stat consolidation ahead of Auth L1 (`<=160`) and Guest L1 (`<=45`) sharding.
-  const stage1 = consolidatePseudoStats(locked);
+  const stage1 = consolidatePseudoStats(locked, options.realm);
   const consolidated = stage1.queryPayload;
   const authTrimmed = trimWeightGroupToBudget(consolidated, COMPLEXITY_BUDGET_AUTH);
   const l0Built = buildTrade2Shortlink(options.realm, options.league, authTrimmed);
@@ -443,7 +451,7 @@ export function prepareDualModeQuery(
   if (options.authTier === "auth") {
     return {
       mode: "auth_l1",
-      liveQuery: authTrimmed,
+      liveQuery: withoutRejectedTrade2Sort(authTrimmed, options.realm),
       l0Query: l0Built.queryPayload,
       l0Shortlink: l0Built.url,
       complexity: estimateQueryComplexity(authTrimmed),
@@ -479,13 +487,16 @@ export function prepareDualModeQuery(
         filters: picked,
       });
     }
-    return lockSecurableQuery({
-      query: {
-        ...consolidated.query,
-        stats: groups,
-      },
-      sort: guestSort,
-    });
+    return withoutRejectedTrade2Sort(
+      lockSecurableQuery({
+        query: {
+          ...consolidated.query,
+          stats: groups,
+        },
+        sort: guestSort,
+      }),
+      options.realm,
+    );
   };
 
   let guestQuery = buildGuestCandidate(k, nonWeightGroups);
@@ -499,7 +510,7 @@ export function prepareDualModeQuery(
 
   return {
     mode: "guest_l1",
-    liveQuery: guestQuery,
+    liveQuery: withoutRejectedTrade2Sort(guestQuery, options.realm),
     l0Query: l0Built.queryPayload,
     l0Shortlink: l0Built.url,
     complexity: estimateQueryComplexity(guestQuery),
@@ -544,21 +555,24 @@ export function shardCountCandidates(options: {
     const chunk = options.candidates.slice(i, i + shardCap);
     const existingStats = lockedBase.query.stats ?? [];
     allQueries.push(
-      lockSecurableQuery({
-        ...lockedBase,
-        query: {
-          ...lockedBase.query,
-          stats: [
-            ...existingStats,
-            {
-              type: "count",
-              value: { min: Math.max(1, Math.min(options.minMatch, chunk.length)) },
-              filters: chunk,
-            },
-          ],
-        },
-        sort: lockedBase.sort ?? { price: "asc" },
-      }),
+      withoutRejectedTrade2Sort(
+        lockSecurableQuery({
+          ...lockedBase,
+          query: {
+            ...lockedBase.query,
+            stats: [
+              ...existingStats,
+              {
+                type: "count",
+                value: { min: Math.max(1, Math.min(options.minMatch, chunk.length)) },
+                filters: chunk,
+              },
+            ],
+          },
+          sort: lockedBase.sort ?? { price: "asc" },
+        }),
+        options.realm,
+      ),
     );
   }
 

@@ -20,6 +20,7 @@ import {
   buildTrade2WebResultUrl,
   hasCustomTrade2Sort,
   lockSecurableQuery,
+  realmRejectsTrade2Sort,
   withDefaultTrade2Sort,
 } from "../securable.js";
 import { createTrade2AuthProvider, type Trade2AuthProvider } from "./auth_guard.js";
@@ -506,8 +507,17 @@ export class Trade2Client {
    * or L0 shortlink fallback on CN no-cookie / 401 / 403 / 429 / offline).
    */
   async search(options: Trade2LiveSearchOptions): Promise<Trade2LiveSearchResult> {
-    const lockedInput = withDefaultTrade2Sort(lockSecurableQuery(options.queryBody));
+    const lockedInput = withDefaultTrade2Sort(lockSecurableQuery(options.queryBody), options.realm);
     const ctx = this.transport.auth.getAuthContext(options.realm);
+    const sortDropped =
+      realmRejectsTrade2Sort(options.realm) &&
+      lockedInput.sort === undefined &&
+      lockSecurableQuery(options.queryBody).sort !== undefined;
+    const sortWarning = sortDropped
+      ? [
+          "The CN Trade2 gateway refuses a 'sort' key (400 Unknown or invalid top-level filter: sort); the requested sort was dropped.",
+        ]
+      : [];
 
     if (options.offline === true || this.transport.http.offline) {
       const built = buildTrade2Shortlink(options.realm, options.league, lockedInput);
@@ -519,7 +529,10 @@ export class Trade2Client {
         degradedReason: "offline_blocked",
         queryPayload: built.queryPayload,
         tradeUrl: built.url,
-        warnings: ["Offline mode: returned L0 Instant Buyout (securable) shortlink."],
+        warnings: [
+          ...sortWarning,
+          "Offline mode: returned L0 Instant Buyout (securable) shortlink.",
+        ],
       });
     }
 
@@ -539,10 +552,12 @@ export class Trade2Client {
         degradedReason: reason,
         queryPayload: prepared.l0Query,
         tradeUrl: prepared.l0Shortlink,
-        warnings:
-          reason === "host_rejected"
+        warnings: [
+          ...sortWarning,
+          ...(reason === "host_rejected"
             ? ["Rejected non-whitelisted/non-loopback Trade2 host; fell back to L0 shortlink."]
-            : ["L0 Instant Buyout (securable) shortlink generated (0 Search API calls)."],
+            : ["L0 Instant Buyout (securable) shortlink generated (0 Search API calls)."]),
+        ],
       });
     }
 
@@ -551,7 +566,7 @@ export class Trade2Client {
       httpStatus?: number | undefined;
       degradedReason?: Trade2DegradedReason | undefined;
       warnings: string[];
-    } = { authFallback: false, warnings: [] };
+    } = { authFallback: false, warnings: [...sortWarning] };
 
     const first = await this.executePreparedPlan(prepared, options, state);
     if (first !== "retry_guest") {
