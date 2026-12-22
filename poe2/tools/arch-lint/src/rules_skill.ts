@@ -66,34 +66,69 @@ function isTrailingWhitespaceOrComment(value: string, startIdx: number): boolean
   return i > startIdx && value[i] === "#";
 }
 
-function isValidDoubleQuotedScalar(value: string): boolean {
-  let escaped = false;
-  for (let i = 1; i < value.length; i += 1) {
-    const ch = value[i];
-    if (escaped) {
-      escaped = false;
-    } else if (ch === "\\") {
-      escaped = true;
-    } else if (ch === '"') {
-      return isTrailingWhitespaceOrComment(value, i + 1);
-    }
-  }
-  return false;
+interface QuotedScalarScan {
+  readonly ok: boolean;
+  readonly endIdx: number;
 }
 
-function isValidSingleQuotedScalar(value: string): boolean {
-  let i = 1;
-  while (i < value.length) {
-    if (value[i] === "'") {
-      if (value[i + 1] === "'") {
-        i += 2;
-        continue;
+function scanDoubleQuotedScalar(
+  fmLines: readonly string[],
+  startIdx: number,
+  firstLineValue: string,
+): QuotedScalarScan {
+  let lineIdx = startIdx;
+  let text = firstLineValue;
+  let pos = 1;
+  while (lineIdx < fmLines.length) {
+    let escaped = false;
+    for (let i = pos; i < text.length; i += 1) {
+      const ch = text[i];
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        return { ok: isTrailingWhitespaceOrComment(text, i + 1), endIdx: lineIdx };
       }
-      return isTrailingWhitespaceOrComment(value, i + 1);
     }
-    i += 1;
+    lineIdx += 1;
+    if (lineIdx >= fmLines.length) {
+      break;
+    }
+    text = (fmLines[lineIdx] ?? "").trimEnd();
+    pos = 0;
   }
-  return false;
+  return { ok: false, endIdx: fmLines.length - 1 };
+}
+
+function scanSingleQuotedScalar(
+  fmLines: readonly string[],
+  startIdx: number,
+  firstLineValue: string,
+): QuotedScalarScan {
+  let lineIdx = startIdx;
+  let text = firstLineValue;
+  let pos = 1;
+  while (lineIdx < fmLines.length) {
+    let i = pos;
+    while (i < text.length) {
+      if (text[i] === "'") {
+        if (text[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        return { ok: isTrailingWhitespaceOrComment(text, i + 1), endIdx: lineIdx };
+      }
+      i += 1;
+    }
+    lineIdx += 1;
+    if (lineIdx >= fmLines.length) {
+      break;
+    }
+    text = (fmLines[lineIdx] ?? "").trimEnd();
+    pos = 0;
+  }
+  return { ok: false, endIdx: fmLines.length - 1 };
 }
 
 function stripPlainScalarInlineComment(value: string): string {
@@ -135,9 +170,11 @@ function checkFrontmatterScalars(fmLines: readonly string[], relFile: string): A
     const first = value[0] ?? "";
 
     if (first === '"' || first === "'") {
-      const closed =
-        first === '"' ? isValidDoubleQuotedScalar(value) : isValidSingleQuotedScalar(value);
-      if (!closed) {
+      const scan =
+        first === '"'
+          ? scanDoubleQuotedScalar(fmLines, idx, value)
+          : scanSingleQuotedScalar(fmLines, idx, value);
+      if (!scan.ok) {
         violations.push({
           rule: "skill-budget",
           file: relFile,
@@ -146,6 +183,7 @@ function checkFrontmatterScalars(fmLines: readonly string[], relFile: string): A
           fix: `Close the ${first} quote on the '${safeKey}' value, or use a plain scalar without ': '.`,
         });
       }
+      idx = scan.endIdx;
       continue;
     }
 

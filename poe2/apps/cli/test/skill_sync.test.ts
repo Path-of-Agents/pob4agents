@@ -405,9 +405,31 @@ describe("deployed skill auto-sync", () => {
       findUnparseableSkillFrontmatter(withFm('name: pob-poe2\r\ndescription: "ok" extra')) ?? "",
       /unbalanced " quote/i,
     );
+    assert.match(
+      findUnparseableSkillFrontmatter(
+        withFm('name: pob-poe2\r\ndescription: "multiline unclosed:\r\n  still open \\"'),
+      ) ?? "",
+      /unbalanced " quote/i,
+    );
+    assert.match(
+      findUnparseableSkillFrontmatter(
+        withFm("name: pob-poe2\r\ndescription: 'multiline unclosed:\r\n  still open ''"),
+      ) ?? "",
+      /unbalanced ' quote/i,
+    );
+    assert.match(
+      findUnparseableSkillFrontmatter([
+        {
+          relPath: "SKILL.md",
+          content: "\uFEFF---\r\nname: pob-poe2\r\ndescription: missing closing delimiter\r\n",
+        },
+      ]) ?? "",
+      /missing a closing '---' delimiter/i,
+    );
 
-    // Valid quoted scalars (including escapes & trailing comments), block scalars, flow collections,
-    // anchors/aliases/tags, empty values, comments, and non-frontmatter files pass.
+    // Valid single- and multi-line quoted scalars (including escapes & trailing comments),
+    // block scalars, flow collections, anchors/aliases/tags, empty values, comments, and
+    // non-frontmatter files pass.
     assert.equal(
       findUnparseableSkillFrontmatter(
         withFm('name: pob-poe2\r\ndescription: "PoE2 (\\"pob2\\"): diagnose" # comment'),
@@ -417,6 +439,20 @@ describe("deployed skill auto-sync", () => {
     assert.equal(
       findUnparseableSkillFrontmatter(
         withFm("name: pob-poe2\r\ndescription: 'PoE2 ''pob2'': diagnose' # comment"),
+      ),
+      null,
+    );
+    assert.equal(
+      findUnparseableSkillFrontmatter(
+        withFm(
+          'name: pob-poe2\r\ndescription: "PoE2 1.0 (\\"pob2\\"):\r\n  diagnose and audit" # comment',
+        ),
+      ),
+      null,
+    );
+    assert.equal(
+      findUnparseableSkillFrontmatter(
+        withFm("name: pob-poe2\r\ndescription: 'PoE2 ''1.0'':\r\n  diagnose and audit' # comment"),
       ),
       null,
     );
@@ -472,6 +508,24 @@ describe("deployed skill auto-sync", () => {
       assert.equal(fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8"), originalSkill);
       assert.equal(fs.existsSync(path.join(agentsDir, "references", "guide.md")), false);
       assert.equal(fs.existsSync(path.join(agentsDir, SKILL_MANAGED_MANIFEST_FILENAME)), false);
+
+      // Missing closing '---' delimiter is also refused before touching the target directory.
+      const unclosedRes = syncDeployedSkills(
+        [{ relPath: "SKILL.md", content: "---\nname: pob-poe2\ndescription: unclosed\n" }],
+        {
+          homeDir,
+          runtimeDir,
+          onBeforeMutate: () => {
+            mutated = true;
+          },
+        },
+      );
+      assert.equal(unclosedRes.ok, false);
+      assert.equal(unclosedRes.refreshed.length, 0);
+      assert.equal(unclosedRes.errors.length, 1);
+      assert.match(unclosedRes.errors[0]?.reason ?? "", /missing a closing '---' delimiter/i);
+      assert.equal(mutated, false);
+      assert.equal(fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8"), originalSkill);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

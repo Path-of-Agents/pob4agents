@@ -211,34 +211,71 @@ function isTrailingSpaceOrComment(value: string, startIdx: number): boolean {
   return i > startIdx && value[i] === "#";
 }
 
-function isClosedDoubleQuotedScalar(value: string): boolean {
-  let escaped = false;
-  for (let i = 1; i < value.length; i += 1) {
-    const ch = value[i];
-    if (escaped) {
-      escaped = false;
-    } else if (ch === "\\") {
-      escaped = true;
-    } else if (ch === '"') {
-      return isTrailingSpaceOrComment(value, i + 1);
-    }
-  }
-  return false;
+interface FrontmatterQuoteScan {
+  readonly ok: boolean;
+  readonly endIdx: number;
 }
 
-function isClosedSingleQuotedScalar(value: string): boolean {
-  let i = 1;
-  while (i < value.length) {
-    if (value[i] === "'") {
-      if (value[i + 1] === "'") {
-        i += 2;
-        continue;
+function scanFrontmatterDoubleQuoted(
+  lines: readonly string[],
+  startIdx: number,
+  endExclusive: number,
+  firstLineValue: string,
+): FrontmatterQuoteScan {
+  let lineIdx = startIdx;
+  let text = firstLineValue;
+  let pos = 1;
+  while (lineIdx < endExclusive) {
+    let escaped = false;
+    for (let i = pos; i < text.length; i += 1) {
+      const ch = text[i];
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        return { ok: isTrailingSpaceOrComment(text, i + 1), endIdx: lineIdx };
       }
-      return isTrailingSpaceOrComment(value, i + 1);
     }
-    i += 1;
+    lineIdx += 1;
+    if (lineIdx >= endExclusive) {
+      break;
+    }
+    text = (lines[lineIdx] ?? "").trimEnd();
+    pos = 0;
   }
-  return false;
+  return { ok: false, endIdx: endExclusive - 1 };
+}
+
+function scanFrontmatterSingleQuoted(
+  lines: readonly string[],
+  startIdx: number,
+  endExclusive: number,
+  firstLineValue: string,
+): FrontmatterQuoteScan {
+  let lineIdx = startIdx;
+  let text = firstLineValue;
+  let pos = 1;
+  while (lineIdx < endExclusive) {
+    let i = pos;
+    while (i < text.length) {
+      if (text[i] === "'") {
+        if (text[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        return { ok: isTrailingSpaceOrComment(text, i + 1), endIdx: lineIdx };
+      }
+      i += 1;
+    }
+    lineIdx += 1;
+    if (lineIdx >= endExclusive) {
+      break;
+    }
+    text = (lines[lineIdx] ?? "").trimEnd();
+    pos = 0;
+  }
+  return { ok: false, endIdx: endExclusive - 1 };
 }
 
 function stripPlainInlineComment(value: string): string {
@@ -270,7 +307,7 @@ function describeFrontmatterProblem(content: string): string | null {
   }
   const endIdx = lines.findIndex((ln, idx) => idx > 0 && ln.trim() === "---");
   if (endIdx <= 0) {
-    return null;
+    return "Refused to deploy a skill whose YAML frontmatter is missing a closing '---' delimiter.";
   }
 
   for (let idx = 1; idx < endIdx; idx += 1) {
@@ -287,11 +324,14 @@ function describeFrontmatterProblem(content: string): string | null {
     const value = parsed.value;
     const head = value[0] ?? "";
     if (head === '"' || head === "'") {
-      const closed =
-        head === '"' ? isClosedDoubleQuotedScalar(value) : isClosedSingleQuotedScalar(value);
-      if (!closed) {
+      const scan =
+        head === '"'
+          ? scanFrontmatterDoubleQuoted(lines, idx, endIdx, value)
+          : scanFrontmatterSingleQuoted(lines, idx, endIdx, value);
+      if (!scan.ok) {
         return `Refused to deploy a skill whose YAML frontmatter has an unbalanced ${head} quote on '${safeKey}'.`;
       }
+      idx = scan.endIdx;
       continue;
     }
     if (
