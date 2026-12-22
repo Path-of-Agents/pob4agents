@@ -7,6 +7,7 @@ export const REQUIRED_SSOT_LUA_FILES = ["headless_runner.lua", "red_text_probe.l
 
 export const REQUIRED_SSOT_DATA_FILES = [
   "affinity_catalog.json.gz",
+  "affix_families.json",
   "mechanics_facts.json",
   "modsview_weights.json.gz",
   "rune_instill_catalog.json.gz",

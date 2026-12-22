@@ -333,9 +333,9 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "ground_data",
     name: "data",
     summary:
-      "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports.",
+      "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports, affix-families.",
     usage:
-      "<gem|unique|mod|base|rune|companion|translate|tree|supports> [<query...>] [--realm intl|tw|cn] [--limit 20]",
+      "<gem|unique|mod|base|rune|companion|translate|tree|supports|affix-families> [<query...>] [--realm intl|tw|cn] [--limit 20]",
     subcommands: [
       {
         name: "gem",
@@ -383,6 +383,12 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
           '"<skill>" [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] | --by "<support>" [--skill "<skill>"]',
         summary:
           "Offline sub-skill support matcher (--part includes all-part supports; --only-part is exclusive to that part; bounded addSkillTypes fixed-point).",
+      },
+      {
+        name: "affix-families",
+        usage: "[--tag <tag> | --profile <profile>] [--survival] [--blindspots]",
+        summary:
+          "The item-affix families that serve a skill tag (or damage profile), each with its English mod text and whether PoB2 can compute it.",
       },
     ],
   },

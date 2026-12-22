@@ -1,0 +1,461 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "source": "assets/data/affix_families.json",
+  "version": "1.0",
+  "query": "physical",
+  "tag": "physical",
+  "tags": [
+    "physical"
+  ],
+  "families": [
+    {
+      "id": "phys_inc",
+      "nameCn": "物理增伤",
+      "line": "output",
+      "match": [
+        [
+          "en",
+          "#% increased Physical Damage"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "phys_added",
+      "nameCn": "附加物理",
+      "line": "output",
+      "match": [
+        [
+          "en",
+          "Adds # to # Physical Damage|Added Physical Damage"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "phys_to_elem",
+      "nameCn": "物理转元素",
+      "line": "output",
+      "match": [
+        [
+          "en",
+          "Gain #% of Physical Damage as Extra|Gain #% of Physical Damage as extra damage of each Element"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "life",
+      "nameCn": "生命上限",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to maximum Life|#% increased maximum Life|total maximum Life"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "es",
+      "nameCn": "能量护盾",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to maximum Energy Shield|#% increased maximum Energy Shield|total maximum Energy Shield"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "armour",
+      "nameCn": "护甲",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to Armour|#% increased Armour"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "evasion",
+      "nameCn": "闪避",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to Evasion Rating|#% increased Evasion Rating"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "ward",
+      "nameCn": "壁垒",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to maximum Runic Ward|#% increased Runic Ward|maximum Runic Ward"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "res_fire",
+      "nameCn": "火焰抗性",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "to Fire Resistance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "res_cold",
+      "nameCn": "冰霜抗性",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "to Cold Resistance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "res_lightning",
+      "nameCn": "闪电抗性",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "to Lightning Resistance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "res_chaos",
+      "nameCn": "混沌抗性",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "to Chaos Resistance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "regen",
+      "nameCn": "生命回复",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Life Regeneration"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "leech",
+      "nameCn": "生命偷取",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Leech #% of"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "flask_recover",
+      "nameCn": "药剂回复",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Flask (Life|Mana) Recovery rate"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "flask_charges",
+      "nameCn": "药剂充能",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "#% increased maximum Charges"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "dmg_taken",
+      "nameCn": "受到伤害",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Damage taken"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "avoid",
+      "nameCn": "闪避几率",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "chance to [Aa]void"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "block",
+      "nameCn": "格挡",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Block chance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "ailment_immunity",
+      "nameCn": "异常免疫",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Immune to (Chill|Freeze|Ignite|Shock|Bleeding|Poison|Curses|Maim)"
+        ]
+      ],
+      "pob2": "computable"
+    }
+  ],
+  "survivalLine": [
+    {
+      "id": "life",
+      "nameCn": "生命上限",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to maximum Life|#% increased maximum Life|total maximum Life"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "es",
+      "nameCn": "能量护盾",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to maximum Energy Shield|#% increased maximum Energy Shield|total maximum Energy Shield"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "armour",
+      "nameCn": "护甲",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to Armour|#% increased Armour"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "evasion",
+      "nameCn": "闪避",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to Evasion Rating|#% increased Evasion Rating"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "ward",
+      "nameCn": "壁垒",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "# to maximum Runic Ward|#% increased Runic Ward|maximum Runic Ward"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "res_fire",
+      "nameCn": "火焰抗性",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "to Fire Resistance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "res_cold",
+      "nameCn": "冰霜抗性",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "to Cold Resistance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "res_lightning",
+      "nameCn": "闪电抗性",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "to Lightning Resistance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "res_chaos",
+      "nameCn": "混沌抗性",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "to Chaos Resistance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "regen",
+      "nameCn": "生命回复",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Life Regeneration"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "leech",
+      "nameCn": "生命偷取",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Leech #% of"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "flask_recover",
+      "nameCn": "药剂回复",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Flask (Life|Mana) Recovery rate"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "flask_charges",
+      "nameCn": "药剂充能",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "#% increased maximum Charges"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "dmg_taken",
+      "nameCn": "受到伤害",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Damage taken"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "avoid",
+      "nameCn": "闪避几率",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "chance to [Aa]void"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "block",
+      "nameCn": "格挡",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Block chance"
+        ]
+      ],
+      "pob2": "computable"
+    },
+    {
+      "id": "ailment_immunity",
+      "nameCn": "异常免疫",
+      "line": "survival",
+      "match": [
+        [
+          "en",
+          "Immune to (Chill|Freeze|Ignite|Shock|Bleeding|Poison|Curses|Maim)"
+        ]
+      ],
+      "pob2": "computable"
+    }
+  ],
+  "blindspots": [],
+  "warnings": []
+}

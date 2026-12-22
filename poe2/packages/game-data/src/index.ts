@@ -1,4 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+export {
+  type AffixDamageProfile,
+  type AffixFamily,
+  type AffixFamilyRef,
+  type AffixFamilyTable,
+  type AffixFamilyWeight,
+  type AffixTag,
+  type AffixTagDerivation,
+  EMPTY_AFFIX_FAMILY_TABLE,
+  findAffixDamageProfile,
+  getAffixDamageProfileById,
+  getAffixFamiliesForTag,
+  getAffixFamilyElement,
+  getAffixKind,
+  getAffixSurvivalLine,
+  isAffixFamilyComputable,
+  listAffixFamilies,
+  listAffixTags,
+  parseAffixFamilies,
+} from "./catalog/affix_families.js";
 export {
   parseGemsFromWegamePayload,
   parseModsViewSummary,

@@ -19,11 +19,13 @@ import type {
   WegameCnStatPatchCatalog,
 } from "@pob4agents/game-data";
 import {
+  type AffixFamilyTable,
   buildFactCardIndex,
   buildGemQualityRulesFromLua,
   buildPoe2ReferenceIndex,
   buildTabletRelicZhToEnMap,
   type CompanionRecord,
+  EMPTY_AFFIX_FAMILY_TABLE,
   EMPTY_COOKBOOK_RUNTIME_BUNDLE,
   EMPTY_POE2_REFERENCE_INDEX,
   expandActiveBasePrefixCandidates,
@@ -34,6 +36,7 @@ import {
   type ParsedSkillQualityEntry,
   POE2_BASE_RENAME_PAIRS,
   type Poe2ReferenceIndex,
+  parseAffixFamilies,
   parseGemsFromWegamePayload,
   parseModsViewSummary,
   parseQuestRewardsLuaText,
@@ -148,6 +151,7 @@ export class GameDataStore {
   private factIndexCache: FactCardIndex | null = null;
   private cookbookCache: CookbookRuntimeBundle | null = null;
   private referenceIndexCache: Poe2ReferenceIndex | null = null;
+  private affixFamiliesCache: AffixFamilyTable | null = null;
   private craftL10nCache: CraftL10nCatalog | null = null;
   private enBasesCache: Readonly<Record<string, string>> | null = null;
   private runeInstillCache: RuneInstillData | null = null;
@@ -226,6 +230,26 @@ export class GameDataStore {
     const bundle = parsePoe2ReferenceBundleFast(raw, this.isBundledSsot);
     this.referenceIndexCache = buildPoe2ReferenceIndex(bundle);
     return this.referenceIndexCache;
+  }
+
+  /**
+   * The affix-family knowledge base, read from `assets/data/affix_families.json`.
+   *
+   * It maps a skill tag to the item-affix families that serve it, and flags
+   * whether PoB2 can compute each family's effect.
+   */
+  getAffixFamilies(): AffixFamilyTable {
+    if (this.affixFamiliesCache !== null) {
+      return this.affixFamiliesCache;
+    }
+    const filePath = path.join(this.dataDir, "affix_families.json");
+    if (!fs.existsSync(filePath)) {
+      this.affixFamiliesCache = EMPTY_AFFIX_FAMILY_TABLE;
+      return this.affixFamiliesCache;
+    }
+    const raw = fs.readFileSync(filePath, "utf8");
+    this.affixFamiliesCache = parseAffixFamilies(raw);
+    return this.affixFamiliesCache;
   }
 
   getEnBases(): Readonly<Record<string, string>> {

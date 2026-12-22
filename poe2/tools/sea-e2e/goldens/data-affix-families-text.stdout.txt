@@ -1,0 +1,26 @@
+Affix families for 'physical' (version 1.0):
+
+| family | 中文 | weight | line | PoB2 | element | kind |
+| --- | --- | --- | --- | --- | --- | --- |
+| phys_inc | 物理增伤 | core | output | computable | physical | pref |
+| phys_added | 附加物理 | core | output | computable | physical | pref |
+| phys_to_elem | 物理转元素 | secondary | output | computable | physical | pref |
+| life | 生命上限 | survival | survival | computable | any | pref |
+| es | 能量护盾 | survival | survival | computable | any | pref |
+| armour | 护甲 | survival | survival | computable | any | pref |
+| evasion | 闪避 | survival | survival | computable | any | pref |
+| ward | 壁垒 | survival | survival | computable | any | suff |
+| res_fire | 火焰抗性 | survival | survival | computable | any | suff |
+| res_cold | 冰霜抗性 | survival | survival | computable | any | suff |
+| res_lightning | 闪电抗性 | survival | survival | computable | any | suff |
+| res_chaos | 混沌抗性 | survival | survival | computable | any | suff |
+| regen | 生命回复 | survival | survival | computable | any | suff |
+| leech | 生命偷取 | survival | survival | computable | any | suff |
+| flask_recover | 药剂回复 | survival | survival | computable | any | suff |
+| flask_charges | 药剂充能 | survival | survival | computable | any | suff |
+| dmg_taken | 受到伤害 | survival | survival | computable | any | suff |
+| avoid | 闪避几率 | survival | survival | computable | any | suff |
+| block | 格挡 | survival | survival | computable | any | suff |
+| ailment_immunity | 异常免疫 | survival | survival | computable | any | suff |
+
+Survival line (every build): life, es, armour, evasion, ward, res_fire, res_cold, res_lightning, res_chaos, regen, leech, flask_recover, flask_charges, dmg_taken, avoid, block, ailment_immunity

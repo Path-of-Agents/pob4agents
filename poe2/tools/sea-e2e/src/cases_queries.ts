@@ -150,6 +150,21 @@ export const QUERY_CASES: readonly E2eCase[] = [
     json: { ok: true, kind: "rune" },
   },
   {
+    id: "data-affix-families-json",
+    area: "data",
+    argv: ["data", "affix-families", "--tag", "physical", "--json"],
+    exit: 0,
+    stdout: GOLDEN,
+    json: { ok: true, game: "poe2", tag: "physical" },
+  },
+  {
+    id: "data-affix-families-text",
+    area: "data",
+    argv: ["data", "affix-families", "--tag", "physical"],
+    exit: 0,
+    stdout: GOLDEN,
+  },
+  {
     id: "data-companion-without-engine-json",
     area: "data",
     argv: ["data", "companion", "Wolf", "--limit", "2", "--json"],

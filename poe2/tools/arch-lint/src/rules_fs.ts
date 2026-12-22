@@ -42,6 +42,7 @@ const KNOWN_POE2_STATIC_DATA_BASENAMES: ReadonlySet<string> = new Set([
   "han_fold.json",
   "weights_overrides.json",
   "craft_jackpot_whitelist.json",
+  "affix_families.json",
 ]);
 
 const TEXT_SCAN_EXTENSIONS: ReadonlySet<string> = new Set([

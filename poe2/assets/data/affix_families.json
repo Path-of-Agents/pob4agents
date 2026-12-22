@@ -1,0 +1,1558 @@
+{
+ "version": "1.0",
+ "notes": [
+  "词条族映射表：技能标签 -> 词条族。单一真源，可增量扩充（加族、加标签、加权重都不用改代码）。",
+  "match 在 stat 的英文原文上做正则匹配（大小写不敏感）；中文原文用于给人看。",
+  "weight：core=该族直接决定这个技能的输出或生存；secondary=有影响但不是主因；irrelevant=与该技能无关。",
+  "pob2：computable=PoB2 有对应 stat；declared_not_modeled=命中 POB2-NOT-MODELED.md 的声明（盲区，走上界估算）；unresolved=查不清依据，不当 0 用。",
+  "affix_kind：该族在 1.0 装备词缀上的前缀/后缀倾向，取自引擎 Data/ModItem.lua 每条词缀的 type 字段（Prefix/Suffix），两者皆有记 both。life/es/armour/evasion 在 1.0 已不是「of the …」后缀而是前缀（+ to maximum Life 等），故记 pref。"
+ ],
+ "tags": {
+  "physical": {
+   "name_cn": "物理",
+   "aliases": [
+    "physical",
+    "Physical"
+   ]
+  },
+  "fire": {
+   "name_cn": "火焰",
+   "aliases": [
+    "fire",
+    "Fire"
+   ]
+  },
+  "cold": {
+   "name_cn": "冰霜",
+   "aliases": [
+    "cold",
+    "Cold"
+   ]
+  },
+  "lightning": {
+   "name_cn": "闪电",
+   "aliases": [
+    "lightning",
+    "Lightning"
+   ]
+  },
+  "chaos": {
+   "name_cn": "混沌",
+   "aliases": [
+    "chaos",
+    "Chaos"
+   ]
+  },
+  "melee": {
+   "name_cn": "近战",
+   "aliases": [
+    "melee",
+    "Melee",
+    "MeleeSingleTarget",
+    "Strike",
+    "strike"
+   ]
+  },
+  "attack": {
+   "name_cn": "攻击",
+   "aliases": [
+    "attack",
+    "Attack",
+    "RangedAttack",
+    "AttackInPlace",
+    "NonWeaponAttack"
+   ]
+  },
+  "spell": {
+   "name_cn": "法术",
+   "aliases": [
+    "spell",
+    "Spell",
+    "AreaSpell"
+   ]
+  },
+  "projectile": {
+   "name_cn": "投射物",
+   "aliases": [
+    "projectile",
+    "Projectile"
+   ]
+  },
+  "area": {
+   "name_cn": "范围",
+   "aliases": [
+    "area",
+    "Area"
+   ]
+  },
+  "duration": {
+   "name_cn": "持续时间",
+   "aliases": [
+    "duration",
+    "Duration"
+   ]
+  },
+  "sustained": {
+   "name_cn": "持续",
+   "aliases": [
+    "sustained",
+    "Sustained"
+   ]
+  },
+  "dot": {
+   "name_cn": "持续伤害",
+   "aliases": [
+    "DamageOverTime"
+   ]
+  },
+  "ignite": {
+   "name_cn": "点燃",
+   "aliases": [
+    "CausesBurning"
+   ]
+  },
+  "minion": {
+   "name_cn": "召唤生物",
+   "aliases": [
+    "minion",
+    "Minion",
+    "CreatesMinion",
+    "CommandableMinion",
+    "CreatesCompanion",
+    "companion"
+   ]
+  },
+  "aura": {
+   "name_cn": "光环",
+   "aliases": [
+    "aura",
+    "Aura",
+    "Herald",
+    "herald",
+    "banner",
+    "Banner"
+   ]
+  },
+  "channel": {
+   "name_cn": "引导",
+   "aliases": [
+    "channelling",
+    "Channel"
+   ]
+  },
+  "trigger": {
+   "name_cn": "触发",
+   "aliases": [
+    "trigger",
+    "Triggerable",
+    "Triggers",
+    "InbuiltTrigger",
+    "TriggersOtherSkill"
+   ]
+  },
+  "totem": {
+   "name_cn": "图腾",
+   "aliases": [
+    "totem",
+    "Totemable",
+    "SummonsTotem",
+    "SummonsAttackTotem"
+   ]
+  },
+  "trap": {
+   "name_cn": "陷阱",
+   "aliases": [
+    "trap",
+    "Trappable",
+    "ThrowsTrap"
+   ]
+  },
+  "curse": {
+   "name_cn": "诅咒",
+   "aliases": [
+    "curse",
+    "AppliesCurse"
+   ]
+  },
+  "mark": {
+   "name_cn": "标记",
+   "aliases": [
+    "mark",
+    "Mark"
+   ]
+  },
+  "buff": {
+   "name_cn": "增益",
+   "aliases": [
+    "buff",
+    "Buff",
+    "persistent",
+    "Persistent",
+    "OngoingSkill"
+   ]
+  },
+  "vaal": {
+   "name_cn": "瓦尔",
+   "aliases": [
+    "Vaal"
+   ]
+  },
+  "warcry": {
+   "name_cn": "战吼",
+   "aliases": [
+    "warcry",
+    "Warcry"
+   ]
+  },
+  "nova": {
+   "name_cn": "新星",
+   "aliases": [
+    "nova",
+    "Nova"
+   ]
+  },
+  "slam": {
+   "name_cn": "猛击",
+   "aliases": [
+    "slam",
+    "Slam"
+   ]
+  },
+  "shield": {
+   "name_cn": "护盾",
+   "aliases": [
+    "ShieldSkill",
+    "RequiresShield",
+    "active_blocking",
+    "ActiveBlock",
+    "RequiresBuckler"
+   ]
+  },
+  "bleed": {
+   "name_cn": "流血",
+   "aliases": [
+    "SkillConsumesBleeding"
+   ]
+  },
+  "freeze": {
+   "name_cn": "冰缓",
+   "aliases": [
+    "NonHitChill",
+    "ChillingArea",
+    "SkillConsumesFreeze"
+   ]
+  },
+  "shock": {
+   "name_cn": "感电",
+   "aliases": [
+    "SkillConsumesShock"
+   ]
+  },
+  "poison": {
+   "name_cn": "中毒",
+   "aliases": [
+    "SkillConsumesPoison"
+   ]
+  },
+  "defence": {
+   "name_cn": "防御",
+   "aliases": [
+    "Guard",
+    "Aegis",
+    "Retaliation"
+   ]
+  },
+  "crit": {
+   "name_cn": "暴击",
+   "aliases": []
+  }
+ },
+ "derive": [
+  {
+   "tag": "crit",
+   "from": [
+    "attack"
+   ],
+   "engine_version": "PoB2 v0.26.0 (3d6df1a66009), tree 1_0",
+  "reason": "PoB2 的暴击是武器侧口径：Modules/CalcOffence.lua:5056 取 skillFlags.weapon1Attack 的 MainHand/OffHand.CritChance，法术本身不带暴击几率。法术的暴击只由 NeverCrit flag 决定（Data/SkillStatMap.lua:842、Data/sup_int.lua:1301），该 flag 置位时 CalcOffence.lua:3980-3984 把 CritChance/CritMultiplier 清零。同处 :3986 的 SpellSkillsCannotDealCriticalStrikesExceptOnFinalRepeat 分支在 1.0 的 Data/ 里没有任何技能设置它，且它只在 Repeats == 1 时清零。因此暴击族按攻击标签派生。"
+  }
+ ],
+ "families": {
+  "phys_inc": {
+   "name_cn": "物理增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Physical Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "phys_added": {
+   "name_cn": "附加物理",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Adds # to # Physical Damage|Added Physical Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "phys_to_elem": {
+   "name_cn": "物理转元素",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Gain #% of Physical Damage as Extra|Gain #% of Physical Damage as extra damage of each Element"
+    ]
+   ],
+   "pob2": "computable",
+   "note": "PoE2 把「物理转元素」建模为「物理伤害的 X% 作为额外元素伤害」，不是独立的元素增伤乘区。"
+  },
+  "fire_inc": {
+   "name_cn": "火焰增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Fire Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "fire_added": {
+   "name_cn": "附加火焰",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Adds # to # Fire Damage|Added Fire Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "fire_pen": {
+   "name_cn": "火焰穿透",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Penetrates #% Fire Resistance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "cold_inc": {
+   "name_cn": "冰霜增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Cold Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "cold_added": {
+   "name_cn": "附加冰霜",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Adds # to # Cold Damage|Added Cold Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "cold_pen": {
+   "name_cn": "冰霜穿透",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Penetrates #% Cold Resistance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "lightning_inc": {
+   "name_cn": "闪电增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Lightning Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "lightning_added": {
+   "name_cn": "附加闪电",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Adds # to # Lightning Damage|Added Lightning Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "lightning_pen": {
+   "name_cn": "闪电穿透",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Penetrates #% Lightning Resistance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "chaos_inc": {
+   "name_cn": "混沌增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Chaos Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "elem_inc": {
+   "name_cn": "元素增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Elemental Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "melee_inc": {
+   "name_cn": "近战增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Melee Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "melee_elem": {
+   "name_cn": "近战元素附加与转伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Adds # to # (Fire|Cold|Lightning|Chaos) Damage to Attacks|Gain #% of Physical Damage as Extra"
+    ]
+   ],
+   "pob2": "computable",
+   "note": "PoE2 没有「近战元素增伤」乘区。近战元素伤害由「附加元素伤害到攻击」与「物理转元素」两条路承载，★ 本族把这两条路的 stat 收进来。"
+  },
+  "attack_inc": {
+   "name_cn": "攻击增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Attack Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "attack_elem": {
+   "name_cn": "攻击元素增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased (Fire|Cold|Lightning|Chaos|Elemental) Damage with Attacks"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "spell_inc": {
+   "name_cn": "法术增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Spell Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "projectile_inc": {
+   "name_cn": "投射物增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Projectile Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "minion_inc": {
+   "name_cn": "召唤生物增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Minions have #% increased (Attack|Cast) Speed"
+    ],
+    [
+     "en",
+     "Minions have #% increased .*Damage"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "minion_life": {
+   "name_cn": "召唤生物生命",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Minions have #% increased maximum Life"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "attack_speed": {
+   "name_cn": "攻击速度",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Attack Speed"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "cast_speed": {
+   "name_cn": "施法速度",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Cast Speed"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "area_eff": {
+   "name_cn": "范围",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased (Area of Effect|Presence Area of Effect)"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "skill_duration": {
+   "name_cn": "技能持续时间",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased (Skill Effect Duration|Duration of Damaging Ailments on Enemies)"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "dot_inc": {
+   "name_cn": "持续伤害增伤",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "#% increased Damage over Time"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "dot_rate": {
+   "name_cn": "持续伤害速度",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "deal Damage #% faster"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "crit_chance": {
+   "name_cn": "暴击率",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Critical Hit Chance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "crit_damage": {
+   "name_cn": "暴击伤害",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Critical Damage Bonus"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "crit_trigger": {
+   "name_cn": "暴击触发",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "on (a )?critical (hit|struck)"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "ignite_magnitude": {
+   "name_cn": "点燃强度",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Ignite Magnitude"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "ignite_duration": {
+   "name_cn": "点燃持续时间",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Ignite Duration|Duration of Ignite"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "ignite_rate": {
+   "name_cn": "点燃速度",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Ignites you inflict deal Damage #% faster"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "ignite_full_life": {
+   "name_cn": "满血点燃",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "always Ignite targets that are on Full Life"
+    ]
+   ],
+   "pob2": "declared_not_modeled",
+   "note": "POB2-NOT-MODELED.md 第 14 条声明「使用该武器击中时必定点燃满血目标」在 ModCache 里只有显示文本没有 stat（点燃伤害与持续时间算不了）。"
+  },
+  "life": {
+   "name_cn": "生命上限",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "# to maximum Life|#% increased maximum Life|total maximum Life"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "es": {
+   "name_cn": "能量护盾",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "# to maximum Energy Shield|#% increased maximum Energy Shield|total maximum Energy Shield"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "armour": {
+   "name_cn": "护甲",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "# to Armour|#% increased Armour"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "evasion": {
+   "name_cn": "闪避",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "# to Evasion Rating|#% increased Evasion Rating"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "ward": {
+   "name_cn": "壁垒",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "# to maximum Runic Ward|#% increased Runic Ward|maximum Runic Ward"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "res_fire": {
+   "name_cn": "火焰抗性",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "to Fire Resistance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "res_cold": {
+   "name_cn": "冰霜抗性",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "to Cold Resistance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "res_lightning": {
+   "name_cn": "闪电抗性",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "to Lightning Resistance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "res_chaos": {
+   "name_cn": "混沌抗性",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "to Chaos Resistance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "res_all": {
+   "name_cn": "全元素抗性",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "all Elemental Resistances|all Elemental Resistance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "regen": {
+   "name_cn": "生命回复",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "Life Regeneration"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "leech": {
+   "name_cn": "生命偷取",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "Leech #% of"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "flask_recover": {
+   "name_cn": "药剂回复",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "Flask (Life|Mana) Recovery rate"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "flask_charges": {
+   "name_cn": "药剂充能",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "#% increased maximum Charges"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "dmg_taken": {
+   "name_cn": "受到伤害",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "Damage taken"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "avoid": {
+   "name_cn": "闪避几率",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "chance to [Aa]void"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "block": {
+   "name_cn": "格挡",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "Block chance"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "ailment_immunity": {
+   "name_cn": "异常免疫",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "Immune to (Chill|Freeze|Ignite|Shock|Bleeding|Poison|Curses|Maim)"
+    ]
+   ],
+   "pob2": "computable"
+  },
+  "kill_charge": {
+   "name_cn": "击杀充能",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "chance to gain a .*Charge when you (kill|defeat)|gain a Charge when you (kill|defeat)"
+    ]
+   ],
+   "pob2": "declared_not_modeled",
+   "note": "GGG 侧是充能获取类词缀；POB2-NOT-MODELED.md 第 15 条声明「击败敌人时有 30% 的几率获得一点充能」在 ModCache 里只有显示文本没有 stat。"
+  },
+  "socketed_gem": {
+   "name_cn": "镶嵌宝石",
+   "line": "output",
+   "match": [
+    [
+     "en",
+     "Bejewelled"
+    ]
+   ],
+   "pob2": "declared_not_modeled",
+   "note": "GGG 侧就是哑 stat；POB2-NOT-MODELED.md 第 16 条声明「PoB2 无按镶入宝石数叠加」的实现。"
+  },
+  "ignite_immunity": {
+   "name_cn": "点燃免疫",
+   "line": "survival",
+   "match": [
+    [
+     "en",
+     "Immune to Ignite|Cannot be Ignited"
+    ]
+   ],
+   "pob2": "declared_not_modeled",
+   "note": "POB2-NOT-MODELED.md 第 3 条声明「可以免疫点燃」在 tradeable stat 里未定义。"
+  }
+ },
+ "tag_map": {
+  "physical": [
+   {
+    "family": "phys_inc",
+    "weight": "core"
+   },
+   {
+    "family": "phys_added",
+    "weight": "core"
+   },
+   {
+    "family": "phys_to_elem",
+    "weight": "secondary"
+   }
+  ],
+  "fire": [
+   {
+    "family": "fire_inc",
+    "weight": "core"
+   },
+   {
+    "family": "fire_added",
+    "weight": "core"
+   },
+   {
+    "family": "fire_pen",
+    "weight": "secondary"
+   }
+  ],
+  "cold": [
+   {
+    "family": "cold_inc",
+    "weight": "core"
+   },
+   {
+    "family": "cold_added",
+    "weight": "core"
+   },
+   {
+    "family": "cold_pen",
+    "weight": "secondary"
+   }
+  ],
+  "lightning": [
+   {
+    "family": "lightning_inc",
+    "weight": "core"
+   },
+   {
+    "family": "lightning_added",
+    "weight": "core"
+   },
+   {
+    "family": "lightning_pen",
+    "weight": "secondary"
+   }
+  ],
+  "chaos": [
+   {
+    "family": "chaos_inc",
+    "weight": "core"
+   }
+  ],
+  "melee": [
+   {
+    "family": "melee_inc",
+    "weight": "core"
+   },
+   {
+    "family": "melee_elem",
+    "weight": "core"
+   },
+   {
+    "family": "attack_speed",
+    "weight": "core"
+   },
+   {
+    "family": "area_eff",
+    "weight": "secondary"
+   },
+   {
+    "family": "phys_to_elem",
+    "weight": "secondary"
+   }
+  ],
+  "attack": [
+   {
+    "family": "attack_inc",
+    "weight": "core"
+   },
+   {
+    "family": "attack_elem",
+    "weight": "core"
+   },
+   {
+    "family": "attack_speed",
+    "weight": "core"
+   }
+  ],
+  "spell": [
+   {
+    "family": "spell_inc",
+    "weight": "core"
+   },
+   {
+    "family": "cast_speed",
+    "weight": "core"
+   }
+  ],
+  "projectile": [
+   {
+    "family": "projectile_inc",
+    "weight": "core"
+   }
+  ],
+  "area": [
+   {
+    "family": "area_eff",
+    "weight": "core"
+   }
+  ],
+  "duration": [
+   {
+    "family": "skill_duration",
+    "weight": "secondary"
+   }
+  ],
+  "sustained": [
+   {
+    "family": "skill_duration",
+    "weight": "secondary"
+   }
+  ],
+  "dot": [
+   {
+    "family": "dot_inc",
+    "weight": "core"
+   },
+   {
+    "family": "dot_rate",
+    "weight": "secondary"
+   },
+   {
+    "family": "skill_duration",
+    "weight": "secondary"
+   }
+  ],
+  "ignite": [
+   {
+    "family": "ignite_magnitude",
+    "weight": "core"
+   },
+   {
+    "family": "ignite_duration",
+    "weight": "core"
+   },
+   {
+    "family": "ignite_rate",
+    "weight": "core"
+   },
+   {
+    "family": "ignite_full_life",
+    "weight": "secondary"
+   }
+  ],
+  "crit": [
+   {
+    "family": "crit_chance",
+    "weight": "core"
+   },
+   {
+    "family": "crit_damage",
+    "weight": "core"
+   },
+   {
+    "family": "crit_trigger",
+    "weight": "secondary"
+   }
+  ],
+  "minion": [
+   {
+    "family": "minion_inc",
+    "weight": "core"
+   },
+   {
+    "family": "minion_life",
+    "weight": "secondary"
+   }
+  ],
+  "shield": [
+   {
+    "family": "block",
+    "weight": "secondary"
+   }
+  ],
+  "defence": [
+   {
+    "family": "block",
+    "weight": "secondary"
+   }
+  ]
+ },
+ "survival_line": {
+  "note": "生存线与目标技能的词条族并列输出，不从技能标签派生：生命/护盾/抗性/回复/减伤/异常免疫对任何角色都成立。",
+  "families": [
+   {
+    "family": "life",
+    "weight": "core"
+   },
+   {
+    "family": "es",
+    "weight": "core"
+   },
+   {
+    "family": "armour",
+    "weight": "core"
+   },
+   {
+    "family": "evasion",
+    "weight": "core"
+   },
+   {
+    "family": "ward",
+    "weight": "secondary"
+   },
+   {
+    "family": "res_fire",
+    "weight": "core"
+   },
+   {
+    "family": "res_cold",
+    "weight": "core"
+   },
+   {
+    "family": "res_lightning",
+    "weight": "core"
+   },
+   {
+    "family": "res_chaos",
+    "weight": "core"
+   },
+   {
+    "family": "regen",
+    "weight": "core"
+   },
+   {
+    "family": "leech",
+    "weight": "secondary"
+   },
+   {
+    "family": "flask_recover",
+    "weight": "core"
+   },
+   {
+    "family": "flask_charges",
+    "weight": "core"
+   },
+   {
+    "family": "dmg_taken",
+    "weight": "core"
+   },
+   {
+    "family": "avoid",
+    "weight": "secondary"
+   },
+   {
+    "family": "block",
+    "weight": "secondary"
+   },
+   {
+    "family": "ailment_immunity",
+    "weight": "secondary"
+   }
+  ]
+ },
+ "damage_profiles": {
+  "physical_attack": {
+   "name_cn": "物理攻击",
+   "tags": [
+    "physical",
+    "attack"
+   ],
+   "prefix": [
+    "phys_added",
+    "phys_inc",
+    "phys_to_elem"
+   ],
+   "suffix": [
+    "attack_speed",
+    "crit_chance",
+    "crit_damage"
+   ]
+  },
+  "fire_attack": {
+   "name_cn": "火焰攻击",
+   "tags": [
+    "fire",
+    "attack"
+   ],
+   "prefix": [
+    "fire_added",
+    "fire_inc"
+   ],
+   "suffix": [
+    "attack_speed",
+    "crit_chance",
+    "crit_damage",
+    "fire_pen"
+   ]
+  },
+  "cold_attack": {
+   "name_cn": "冰霜攻击",
+   "tags": [
+    "cold",
+    "attack"
+   ],
+   "prefix": [
+    "cold_added",
+    "cold_inc"
+   ],
+   "suffix": [
+    "attack_speed",
+    "crit_chance",
+    "crit_damage",
+    "cold_pen"
+   ]
+  },
+  "lightning_attack": {
+   "name_cn": "闪电攻击",
+   "tags": [
+    "lightning",
+    "attack"
+   ],
+   "prefix": [
+    "lightning_added",
+    "lightning_inc"
+   ],
+   "suffix": [
+    "attack_speed",
+    "crit_chance",
+    "crit_damage",
+    "lightning_pen"
+   ]
+  },
+  "chaos_attack": {
+   "name_cn": "混沌攻击",
+   "tags": [
+    "chaos",
+    "attack"
+   ],
+   "prefix": [
+    "chaos_inc"
+   ],
+   "suffix": [
+    "attack_speed",
+    "crit_chance",
+    "crit_damage"
+   ]
+  },
+  "physical_spell": {
+   "name_cn": "物理法术",
+   "tags": [
+    "physical",
+    "spell"
+   ],
+   "prefix": [
+    "phys_inc",
+    "phys_to_elem"
+   ],
+   "suffix": [
+    "cast_speed",
+    "crit_chance",
+    "crit_damage"
+   ]
+  },
+  "fire_spell": {
+   "name_cn": "火焰法术",
+   "tags": [
+    "fire",
+    "spell"
+   ],
+   "prefix": [
+    "fire_added",
+    "fire_inc"
+   ],
+   "suffix": [
+    "cast_speed",
+    "crit_chance",
+    "crit_damage",
+    "fire_pen",
+    "ignite_magnitude"
+   ]
+  },
+  "cold_spell": {
+   "name_cn": "冰霜法术",
+   "tags": [
+    "cold",
+    "spell"
+   ],
+   "prefix": [
+    "cold_added",
+    "cold_inc"
+   ],
+   "suffix": [
+    "cast_speed",
+    "crit_chance",
+    "crit_damage",
+    "cold_pen"
+   ]
+  },
+  "lightning_spell": {
+   "name_cn": "闪电法术",
+   "tags": [
+    "lightning",
+    "spell"
+   ],
+   "prefix": [
+    "lightning_added",
+    "lightning_inc"
+   ],
+   "suffix": [
+    "cast_speed",
+    "crit_chance",
+    "crit_damage",
+    "lightning_pen"
+   ]
+  },
+  "chaos_spell": {
+   "name_cn": "混沌法术",
+   "tags": [
+    "chaos",
+    "spell"
+   ],
+   "prefix": [
+    "chaos_inc"
+   ],
+   "suffix": [
+    "cast_speed",
+    "crit_chance",
+    "crit_damage"
+   ]
+  },
+  "melee_attack": {
+   "name_cn": "近战攻击",
+   "tags": [
+    "melee",
+    "attack"
+   ],
+   "prefix": [
+    "phys_added",
+    "melee_elem",
+    "phys_to_elem"
+   ],
+   "suffix": [
+    "attack_speed",
+    "area_eff",
+    "crit_chance",
+    "crit_damage"
+   ]
+  },
+  "projectile_attack": {
+   "name_cn": "投射物攻击",
+   "tags": [
+    "projectile",
+    "attack"
+   ],
+   "prefix": [
+    "projectile_inc",
+    "phys_added"
+   ],
+   "suffix": [
+    "attack_speed",
+    "crit_chance",
+    "crit_damage"
+   ]
+  },
+  "ranged_spell": {
+   "name_cn": "远程法术",
+   "tags": [
+    "projectile",
+    "spell"
+   ],
+   "prefix": [
+    "projectile_inc",
+    "spell_inc"
+   ],
+   "suffix": [
+    "cast_speed",
+    "crit_chance",
+    "crit_damage"
+   ]
+  },
+  "sustained": {
+   "name_cn": "持续伤害",
+   "tags": [
+    "dot",
+    "duration",
+    "sustained"
+   ],
+   "prefix": [
+    "dot_inc"
+   ],
+   "suffix": [
+    "dot_rate",
+    "skill_duration"
+   ]
+  },
+  "ignite_build": {
+   "name_cn": "点燃构筑",
+   "tags": [
+    "ignite"
+   ],
+   "prefix": [
+    "ignite_magnitude"
+   ],
+   "suffix": [
+    "ignite_duration",
+    "ignite_rate"
+   ]
+  },
+  "minion_build": {
+   "name_cn": "召唤构筑",
+   "tags": [
+    "minion"
+   ],
+   "prefix": [
+    "minion_inc"
+   ],
+   "suffix": [
+    "minion_life",
+    "attack_speed"
+   ]
+  }
+ },
+ "affix_kind": {
+  "phys_added": "pref",
+  "phys_inc": "pref",
+  "fire_added": "pref",
+  "cold_added": "pref",
+  "lightning_added": "pref",
+  "chaos_inc": "both",
+  "elem_inc": "pref",
+  "attack_elem": "pref",
+  "melee_elem": "pref",
+  "phys_to_elem": "pref",
+  "crit_chance": "suff",
+  "crit_damage": "suff",
+  "attack_speed": "suff",
+  "cast_speed": "suff",
+  "melee_inc": "suff",
+  "area_eff": "suff",
+  "skill_duration": "suff",
+  "dot_inc": "pref",
+  "dot_rate": "suff",
+  "ignite_magnitude": "suff",
+  "ignite_duration": "suff",
+  "ignite_rate": "suff",
+  "life": "pref",
+  "es": "pref",
+  "armour": "pref",
+  "evasion": "pref",
+  "ward": "suff",
+  "res_fire": "suff",
+  "res_cold": "suff",
+  "res_lightning": "suff",
+  "res_chaos": "suff",
+  "res_all": "suff",
+  "regen": "suff",
+  "leech": "suff",
+  "flask_recover": "suff",
+  "flask_charges": "suff",
+  "dmg_taken": "suff",
+  "avoid": "suff",
+  "block": "suff",
+  "ailment_immunity": "suff",
+  "fire_inc": "pref",
+  "cold_inc": "pref",
+  "lightning_inc": "pref",
+  "fire_pen": "pref",
+  "cold_pen": "pref",
+  "lightning_pen": "pref",
+  "attack_inc": "pref",
+  "spell_inc": "pref",
+  "projectile_inc": "pref",
+  "minion_inc": "pref",
+  "minion_life": "suff",
+  "crit_trigger": "both",
+  "ignite_full_life": "both",
+  "kill_charge": "both",
+  "socketed_gem": "both",
+  "ignite_immunity": "both"
+ },
+ "family_element": {
+  "phys_inc": "physical",
+  "phys_added": "physical",
+  "phys_to_elem": "physical",
+  "fire_inc": "fire",
+  "fire_added": "fire",
+  "fire_pen": "fire",
+  "cold_inc": "cold",
+  "cold_added": "cold",
+  "cold_pen": "cold",
+  "lightning_inc": "lightning",
+  "lightning_added": "lightning",
+  "lightning_pen": "lightning",
+  "chaos_inc": "chaos",
+  "elem_inc": "elem",
+  "attack_elem": "elem",
+  "melee_elem": "elem",
+  "attack_inc": "any",
+  "spell_inc": "any",
+  "projectile_inc": "any",
+  "melee_inc": "any",
+  "attack_speed": "any",
+  "cast_speed": "any",
+  "crit_chance": "any",
+  "crit_damage": "any",
+  "area_eff": "any",
+  "dot_inc": "any",
+  "dot_rate": "any",
+  "skill_duration": "any",
+  "ignite_magnitude": "any",
+  "ignite_duration": "any",
+  "ignite_rate": "any",
+  "minion_inc": "any",
+  "minion_life": "any",
+  "life": "any",
+  "es": "any",
+  "armour": "any",
+  "evasion": "any",
+  "ward": "any",
+  "res_fire": "any",
+  "res_cold": "any",
+  "res_lightning": "any",
+  "res_chaos": "any",
+  "res_all": "any",
+  "regen": "any",
+  "leech": "any",
+  "flask_recover": "any",
+  "flask_charges": "any",
+  "dmg_taken": "any",
+  "avoid": "any",
+  "block": "any",
+  "ailment_immunity": "any",
+  "crit_trigger": "any",
+  "ignite_full_life": "any",
+  "kill_charge": "any",
+  "socketed_gem": "any",
+  "ignite_immunity": "any"
+ }
+}

@@ -5,8 +5,8 @@
   "assetRoot": "assets",
   "counts": {
     "lua": 39,
-    "data": 27,
-    "total": 66
+    "data": 28,
+    "total": 67
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -227,6 +227,11 @@
       "file": "data/affinity_catalog.json.gz",
       "bytes": 16657,
       "sha256": "c3892e23c09e907f8745ef501e87c2ef05ddd7112356b4ccde646de5ae058c29"
+    },
+    {
+      "file": "data/affix_families.json",
+      "bytes": 27443,
+      "sha256": "5bfa292e4b7d0e14df0bfe4b90341d6763de83f584061fb7aaa4ae142be5ca76"
     },
     {
       "file": "data/CHANGELOG.md",
