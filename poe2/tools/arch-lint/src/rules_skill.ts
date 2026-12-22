@@ -16,6 +16,166 @@ const INLINE_PASTE_BAN_RE =
   /(?:禁复写长导出码|禁把长导出码复写|4,?096|inline\s+(?:code|export)|never\s+paste\s+(?:long\s+)?export)/i;
 
 const SKILL_REFERENCE_LINK_RE = /`(references\/[A-Za-z0-9_.-]+\.md)`/g;
+const MAX_ECHO_KEY_CHARS = 64;
+
+function isKeyStartChar(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isKeyBodyChar(code: number): boolean {
+  return (
+    isKeyStartChar(code) ||
+    (code >= 48 && code <= 57) ||
+    code === 45 || // -
+    code === 46 // .
+  );
+}
+
+function parseTopLevelMappingLine(
+  line: string,
+): { readonly key: string; readonly value: string } | null {
+  if (line.length === 0 || !isKeyStartChar(line.charCodeAt(0))) {
+    return null;
+  }
+  let i = 1;
+  while (i < line.length && isKeyBodyChar(line.charCodeAt(i))) {
+    i += 1;
+  }
+  const key = line.slice(0, i);
+  while (i < line.length && (line[i] === " " || line[i] === "\t")) {
+    i += 1;
+  }
+  if (i >= line.length || line[i] !== ":") {
+    return null;
+  }
+  const value = line.slice(i + 1).trim();
+  return { key, value };
+}
+
+function isTrailingWhitespaceOrComment(value: string, startIdx: number): boolean {
+  if (startIdx >= value.length) {
+    return true;
+  }
+  let i = startIdx;
+  while (i < value.length && (value[i] === " " || value[i] === "\t")) {
+    i += 1;
+  }
+  if (i >= value.length) {
+    return true;
+  }
+  return i > startIdx && value[i] === "#";
+}
+
+function isValidDoubleQuotedScalar(value: string): boolean {
+  let escaped = false;
+  for (let i = 1; i < value.length; i += 1) {
+    const ch = value[i];
+    if (escaped) {
+      escaped = false;
+    } else if (ch === "\\") {
+      escaped = true;
+    } else if (ch === '"') {
+      return isTrailingWhitespaceOrComment(value, i + 1);
+    }
+  }
+  return false;
+}
+
+function isValidSingleQuotedScalar(value: string): boolean {
+  let i = 1;
+  while (i < value.length) {
+    if (value[i] === "'") {
+      if (value[i + 1] === "'") {
+        i += 2;
+        continue;
+      }
+      return isTrailingWhitespaceOrComment(value, i + 1);
+    }
+    i += 1;
+  }
+  return false;
+}
+
+function stripPlainScalarInlineComment(value: string): string {
+  for (let i = 1; i < value.length; i += 1) {
+    if (value[i] === "#" && (value[i - 1] === " " || value[i - 1] === "\t")) {
+      return value.slice(0, i).trimEnd();
+    }
+  }
+  return value.trimEnd();
+}
+
+function boundFrontmatterKey(key: string): string {
+  return key.length <= MAX_ECHO_KEY_CHARS ? key : `${key.slice(0, MAX_ECHO_KEY_CHARS - 3)}...`;
+}
+
+/**
+ * Reject frontmatter scalars that YAML cannot parse.
+ *
+ * Intentionally standalone from `apps/cli/src/skill/skill_sync_guards.ts`: `@pob4agents/arch-lint`
+ * has zero workspace dependencies per `TOOL_DAG_ALLOWLIST` in `types.ts`.
+ */
+function checkFrontmatterScalars(fmLines: readonly string[], relFile: string): ArchViolation[] {
+  const violations: ArchViolation[] = [];
+
+  for (let idx = 0; idx < fmLines.length; idx += 1) {
+    const line = (fmLines[idx] ?? "").trimEnd();
+    const trimmed = line.trimStart();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) {
+      continue;
+    }
+    const parsed = parseTopLevelMappingLine(line);
+    if (parsed === null || parsed.value.length === 0) {
+      continue;
+    }
+
+    const safeKey = boundFrontmatterKey(parsed.key);
+    const value = parsed.value;
+    const lineNo = idx + 2;
+    const first = value[0] ?? "";
+
+    if (first === '"' || first === "'") {
+      const closed =
+        first === '"' ? isValidDoubleQuotedScalar(value) : isValidSingleQuotedScalar(value);
+      if (!closed) {
+        violations.push({
+          rule: "skill-budget",
+          file: relFile,
+          line: lineNo,
+          message: `SKILL.md frontmatter '${safeKey}' has an unbalanced ${first} quote.`,
+          fix: `Close the ${first} quote on the '${safeKey}' value, or use a plain scalar without ': '.`,
+        });
+      }
+      continue;
+    }
+
+    if (
+      first === "#" ||
+      first === "[" ||
+      first === "{" ||
+      first === "|" ||
+      first === ">" ||
+      first === "&" ||
+      first === "*" ||
+      first === "!"
+    ) {
+      continue;
+    }
+
+    const plain = stripPlainScalarInlineComment(value);
+    if (plain.includes(": ") || plain.includes(":\t") || plain.endsWith(":")) {
+      violations.push({
+        rule: "skill-budget",
+        file: relFile,
+        line: lineNo,
+        message: `SKILL.md frontmatter '${safeKey}' is an unquoted YAML scalar containing ': ' or ending with ':', so the frontmatter cannot be parsed.`,
+        fix: `Wrap the '${safeKey}' value in double quotes, or remove the colon from the plain scalar.`,
+      });
+    }
+  }
+
+  return violations;
+}
 
 function checkFrontmatter(lines: readonly string[], relFile: string): ArchViolation[] {
   const violations: ArchViolation[] = [];
@@ -35,6 +195,7 @@ function checkFrontmatter(lines: readonly string[], relFile: string): ArchViolat
   }
 
   const fmLines = lines.slice(1, endFmIdx);
+  violations.push(...checkFrontmatterScalars(fmLines, relFile));
   const descMatches = fmLines
     .map((ln, idx) => ({ line: idx + 2, text: ln }))
     .filter((entry) => /^description\s*:/i.test(entry.text));

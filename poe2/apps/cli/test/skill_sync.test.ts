@@ -10,6 +10,7 @@ import { writeManagedSkillManifest } from "../src/skill/skill_manifest.js";
 import { hasGlobalSkillSyncCandidate, syncDeployedSkills } from "../src/skill/skill_sync.js";
 import {
   assertSafeSkillDeployTarget,
+  findUnparseableSkillFrontmatter,
   formatSkillSyncError,
   SKILL_MANAGED_MANIFEST_FILENAME,
   type SkillSyncFileEntry,
@@ -348,6 +349,129 @@ describe("deployed skill auto-sync", () => {
 
       fs.mkdirSync(path.join(homeDir, ".codex", "skills", "pob2"), { recursive: true });
       assert.equal(hasGlobalSkillSyncCandidate({ homeDir }), true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects unparseable SKILL.md YAML frontmatter scalars and leaves target directories untouched during sync", () => {
+    const withFm = (fm: string): readonly SkillSyncFileEntry[] => [
+      { relPath: "SKILL.md", content: `---\r\n${fm}\r\n---\r\n# PoE2 Skill\r\n` },
+      { relPath: "references/guide.md", content: "# Guide\n" },
+    ];
+
+    // Unquoted plain scalars with ': ' or trailing ':', and unbalanced quotes are rejected.
+    assert.match(
+      findUnparseableSkillFrontmatter(
+        withFm("name: pob-poe2\r\ndescription: PoE2 (pob2): diagnose, what-if."),
+      ) ?? "",
+      /unquoted scalar/i,
+    );
+    assert.match(
+      findUnparseableSkillFrontmatter(withFm("name: pob-poe2\r\ndescription: trailing:")) ?? "",
+      /unquoted scalar/i,
+    );
+    assert.match(
+      findUnparseableSkillFrontmatter(
+        withFm("name: pob-poe2\r\ndescription: before comment:   # note"),
+      ) ?? "",
+      /unquoted scalar/i,
+    );
+    assert.match(
+      findUnparseableSkillFrontmatter(
+        withFm('name: pob-poe2\r\ndescription: "unclosed double quote'),
+      ) ?? "",
+      /unbalanced " quote/i,
+    );
+    assert.match(
+      findUnparseableSkillFrontmatter(
+        withFm('name: pob-poe2\r\ndescription: "escaped trailing \\"'),
+      ) ?? "",
+      /unbalanced " quote/i,
+    );
+    assert.match(
+      findUnparseableSkillFrontmatter(
+        withFm("name: pob-poe2\r\ndescription: 'unclosed single quote"),
+      ) ?? "",
+      /unbalanced ' quote/i,
+    );
+    assert.match(
+      findUnparseableSkillFrontmatter(
+        withFm("name: pob-poe2\r\ndescription: 'escaped trailing ''"),
+      ) ?? "",
+      /unbalanced ' quote/i,
+    );
+    assert.match(
+      findUnparseableSkillFrontmatter(withFm('name: pob-poe2\r\ndescription: "ok" extra')) ?? "",
+      /unbalanced " quote/i,
+    );
+
+    // Valid quoted scalars (including escapes & trailing comments), block scalars, flow collections,
+    // anchors/aliases/tags, empty values, comments, and non-frontmatter files pass.
+    assert.equal(
+      findUnparseableSkillFrontmatter(
+        withFm('name: pob-poe2\r\ndescription: "PoE2 (\\"pob2\\"): diagnose" # comment'),
+      ),
+      null,
+    );
+    assert.equal(
+      findUnparseableSkillFrontmatter(
+        withFm("name: pob-poe2\r\ndescription: 'PoE2 ''pob2'': diagnose' # comment"),
+      ),
+      null,
+    );
+    assert.equal(
+      findUnparseableSkillFrontmatter(
+        withFm(
+          [
+            "# header comment",
+            "name: pob-poe2 # inline: ok",
+            "description: |",
+            "  PoE2 1.0: indented block line",
+            "folded: >",
+            "  another: line",
+            "tags: [a, b]",
+            "meta: {k: v}",
+            "anchor: &ref val",
+            "alias: *ref",
+            "typed: !str val",
+            "empty:",
+          ].join("\r\n"),
+        ),
+      ),
+      null,
+    );
+    assert.equal(findUnparseableSkillFrontmatter(BUNDLE_V2), null);
+
+    // syncDeployedSkills refuses to write to target directories when SKILL.md frontmatter is unparseable.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-frontmatter-"));
+    const homeDir = path.join(tmp, "home");
+    const runtimeDir = path.join(tmp, "runtime");
+    try {
+      const agentsDir = path.join(homeDir, ".agents", "skills", "pob2");
+      fs.mkdirSync(agentsDir, { recursive: true });
+      const originalSkill = '---\nname: pob-poe2\ndescription: "existing"\n---\n# Existing\n';
+      fs.writeFileSync(path.join(agentsDir, "SKILL.md"), originalSkill, "utf8");
+
+      let mutated = false;
+      const badBundle = withFm("name: pob-poe2\ndescription: PoE2 (pob2): diagnose.");
+      const res = syncDeployedSkills(badBundle, {
+        homeDir,
+        runtimeDir,
+        onBeforeMutate: () => {
+          mutated = true;
+        },
+      });
+
+      assert.equal(res.ok, false);
+      assert.equal(res.refreshed.length, 0);
+      assert.equal(res.upToDate.length, 0);
+      assert.equal(res.errors.length, 1);
+      assert.match(res.errors[0]?.reason ?? "", /unquoted scalar/i);
+      assert.equal(mutated, false, "must not fire onBeforeMutate when frontmatter is unparseable");
+      assert.equal(fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8"), originalSkill);
+      assert.equal(fs.existsSync(path.join(agentsDir, "references", "guide.md")), false);
+      assert.equal(fs.existsSync(path.join(agentsDir, SKILL_MANAGED_MANIFEST_FILENAME)), false);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

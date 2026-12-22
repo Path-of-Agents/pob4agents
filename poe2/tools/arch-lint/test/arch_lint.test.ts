@@ -732,6 +732,44 @@ describe("arch-lint rules", () => {
     );
   });
 
+  it("Rule 8 (skill-budget): validates SKILL.md YAML frontmatter scalar quoting and colons", () => {
+    const skillWithFm = (fm: string): string =>
+      `---\n${fm}\n---\n# PoE2\n> 1. >4,096 chars banned\n> 2. POB2_RUNTIME_DIR\n`;
+
+    const invalidCases: readonly [string, string][] = [
+      ["name: pob-poe2\ndescription: PoE2 (pob2): diagnose and audit.", "unquoted YAML scalar"],
+      ["name: pob-poe2\ndescription: trailing colon:", "unquoted YAML scalar"],
+      ["name: pob-poe2\ndescription: before comment:   # ok", "unquoted YAML scalar"],
+      ['name: pob-poe2\ndescription: "unclosed double quote', "unbalanced"],
+      ['name: pob-poe2\ndescription: "escaped trailing \\"', "unbalanced"],
+      ["name: pob-poe2\ndescription: 'unclosed single quote", "unbalanced"],
+      ["name: pob-poe2\ndescription: 'escaped trailing ''", "unbalanced"],
+      ['name: pob-poe2\ndescription: "closed" stray', "unbalanced"],
+    ];
+    for (const [fm, expected] of invalidCases) {
+      withTempWorkspace({ "skill/SKILL.md": skillWithFm(fm) }, (rootDir) => {
+        const hits = runArchLint(rootDir).violations.filter((v) => v.rule === "skill-budget");
+        assert.ok(
+          hits.some((v) => v.message.includes(expected)),
+          `expected '${expected}' for ${fm}: ${JSON.stringify(hits)}`,
+        );
+      });
+    }
+
+    const validCases: readonly string[] = [
+      'name: pob-poe2\ndescription: "PoE2 (\\"pob2\\"): diagnose" # comment',
+      "name: pob-poe2\ndescription: 'PoE2 ''pob2'': diagnose' # comment",
+      "name: pob-poe2 # note: ok\ndescription: |\n  PoE2: indented block scalar\n# comment",
+      "name: pob-poe2\ndescription: >\n  folded: line\ntags: [a, b]\nmeta: {k: v}\nref: *a\nempty:",
+    ];
+    for (const fm of validCases) {
+      withTempWorkspace({ "skill/SKILL.md": skillWithFm(fm) }, (rootDir) => {
+        const report = runArchLint(rootDir);
+        assert.equal(report.ok, true, `${fm} -> ${JSON.stringify(report.violations, null, 2)}`);
+      });
+    }
+  });
+
   it("Rule 6 (asset-ssot): enforces assets/{lua,data} SSOT and bans retired Python paths", () => {
     const retiredSeg = ["ora", "cle"].join("");
     const badPathA = ["poe2", retiredSeg].join("/");
