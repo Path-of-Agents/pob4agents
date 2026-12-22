@@ -122,6 +122,31 @@ function findClosingTag(
   return null;
 }
 
+/**
+ * Resolve the full removal end offset of a leaf XML element within `[openTag.start, searchLimit)`.
+ * Returns `openTag.end` for self-closing tags, the end of the matching `</tag>` for paired leaf
+ * tags (refusing nested/intervening `<` tags), or `null` if no valid matching closing tag exists.
+ */
+export function findLeafElementEnd(
+  maskedLower: string,
+  tagNameLower: string,
+  openTag: XmlTagSpan,
+  searchLimit: number,
+): number | null {
+  if (openTag.isSelfClosing) {
+    return openTag.end;
+  }
+  const closing = findClosingTag(maskedLower, tagNameLower, openTag.end, searchLimit);
+  if (closing === null) {
+    return null;
+  }
+  const nextLt = maskedLower.indexOf("<", openTag.end);
+  if (nextLt !== closing.start) {
+    return null;
+  }
+  return closing.end;
+}
+
 /** Linear O(n) open/self-closing tag scanner on a comment-masked ASCII-lowercase buffer. */
 export function findOpenTags(
   maskedLower: string,

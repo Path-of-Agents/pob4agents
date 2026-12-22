@@ -4,6 +4,7 @@ import { parseTreeVersionTuple } from "@pob4agents/game-data";
 import {
   applyDisjointXmlEdits,
   buildTagRemovalEdit,
+  findLeafElementEnd,
   findOpenTags,
   findTagBlocks,
   maskXmlCommentsAsciiLower,
@@ -36,7 +37,7 @@ export interface LegacyQuestMigrationResult {
 interface ParsedLegacyQuestInput {
   readonly name: string;
   readonly start: number;
-  readonly end: number;
+  readonly removalEnd: number | null;
   readonly boolVal?: string | undefined;
   readonly stringVal?: string | undefined;
 }
@@ -117,18 +118,25 @@ function extractLegacyQuestConfigInputs(
   range: { readonly start: number; readonly end: number },
 ): readonly ParsedLegacyQuestInput[] {
   const out: ParsedLegacyQuestInput[] = [];
-  for (const tag of findOpenTags(maskedLower, "input", range.start, range.end)) {
+  const tags = findOpenTags(maskedLower, "input", range.start, range.end);
+  for (let i = 0; i < tags.length; i += 1) {
+    const tag = tags[i];
+    if (tag === undefined) {
+      continue;
+    }
     const attrs = xml.slice(tag.attrsStart, tag.attrsEnd);
     const name = readXmlAttr(attrs, "name")?.trim();
     if (name === undefined || !name.toLowerCase().startsWith("quest")) {
       continue;
     }
+    const searchLimit = tags[i + 1]?.start ?? range.end;
+    const removalEnd = findLeafElementEnd(maskedLower, "input", tag, searchLimit);
     const boolVal = readXmlAttr(attrs, "boolean")?.trim();
     const stringVal = readXmlAttr(attrs, "string");
     out.push({
       name,
       start: tag.start,
-      end: tag.end,
+      removalEnd,
       ...(boolVal !== undefined ? { boolVal } : {}),
       ...(stringVal !== undefined ? { stringVal } : {}),
     });
@@ -439,8 +447,12 @@ export function migrateLegacyQuestRewardsXml(xml: string): LegacyQuestMigrationR
     );
     const edits: XmlTextEdit[] = [
       { start: activeSpec.start, end: activeSpec.end, replacement: rewrittenSpec },
-      ...classified.consumedInputs.map((inp) => buildTagRemovalEdit(xml, inp.start, inp.end)),
     ];
+    for (const inp of classified.consumedInputs) {
+      if (inp.removalEnd !== null) {
+        edits.push(buildTagRemovalEdit(xml, inp.start, inp.removalEnd));
+      }
+    }
     nextXml = applyDisjointXmlEdits(xml, edits);
 
     const explicitCount = classified.migratedNodes.filter(

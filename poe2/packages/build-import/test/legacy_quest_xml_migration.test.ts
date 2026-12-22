@@ -209,6 +209,57 @@ describe("legacy Config quest rewards XML migration to TreeData/1_0 nodes", () =
     assert.ok(elapsedMs < 500, `expected linear-time scan (<500ms), got ${elapsedMs.toFixed(1)}ms`);
   });
 
+  it("removes paired <Input ...></Input> elements cleanly alongside self-closing inputs and skips removal when closing </Input> is missing", () => {
+    const pairedAndSelfClosingXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+\t<Build className="Witch" level="90"/>
+\t<Tree activeSpec="1">
+\t\t<Spec classId="1" nodes="517" treeVersion="1_0"/>
+\t</Tree>
+\t<Config activeConfigSet="1">
+\t\t<ConfigSet id="1">
+\t\t\t<Input name="enemyIsBoss" string="Pinnacle"></Input>
+\t\t\t<Input name="questAct 1FreythornKing In The Mists" boolean="true"></Input>
+\t\t\t<Input name="questAct 4Halls Of The DeadNgamahu&apos;s Test" string="+5% to Fire Resistance"/>
+\t\t</ConfigSet>
+\t</Config>
+</PathOfBuilding2>`;
+    const pairedRes = migrateLegacyQuestRewardsXml(pairedAndSelfClosingXml);
+    assert.equal(pairedRes.changed, true);
+    const pairedNodes = new Set(extractActiveSpecNodeIds(pairedRes.xml));
+    assert.equal(pairedNodes.has(46213), true);
+    assert.equal(pairedNodes.has(7855), true);
+    assert.equal(pairedRes.xml.includes('name="questAct 1FreythornKing In The Mists"'), false);
+    assert.equal(pairedRes.xml.includes('name="questAct 4Halls Of The DeadNgamahu'), false);
+    assert.ok(pairedRes.xml.includes('<Input name="enemyIsBoss" string="Pinnacle"></Input>'));
+    assert.equal(pairedRes.xml.split("</Input>").length - 1, 1, "must not leave orphan </Input>");
+
+    // Unclosed <Input ...> without its own </Input> (even when followed by another paired <Input>)
+    // must conservatively preserve the original Config tag rather than leaving orphan </Input> or eating siblings.
+    const unclosedInputXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+\t<Build className="Witch" level="90"/>
+\t<Tree activeSpec="1">
+\t\t<Spec classId="1" nodes="517" treeVersion="1_0"/>
+\t</Tree>
+\t<Config activeConfigSet="1">
+\t\t<ConfigSet id="1">
+\t\t\t<Input name="questAct 1FreythornKing In The Mists" boolean="true">
+\t\t\t<Input name="enemyIsBoss" string="Pinnacle"></Input>
+\t\t</ConfigSet>
+\t</Config>
+</PathOfBuilding2>`;
+    const unclosedRes = migrateLegacyQuestRewardsXml(unclosedInputXml);
+    assert.equal(unclosedRes.changed, true);
+    assert.equal(extractActiveSpecNodeIds(unclosedRes.xml).includes(46213), true);
+    assert.ok(
+      unclosedRes.xml.includes(
+        '<Input name="questAct 1FreythornKing In The Mists" boolean="true">',
+      ),
+    );
+    assert.ok(unclosedRes.xml.includes('<Input name="enemyIsBoss" string="Pinnacle"></Input>'));
+  });
+
   it("migrates strictly explicit boolean=true and matched choices when explicit booleans are present, honoring boolean=false", () => {
     const explicitXml = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>

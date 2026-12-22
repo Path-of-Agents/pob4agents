@@ -489,4 +489,38 @@ describe("universal ModRunes.lua limit and limitId enforcement", () => {
     assert.equal(crossItemPlan.assignments.length, 1);
     assert.equal(crossItemPlan.assignments[0]?.runeName, "Desert Rune");
   });
+
+  it("never lets a cheaper higher-stat limited augment Pareto-prune an unlimited fallback when another slot already holds that limitId", () => {
+    const lockedHelmetWithThesis = makeOccupiedSlot(
+      scenarioCatalog,
+      "Helmet",
+      "Helmet",
+      "Sockets: S",
+      ["Guatelitzi's Thesis"],
+      0,
+    );
+    const emptyBodyArmour = makeOccupiedSlot(
+      scenarioCatalog,
+      "Body Armour",
+      "Body Armour",
+      "Sockets: S",
+      [],
+      1,
+    );
+    // Amanamu's Gaze (+25% Fire, 1 ex) strictly beats Desert Rune (+12% Fire, 10 ex) on cost and stats,
+    // yet carries limit=1 / limitId=AncientAugment. Pareto pruning must keep Desert Rune so Body Armour
+    // falls back cleanly when Helmet already holds Guatelitzi's Thesis (AncientAugment).
+    const plan = solveRuneAllocation({
+      slots: [lockedHelmetWithThesis, emptyBodyArmour],
+      hardDeficits: { ...ZERO_HARD_DEFICITS, fire: 12 },
+      overcapNeeds: { fire: 0, cold: 0, lightning: 0 },
+      catalog: scenarioCatalog,
+      charLevel: 90,
+      priceBook: makePriceBook({ "Amanamu's Gaze": 1, "Desert Rune": 10 }),
+    });
+    assert.equal(plan.assignments.length, 1);
+    assert.equal(plan.assignments[0]?.slotName, "Body Armour");
+    assert.equal(plan.assignments[0]?.runeName, "Desert Rune");
+    assert.equal(plan.remainingHard.fire, 0);
+  });
 });
