@@ -35,6 +35,7 @@ Commands:
   data translate         <term> [--realm intl|tw|cn] [--limit 20]
   data tree              [<query>] [--id <id1,id2,...> [--neighbors]] [--limit 20]
   data supports          "<skill>" [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] | --by "<support>" [--skill "<skill>"]
+  data cn-coverage       
   diagnose               [<source>] [--clipboard] [--target main|compare] [--overcap 15] [--chaos-floor 0] [--include items,skills,spirit] [--node-power] [--all-red] [--full]
   diff                   <other-source> [--target main|compare] [--clipboard]
   export                 [--format code|xml] [--xml] [--share poe2db] [--lang en|zh-CN|zh-TW] [--drop-weapon-set 1|2|3] [--target main|compare]

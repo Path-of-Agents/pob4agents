@@ -1,0 +1,51 @@
+CN lexicon coverage (source: assets/data (wegame_cn_stat_patch.json.gz, poe2_craft_l10n.json.gz, trade2_meta/cn_*)):
+
+| dimension | covered | official | ratio | missing |
+| --- | --- | --- | --- | --- |
+| official CN stat texts the patch can translate (exact key match) | 925 | 1169 | 79.1% | 244 |
+| official CN item names with a shipped base name (share of the official snapshot, not of all CN item names) | 18 | 34 | 52.9% | 16 |
+
+Weakest dimension: official CN item names with a shipped base name (share of the official snapshot, not of all CN item names) (item-names) — 52.9%.
+
+Exact key match against the official snapshot. A real translator also normalises the key, so this is the strict share.
+The item-name dimension covers the official snapshot only — it is not a share of every CN item name.
+
+official CN stat texts the patch can translate (exact key match) — first 20 missing:
+  - 使用剩余 # 次（石板）
+  - 物品稀有度提高 #%
+  - 魔力再生率提高 #%
+  - 在此区域中可找到的金币数量提高 #% (金币堆)
+  - 地图内找到的金币数量提高 #% (金币堆)
+  - # 护甲 (区域)
+  - 移动速度提高 #%
+  - # 点闪避值 (区域)
+  - 闪避值提高 #% (区域)
+  - 护甲提高 #% (区域)
+  - 闪避值提高 #%
+  - # 全属性
+  - 护甲提高 #%
+  - 玩家周期性受到衰弱诅咒
+  - 区域内的梦魇拟像裂片堆叠数量提高 #%
+  - 地图内的梦魇拟像裂片堆叠数量提高 #%
+  - 区域内符文怪物之印的数量提高 #%
+  - 地图内符文怪物标记的数量提高 #%
+  - 区域内惊悸迷雾怪物的怪物群规模提高 #%
+  - 地图内惊悸迷雾怪物的怪物群规模提高 #%
+
+official CN item names with a shipped base name (share of the official snapshot, not of all CN item names) — first 16 missing:
+  - 引路石（ 1 阶）
+  - 引路石（ 10 阶）
+  - 引路石（ 11 阶）
+  - 引路石（ 12 阶）
+  - 引路石（ 13 阶）
+  - 引路石（ 14 阶）
+  - 引路石（ 15 阶）
+  - 引路石（ 16 阶）
+  - 引路石（ 2 阶）
+  - 引路石（ 3 阶）
+  - 引路石（ 4 阶）
+  - 引路石（ 5 阶）
+  - 引路石（ 6 阶）
+  - 引路石（ 7 阶）
+  - 引路石（ 8 阶）
+  - 引路石（ 9 阶）

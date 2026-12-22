@@ -23,6 +23,7 @@ import {
   buildGemQualityRulesFromLua,
   buildPoe2ReferenceIndex,
   buildTabletRelicZhToEnMap,
+  type CnLexiconCoverageReport,
   type CompanionRecord,
   EMPTY_COOKBOOK_RUNTIME_BUNDLE,
   EMPTY_POE2_REFERENCE_INDEX,
@@ -53,6 +54,7 @@ import {
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
 import type { CookbookRuntimeBundle, Trade2Realm } from "@pob4agents/schema";
+import { loadCnLexiconCoverage } from "./cn_lexicon_coverage_loader.js";
 import {
   loadEngineBloodmarkedMods,
   loadEngineCharmEmpowerments,
@@ -148,6 +150,7 @@ export class GameDataStore {
   private factIndexCache: FactCardIndex | null = null;
   private cookbookCache: CookbookRuntimeBundle | null = null;
   private referenceIndexCache: Poe2ReferenceIndex | null = null;
+  private cnLexiconCoverageCache: CnLexiconCoverageReport | null = null;
   private craftL10nCache: CraftL10nCatalog | null = null;
   private enBasesCache: Readonly<Record<string, string>> | null = null;
   private runeInstillCache: RuneInstillData | null = null;
@@ -319,6 +322,20 @@ export class GameDataStore {
       ? parseWegameCnStatPatchJson(readJsonFileSync(filePath))
       : parseWegameCnStatPatchJson({});
     return this.wegameCnStatPatchCache;
+  }
+
+  /**
+   * The CN lexicon coverage against the official CN Trade2 snapshot.
+   *
+   * It measures what the shipped CN tables actually cover, so a drop shows up
+   * before a build fails to import.
+   */
+  getCnLexiconCoverage(): CnLexiconCoverageReport {
+    if (this.cnLexiconCoverageCache !== null) {
+      return this.cnLexiconCoverageCache;
+    }
+    this.cnLexiconCoverageCache = loadCnLexiconCoverage(this.dataDir);
+    return this.cnLexiconCoverageCache;
   }
 
   getGems(): readonly CatalogGemEntry[] {

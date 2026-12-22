@@ -401,13 +401,17 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     const { handleDataSupports } = await import("./supports_format.js");
     return handleDataSupports(ctx);
   }
+  if (rawKind === "cn-coverage") {
+    const { handleDataCnCoverage } = await import("./cn_coverage_format.js");
+    return handleDataCnCoverage(ctx);
+  }
   if (rawKind === undefined || !isDataQueryKind(rawKind)) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
       rawKind === undefined
-        ? "Missing data subcommand. Expected one of: gem, unique, mod, base, rune, companion, translate, tree, supports."
-        : `Unknown data subcommand '${echoArg(rawKind)}'. Expected one of: gem, unique, mod, base, rune, companion, translate, tree, supports.`,
+        ? "Missing data subcommand. Expected one of: gem, unique, mod, base, rune, companion, translate, tree, supports, cn-coverage."
+        : `Unknown data subcommand '${echoArg(rawKind)}'. Expected one of: gem, unique, mod, base, rune, companion, translate, tree, supports, cn-coverage.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }

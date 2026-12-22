@@ -333,9 +333,9 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "ground_data",
     name: "data",
     summary:
-      "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports.",
+      "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports, cn-coverage.",
     usage:
-      "<gem|unique|mod|base|rune|companion|translate|tree|supports> [<query...>] [--realm intl|tw|cn] [--limit 20]",
+      "<gem|unique|mod|base|rune|companion|translate|tree|supports|cn-coverage> [<query...>] [--realm intl|tw|cn] [--limit 20]",
     subcommands: [
       {
         name: "gem",
@@ -383,6 +383,12 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
           '"<skill>" [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] | --by "<support>" [--skill "<skill>"]',
         summary:
           "Offline sub-skill support matcher (--part includes all-part supports; --only-part is exclusive to that part; bounded addSkillTypes fixed-point).",
+      },
+      {
+        name: "cn-coverage",
+        usage: "",
+        summary:
+          "How much of the official CN Trade2 list the shipped CN lexicon covers (stat texts and item names), with the missing entries sampled.",
       },
     ],
   },

@@ -156,6 +156,12 @@ export {
   type UniqueOnlyBaseInfo,
 } from "./guardrails/unique_only_bases.js";
 export {
+  type CnLexiconCoverageDimension,
+  type CnLexiconCoverageInput,
+  type CnLexiconCoverageReport,
+  computeCnLexiconCoverage,
+} from "./knowledge/cn_lexicon_coverage.js";
+export {
   evaluateFactCardAssertionValue,
   FACT_CARD_PROBE_ASSERTIONS,
   type FactCardProbeAssertion,

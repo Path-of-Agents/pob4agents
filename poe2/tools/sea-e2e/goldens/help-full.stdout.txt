@@ -60,7 +60,7 @@ Endgame Tablets, Regex, Relics & Trade2 (securable):
 
 Offline Mechanics Grounding & Encyclopedia:
   ground        Fast (<15ms, daemon-free) PoE2 mechanics grounding (single or `-q`/`--query` batch), formulas, trap checks, and `--verify` self-check.
-  data          Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports.
+  data          Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports, cn-coverage.
   knowledge     Inspect the bundled PoE2 fact knowledge and the locally learned memory (status, audit, show, remember, promote, forget).
   cookbook      Validate a PoE2 empirical mechanics submission (v2) locally and generate a pre-filled confirmation URL (default site: https://cookbook.moulei.win).
 
