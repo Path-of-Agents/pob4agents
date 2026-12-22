@@ -25,12 +25,16 @@ import {
   buildIncrementalRemediationCandidate,
   detectRemediationHardRegression,
   extractSocketIndexFromLabel,
+  findOverwrittenPrimaryRuneCostDiv,
   type MeasuredBuildState,
   markProtectedSocket,
+  mergeProtectedSocketMaps,
   pctDelta,
   readCurrentStatsAndSnap,
+  reclaimOverwrittenPrimaryRune,
   totalHardDeficit,
 } from "./p5_remediation.js";
+import { collectXmlItemIds, sanitizeExtremeClonedItemsXml } from "./p5_xml_cleanup.js";
 
 export interface CowStackingInput {
   readonly worker: AnalyzerWorker;
@@ -53,7 +57,7 @@ export interface CowStackingOutput {
 }
 
 const CONVERGENCE_MARGINAL_PCT = 2.0;
-const MAX_REMEDIATION_ATTEMPTS_PER_ROUND = 4;
+const MAX_REMEDIATION_ATTEMPTS_PER_ROUND = 8;
 
 interface SingleTierCowExecutionResult {
   readonly tierResult: ExtremeTierResult;
@@ -62,6 +66,52 @@ interface SingleTierCowExecutionResult {
   readonly marginal: number;
   readonly rounds: number;
   readonly timedOut: boolean;
+}
+
+interface RemediationProposalLookup {
+  readonly proposal: Awaited<ReturnType<typeof buildIncrementalRemediationCandidate>>;
+  readonly reclaimedPrimarySocket: boolean;
+}
+
+async function selectNextRemediationProposal(params: {
+  readonly w: AnalyzerWorker;
+  readonly input: CowStackingInput;
+  readonly snap: MeasuredBuildState["snap"];
+  readonly protectedSocketsBySlot: Map<string, Set<number>>;
+  readonly primaryRuneSocketsBySlot: Map<string, Set<number>>;
+  readonly tempExcludedSocketsBySlot: Map<string, Set<number>>;
+  readonly triedCandidateIds: Set<string>;
+}): Promise<RemediationProposalLookup> {
+  const preferredProtected =
+    params.primaryRuneSocketsBySlot.size > 0
+      ? mergeProtectedSocketMaps(params.protectedSocketsBySlot, params.primaryRuneSocketsBySlot)
+      : params.protectedSocketsBySlot;
+  const first = await buildIncrementalRemediationCandidate({
+    worker: params.w,
+    p1: params.input.p1,
+    snap: params.snap,
+    overcap: params.input.baseContext.overcapTarget,
+    chaosFloor: params.input.baseContext.chaosFloor,
+    protectedSocketsBySlot: preferredProtected,
+    tempExcludedSocketsBySlot: params.tempExcludedSocketsBySlot,
+    triedCandidateIds: params.triedCandidateIds,
+    assetsDir: params.input.assetsDir,
+  });
+  if (first !== null || params.primaryRuneSocketsBySlot.size === 0) {
+    return { proposal: first, reclaimedPrimarySocket: false };
+  }
+  const fallback = await buildIncrementalRemediationCandidate({
+    worker: params.w,
+    p1: params.input.p1,
+    snap: params.snap,
+    overcap: params.input.baseContext.overcapTarget,
+    chaosFloor: params.input.baseContext.chaosFloor,
+    protectedSocketsBySlot: params.protectedSocketsBySlot,
+    tempExcludedSocketsBySlot: params.tempExcludedSocketsBySlot,
+    triedCandidateIds: params.triedCandidateIds,
+    assetsDir: params.input.assetsDir,
+  });
+  return { proposal: fallback, reclaimedPrimarySocket: fallback !== null };
 }
 
 async function runRemediationRound(params: {
@@ -73,6 +123,7 @@ async function runRemediationRound(params: {
   readonly lastStats: MeasuredBuildState;
   readonly spentDiv: number;
   readonly protectedSocketsBySlot: Map<string, Set<number>>;
+  readonly primaryRuneSocketsBySlot: Map<string, Set<number>>;
   readonly tempExcludedSocketsBySlot: Map<string, Set<number>>;
   readonly triedCandidateIds: Set<string>;
   readonly seenLedgerKey: Set<string>;
@@ -97,20 +148,21 @@ async function runRemediationRound(params: {
   let timedOut = false;
 
   for (let attempt = 0; attempt < MAX_REMEDIATION_ATTEMPTS_PER_ROUND; attempt += 1) {
-    if (params.input.elapsedSecondsFn() >= params.input.maxSeconds * 0.85) {
-      timedOut = params.input.elapsedSecondsFn() >= params.input.maxSeconds;
+    if (params.input.elapsedSecondsFn() >= params.input.maxSeconds) {
+      timedOut = true;
+      params.notes.push(
+        `Wall-clock budget (${params.input.maxSeconds}s) reached during round ${params.round} remediation.`,
+      );
       break;
     }
-    const proposal = await buildIncrementalRemediationCandidate({
-      worker: params.w,
-      p1: params.input.p1,
+    const { proposal, reclaimedPrimarySocket } = await selectNextRemediationProposal({
+      w: params.w,
+      input: params.input,
       snap: lastStats.snap,
-      overcap: params.input.baseContext.overcapTarget,
-      chaosFloor: params.input.baseContext.chaosFloor,
       protectedSocketsBySlot: params.protectedSocketsBySlot,
+      primaryRuneSocketsBySlot: params.primaryRuneSocketsBySlot,
       tempExcludedSocketsBySlot: params.tempExcludedSocketsBySlot,
       triedCandidateIds: params.triedCandidateIds,
-      assetsDir: params.input.assetsDir,
     });
     if (proposal === null || proposal.candidate.mutation === undefined) {
       params.notes.push(
@@ -120,9 +172,19 @@ async function runRemediationRound(params: {
     }
     params.triedCandidateIds.add(proposal.candidate.id);
 
+    const reclaimRefundDiv = reclaimedPrimarySocket
+      ? findOverwrittenPrimaryRuneCostDiv(
+          params.appliedCandidates,
+          proposal.slotKey,
+          proposal.targetSocketIndex,
+        )
+      : 0;
     const remainingBudgetCap =
       params.input.baseContext.budgetDivCap !== undefined
-        ? Math.max(0, roundTo(params.input.baseContext.budgetDivCap - spentDiv, 4))
+        ? Math.max(
+            0,
+            roundTo(params.input.baseContext.budgetDivCap - spentDiv + reclaimRefundDiv, 4),
+          )
         : undefined;
     const remSelection = selectTierStackingCandidates({
       tier: params.tier,
@@ -181,7 +243,7 @@ async function runRemediationRound(params: {
     const improved = deficitAfter < deficitBefore || (!currentHardMet && nextHardMet);
     if (!improved || hardRegression !== null || nextEhpPct <= -15) {
       await params.w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
-      if (hardRegression !== null) {
+      if (hardRegression !== null || nextEhpPct <= -15) {
         // Temporarily skip this socket under the current state only; cleared after any committed change.
         markProtectedSocket(
           params.tempExcludedSocketsBySlot,
@@ -206,6 +268,18 @@ async function runRemediationRound(params: {
       proposal.slotKey,
       proposal.targetSocketIndex,
     );
+    if (reclaimedPrimarySocket) {
+      spentDiv = reclaimOverwrittenPrimaryRune({
+        primaryRuneSocketsBySlot: params.primaryRuneSocketsBySlot,
+        appliedCandidates: params.appliedCandidates,
+        slotKey: proposal.slotKey,
+        targetSocketIndex: proposal.targetSocketIndex,
+        targetElement: proposal.targetElement,
+        round: params.round,
+        spentDiv,
+        notes: params.notes,
+      });
+    }
     // Build state changed: clear temporary exclusions so previously reverted sockets may be retried.
     params.tempExcludedSocketsBySlot.clear();
     params.triedCandidateIds.clear();
@@ -243,6 +317,7 @@ async function executeSingleTierInCow(
   tier: ExtremeTierName,
   selection: TierSelectionResult,
   seenLedgerKey: Set<string>,
+  originalItemIds: ReadonlySet<string>,
   input: CowStackingInput,
 ): Promise<SingleTierCowExecutionResult> {
   const baseDps = input.p1.baseline.dps;
@@ -251,6 +326,7 @@ async function executeSingleTierInCow(
   const tierVetoEntries: ExtremeVetoEntry[] = [];
   const notes = [...selection.remediationNotes];
   const protectedSocketsBySlot = new Map<string, Set<number>>();
+  const primaryRuneSocketsBySlot = new Map<string, Set<number>>();
   const tempExcludedSocketsBySlot = new Map<string, Set<number>>();
   const triedCandidateIds = new Set<string>();
   const isTimedOut = (): boolean => input.elapsedSecondsFn() >= input.maxSeconds;
@@ -305,7 +381,7 @@ async function executeSingleTierInCow(
     if (item.raw.kind === "rune" && item.raw.slot !== undefined) {
       const sockIdx = extractSocketIndexFromLabel(item.raw.label);
       if (sockIdx !== null) {
-        markProtectedSocket(protectedSocketsBySlot, item.raw.slot.toLowerCase(), sockIdx);
+        markProtectedSocket(primaryRuneSocketsBySlot, item.raw.slot.toLowerCase(), sockIdx);
       }
     }
     spentDiv = roundTo(spentDiv + (item.raw.estimatedCostDiv ?? 0), 4);
@@ -351,6 +427,7 @@ async function executeSingleTierInCow(
       lastStats,
       spentDiv,
       protectedSocketsBySlot,
+      primaryRuneSocketsBySlot,
       tempExcludedSocketsBySlot,
       triedCandidateIds,
       seenLedgerKey,
@@ -376,6 +453,11 @@ async function executeSingleTierInCow(
     requireWorkerExport: true,
     sourceHint: "extreme_p5_tier_export",
   });
+  const sanitizedTierXml = sanitizeExtremeClonedItemsXml({
+    xml: finalExport.xml ?? input.shadowXml,
+    originalItemIds,
+    ascendClassName: input.p1.baseline.ascendClassName,
+  });
 
   if (isTimedOut()) {
     timedOut = true;
@@ -385,7 +467,10 @@ async function executeSingleTierInCow(
   const stackedDpsPct = pctDelta(lastStats.dps, baseDps);
   const stackedEhpPct = pctDelta(lastStats.ehp, baseEhp);
   const converged =
-    !timedOut && (Math.abs(marginalGainPct) < CONVERGENCE_MARGINAL_PCT || rounds < input.maxRounds);
+    !timedOut &&
+    (currentHardMet
+      ? Math.abs(marginalGainPct) < CONVERGENCE_MARGINAL_PCT || rounds < input.maxRounds
+      : rounds < input.maxRounds);
 
   return {
     tierResult: {
@@ -401,7 +486,7 @@ async function executeSingleTierInCow(
       roundCount: rounds,
       converged,
     },
-    tierXml: finalExport.xml ?? input.shadowXml,
+    tierXml: sanitizedTierXml,
     tierVetoEntries,
     marginal: marginalGainPct,
     rounds,
@@ -414,6 +499,7 @@ async function executeSingleTierInCow(
  */
 export async function runLiveCowStackingLoop(input: CowStackingInput): Promise<CowStackingOutput> {
   const targetTiers = resolveTargetTiers(input.profile);
+  const originalItemIds = collectXmlItemIds(input.shadowXml);
   const vetoLedger: ExtremeVetoEntry[] = [];
   const seenLedgerKey = new Set<string>();
   const tierResults: ExtremeTierResult[] = [];
@@ -465,7 +551,7 @@ export async function runLiveCowStackingLoop(input: CowStackingInput): Promise<C
     try {
       cowRun = await withCowSnapshot(
         input.worker,
-        (w) => executeSingleTierInCow(w, tier, selection, seenLedgerKey, input),
+        (w) => executeSingleTierInCow(w, tier, selection, seenLedgerKey, originalItemIds, input),
         {
           apply: false,
           scope: needsFullBuildCow ? "REPLACES_BUILD" : "ACTIVE_SETS",

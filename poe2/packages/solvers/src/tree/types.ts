@@ -119,7 +119,8 @@ export type PruneProtectionReason =
   | "dps"
   | "bridge"
   | "jewel"
-  | "red_text";
+  | "red_text"
+  | "weapon_set";
 
 export interface PruneGuardrailResult {
   readonly safe: boolean;

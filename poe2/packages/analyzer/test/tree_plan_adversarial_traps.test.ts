@@ -113,7 +113,7 @@ function makePlanMockWorker(config: {
       case "get_stats":
         return { stats: { ...config.baseStats } };
       case "get_weapon_set_state":
-        return { activeAllocMode: 0, useSecondWeaponSet: false };
+        return { activeAllocMode: 0, useSecondWeaponSet: false, activeWeaponSet: 1, nodeModes: {} };
       case "list_specs":
         return { activeSpec: 1, specs: [{ id: 1, title: "Main", active: true }] };
       case "list_items":

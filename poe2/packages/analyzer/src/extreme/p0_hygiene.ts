@@ -47,7 +47,9 @@ export function canonicalizePob2XmlForHash(xml: string): string {
     .replaceAll(' mainActiveSkillCalcs="nil"', ' mainActiveSkillCalcs="1"')
     .replaceAll(' socketFilterDistance="0"', "")
     .replaceAll(' statSetIndex="nil"', "")
-    .replaceAll(' statSetIndexCalcs="nil"', "");
+    .replaceAll(' statSetIndexCalcs="nil"', "")
+    .replaceAll('<ConfigSet id="1" title="Default">', '<ConfigSet id="1">')
+    .replaceAll('<ConfigSet id="1" title="Default"/>', '<ConfigSet id="1"/>');
 }
 
 function readMainDps(statsPayload: Readonly<Record<string, unknown>>): number {

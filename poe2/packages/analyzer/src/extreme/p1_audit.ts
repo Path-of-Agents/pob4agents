@@ -74,6 +74,10 @@ export interface ExtremeP1Result {
   readonly isCritBuild: boolean;
   readonly hasCritTriggerOrDependency: boolean;
   readonly selectedMainSocketGroup: number;
+  readonly originalMainSocketGroup: number;
+  readonly mainSocketGroupCalibrated: boolean;
+  readonly originalMainSkillName: string;
+  readonly selectedMainSkillName: string;
   readonly effectiveShadowXml: string;
   readonly currentWeaponHandedness: "1h" | "2h" | undefined;
   readonly socketOccupancy: SocketOccupancySummary | null;
@@ -557,6 +561,14 @@ export async function runExtremeP1Audit(
     ascendClassName: diagnose.summary.build.ascendClassName,
     level: diagnose.summary.build.level,
     selectedMainSocketGroup,
+    ...(calibration.calibrated
+      ? {
+          originalMainSocketGroup: calibration.originalGroup,
+          mainSocketGroupCalibrated: true,
+          originalMainSkillName: calibration.originalSkillName,
+          selectedMainSkillName: calibration.selectedSkillName,
+        }
+      : {}),
     maxWeaponSets,
     lockedBridgeNodeIds,
     buildProfileTags: buildBuildProfileTags(buildProfile),
@@ -582,6 +594,10 @@ export async function runExtremeP1Audit(
     isCritBuild,
     hasCritTriggerOrDependency,
     selectedMainSocketGroup,
+    originalMainSocketGroup: calibration.originalGroup,
+    mainSocketGroupCalibrated: calibration.calibrated,
+    originalMainSkillName: calibration.originalSkillName,
+    selectedMainSkillName: calibration.selectedSkillName,
     effectiveShadowXml,
     currentWeaponHandedness: detectWeaponHandedness(items),
     socketOccupancy,

@@ -196,7 +196,10 @@ local function reverse_text(raw)
 		if t == "--------" then names_left, res = 0, t
 		elseif names_left > 0 then
 			local k = nows(t)
-			if names_left == 2 and (rarity == "Rare" or rarity == "Unique") then
+			local rvl = type(rarity) == "string" and rarity:lower() or ""
+			if names_left == 2 and rvl == "rare" then
+				res = t
+			elseif names_left == 2 and rvl == "unique" then
 				res = r.uniques[k] or r.bases[k] or t
 			else
 				res = r.bases[k] or t
@@ -205,7 +208,10 @@ local function reverse_text(raw)
 		elseif not has_cjk(t) then
 			res = t
 			local rv = t:match("^Rarity:%s*(%a+)")
-			if rv then rarity, names_left = rv, (rv == "Rare" or rv == "Unique") and 2 or 1 end
+			if rv then
+				local rvl = rv:lower()
+				rarity, names_left = rv, (rvl == "rare" or rvl == "unique") and 2 or 1
+			end
 		else
 			local key, val = t:gsub("\239\188\154", ":"):match("^([^:]+):%s*(.-)%s*$")
 			local en_key = key and r.headers[nows(key)]

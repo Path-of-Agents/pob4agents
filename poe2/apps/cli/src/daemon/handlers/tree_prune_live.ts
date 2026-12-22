@@ -119,7 +119,9 @@ export interface LivePruneContext {
   readonly host: DaemonRpcHost;
   readonly worker: AnalyzerWorker;
   readonly treeState?:
-    | Pick<AllocatedTreeResult, "allocatedNodes" | "alternateClassStartNodes">
+    | (Pick<AllocatedTreeResult, "allocatedNodes" | "alternateClassStartNodes"> & {
+        readonly weaponSetState?: Readonly<Record<string, unknown>> | undefined;
+      })
     | undefined;
   readonly params: Readonly<Record<string, unknown>>;
   readonly target: string | undefined;
@@ -181,7 +183,8 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
   const effectiveTreeState: Pick<
     AllocatedTreeResult,
     "allocatedNodes" | "alternateClassStartNodes"
-  > = ctx.treeState ?? { allocatedNodes: allocatedIds };
+  > & { readonly weaponSetState?: Readonly<Record<string, unknown>> | undefined } =
+    ctx.treeState ?? { allocatedNodes: allocatedIds };
 
   const inventory = preparePruneBranchInventory({
     graph,
@@ -202,6 +205,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       pruneRanked: ranked,
       pruneWarnings,
       redTextProtectionDegraded,
+      weaponSetProtectionDegraded,
     } = await evaluatePruneBranchesLive(worker, {
       graph,
       inventory,
@@ -249,6 +253,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
         protectedCandidates: protectedRows,
         candidates: includeUnsafe ? [...safeRows, ...protectedRows] : safeRows,
         ...(redTextProtectionDegraded ? { redTextProtectionDegraded: true } : {}),
+        ...(weaponSetProtectionDegraded ? { weaponSetProtectionDegraded: true } : {}),
         ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       },
       decision,

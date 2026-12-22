@@ -13,7 +13,7 @@ import {
   type ExtremeShadowConfigSpec,
   type ExtremeUserOverrides,
 } from "@pob4agents/schema";
-import type { ExtremeCandidateInput } from "@pob4agents/solvers";
+import { type ExtremeCandidateInput, updateBuildMainSocketGroupXml } from "@pob4agents/solvers";
 import {
   enforceSlotRedTextGate,
   type RedTextGateDecision,
@@ -96,6 +96,11 @@ async function runPhasesInsideShadowCow(params: {
     assetsDir: options.assetsDir,
   });
   warnings.push(...p1.warnings);
+  if (p1.effectiveShadowXml !== p0.baseXml) {
+    // Keep inner CoW snapshots (P3 mining / P5 stacking) aligned with the calibrated shadow state;
+    // outer runExtremePipeline's finally restores the original worker.lastGoodCode.
+    worker.lastGoodCode = xmlToShareCode(p1.effectiveShadowXml);
+  }
 
   const gateSlotState: RedTextGateSlotState = options.slotState ?? { rev: 1 };
   updateSlotRedTextGate(
@@ -261,6 +266,11 @@ export async function runExtremePipeline(
     `maxSeconds=${maxSeconds}`,
     `sourceSha256=${p0.sourceSha256Before}`,
     `sourceUnmodified=${String(sourceUnmodified)}`,
+    ...(p1.mainSocketGroupCalibrated
+      ? [
+          `mainSocketGroupCalibrated=${p1.originalMainSocketGroup}->${p1.selectedMainSocketGroup} (${p1.originalMainSkillName} -> ${p1.selectedMainSkillName})`,
+        ]
+      : []),
     `stoppedReason=${stacked.convergence.stoppedReason}`,
   ];
 
@@ -272,9 +282,14 @@ export async function runExtremePipeline(
       : [];
 
   if (options.outDir !== undefined && options.outDir.trim().length > 0) {
+    // Align exported extreme-base.xml's mainSocketGroup with auto-calibrated shadow/candidates
+    // so side-by-side PoB2 GUI comparisons match baseline DPS without mutating the source slot.
+    const exportBaseXml = p1.mainSocketGroupCalibrated
+      ? updateBuildMainSocketGroupXml(p0.baseXml, p1.selectedMainSocketGroup)
+      : p0.baseXml;
     const written = writeExtremeArtifacts({
       outDir: options.outDir,
-      baseXml: p0.baseXml,
+      baseXml: exportBaseXml,
       shadowXml: p1.effectiveShadowXml,
       tiers: stacked.tiers,
       tierXmlByTier: stacked.tierXmlByTier,

@@ -297,13 +297,14 @@ export async function buildTreePlan(
     }
   }
 
-  const { pruneEval, pruneRanked, pruneWarnings } = await evaluatePruneBranchesLive(worker, {
-    graph,
-    inventory,
-    socketOcc,
-    requiredPruneKeys,
-    limit,
-  });
+  const { pruneEval, pruneRanked, pruneWarnings, weaponSetProtectionDegraded } =
+    await evaluatePruneBranchesLive(worker, {
+      graph,
+      inventory,
+      socketOcc,
+      requiredPruneKeys,
+      limit,
+    });
   warnings.push(...pruneWarnings);
   const baseStats = pruneEval.baseStats;
   const healthHints = computeTreeHealthHints({
@@ -391,6 +392,7 @@ export async function buildTreePlan(
         protectedTotalCount: pruneRanked.protectedTotalCount,
         safe: pruneRanked.safe,
         protected: pruneRanked.protected,
+        ...(weaponSetProtectionDegraded ? { weaponSetProtectionDegraded: true } : {}),
       },
       globalPassives: {
         scannedCount: globalBuckets.scannedCount,

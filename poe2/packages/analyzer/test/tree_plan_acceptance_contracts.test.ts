@@ -120,7 +120,7 @@ function makeMockWorker(cfg: {
       };
     }
     if (method === "list_specs") return { activeSpec: 1, specs: [] };
-    if (method === "get_weapon_set_state") return {};
+    if (method === "get_weapon_set_state") return { activeWeaponSet: 1, nodeModes: {} };
     if (method === "node_power") return { report: cfg.nodePowerReport };
     if (method === "eval_node_paths") {
       const rawCands = Array.isArray(params.candidates) ? params.candidates : [];
