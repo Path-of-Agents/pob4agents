@@ -1,4 +1,4 @@
-### PoE2 1.0.0 Mechanics Grounding (`Spirit`, <ELAPSED> ms, 2 card(s), 2 ref entry(ies))
+### PoE2 1.0.0 Mechanics Grounding (`Spirit`, <ELAPSED> ms, 2 card(s), 2 cookbook entry(ies), 2 ref entry(ies))
 
 #### Spirit Reservation Resource & Per-Weapon-Set Spirit/Passives (`spirit_reservation_and_weapon_sets` · gems)
 - **Live Rule**: Spirit (not Mana) powers Permanent Minions, Heralds, Persistent Buffs & Meta-Gems. Baseline 2 Weapon Sets (base_number_of_weapon_sets=2) + 3rd Weapon Set via Duelist Master at Arms (skill=50042; set1/2/3 in PoB2 v0.27.0), each with independent Spirit/toggles/passives (item-granted buffs cannot duplicate an equipped gem). 1.0.0: (1) 6-Act campaign removed Interludes (+100 Spirit: #46213 +30, #14354 +30, #55625 +40; +10 Logbook #7753; v0.27.0 uses tree isQuestReward nodes w/ dual-ABI); (2) Embrace the Night keystone sets Spirit=0, grants Nightguard (100 + 10/lvl, 5s reserve before Life/ES); (3) Alpha's Howl +60 (was 100), Against the Darkness +6-8 (was 8-12), Guiding Palm -50% Spirit, 9 Rite of the Passage buffs reworked; (4) Companions revive 15s (other minions 7.5s); Archon of Undeath 25% more Undead dmg & 100% inc Undead CDR.
@@ -11,6 +11,16 @@
 - **Formula**: `GrimFeast_ES_Bonus = 0; CompanionRevive = 15s; NonCompanionMinionRevive = 7.5s`
 - **PoE1 / Stale Trap**: Recommending 'Grim Feast' as a mandatory Spirit gem to double Energy Shield via ES overflow remnants (its broken 0.1.0 behavior).
 - **Source**: `PoB2 v0.27.0 Data/Skills/act_int.lua:11674-11748 (GrimFeastPlayer); PoE2 Patch 1.0.0 Notes (L654, L672, L856-857, L1981)` (patch `1.0.0`)
+
+#### Verified Mechanics Cookbook Matches
+- [ADVISORY] **Possessing an Azmerian Spirit has no representation in PoB2** / 附身阿兹莫里之灵在 PoB2 里没有任何表示 (`possessed-by-azmerian-spirit-unsimulated` · unique · engine_verified · patch `1.0.0`)
+  - **Summary**: PoB2 has no possession or transformation model, so all nine 'Possessed by Spirit Of The *' charm uniques parse to nil and their combat-stat swap is invisible.
+  - **摘要**: PoB2 没有附身/变身模型，于是九条「被阿兹莫里之灵附身」的咒符暗金全部解析为 nil，它们替换战斗属性的效果完全不可见。
+  - **Sources**: pob2_lua:PoB2 Data/ModCache.lua:9331; pob2_lua:PoB2 Data/ModItemExclusive.lua:2857,2865
+- [ADVISORY] **A flask that cannot be used but applies its effect constantly is dropped** / 「此药剂无法使用，但效果持续生效」的药剂被丢弃 (`flask-constant-effect-cannot-be-used-unsimulated` · interaction · engine_verified · patch `1.0.0`)
+  - **Summary**: PoB2's flask model assumes charges and a duration, so 'This Flask cannot be Used but applies its Effect constantly' parses to nil and the always-on effect is invisible.
+  - **摘要**: PoB2 的药剂模型假定「充能数 + 持续时间」，于是「此药剂无法使用，但效果持续生效」解析为 nil，这个常驻效果完全不可见。
+  - **Sources**: pob2_lua:PoB2 Data/ModCache.lua:10188; pob2_lua:PoB2 Modules/ModParser.lua:925,944
 
 #### PoE2 1.0 Offline Reference Matches
 - [KEYWORD] **Spirit** / 精魂 (`kw_spirit` · `poe2db_1_0`)

@@ -139,7 +139,10 @@ describe("affinity red-text probe degradation and self-retirement guards", () =>
       }
       if (action === "list_items") {
         listItemsCalls += 1;
-        if (listItemsCalls === 1) {
+        // The cookbook resolves its item context first (the cookbook carries
+        // item-triggered entries), so the gate's own fetch is the second call
+        // of a phase. Failing that one is what degrades the gate.
+        if (listItemsCalls === 2) {
           throw new Error("transient list_items timeout");
         }
         return { ...makeListItemsFixture() };
@@ -167,7 +170,8 @@ describe("affinity red-text probe degradation and self-retirement guards", () =>
 
     // Same rev retry via ensureSlotRedTextGate must NOT hit a zero-CORE cache; it must recover [CORE].
     const secondGate = await ensureSlotRedTextGate(rec, worker);
-    assert.equal(listItemsCalls, 2);
+    // Two fetches per phase: the cookbook's item context, then the gate's own.
+    assert.equal(listItemsCalls, 4);
     assert.equal(secondGate.required, true);
     assert.ok(secondGate.coreCount >= 1);
     assert.equal(rec.redTextProbeDegradedRev, undefined);

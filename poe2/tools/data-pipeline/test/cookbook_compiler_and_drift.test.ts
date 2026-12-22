@@ -341,8 +341,16 @@ describe("Cookbook markdown compiler & drift verification", () => {
     const report = checkCookbookDrift();
     assert.equal(report.ok, true, JSON.stringify(report.violations));
     assert.equal(report.drifted, false);
-    assert.equal(report.counts.total, 13);
-    assert.equal(report.counts.active, 12);
+    // The counts follow the committed entries, so a new entry does not need a
+    // test edit; only a lost or archived one does.
+    const entriesDir = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../../../../cookbook/entries",
+    );
+    const committed = fs.readdirSync(entriesDir).filter((name) => name.endsWith(".md")).length;
+    assert.equal(report.counts.total, committed);
+    assert.equal(report.counts.active + report.counts.upstreamFixed, committed);
+    assert.ok(report.counts.active >= 12, "the shipped advisories must stay active");
     assert.equal(report.counts.upstreamFixed, 1);
   });
 });

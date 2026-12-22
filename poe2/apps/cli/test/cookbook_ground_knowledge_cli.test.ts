@@ -112,13 +112,25 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
     const statusJson = await captureCli(["knowledge", "status", "--json"], { env, runtimeDir });
     assert.equal(statusJson.code, 0, statusJson.stderr);
     const statusParsed = KnowledgeStatusCookbookSchema.parse(JSON.parse(statusJson.stdout));
-    assert.equal(statusParsed.cookbook.active, 12);
-    assert.equal(statusParsed.cookbook.byEvidenceTier.engine_verified, 10);
-    assert.equal(statusParsed.cookbook.byEvidenceTier.empirical_verified, 3);
+    // The tier counts follow the committed entries, so a new entry does not need
+    // a test edit; only a lost tier does. The tiers cover every entry, the
+    // active count only the ones a build still gets.
+    const tierTotal =
+      statusParsed.cookbook.byEvidenceTier.engine_verified +
+      statusParsed.cookbook.byEvidenceTier.empirical_verified +
+      statusParsed.cookbook.byEvidenceTier.wiki_cross_checked;
+    assert.equal(tierTotal, statusParsed.cookbook.total);
+    assert.ok(statusParsed.cookbook.active <= statusParsed.cookbook.total);
+    assert.ok(statusParsed.cookbook.byEvidenceTier.engine_verified > 0);
+    assert.ok(statusParsed.cookbook.byEvidenceTier.empirical_verified > 0);
 
     const statusText = await captureCli(["knowledge", "status"], { env, runtimeDir });
     assert.equal(statusText.code, 0, statusText.stderr);
-    assert.ok(statusText.stdout.includes("empirical_verified=3"));
+    assert.ok(
+      statusText.stdout.includes(
+        `empirical_verified=${statusParsed.cookbook.byEvidenceTier.empirical_verified}`,
+      ),
+    );
     assert.ok(statusText.stdout.includes("https://cookbook.moulei.win"));
     assert.equal(statusJson.stdout.includes("cookbook.moulei.win"), false);
 
