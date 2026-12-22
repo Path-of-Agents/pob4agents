@@ -8,7 +8,7 @@ import {
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
-import { VALID_POE2_EQUIPMENT_SLOTS } from "@pob4agents/game-data";
+import { isTwoHandBlockingOffhand, VALID_POE2_EQUIPMENT_SLOTS } from "@pob4agents/game-data";
 import {
   isZhDisplayLang,
   pickLocalizedClassField,
@@ -315,20 +315,6 @@ const OPTIONAL_LIMB_SLOTS: ReadonlySet<string> = new Set(["Arm 1", "Arm 2", "Leg
 const STANDARD_EQUIPMENT_SLOTS: ReadonlySet<string> = new Set(
   VALID_POE2_EQUIPMENT_SLOTS.filter((slot) => !OPTIONAL_LIMB_SLOTS.has(slot)),
 );
-const TWO_HAND_OFFHAND_BLOCKING_TYPES: ReadonlySet<string> = new Set([
-  "crossbow",
-  "quarterstaff",
-  "warstaff",
-  "staff",
-  "talisman",
-  "fishing rod",
-  "two hand axe",
-  "two hand mace",
-  "two hand sword",
-  "two handed axe",
-  "two handed mace",
-  "two handed sword",
-]);
 const EMPTY_SLOTS_MAX_BYTES = 120;
 
 function readSlotSelectedItemId(slot: Readonly<Record<string, unknown>>): number {
@@ -336,30 +322,6 @@ function readSlotSelectedItemId(slot: Readonly<Record<string, unknown>>): number
     readNumberOr(slot, "selItemId", 0) ||
       readNumberOr(slot, "selectedId", 0) ||
       readNumberOr(slot, "itemId", 0),
-  );
-}
-
-/**
- * Fallback check for whether an equipped mainhand weapon blocks the paired offhand slot.
- * Callers prefer engine `slots[].valid` (when non-empty, the engine confirms an offhand item
- * can be equipped under keystones such as Giant's Blood, Instruments of Power, or Lord of the
- * Wilds) and skip this check whenever an offhand is already equipped. When `valid` is absent or
- * empty, standard PoE2 two-handed occupancy rules apply (Bow allows Quiver and is excluded).
- */
-function occupiesOffhandWithTwoHander(
-  item: Readonly<Record<string, unknown>> | undefined,
-): boolean {
-  if (item === undefined) {
-    return false;
-  }
-  const typeLow = readStringOr(item, "type").trim().toLowerCase();
-  if (typeLow.length === 0) {
-    return false;
-  }
-  return (
-    TWO_HAND_OFFHAND_BLOCKING_TYPES.has(typeLow) ||
-    typeLow.startsWith("two hand") ||
-    typeLow.startsWith("two-hand")
   );
 }
 
@@ -500,10 +462,11 @@ export function formatItemsMarkdown(
             : null;
       const engineAllowsOffhand =
         sl.valid === true || (isUnknownArray(sl.valid) && sl.valid.length > 0);
+      const pairedItem = pairedMain !== null ? equippedBySlot.get(pairedMain) : undefined;
       if (
-        pairedMain !== null &&
+        pairedItem !== undefined &&
         !engineAllowsOffhand &&
-        occupiesOffhandWithTwoHander(equippedBySlot.get(pairedMain))
+        isTwoHandBlockingOffhand(readStringOr(pairedItem, "type"))
       ) {
         occupiedBy2H.push(slotName);
       } else {

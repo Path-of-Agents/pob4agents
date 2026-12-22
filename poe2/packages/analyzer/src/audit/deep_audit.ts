@@ -168,6 +168,74 @@ export interface DiagnoseResult extends VersionStampMeta {
   readonly attrDeficits?: Readonly<Record<string, AttrDeficitEntry>> | undefined;
 }
 
+function collectCoreAndExtensionFindings(ctx: {
+  readonly probe: Readonly<Record<string, unknown>>;
+  readonly dehydration: Readonly<Record<string, unknown>>;
+  readonly statsPayload: Readonly<Record<string, unknown>>;
+  readonly hasFoxIdol: boolean;
+  readonly isWeGameImport: boolean;
+  readonly qualityBreakpoints: ReturnType<typeof detectQualityBreakpoints>;
+  readonly skillGroups: readonly Readonly<Record<string, unknown>>[];
+  readonly equippedItemDetails: Awaited<ReturnType<typeof collectEquippedItemRecords>>;
+  readonly configPayload: Readonly<Record<string, unknown>>;
+  readonly unsupportedMods: Awaited<ReturnType<typeof probeAndTriageRedText>>["audit"];
+  readonly resAudit: ReturnType<typeof evaluateResistancesCapOvercap>;
+  readonly resOverride: ReturnType<typeof scanResOverrideLinesInItems>;
+  readonly dirtyConfig: ReturnType<typeof auditDirtyConfigAttribution>;
+  readonly paddingEhpSupports: ReturnType<typeof auditPaddingEhpSupports>;
+  readonly questRewards: ReturnType<typeof auditCampaignQuestRewards>;
+  readonly lineageSupports: ReturnType<typeof auditLineageSupportConflicts>;
+  readonly manaSustainability: Awaited<ReturnType<typeof evaluateManaSustainabilityCurve>>;
+  readonly incursionLimbs: Awaited<ReturnType<typeof auditIncursionLimbs>>;
+  readonly herbalismSynergies: ReturnType<typeof findHerbalismConstantFlaskSynergies>;
+  readonly charLevel: number | undefined;
+  readonly target: string | undefined;
+  readonly configPayloadOk: boolean;
+}): DiagnoseFinding[] {
+  const currentPrimaryDps =
+    readFiniteNumber(ctx.statsPayload, "CombinedDPS", 0) ||
+    readFiniteNumber(ctx.statsPayload, "TotalDPS", 0);
+  const evadeChance = readFiniteNumber(ctx.statsPayload, "EvadeChance", 0);
+  const findings: DiagnoseFinding[] = [];
+  appendCoreProbeFindings(
+    ctx.probe,
+    ctx.dehydration,
+    findings,
+    currentPrimaryDps,
+    evadeChance,
+    ctx.hasFoxIdol,
+    ctx.isWeGameImport,
+    ctx.qualityBreakpoints,
+  );
+  const patch10MigrationFindings = buildPatch10MigrationFindings({
+    skillGroups: ctx.skillGroups,
+    equippedItems: ctx.equippedItemDetails,
+    configPayload: ctx.configPayload,
+    unsupportedMods: ctx.unsupportedMods,
+  });
+  appendExtensionFindings(
+    ctx.resAudit,
+    ctx.resOverride,
+    ctx.dirtyConfig,
+    ctx.paddingEhpSupports,
+    ctx.unsupportedMods,
+    ctx.questRewards,
+    ctx.lineageSupports,
+    ctx.manaSustainability,
+    ctx.incursionLimbs,
+    findings,
+    ctx.herbalismSynergies,
+    {
+      isWeGameImport: ctx.isWeGameImport,
+      charLevel: ctx.charLevel,
+      target: ctx.target,
+      configPayloadOk: ctx.configPayloadOk,
+    },
+    patch10MigrationFindings,
+  );
+  return findings;
+}
+
 async function runDeepAuditInternal(worker: AnalyzerWorker, options: DeepAuditOptions = {}) {
   const probe = await worker.call("deep_audit_probe", {}, 45_000);
   const dehydration = await worker.call("eval_honest_dehydration", {}, 45_000);
@@ -262,42 +330,30 @@ async function runDeepAuditInternal(worker: AnalyzerWorker, options: DeepAuditOp
   const { notesText, charLevel } = await fetchNotesAndCharLevel(worker, options);
   const isWeGameImport = isWeGameImportedNotes(notesText);
 
-  const currentPrimaryDps =
-    readFiniteNumber(statsPayload, "CombinedDPS", 0) ||
-    readFiniteNumber(statsPayload, "TotalDPS", 0);
-  const evadeChance = readFiniteNumber(statsPayload, "EvadeChance", 0);
-  const findings: DiagnoseFinding[] = [];
-  appendCoreProbeFindings(
+  const findings = collectCoreAndExtensionFindings({
     probe,
     dehydration,
-    findings,
-    currentPrimaryDps,
-    evadeChance,
-    redTextRun.hasFoxIdol,
+    statsPayload,
+    hasFoxIdol: redTextRun.hasFoxIdol,
     isWeGameImport,
     qualityBreakpoints,
-  );
-  const patch10MigrationFindings = buildPatch10MigrationFindings({
     skillGroups,
-    equippedItems: equippedItemDetails,
+    equippedItemDetails,
     configPayload,
     unsupportedMods,
-  });
-  appendExtensionFindings(
     resAudit,
     resOverride,
     dirtyConfig,
     paddingEhpSupports,
-    unsupportedMods,
     questRewards,
     lineageSupports,
     manaSustainability,
     incursionLimbs,
-    findings,
     herbalismSynergies,
-    { isWeGameImport, charLevel, target: options.target, configPayloadOk },
-    patch10MigrationFindings,
-  );
+    charLevel,
+    target: options.target,
+    configPayloadOk,
+  });
 
   const { affinityAudit, darknessRageAudit, squire } = await runDeepAuditSupplementalModules(
     worker,

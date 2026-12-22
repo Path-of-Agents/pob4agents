@@ -35,6 +35,7 @@ export interface BondedNonShamanFixup {
   readonly fixup: Readonly<Record<string, unknown>>;
   readonly extraWarnings?: readonly string[] | undefined;
   readonly extraFixups?: readonly Readonly<Record<string, unknown>>[] | undefined;
+  readonly mutated?: boolean | undefined;
 }
 
 export function computeTreeDisconnectedFixup(
@@ -219,6 +220,7 @@ export async function detectNonShamanBondedFromXml(
     },
     ...(extraWarnings.length > 0 ? { extraWarnings } : {}),
     ...(extraFixups.length > 0 ? { extraFixups } : {}),
+    ...(strippedSlots.length > 0 ? { mutated: true } : {}),
   };
 }
 
@@ -281,6 +283,7 @@ export interface AugmentPostLoadFixupsResult {
   readonly fixupWarnings: readonly string[];
   readonly postLoadFixups: readonly Readonly<Record<string, unknown>>[];
   readonly treeDisconnected: TreeDisconnectedFixup | null;
+  readonly mutated: boolean;
 }
 
 /**
@@ -298,6 +301,7 @@ export async function augmentPostLoadFixups(options: {
   const warnings: string[] = [...options.existingWarnings];
   const fixups: Readonly<Record<string, unknown>>[] = [...options.existingFixups];
   let treeDisconnected: TreeDisconnectedFixup | null = null;
+  let mutated = false;
 
   const hasTreeWarn = warnings.some((w) => w.includes("[tree-disconnected]"));
   if (!hasTreeWarn && options.callBridge !== undefined) {
@@ -347,6 +351,9 @@ export async function augmentPostLoadFixups(options: {
       options.callBridge !== undefined,
     );
     if (bonded !== null) {
+      if (bonded.mutated === true) {
+        mutated = true;
+      }
       warnings.push(bonded.warning);
       fixups.push(bonded.fixup);
       if (bonded.extraWarnings !== undefined) {
@@ -362,7 +369,30 @@ export async function augmentPostLoadFixups(options: {
     fixupWarnings: mergeUniqueWarnings(warnings),
     postLoadFixups: fixups,
     treeDisconnected,
+    mutated,
   };
+}
+
+function isMutatingPostLoadFixup(fixup: Readonly<Record<string, unknown>>): boolean {
+  const issue = readStringOr(fixup, "issue");
+  if (
+    issue === "tree_disconnected" ||
+    issue === "res_override_lines" ||
+    issue === "fox_idol_bonded_unsimulated" ||
+    issue === "spirit_negative_active_set"
+  ) {
+    return false;
+  }
+  if (issue === "#2401") {
+    return fixup.autoFixed === true || fixup.stateDirty === true;
+  }
+  if (issue === "#2536") {
+    return fixup.applied === true;
+  }
+  if (issue === "non_shaman_bonded_runes") {
+    return isUnknownArray(fixup.strippedSlots) && fixup.strippedSlots.length > 0;
+  }
+  return true;
 }
 
 export function buildLoadFixupExtras(
@@ -501,7 +531,8 @@ export async function runBridgeLoadWithFixups(
   }
   const effectiveCode = await exportPostFixupCode(resolvedCode, aug, (m, p) => client.call(m, p));
   client.recordLoadedBuild(effectiveCode, buildInfo);
-  const baselineStats = aug.postLoadFixups.length === 0 ? fixups.baselineStats : undefined;
+  const stateMutated = aug.mutated || aug.postLoadFixups.some(isMutatingPostLoadFixup);
+  const baselineStats = stateMutated ? undefined : fixups.baselineStats;
   return {
     effectiveCode,
     buildInfo,

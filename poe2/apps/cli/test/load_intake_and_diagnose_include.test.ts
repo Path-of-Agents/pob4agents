@@ -9,7 +9,6 @@ import { describe, it } from "node:test";
 import {
   buildCompactIntakePayload,
   diagnoseBuild,
-  INTAKE_MAX_JSON_BYTES,
   parseDiagnoseIncludeSections,
 } from "@pob4agents/analyzer";
 import { isRecord, xmlToShareCode } from "@pob4agents/core";
@@ -21,6 +20,8 @@ import {
 } from "@pob4agents/lua-bridge";
 import { startDaemonServer } from "../src/daemon/server.js";
 import { captureCli } from "./support/cli.js";
+
+const INTAKE_MAX_JSON_BYTES = 5_500;
 
 const INTAKE_TEST_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
@@ -611,6 +612,31 @@ describe("load --intake and diagnose --include composite triage", () => {
       );
       assert.equal(compact.ok, true);
       assert.ok(isRecord(compact.panel));
+
+      const extremeSourceLabel = `https://example.invalid/builds/${"long-segment/".repeat(400)}`;
+      const extremeCompact = buildCompactIntakePayload({
+        loadResult: {
+          target: "main",
+          sourceKind: "url",
+          sourceLabel: extremeSourceLabel,
+          rev: 2,
+        },
+        diagnoseResult: bloatedDiag,
+        redTextGate: { required: true, coreCount: 1, gateKey: "abcdef123456", state: "BLOCKED" },
+        maxBytes: INTAKE_MAX_JSON_BYTES,
+      });
+      const extremeJson = JSON.stringify(extremeCompact, null, 2);
+      assert.ok(
+        Buffer.byteLength(extremeJson, "utf8") <= INTAKE_MAX_JSON_BYTES,
+        `Expected overflow-guarded JSON <= ${INTAKE_MAX_JSON_BYTES}B, got ${Buffer.byteLength(extremeJson, "utf8")}B`,
+      );
+      const parsedExtreme = parseJsonObj(extremeJson);
+      assert.equal(parsedExtreme.ok, true);
+      assert.ok(isRecord(parsedExtreme.panel));
+      assert.ok(isRecord(parsedExtreme.redTextGate));
+      assert.ok(
+        typeof parsedExtreme.sourceLabel === "string" && parsedExtreme.sourceLabel.length <= 80,
+      );
     } finally {
       await directClient.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });

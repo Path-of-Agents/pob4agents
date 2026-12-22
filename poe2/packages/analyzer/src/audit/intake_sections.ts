@@ -10,6 +10,7 @@ import {
   readBooleanOr,
   readStringOr,
 } from "@pob4agents/core";
+import { isTwoHandBlockingOffhand } from "@pob4agents/game-data";
 import {
   DIAGNOSE_INCLUDE_SECTIONS,
   type DiagnoseIncludeSection,
@@ -19,6 +20,7 @@ import {
   detectDuplicateFreeSpiritGroups,
   parseEngineSpiritReservations,
 } from "@pob4agents/solvers";
+import { slotSelectedItemId } from "../inspect_slim.js";
 import { readFiniteNumber, readInteger, readRecord, readRecordArray } from "../worker_adapter.js";
 import type { EquippedItemDetail } from "./flask_synergy.js";
 import type { CampaignQuestRewardsAudit } from "./l2_quest_lineage.js";
@@ -38,24 +40,45 @@ export const CORE_TRIAGE_SLOTS = [
   "Belt",
 ] as const;
 
-const TWO_HAND_OFFHAND_BLOCKING_TYPES: ReadonlySet<string> = new Set([
-  "crossbow",
-  "quarterstaff",
-  "warstaff",
-  "staff",
-  "talisman",
-  "fishing rod",
-  "two hand axe",
-  "two hand mace",
-  "two hand sword",
-  "two handed axe",
-  "two handed mace",
-  "two handed sword",
-]);
+function isAsciiSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 11 || code === 12;
+}
 
-const MOD_TAG_PREFIX_RE = /^(?:\{[^}]+\}\s*)+/;
-const RUNIC_WARD_VALUE_RE = /^(?:Runic Ward|Ward)\s*:\s*(\d+)/i;
-const RUNE_HEADER_RE = /^Rune\s*:\s*(.+)$/i;
+function stripModTagPrefixes(val: string): string {
+  let i = 0;
+  while (i < val.length && val.charCodeAt(i) === 123) {
+    const close = val.indexOf("}", i + 1);
+    if (close <= i + 1) break;
+    i = close + 1;
+    while (i < val.length && isAsciiSpace(val.charCodeAt(i))) i += 1;
+  }
+  return val.slice(i).trim();
+}
+
+function parseColonHeaderValue(
+  line: string,
+  lineLower: string,
+  prefixLower: string,
+): string | null {
+  if (!lineLower.startsWith(prefixLower)) return null;
+  let i = prefixLower.length;
+  while (i < line.length && isAsciiSpace(line.charCodeAt(i))) i += 1;
+  if (line.charCodeAt(i) !== 58) return null;
+  const rest = line.slice(i + 1).trim();
+  return rest.length > 0 ? rest : null;
+}
+
+function parseLeadingPositiveInt(text: string): number | undefined {
+  let end = 0;
+  while (end < text.length) {
+    const code = text.charCodeAt(end);
+    if (code < 48 || code > 57) break;
+    end += 1;
+  }
+  if (end === 0) return undefined;
+  const parsed = Number.parseInt(text.slice(0, end), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
 
 export interface CompactItemSlotTriage {
   readonly slot: string;
@@ -198,16 +221,6 @@ export function parseDiagnoseIncludeSections(
   return DIAGNOSE_INCLUDE_SECTIONS.filter((sec) => selected.has(sec));
 }
 
-function isTwoHandBlockingOffhand(itemType: string): boolean {
-  const low = itemType.trim().toLowerCase();
-  if (low.length === 0) return false;
-  return (
-    TWO_HAND_OFFHAND_BLOCKING_TYPES.has(low) ||
-    low.startsWith("two hand") ||
-    low.startsWith("two-hand")
-  );
-}
-
 function extractItemAnnotations(
   detail: EquippedItemDetail,
   rawItemMeta?: Readonly<Record<string, unknown>>,
@@ -225,7 +238,7 @@ function extractItemAnnotations(
   let hasRunicWard = false;
 
   const pushUnique = (dst: string[], seen: Set<string>, val: string, limit: number): void => {
-    const clean = val.replace(MOD_TAG_PREFIX_RE, "").trim();
+    const clean = stripModTagPrefixes(val);
     if (clean.length === 0 || seen.has(clean) || dst.length >= limit) return;
     seen.add(clean);
     dst.push(truncateUtf8Text(clean, 80));
@@ -235,22 +248,23 @@ function extractItemAnnotations(
     for (const rawLine of detail.rawText.split(/\r?\n/)) {
       const line = rawLine.trim();
       if (line.length === 0) continue;
-      const wardMatch = RUNIC_WARD_VALUE_RE.exec(line);
-      if (wardMatch !== null) {
-        const parsed = Number.parseInt(wardMatch[1] ?? "0", 10);
-        if (Number.isFinite(parsed) && parsed > 0) {
+      const low = line.toLowerCase();
+      const wardRaw =
+        parseColonHeaderValue(line, low, "runic ward") ?? parseColonHeaderValue(line, low, "ward");
+      if (wardRaw !== null) {
+        const parsed = parseLeadingPositiveInt(wardRaw);
+        if (parsed !== undefined) {
           runicWard = parsed;
           hasRunicWard = true;
+          continue;
         }
-        continue;
       }
-      if (/runic\s+ward|符文结界/i.test(line)) hasRunicWard = true;
-      const runeHdr = RUNE_HEADER_RE.exec(line);
+      if (low.includes("runic ward") || line.includes("符文结界")) hasRunicWard = true;
+      const runeHdr = parseColonHeaderValue(line, low, "rune");
       if (runeHdr !== null) {
-        pushUnique(runes, seenRunes, runeHdr[1] ?? "", 4);
+        pushUnique(runes, seenRunes, runeHdr, 4);
         continue;
       }
-      const low = line.toLowerCase();
       if (low.includes("{rune}")) pushUnique(runes, seenRunes, line, 4);
       else if (low.includes("{enchant}")) pushUnique(enchants, seenEnchants, line, 3);
     }
@@ -296,10 +310,7 @@ export function buildCompactItemsTriage(params: {
     const nm = readStringOr(sl, "name").trim();
     if (nm.length === 0) continue;
     slotRecordByLower.set(nm.toLowerCase(), sl);
-    const selId =
-      readInteger(sl, "selItemId", 0) ||
-      readInteger(sl, "selectedId", 0) ||
-      readInteger(sl, "itemId", 0);
+    const selId = slotSelectedItemId(sl);
     const meta = selId > 0 ? rawItemsById.get(selId) : undefined;
     if (meta !== undefined) itemMetaBySlot.set(nm.toLowerCase(), meta);
   }

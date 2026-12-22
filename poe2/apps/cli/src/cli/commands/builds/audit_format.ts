@@ -275,31 +275,48 @@ function formatEnemyEleResistsMarkdown(raw: unknown): string {
   return `- Enemy Ele Resists (${metaParts.join(", ")}): ${body}`;
 }
 
-function formatAffinityAuditMarkdown(raw: unknown, lang = "en"): string {
+export function formatAffinityAuditMarkdown(
+  raw: unknown,
+  lang = "en",
+  options: { readonly compact?: boolean | undefined } = {},
+): string {
   if (!isRecord(raw) || raw.hasPaleSovereign !== true) {
     return "";
   }
+  const compact = options.compact === true;
   const affinities = isUnknownArray(raw.affinities) ? raw.affinities : [];
   const conflicts = isUnknownArray(raw.conflicts) ? raw.conflicts : [];
   const eligibleCount = readNumberOr(raw, "eligibleSlotCount", 0);
   const preferZh = isZhDisplayLang(lang);
   const lines = [
-    `#### Pale Sovereign's Demand / 苍白王谕 Affinity Audit (eligible gear slots: ${eligibleCount})`,
+    compact
+      ? "#### Pale Sovereign's Demand / 苍白王谕 Affinity"
+      : `#### Pale Sovereign's Demand / 苍白王谕 Affinity Audit (eligible gear slots: ${eligibleCount})`,
   ];
   for (const entry of affinities) {
     if (!isRecord(entry)) continue;
     const nameEn = readStringOr(entry, "nameEn", "Affinity");
     const nameCn = readStringOr(entry, "nameCn", "");
-    const title = nameCn.length > 0 && nameCn !== nameEn ? `${nameEn} / ${nameCn}` : nameEn;
-    const statId = readStringOr(entry, "statId");
-    const tags = isUnknownArray(entry.requiredTags)
-      ? entry.requiredTags.filter((t): t is string => typeof t === "string").join("/")
-      : "";
+    const title =
+      nameCn.length > 0 && nameCn !== nameEn
+        ? compact
+          ? `${nameEn}/${nameCn}`
+          : `${nameEn} / ${nameCn}`
+        : nameEn;
     const count = readNumberOr(entry, "matchedSlotCount", 0);
     const unlocked = readNumberOr(entry, "unlockedThreshold", 0);
     const maxThr = readNumberOr(entry, "maxThreshold", 0);
     const nextThr = typeof entry.nextThreshold === "number" ? entry.nextThreshold : null;
     const missing = readNumberOr(entry, "missingForNext", 0);
+    if (compact) {
+      const nextPart = nextThr !== null ? ` | next=${nextThr} (-${missing})` : " | MAX";
+      lines.push(`- ${title}: ${count} items -> tier ${unlocked}/${maxThr}${nextPart}`);
+      continue;
+    }
+    const statId = readStringOr(entry, "statId");
+    const tags = isUnknownArray(entry.requiredTags)
+      ? entry.requiredTags.filter((t): t is string => typeof t === "string").join("/")
+      : "";
     const matchedSlots = isUnknownArray(entry.matchedSlots)
       ? entry.matchedSlots
           .filter((s): s is Record<string, unknown> => isRecord(s))
@@ -357,7 +374,7 @@ function formatAffinityAuditMarkdown(raw: unknown, lang = "en"): string {
     const sev = readStringOr(c, "severity", "warning").toUpperCase();
     const msg = readStringOr(c, "message");
     if (msg.length > 0) {
-      lines.push(`- [${sev} CONFLICT] ${msg}`);
+      lines.push(compact ? `- [${sev}] ${msg}` : `- [${sev} CONFLICT] ${msg}`);
     }
   }
   return lines.join("\n");

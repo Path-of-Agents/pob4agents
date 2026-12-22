@@ -148,6 +148,100 @@ function collectIntakeWarnings(
   return out;
 }
 
+function trimRecordTextField(rec: Record<string, unknown>, key: string, maxBytes: number): void {
+  const val = ownValue(rec, key);
+  if (typeof val === "string") {
+    rec[key] = truncateUtf8Text(val, maxBytes);
+  }
+}
+
+function applyOverflowBudgetGuard(
+  payload: Record<string, unknown>,
+  targetBytes: number,
+): Record<string, unknown> {
+  if (jsonBytes(payload) <= targetBytes) {
+    return payload;
+  }
+  const next: Record<string, unknown> = { ...payload };
+
+  // Step 1: cap long free-text fields (`sourceLabel`, `reviewFlag`, slot/gem names) first.
+  trimRecordTextField(next, "sourceLabel", 80);
+  trimRecordTextField(next, "reviewFlag", 120);
+  if (isRecord(next.items) && isUnknownArray(next.items.slots)) {
+    next.items = {
+      ...next.items,
+      slots: next.items.slots.map((slot) =>
+        isRecord(slot) ? { ...slot, name: truncateUtf8Text(readStringOr(slot, "name"), 48) } : slot,
+      ),
+    };
+  }
+  if (isRecord(next.skills) && isRecord(next.skills.mainGroup)) {
+    const mg = next.skills.mainGroup;
+    const rawGems = isUnknownArray(mg.gems) ? mg.gems : [];
+    next.skills = {
+      ...next.skills,
+      mainGroup: {
+        ...mg,
+        label: truncateUtf8Text(readStringOr(mg, "label"), 48),
+        ...(typeof mg.labelZh === "string" ? { labelZh: truncateUtf8Text(mg.labelZh, 48) } : {}),
+        gems: rawGems.slice(0, 6).map((g) => (typeof g === "string" ? truncateUtf8Text(g, 40) : g)),
+      },
+    };
+  }
+  if (jsonBytes(next) <= targetBytes) return next;
+
+  // Step 2: drop remaining secondary tails while keeping core counts and redTextGate.
+  delete next.warnings;
+  if (isRecord(next.spirit)) {
+    next.spirit = { ...next.spirit, reservations: [] };
+  }
+  if (isRecord(next.affinity)) {
+    const { conflicts: _omitConflicts, ...affRest } = next.affinity;
+    next.affinity = affRest;
+  }
+  if (isRecord(next.redText) && isUnknownArray(next.redText.coreSuspects)) {
+    next.redText = {
+      ...next.redText,
+      coreSuspects: next.redText.coreSuspects.slice(0, 1).map((entry) =>
+        isRecord(entry)
+          ? {
+              ...(typeof entry.slot === "string" ? { slot: entry.slot } : {}),
+              sourceName: truncateUtf8Text(readStringOr(entry, "sourceName"), 48),
+              ...(typeof entry.sourceNameZh === "string"
+                ? { sourceNameZh: truncateUtf8Text(entry.sourceNameZh, 48) }
+                : {}),
+              line: truncateUtf8Text(readStringOr(entry, "line"), 80),
+            }
+          : entry,
+      ),
+    };
+  }
+  if (jsonBytes(next) <= targetBytes) return next;
+
+  // Step 3: extreme overflow fallback — clear remaining lists and shrink sourceLabel.
+  if (isRecord(next.redText)) {
+    next.redText = { ...next.redText, coreSuspects: [] };
+  }
+  if (isRecord(next.skills) && isRecord(next.skills.mainGroup)) {
+    next.skills = { ...next.skills, mainGroup: { ...next.skills.mainGroup, gems: [] } };
+  }
+  delete next.notes;
+  delete next.affinity;
+  trimRecordTextField(next, "sourceLabel", 48);
+  if (jsonBytes(next) <= targetBytes) return next;
+
+  // Step 4: drop optional triage sections one by one until within targetBytes.
+  for (const key of ["skills", "spirit", "items", "reviewFlag", "findingsTotal"] as const) {
+    if (jsonBytes(next) <= targetBytes) return next;
+    delete next[key];
+  }
+  trimRecordTextField(next, "sourceLabel", 24);
+  if (jsonBytes(next) > targetBytes) {
+    delete next.versionStamp;
+  }
+  return next;
+}
+
 export interface CompactIntakeInput {
   readonly loadResult: Readonly<Record<string, unknown>>;
   readonly diagnoseResult: DiagnoseResult;
@@ -350,5 +444,5 @@ export function buildCompactIntakePayload(input: CompactIntakeInput): Record<str
     if (jsonBytes(payload) <= targetBytes) break;
     if (step()) payload = assemble();
   }
-  return payload;
+  return applyOverflowBudgetGuard(payload, targetBytes);
 }

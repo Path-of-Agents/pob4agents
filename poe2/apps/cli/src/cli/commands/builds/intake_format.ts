@@ -2,7 +2,7 @@
 
 import { isRecord, isUnknownArray, ownValue, readNumberOr, readStringOr } from "@pob4agents/core";
 import { pickLocalizedClassField, pickLocalizedField } from "../../display_lang.js";
-import { formatRedTextBanner } from "./audit_format.js";
+import { formatAffinityAuditMarkdown, formatRedTextBanner } from "./audit_format.js";
 import { appendReviewBoundaryLine } from "./inspect_format.js";
 
 function formatCompactItemsBlock(rawItems: unknown, lang: string): string {
@@ -151,37 +151,6 @@ export function formatIncludedSectionsMarkdown(
   return blocks.join("\n\n");
 }
 
-function formatIntakeAffinityBlock(rawAff: unknown): string {
-  if (!isRecord(rawAff) || rawAff.hasPaleSovereign !== true) return "";
-  const affinities = isUnknownArray(rawAff.affinities)
-    ? rawAff.affinities.filter((a): a is Record<string, unknown> => isRecord(a))
-    : [];
-  const conflicts = isUnknownArray(rawAff.conflicts)
-    ? rawAff.conflicts.filter((c): c is Record<string, unknown> => isRecord(c))
-    : [];
-  const lines = ["#### Pale Sovereign's Demand / 苍白王谕 Affinity"];
-  for (const a of affinities) {
-    const en = readStringOr(a, "nameEn", "Affinity");
-    const cn = readStringOr(a, "nameCn");
-    const title = cn.length > 0 && cn !== en ? `${en}/${cn}` : en;
-    const cnt = readNumberOr(a, "matchedSlotCount", 0);
-    const unl = readNumberOr(a, "unlockedThreshold", 0);
-    const max = readNumberOr(a, "maxThreshold", 0);
-    const nextPart =
-      typeof a.nextThreshold === "number"
-        ? ` | next=${a.nextThreshold} (-${readNumberOr(a, "missingForNext", 0)})`
-        : " | MAX";
-    lines.push(`- ${title}: ${cnt} items -> tier ${unl}/${max}${nextPart}`);
-  }
-  for (const c of conflicts) {
-    const msg = readStringOr(c, "message");
-    if (msg.length > 0) {
-      lines.push(`- [${readStringOr(c, "severity", "warning").toUpperCase()}] ${msg}`);
-    }
-  }
-  return lines.join("\n");
-}
-
 export function formatLoadIntakeMarkdown(
   res: Readonly<Record<string, unknown>>,
   target: string,
@@ -274,7 +243,7 @@ export function formatLoadIntakeMarkdown(
     }
   }
 
-  const affBlock = formatIntakeAffinityBlock(res.affinity);
+  const affBlock = formatAffinityAuditMarkdown(res.affinity, lang, { compact: true });
   if (affBlock.length > 0) blocks.push(affBlock);
 
   const includedMd = formatIncludedSectionsMarkdown(res, lang);
