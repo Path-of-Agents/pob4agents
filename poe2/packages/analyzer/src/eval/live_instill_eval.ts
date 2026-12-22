@@ -160,42 +160,19 @@ function evaluateCurrentAnointStatus(
   return "upgrade_available";
 }
 
-async function evalInstillsViaLuaNotableBatch(params: {
-  readonly worker: AnalyzerWorker;
-  readonly evalPool: readonly PricedInstillEntry[];
-  readonly metric: string;
-  readonly existingAnoint: string | null;
-  readonly unanointedRaw: string;
-  readonly warnings: string[];
-}): Promise<RankedCandidate[]> {
-  if (params.evalPool.length === 0) {
-    return [];
-  }
-  const metricLow = params.metric.trim().toLowerCase();
-  const extraMetricKey = CONCRETE_INSTILL_METRICS.get(metricLow);
-  const res = await callEvalUnallocatedNotables(
-    params.worker,
-    {
-      nodeIds: params.evalPool.map((p) => p.instill.nodeId),
-      includeKeystones: false,
-      useFullDPS: metricLow === "fulldps",
-      ...(extraMetricKey !== undefined ? { metric: extraMetricKey } : {}),
-      ...(params.existingAnoint !== null
-        ? { replaceSlotName: "Amulet", replaceItemRaw: params.unanointedRaw }
-        : {}),
-    },
-    90_000,
-  );
-  if (res.errorCount > 0) {
-    params.warnings.push(
-      `[live-eval-degraded] eval_unallocated_notables(${params.metric}) skipped ${res.errorCount} candidate(s) due to calculation errors.`,
-    );
-  }
+const MIN_EXACT_VERIFY_TOP = 25;
 
-  const byNodeId = new Map(res.nodes.map((n) => [n.id, n]));
-  const unDps = res.replacedBaseDps ?? res.baseDps;
-  const unEhp = res.replacedBaseEhp ?? res.baseEhp;
-  const unMetric = res.replacedBaseMetric ?? res.baseMetric ?? 0;
+function mapNotableBatchToCandidates(params: {
+  readonly evalPool: readonly PricedInstillEntry[];
+  readonly res: Awaited<ReturnType<typeof callEvalUnallocatedNotables>>;
+  readonly metricLow: string;
+  readonly extraMetricKey: string | undefined;
+  readonly existingAnoint: string | null;
+}): RankedCandidate[] {
+  const byNodeId = new Map(params.res.nodes.map((n) => [n.id, n]));
+  const unDps = params.res.replacedBaseDps ?? params.res.baseDps;
+  const unEhp = params.res.replacedBaseEhp ?? params.res.baseEhp;
+  const unMetric = params.res.replacedBaseMetric ?? params.res.baseMetric ?? 0;
   const candidates: RankedCandidate[] = [];
 
   for (const entry of params.evalPool) {
@@ -208,19 +185,19 @@ async function evalInstillsViaLuaNotableBatch(params: {
     let gainVsUn: number;
     let gainPctUn: number;
 
-    if (metricLow === "balanced") {
+    if (params.metricLow === "balanced") {
       const dpsPctUn = unDps > 1e-9 ? ((row.dps - unDps) / unDps) * 100 : 0;
       const ehpPctUn = unEhp > 1e-9 ? ((row.ehp - unEhp) / unEhp) * 100 : 0;
       gainVsEq = row.dpsPct + 0.6 * row.ehpPct;
       gainPctEq = roundTo(gainVsEq, 3);
       gainVsUn = dpsPctUn + 0.6 * ehpPctUn;
       gainPctUn = roundTo(gainVsUn, 3);
-    } else if (metricLow === "totalehp" || metricLow === "ehp") {
+    } else if (params.metricLow === "totalehp" || params.metricLow === "ehp") {
       gainVsEq = row.ehpDelta;
       gainPctEq = roundTo(row.ehpPct, 3);
       gainVsUn = row.ehp - unEhp;
       gainPctUn = unEhp > 1e-9 ? roundTo((gainVsUn / unEhp) * 100, 3) : 0;
-    } else if (extraMetricKey !== undefined) {
+    } else if (params.extraMetricKey !== undefined) {
       const val = row.metric ?? 0;
       gainVsEq = row.metricDelta ?? 0;
       gainPctEq = roundTo(row.metricPct ?? 0, 3);
@@ -270,6 +247,127 @@ async function evalInstillsViaLuaNotableBatch(params: {
     });
   }
   return candidates;
+}
+
+function collectExactVerifyNodeIds(
+  candidates: readonly RankedCandidate[],
+  shortlistFloor: number,
+): Set<number> {
+  const pf = computeParetoFrontier(candidates);
+  const keep = new Set<number>();
+  const addNodeId = (c: RankedCandidate): void => {
+    const rawId = c.details.nodeId;
+    if (typeof rawId === "number" && Number.isFinite(rawId)) {
+      keep.add(Math.trunc(rawId));
+    }
+  };
+  for (const c of pf.ranked.slice(0, shortlistFloor)) {
+    addNodeId(c);
+  }
+  for (const c of pf.paretoFrontier) {
+    addNodeId(c);
+  }
+  if (pf.bisAnchor !== null) addNodeId(pf.bisAnchor);
+  if (pf.budgetChampion !== null) addNodeId(pf.budgetChampion);
+  return keep;
+}
+
+async function evalInstillsViaLuaNotableBatch(params: {
+  readonly worker: AnalyzerWorker;
+  readonly evalPool: readonly PricedInstillEntry[];
+  readonly metric: string;
+  readonly limit: number;
+  readonly existingAnoint: string | null;
+  readonly unanointedRaw: string;
+  readonly warnings: string[];
+}): Promise<RankedCandidate[]> {
+  if (params.evalPool.length === 0) {
+    return [];
+  }
+  const metricLow = params.metric.trim().toLowerCase();
+  const extraMetricKey = CONCRETE_INSTILL_METRICS.get(metricLow);
+  const needsEhpForRank =
+    metricLow === "totalehp" || metricLow === "ehp" || metricLow === "balanced";
+  const shortlistFloor = Math.max(MIN_EXACT_VERIFY_TOP, params.limit);
+  const useTwoPassFastScreen = !needsEhpForRank && params.evalPool.length > shortlistFloor;
+
+  const baseReq = {
+    includeKeystones: false,
+    useFullDPS: metricLow === "fulldps",
+    skipTranslate: true,
+    ...(extraMetricKey !== undefined ? { metric: extraMetricKey } : {}),
+    ...(params.existingAnoint !== null
+      ? { replaceSlotName: "Amulet", replaceItemRaw: params.unanointedRaw }
+      : {}),
+  };
+
+  const pass1Res = await callEvalUnallocatedNotables(
+    params.worker,
+    {
+      ...baseReq,
+      nodeIds: params.evalPool.map((p) => p.instill.nodeId),
+      ...(useTwoPassFastScreen ? { skipEHP: true } : {}),
+    },
+    90_000,
+  );
+  if (pass1Res.errorCount > 0) {
+    params.warnings.push(
+      `[live-eval-degraded] eval_unallocated_notables(${params.metric}) skipped ${pass1Res.errorCount} candidate(s) due to calculation errors.`,
+    );
+  }
+
+  const pass1Candidates = mapNotableBatchToCandidates({
+    evalPool: params.evalPool,
+    res: pass1Res,
+    metricLow,
+    extraMetricKey,
+    existingAnoint: params.existingAnoint,
+  });
+
+  if (!useTwoPassFastScreen || pass1Candidates.length === 0) {
+    return pass1Candidates;
+  }
+
+  const verifyIds = collectExactVerifyNodeIds(pass1Candidates, shortlistFloor);
+  const verifyPool = params.evalPool.filter((entry) => verifyIds.has(entry.instill.nodeId));
+  if (verifyPool.length === 0) {
+    return pass1Candidates;
+  }
+
+  const pass2Res = await callEvalUnallocatedNotables(
+    params.worker,
+    {
+      ...baseReq,
+      nodeIds: verifyPool.map((p) => p.instill.nodeId),
+    },
+    60_000,
+  );
+  if (pass2Res.errorCount > 0) {
+    params.warnings.push(
+      `[live-eval-degraded] eval_unallocated_notables(${params.metric}) exact verification skipped ${pass2Res.errorCount} shortlisted candidate(s).`,
+    );
+  }
+  const verifiedCandidates = mapNotableBatchToCandidates({
+    evalPool: verifyPool,
+    res: pass2Res,
+    metricLow,
+    extraMetricKey,
+    existingAnoint: params.existingAnoint,
+  });
+  const verifiedByNodeId = new Map<number, RankedCandidate>();
+  for (const cand of verifiedCandidates) {
+    const rawId = cand.details.nodeId;
+    if (typeof rawId === "number" && Number.isFinite(rawId)) {
+      verifiedByNodeId.set(Math.trunc(rawId), cand);
+    }
+  }
+  return pass1Candidates.map((cand) => {
+    const rawId = cand.details.nodeId;
+    if (typeof rawId === "number" && Number.isFinite(rawId)) {
+      return verifiedByNodeId.get(Math.trunc(rawId)) ?? cand;
+    }
+    return cand;
+  });
 }
 
 async function evalInstillsViaLegacyTooltip(params: {
@@ -486,6 +584,7 @@ export async function evaluateInstillsLive(
         worker,
         evalPool: evalTargets,
         metric,
+        limit: Math.max(1, options.limit ?? 15),
         existingAnoint,
         unanointedRaw: effectiveUnanointedRaw,
         warnings,

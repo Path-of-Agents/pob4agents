@@ -108,6 +108,8 @@ export type EvalUnallocatedNotablesRequest = {
   readonly useFullDPS?: boolean | undefined;
   readonly replaceSlotName?: string | undefined;
   readonly replaceItemRaw?: string | undefined;
+  readonly skipEHP?: boolean | undefined;
+  readonly skipTranslate?: boolean | undefined;
 };
 
 export const EvalUnallocatedNotablesRequestSchema = z
@@ -119,6 +121,8 @@ export const EvalUnallocatedNotablesRequestSchema = z
     useFullDPS: z.boolean().exactOptional(),
     replaceSlotName: z.string().min(1).exactOptional(),
     replaceItemRaw: z.string().min(1).exactOptional(),
+    skipEHP: z.boolean().exactOptional(),
+    skipTranslate: z.boolean().exactOptional(),
   })
   .strict();
 
