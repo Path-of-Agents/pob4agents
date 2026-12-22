@@ -217,8 +217,8 @@ describe("extreme shadow skill-group and support probe timeout-after-write resto
   });
 
   it("canonicalizes PoB2 v0.27.0 tostring(nil) round-trip attributes while still catching real statSet/gem/config mutations", () => {
-    const firstSave = `<PathOfBuilding2><Tree><TimelessData searchList=""/></Tree><Skills><Skill includeInFullDPS="nil" mainActiveSkill="1" mainActiveSkillCalcs="nil"><Gem nameSpec="Storm Caster" level="20" skillId="ByrnabasTornadoColdPlayer"/></Skill></Skills></PathOfBuilding2>`;
-    const secondSave = `<PathOfBuilding2><Tree><TimelessData searchList="" socketFilterDistance="0"/></Tree><Skills><Skill includeInFullDPS="false" mainActiveSkill="1" mainActiveSkillCalcs="1"><Gem nameSpec="Storm Caster" level="20" skillId="ByrnabasTornadoColdPlayer" statSetIndex="nil" statSetIndexCalcs="nil"/></Skill></Skills></PathOfBuilding2>`;
+    const firstSave = `<PathOfBuilding2><Tree><TimelessData searchList=""/></Tree><Skills><Skill includeInFullDPS="nil" mainActiveSkill="1" mainActiveSkillCalcs="nil"><Gem nameSpec="Storm Caster" level="20" skillId="ByrnabasTornadoColdPlayer"/></Skill></Skills><Config activeConfigSet="1"><ConfigSet id="1"/><ConfigSet id="1"></ConfigSet></Config></PathOfBuilding2>`;
+    const secondSave = `<PathOfBuilding2><Tree><TimelessData searchList="" socketFilterDistance="0"/></Tree><Skills><Skill includeInFullDPS="false" mainActiveSkill="1" mainActiveSkillCalcs="1"><Gem nameSpec="Storm Caster" level="20" skillId="ByrnabasTornadoColdPlayer" statSetIndex="nil" statSetIndexCalcs="nil"/></Skill></Skills><Config activeConfigSet="1"><ConfigSet id="1" title="Default"/><ConfigSet id="1" title="Default"></ConfigSet></Config></PathOfBuilding2>`;
     assert.equal(
       sha256Hex(canonicalizePob2XmlForHash(firstSave)),
       sha256Hex(canonicalizePob2XmlForHash(secondSave)),

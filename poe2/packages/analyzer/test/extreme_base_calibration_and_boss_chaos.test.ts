@@ -529,4 +529,112 @@ describe("extreme base XML calibration alignment and boss-tier chaos remediation
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("refunds reclaimed Round-1 primary rune cost into remainingBudgetCap before 7-Gate budget check", async () => {
+    const assets = locatePoe2Assets({});
+    const singleSocketXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="94" className="Warrior" ascendClassName="Titan" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="6" ascendClassId="1" nodes="100,200"/></Tree>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Great Club
+Great Hammer
+Sockets: S
+Implicits: 0
+Adds 50 to 100 Physical Damage
+</Item>
+    <Item id="2">Rarity: RARE
+Iron Helm
+Elite Greathelm
+Implicits: 0
++80 to maximum Life
+</Item>
+    <Item id="3">Rarity: RARE
+乱世 保身
+Slipstrike Vest
+Sockets: S
+Implicits: 0
++150 to maximum Life
+</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Helmet" itemId="2"/>
+      <Slot name="Body Armour" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" label="Thunderous Impact"><Gem nameSpec="Thunderous Impact" skillId="TriggeredThunderousImpactPlayer" enabled="true" level="20" quality="20"/></Skill></SkillSet></Skills>
+</PathOfBuilding2>`;
+
+    // Single-socket Body Armour starts at 62% ChaosRes (needs 1x Soul Core of Tacati = +13% -> 75%).
+    // Round 1 equips a 0.5 div primary DPS rune consuming 100% of budgetDiv=0.5 (remaining=0).
+    // Round 2 reclaims that socket for Soul Core of Tacati (~0.15 div): refunding 0.5 div first
+    // gives remainingBudgetCap=0.5 >= 0.15 so G6_COST_REALISM approves the net-cheaper swap!
+    const mock = createBossChaosMockWorker(singleSocketXml);
+    const wrappedWorker: AnalyzerWorker = {
+      ...mock.worker,
+      async call(method, params) {
+        const res = await mock.worker.call(method, params);
+        if (String(method) === "get_stats" && isRecord(res.stats)) {
+          const curChaos = Number(res.stats.ChaosResist ?? 50);
+          return { stats: { ...res.stats, ChaosResist: Math.min(75, curChaos + 12) } };
+        }
+        return res;
+      },
+    };
+    const primaryRuneRaw = [
+      "Rarity: RARE",
+      "乱世 保身",
+      "Slipstrike Vest",
+      "Sockets: S",
+      "Rune: Perfect Body Rune",
+      "Implicits: 1",
+      "{enchant}{rune}+90 to maximum Life",
+      "+150 to maximum Life",
+    ].join("\n");
+
+    const out = await runExtremePipeline(wrappedWorker, {
+      targetSlot: "main",
+      profile: "budget",
+      budgetDiv: 0.5,
+      chaosFloor: 75,
+      overcap: 15,
+      maxRounds: 2,
+      maxSeconds: 60,
+      offline: true,
+      autonomous: true,
+      assetsDir: assets.assetsRoot,
+      extraCandidates: [
+        {
+          id: "rune:body_armour:perfect_body_rune_tight_budget",
+          label: "Socket #1 on Body Armour: Perfect Body Rune",
+          kind: "rune",
+          tierHint: "budget",
+          slot: "Body Armour",
+          baseName: "Slipstrike Vest",
+          deltaDpsPct: 3,
+          deltaEhpPct: 5,
+          estimatedCostDiv: 0.5,
+          mutation: { kind: "equip_item", slot: "Body Armour", rawItemText: primaryRuneRaw },
+        },
+      ],
+    });
+    const parsed = ExtremeOutputSchema.parse(out);
+    const tier = parsed.tiers[0];
+    assert.ok(tier !== undefined);
+    assert.equal(tier.hardFloorsMet, true, JSON.stringify(tier.cliffRemediationNotes));
+    assert.ok(
+      tier.selectedCandidates.some((c) => c.label.includes("Soul Core of Tacati")),
+      JSON.stringify(tier.selectedCandidates),
+    );
+    assert.equal(
+      tier.selectedCandidates.some((c) => c.label.includes("Perfect Body Rune")),
+      false,
+      "Overwritten Round-1 rune should be removed after reclamation",
+    );
+    assert.ok(
+      tier.cliffRemediationNotes.some((n) => n.includes("reclaimed")),
+      JSON.stringify(tier.cliffRemediationNotes),
+    );
+  });
 });

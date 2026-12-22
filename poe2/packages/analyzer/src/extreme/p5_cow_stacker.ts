@@ -25,6 +25,7 @@ import {
   buildIncrementalRemediationCandidate,
   detectRemediationHardRegression,
   extractSocketIndexFromLabel,
+  findOverwrittenPrimaryRuneCostDiv,
   type MeasuredBuildState,
   markProtectedSocket,
   mergeProtectedSocketMaps,
@@ -171,9 +172,19 @@ async function runRemediationRound(params: {
     }
     params.triedCandidateIds.add(proposal.candidate.id);
 
+    const reclaimRefundDiv = reclaimedPrimarySocket
+      ? findOverwrittenPrimaryRuneCostDiv(
+          params.appliedCandidates,
+          proposal.slotKey,
+          proposal.targetSocketIndex,
+        )
+      : 0;
     const remainingBudgetCap =
       params.input.baseContext.budgetDivCap !== undefined
-        ? Math.max(0, roundTo(params.input.baseContext.budgetDivCap - spentDiv, 4))
+        ? Math.max(
+            0,
+            roundTo(params.input.baseContext.budgetDivCap - spentDiv + reclaimRefundDiv, 4),
+          )
         : undefined;
     const remSelection = selectTierStackingCandidates({
       tier: params.tier,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { partitionItemBondedLines } from "@pob4agents/build-import";
+import { decodeXmlEntities, partitionItemBondedLines } from "@pob4agents/build-import";
 
 interface XmlItemSpan {
   readonly start: number;
@@ -41,18 +41,6 @@ function readAttrLinear(attrs: string, attrName: string): string {
     return valEnd > valStart ? attrs.slice(valStart, valEnd) : "";
   }
   return "";
-}
-
-function decodeBasicXmlEntities(text: string): string {
-  if (!text.includes("&")) {
-    return text;
-  }
-  return text
-    .replaceAll("&apos;", "'")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&amp;", "&");
 }
 
 function escapeXmlTextPreservingLines(text: string): string {
@@ -150,7 +138,7 @@ function collectReferencedItemIdsAndSlots(xml: string): {
   // Covers every <Slot> across ALL <ItemSet> blocks (active, inactive, [Squire], Swap, Set 3).
   for (const attrs of scanOpeningTagAttrs(xml, "slot")) {
     const id = readAttrLinear(attrs, "itemId").trim();
-    const name = decodeBasicXmlEntities(readAttrLinear(attrs, "name")).trim();
+    const name = decodeXmlEntities(readAttrLinear(attrs, "name")).trim();
     if (id.length > 0 && id !== "0") {
       referencedIds.add(id);
       if (name.length > 0 && !itemIdToSlot.has(id)) {
@@ -183,6 +171,189 @@ function collectReferencedItemIdsAndSlots(xml: string): {
   return { referencedIds, itemIdToSlot };
 }
 
+const IMPLICITS_HDR_RE = /^Implicits:\s*(\d+)\s*$/i;
+const TRAILING_FLAG_LINES: ReadonlySet<string> = new Set([
+  "mirrored",
+  "sanctified",
+  "corrupted",
+  "twice corrupted",
+  "unidentified",
+]);
+
+/**
+ * Compute 1-based `<ModRange id="k">` indices of removed lines matching PoB2
+ * `Classes/ItemsTab.lua:1267,1378-1402` list order:
+ * `[enchantModLines, runeModLines, implicitModLines, explicitModLines]`.
+ */
+function collectRemovedModIndices(
+  decodedText: string,
+  inactiveBondedLines: readonly string[],
+): ReadonlySet<number> {
+  if (inactiveBondedLines.length === 0) {
+    return new Set<number>();
+  }
+  const lines = decodedText.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
+  const enchantRemoved: boolean[] = [];
+  const runeRemoved: boolean[] = [];
+  const implicitRemoved: boolean[] = [];
+  const explicitRemoved: boolean[] = [];
+
+  let implicitCount: number | null = null;
+  let seenImplicitLines = 0;
+  let removedCursor = 0;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (implicitCount === null) {
+      const m = IMPLICITS_HDR_RE.exec(trimmed);
+      if (m?.[1] !== undefined) {
+        implicitCount = Number.parseInt(m[1], 10);
+      }
+      continue;
+    }
+    if (trimmed.length === 0) {
+      continue;
+    }
+    const low = trimmed.toLowerCase();
+    if (seenImplicitLines >= implicitCount) {
+      if (TRAILING_FLAG_LINES.has(low) || low.startsWith("requires class ")) {
+        continue;
+      }
+    }
+    const isRemoved =
+      removedCursor < inactiveBondedLines.length && trimmed === inactiveBondedLines[removedCursor];
+    if (isRemoved) {
+      removedCursor += 1;
+    }
+
+    if (seenImplicitLines < implicitCount) {
+      seenImplicitLines += 1;
+      if (low.includes("{rune}")) {
+        runeRemoved.push(isRemoved);
+      } else if (low.includes("{enchant}")) {
+        enchantRemoved.push(isRemoved);
+      } else {
+        implicitRemoved.push(isRemoved);
+      }
+    } else {
+      explicitRemoved.push(isRemoved);
+    }
+  }
+
+  const ordered = [...enchantRemoved, ...runeRemoved, ...implicitRemoved, ...explicitRemoved];
+  const removedIndices = new Set<number>();
+  for (let i = 0; i < ordered.length; i += 1) {
+    if (ordered[i] === true) {
+      removedIndices.add(i + 1);
+    }
+  }
+  return removedIndices;
+}
+
+function replaceIdAttrInTagLinear(tagText: string, newId: number): string {
+  const low = tagText.toLowerCase();
+  const needle = 'id="';
+  let cursor = 0;
+  while (cursor < low.length) {
+    const idx = low.indexOf(needle, cursor);
+    if (idx < 0) {
+      return tagText;
+    }
+    const prev = idx > 0 ? low.charCodeAt(idx - 1) : 32;
+    if (prev !== 32 && prev !== 9 && prev !== 10 && prev !== 13) {
+      cursor = idx + needle.length;
+      continue;
+    }
+    const valStart = idx + needle.length;
+    const valEnd = tagText.indexOf('"', valStart);
+    if (valEnd <= valStart) {
+      return tagText;
+    }
+    return `${tagText.slice(0, valStart)}${String(newId)}${tagText.slice(valEnd)}`;
+  }
+  return tagText;
+}
+
+/**
+ * Linear O(n) `<ModRange id="k" .../>` re-indexer (zero regex backtracking):
+ * drops entries whose `id` is in `removedIndices`, and shifts all subsequent `id`s down by
+ * the count of strictly smaller removed indices.
+ */
+function remapModRangeTailLinear(tailPart: string, removedIndices: ReadonlySet<number>): string {
+  if (tailPart.length === 0 || removedIndices.size === 0) {
+    return tailPart;
+  }
+  const low = tailPart.toLowerCase();
+  const needle = "<modrange";
+  let out = "";
+  let cursor = 0;
+  let scanFrom = 0;
+  let changed = false;
+
+  while (scanFrom < low.length) {
+    const openIdx = low.indexOf(needle, scanFrom);
+    if (openIdx < 0) {
+      break;
+    }
+    if (!isTagBoundary(low.charCodeAt(openIdx + needle.length))) {
+      scanFrom = openIdx + needle.length;
+      continue;
+    }
+    const gtIdx = tailPart.indexOf(">", openIdx + needle.length);
+    if (gtIdx < 0) {
+      break;
+    }
+    const tagEnd = gtIdx + 1;
+    const rawAttrEnd = tailPart.charCodeAt(gtIdx - 1) === 47 ? gtIdx - 1 : gtIdx;
+    const attrs = tailPart.slice(openIdx + needle.length, rawAttrEnd);
+    const idRaw = readAttrLinear(attrs, "id").trim();
+    if (!/^\d+$/.test(idRaw)) {
+      scanFrom = tagEnd;
+      continue;
+    }
+    const idNum = Number.parseInt(idRaw, 10);
+    if (removedIndices.has(idNum)) {
+      let removeStart = openIdx;
+      while (
+        removeStart > cursor &&
+        (tailPart.charCodeAt(removeStart - 1) === 32 || tailPart.charCodeAt(removeStart - 1) === 9)
+      ) {
+        removeStart -= 1;
+      }
+      let removeEnd = tagEnd;
+      if (tailPart.startsWith("\r\n", removeEnd)) {
+        removeEnd += 2;
+      } else if (tailPart.charCodeAt(removeEnd) === 10) {
+        removeEnd += 1;
+      }
+      out += tailPart.slice(cursor, removeStart);
+      cursor = removeEnd;
+      scanFrom = removeEnd;
+      changed = true;
+      continue;
+    }
+
+    let shift = 0;
+    for (const r of removedIndices) {
+      if (r < idNum) {
+        shift += 1;
+      }
+    }
+    if (shift > 0) {
+      const updatedTag = replaceIdAttrInTagLinear(tailPart.slice(openIdx, tagEnd), idNum - shift);
+      out += tailPart.slice(cursor, openIdx) + updatedTag;
+      cursor = tagEnd;
+      changed = true;
+    }
+    scanFrom = tagEnd;
+  }
+
+  if (!changed) {
+    return tailPart;
+  }
+  return out + tailPart.slice(cursor);
+}
+
 function sanitizeItemBlockBodyForNonShaman(body: string, slotName: string): string {
   const low = body.toLowerCase();
   const childTagIdx = low.indexOf("<modrange");
@@ -193,11 +364,13 @@ function sanitizeItemBlockBodyForNonShaman(body: string, slotName: string): stri
   }
   const hasLeadingNewline = textPart.startsWith("\r\n") || textPart.startsWith("\n");
   const hasTrailingNewline = textPart.endsWith("\n");
-  const decoded = decodeBasicXmlEntities(textPart);
+  const decoded = decodeXmlEntities(textPart);
   const part = partitionItemBondedLines(slotName, decoded);
   if (part.inactiveBondedLines.length === 0) {
     return body;
   }
+  const removedModIndices = collectRemovedModIndices(decoded, part.inactiveBondedLines);
+  const remappedTail = remapModRangeTailLinear(tailPart, removedModIndices);
   let cleaned = escapeXmlTextPreservingLines(part.cleanedWithoutInactive);
   if (hasLeadingNewline && !cleaned.startsWith("\n") && !cleaned.startsWith("\r\n")) {
     cleaned = `\n${cleaned}`;
@@ -205,7 +378,7 @@ function sanitizeItemBlockBodyForNonShaman(body: string, slotName: string): stri
   if (hasTrailingNewline && !cleaned.endsWith("\n")) {
     cleaned = `${cleaned}\n`;
   }
-  return `${cleaned}${tailPart}`;
+  return `${cleaned}${remappedTail}`;
 }
 
 export interface SanitizeExtremeExportXmlOptions {

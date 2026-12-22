@@ -177,6 +177,28 @@ export function mergeProtectedSocketMaps(
   return merged;
 }
 
+function findOverwrittenPrimaryRuneIndex(
+  appliedCandidates: readonly ExtremeCandidateResult[],
+  slotKey: string,
+  targetSocketIndex: number,
+): number {
+  return appliedCandidates.findIndex(
+    (c) =>
+      c.kind === "rune" &&
+      c.slot?.toLowerCase() === slotKey &&
+      extractSocketIndexFromLabel(c.label) === targetSocketIndex,
+  );
+}
+
+export function findOverwrittenPrimaryRuneCostDiv(
+  appliedCandidates: readonly ExtremeCandidateResult[],
+  slotKey: string,
+  targetSocketIndex: number,
+): number {
+  const idx = findOverwrittenPrimaryRuneIndex(appliedCandidates, slotKey, targetSocketIndex);
+  return idx >= 0 ? (appliedCandidates[idx]?.estimatedCostDiv ?? 0) : 0;
+}
+
 export function reclaimOverwrittenPrimaryRune(params: {
   readonly primaryRuneSocketsBySlot: Map<string, Set<number>>;
   readonly appliedCandidates: ExtremeCandidateResult[];
@@ -188,11 +210,10 @@ export function reclaimOverwrittenPrimaryRune(params: {
   readonly notes: string[];
 }): number {
   params.primaryRuneSocketsBySlot.get(params.slotKey)?.delete(params.targetSocketIndex);
-  const overwrittenIdx = params.appliedCandidates.findIndex(
-    (c) =>
-      c.kind === "rune" &&
-      c.slot?.toLowerCase() === params.slotKey &&
-      extractSocketIndexFromLabel(c.label) === params.targetSocketIndex,
+  const overwrittenIdx = findOverwrittenPrimaryRuneIndex(
+    params.appliedCandidates,
+    params.slotKey,
+    params.targetSocketIndex,
   );
   if (overwrittenIdx < 0) {
     return params.spentDiv;

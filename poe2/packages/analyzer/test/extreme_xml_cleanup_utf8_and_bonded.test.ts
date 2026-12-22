@@ -23,6 +23,69 @@ function resolveLiveEngineDir(): string {
 
 const LIVE_ENGINE_DIR = resolveLiveEngineDir();
 
+async function verifyLiveModRangeRoundTrip(client: BridgeClient): Promise<void> {
+  const modRangeBuildXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="92" targetVersion="0_1" className="Warrior" ascendClassName="Titan" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="6" ascendClassId="1" nodes=""/></Tree>
+  <Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Leap Slam" skillId="LeapSlamPlayer" level="20" quality="20" enabled="true"/></Skill></SkillSet></Skills>
+  <Items activeItemSet="1">
+    <Item id="25">Rarity: RARE
+乱世 保身
+Slipstrike Vest
+Implicits: 2
+{enchant}{rune}+26% to Chaos Resistance
+{enchant}{rune}Bonded: +40 to maximum Life
++(80-120) to maximum Life
+<ModRange id="3" range="1"/>
+</Item>
+    <ItemSet id="1"><Slot name="Body Armour" itemId="25"/></ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+  const sanitizedModRangeXml = sanitizeExtremeClonedItemsXml({
+    xml: modRangeBuildXml,
+    originalItemIds: new Set<string>(["1"]),
+    ascendClassName: "Titan",
+  });
+  assert.ok(sanitizedModRangeXml.includes('<ModRange id="2" range="1"/>'));
+  await client.call(
+    "import_code",
+    { code: xmlToShareCode(sanitizedModRangeXml), mode: "replace" },
+    30_000,
+  );
+  const rawAfterLoad = await client.call("item_raw", { id: 25 }, 20_000);
+  const rawAfterText = typeof rawAfterLoad.raw === "string" ? rawAfterLoad.raw : "";
+  const savedAfterRange = await client.call("save_xml", {}, 20_000);
+  const savedRangeXml = typeof savedAfterRange.xml === "string" ? savedAfterRange.xml : "";
+  assert.ok(
+    savedRangeXml.includes('<ModRange id="2" range="1"/>'),
+    `Live PoB2 must preserve remapped ModRange id=2 range=1, got:\n${savedRangeXml}`,
+  );
+  const statsAfterRange = await client.call("get_stats", {}, 20_000);
+  const lifeWithMaxRoll =
+    typeof statsAfterRange.stats === "object" &&
+    statsAfterRange.stats !== null &&
+    "Life" in statsAfterRange.stats
+      ? Number(statsAfterRange.stats.Life)
+      : 0;
+  const minRollXml = sanitizedModRangeXml.replace(
+    '<ModRange id="2" range="1"/>',
+    '<ModRange id="2" range="0"/>',
+  );
+  await client.call("import_code", { code: xmlToShareCode(minRollXml), mode: "replace" }, 30_000);
+  const statsWithMinRoll = await client.call("get_stats", {}, 20_000);
+  const lifeWithMinRoll =
+    typeof statsWithMinRoll.stats === "object" &&
+    statsWithMinRoll.stats !== null &&
+    "Life" in statsWithMinRoll.stats
+      ? Number(statsWithMinRoll.stats.Life)
+      : 0;
+  assert.ok(
+    lifeWithMaxRoll - lifeWithMinRoll >= 39,
+    `Expected live PoB2 ModRange delta >= 39 Life (120 vs 80), got max=${lifeWithMaxRoll} min=${lifeWithMinRoll} raw=${rawAfterText}`,
+  );
+}
+
 describe("extreme XML cleanup: orphan intermediate clones and non-Shaman Bonded stripping", () => {
   it("prunes only newly cloned unreferenced orphan items while preserving original spare, Squire, Swap, Socket, and Skill-source items", () => {
     const baseXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -259,6 +322,59 @@ Implicits: 2
       assert.ok(shamanRes.value.includes("Bonded: +20 to maximum Life"));
     }
   });
+
+  it("remaps <ModRange id=k> across removed Bonded lines (before unchanged, removed deleted, after shifted) in PoB2 enchant->rune->implicit->explicit order and decodes XML entities in one pass", () => {
+    const baseXml = `<PathOfBuilding2><Items activeItemSet="1"><Item id="1">Rarity: RARE\nBase\nSlipstrike Vest\nImplicits: 0\n</Item></Items></PathOfBuilding2>`;
+    // Mod order in PoB2 ItemsTab.lua:
+    //   1: enchant  -> {enchant}Allocates Heavy Buffer (ModRange id=1 -> stays 1)
+    //   2: rune     -> {enchant}{rune}+26% to Chaos Resistance (ModRange id=2 -> stays 2)
+    //   3: rune     -> {enchant}{rune}Bonded: +40 to maximum Life (REMOVED; ModRange id=3 -> deleted)
+    //   4: rune     -> {enchant}{rune}Bonded: +40 to maximum Mana (REMOVED)
+    //   5: explicit -> +(80-120) to maximum Life (ModRange id=5 -> shifts to id=3)
+    const clonedXml = `<PathOfBuilding2><Items activeItemSet="1">
+  <Item id="25">Rarity: RARE
+Test &amp;lt;Vest&#39;s&amp;gt;
+Slipstrike Vest
+Sockets: S S
+Implicits: 4
+{enchant}{rune}+26% to Chaos Resistance
+{enchant}{rune}Bonded: +40 to maximum Life
+{enchant}{rune}Bonded: +40 to maximum Mana
+{enchant}Allocates Heavy Buffer
++(80-120) to maximum Life
+<ModRange id="1" range="0.25"/>
+<ModRange id="2" range="0.5"/>
+<ModRange id="3" range="0.75"/>
+<ModRange id="5" range="0.9"/>
+</Item>
+  <ItemSet id="1">
+    <Slot name="Body Armour" itemId="25"/>
+  </ItemSet>
+</Items></PathOfBuilding2>`;
+
+    const cleaned = sanitizeExtremeClonedItemsXml({
+      xml: clonedXml,
+      originalItemIds: collectXmlItemIds(baseXml),
+      ascendClassName: "Titan",
+    });
+
+    assert.equal(cleaned.includes("Bonded:"), false);
+    assert.ok(cleaned.includes("Implicits: 2"), cleaned);
+    assert.ok(cleaned.includes('<ModRange id="1" range="0.25"/>'), cleaned);
+    assert.ok(cleaned.includes('<ModRange id="2" range="0.5"/>'), cleaned);
+    assert.equal(
+      cleaned.includes('range="0.75"'),
+      false,
+      "Removed Bonded ModRange must be deleted",
+    );
+    assert.ok(
+      cleaned.includes('<ModRange id="3" range="0.9"/>'),
+      `Explicit ModRange id=5 must shift down by 2 to id=3, got:\n${cleaned}`,
+    );
+    assert.equal(cleaned.includes('id="5"'), false);
+    // Single-pass entity decoding must not double-unescape `&amp;lt;` into raw `<`
+    assert.ok(cleaned.includes("Test &amp;lt;Vest's&amp;gt;"), cleaned);
+  });
 });
 
 describe("extreme live PoB2 engine: CJK UTF-8 item name preservation, non-Shaman vs Shaman Bonded cloning, and zero orphan clones", {
@@ -455,6 +571,8 @@ Implicits: 0
         shamanCandXml.includes("Bonded:"),
         "Shaman build must retain Bonded: lines on Perfect Body Rune",
       );
+
+      await verifyLiveModRangeRoundTrip(client);
     } finally {
       await client.close().catch(() => undefined);
       fs.rmSync(tmpDir, { recursive: true, force: true });
