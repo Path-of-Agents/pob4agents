@@ -11,11 +11,16 @@ import {
   echoUrl,
   isRecord,
   isTruthyEnv,
-  isUnknownArray,
   readOptionalNumber,
   redactSecrets,
 } from "@pob4agents/core";
 import { atomicWriteFile } from "./json_io.js";
+import {
+  createAbortError,
+  createTimeoutError,
+  isStaleFallbackTransportError,
+  isTransientNetworkError,
+} from "./net_http_errors.js";
 import { resolveCacheDir } from "./paths.js";
 import { resolveProxy, validateProxyUrl } from "./proxy.js";
 import { createProxyAgents, PROXY_TUNNEL_SIGNAL } from "./proxy_agents.js";
@@ -119,80 +124,10 @@ function decompressBody(
 }
 
 const DEFAULT_TRANSIENT_RETRY_DELAY_MS = 600;
-const MAX_ERROR_GRAPH_DEPTH = 8;
-const MAX_ERROR_GRAPH_NODES = 64;
-const TRANSIENT_NETWORK_ERROR_CODES: ReadonlySet<string> = new Set([
-  "ECONNRESET",
-  "ETIMEDOUT",
-  "UND_ERR_SOCKET",
-]);
-
-function readOwnErrorCode(err: unknown): string | undefined {
-  if (!isRecord(err) || !Object.hasOwn(err, "code")) return undefined;
-  return typeof err.code === "string" ? err.code : undefined;
-}
-
-function readErrorCause(err: unknown): unknown {
-  if (err instanceof Error) return err.cause;
-  return isRecord(err) && Object.hasOwn(err, "cause") ? err.cause : undefined;
-}
-
-function readAggregateErrors(err: unknown): readonly unknown[] {
-  if (!isRecord(err) || !Object.hasOwn(err, "errors")) return [];
-  return isUnknownArray(err.errors) ? err.errors : [];
-}
+const TRANSIENT_WRAPPED_ERRORS = new WeakSet<Error>();
 
 function isSignalAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
-}
-
-function createAbortError(reason?: unknown): Error {
-  if (reason instanceof Error) return reason;
-  const err = new Error(
-    typeof reason === "string" && reason.length > 0 ? reason : "HTTP request aborted",
-  );
-  err.name = "AbortError";
-  Object.defineProperty(err, "code", { value: "ABORT_ERR", configurable: true, writable: true });
-  return err;
-}
-
-function matchesErrorGraph(root: unknown, predicate: (node: unknown) => boolean): boolean {
-  const seen = new Set<unknown>();
-  const queue: Array<readonly [unknown, number]> = [[root, 0]];
-  let visited = 0;
-  for (let head = 0; head < queue.length && visited < MAX_ERROR_GRAPH_NODES; head += 1) {
-    const entry = queue[head];
-    if (entry === undefined) continue;
-    const [cur, depth] = entry;
-    if (cur === null || cur === undefined || seen.has(cur)) continue;
-    seen.add(cur);
-    visited += 1;
-    if (predicate(cur)) return true;
-    if (depth >= MAX_ERROR_GRAPH_DEPTH) continue;
-    const cause = readErrorCause(cur);
-    if (cause !== null && cause !== undefined) queue.push([cause, depth + 1]);
-    for (const child of readAggregateErrors(cur)) {
-      if (child !== null && child !== undefined) queue.push([child, depth + 1]);
-    }
-  }
-  return false;
-}
-
-function isAbortError(err: unknown): boolean {
-  return matchesErrorGraph(
-    err,
-    (node) =>
-      (node instanceof Error && node.name === "AbortError") ||
-      readOwnErrorCode(node) === "ABORT_ERR",
-  );
-}
-
-function isTransientNetworkError(err: unknown): boolean {
-  if (err instanceof AppError || isAbortError(err)) return false;
-  return matchesErrorGraph(err, (node) => {
-    const code = readOwnErrorCode(node);
-    return code !== undefined && TRANSIENT_NETWORK_ERROR_CODES.has(code);
-  });
 }
 
 export function sleepWithSignal(delayMs: number, signal?: AbortSignal): Promise<void> {
@@ -280,7 +215,7 @@ function dispatchHttpRequest(
     signal.addEventListener("abort", onAbort, { once: true });
   }
   clientReq.on("timeout", () => {
-    clientReq.destroy(new Error(`HTTP request timed out after ${timeoutMs}ms`));
+    clientReq.destroy(createTimeoutError(timeoutMs));
   });
   clientReq.on("error", rejectOnce);
   // A deadline for the response to start: the request's own (idle) timeout starts only once the
@@ -288,7 +223,7 @@ function dispatchHttpRequest(
   // would hang forever. Once the response starts, the idle timeout alone governs the body. Set
   // after mod.request, which can throw (an invalid header) before any request exists.
   deadline = setTimeout(() => {
-    const err = new Error(`HTTP request timed out after ${timeoutMs}ms`);
+    const err = createTimeoutError(timeoutMs);
     clientReq.destroy(err);
     tunnel.abort();
     rejectOnce(err);
@@ -470,12 +405,16 @@ export class NetHttpClient {
     cause: unknown,
   ): AppError {
     const msg = this.redact(cause instanceof Error ? cause.message : String(cause));
-    return new AppError(
+    const wrapped = new AppError(
       "POE2-IMPORT-ERROR",
       "ImportError",
       `HTTP ${req.method} ${this.redact(req.url)} ${verb}: ${msg}`,
       { exitCode: EXIT_CODES.INVALID_ARGS, cause },
     );
+    if (verb === "failed" && isStaleFallbackTransportError(cause)) {
+      TRANSIENT_WRAPPED_ERRORS.add(wrapped);
+    }
+    return wrapped;
   }
 
   async request(req: HttpRequestSpec): Promise<HttpResponsePayload> {
@@ -535,6 +474,7 @@ export class NetHttpClient {
     readonly forceRefresh?: boolean | undefined;
     readonly headers?: Readonly<Record<string, string>> | undefined;
     readonly timeoutMs?: number | undefined;
+    readonly maxBytes?: number | undefined;
     readonly nowMs?: number | undefined;
   }): Promise<CachedJsonResult> {
     const nowMs = options.nowMs ?? Date.now();
@@ -575,40 +515,18 @@ export class NetHttpClient {
       );
     }
 
+    let resp: HttpResponsePayload;
     try {
-      const resp = await this.request({
+      resp = await this.request({
         method: "GET",
         url: options.url,
         headers: options.headers,
         timeoutMs: options.timeoutMs,
+        maxBytes: options.maxBytes,
       });
-      if (resp.status >= 200 && resp.status < 300) {
-        const payload: unknown = JSON.parse(resp.body.toString("utf8"));
-        try {
-          writeDiskCacheEnvelope(filePath, payload, nowMs);
-        } catch {
-          // Best-effort cache write (read-only dir should not fail request).
-        }
-        return { data: payload, fromCache: false, stale: false, cachedAtMs: nowMs };
-      }
-      if (existing !== null && isTransientHttpStatus(resp.status)) {
-        return {
-          data: existing.payload,
-          fromCache: true,
-          stale: true,
-          staleReason: `http_${resp.status}`,
-          cachedAtMs: existing.cachedAtMs,
-        };
-      }
-      throw new AppError(
-        "POE2-IMPORT-ERROR",
-        "ImportError",
-        `HTTP ${resp.status} fetching ${this.redact(options.url)}`,
-        { exitCode: EXIT_CODES.INVALID_ARGS, details: { status: resp.status } },
-      );
     } catch (err) {
-      if (existing !== null) {
-        const reason = err instanceof Error ? this.redact(err.message) : "transient_error";
+      if (existing !== null && err instanceof Error && TRANSIENT_WRAPPED_ERRORS.has(err)) {
+        const reason = this.redact(err.message);
         return {
           data: existing.payload,
           fromCache: true,
@@ -619,6 +537,31 @@ export class NetHttpClient {
       }
       throw err;
     }
+
+    if (resp.status >= 200 && resp.status < 300) {
+      const payload: unknown = JSON.parse(resp.body.toString("utf8"));
+      try {
+        writeDiskCacheEnvelope(filePath, payload, nowMs);
+      } catch {
+        // Best-effort cache write (read-only dir should not fail request).
+      }
+      return { data: payload, fromCache: false, stale: false, cachedAtMs: nowMs };
+    }
+    if (existing !== null && isTransientHttpStatus(resp.status)) {
+      return {
+        data: existing.payload,
+        fromCache: true,
+        stale: true,
+        staleReason: `http_${resp.status}`,
+        cachedAtMs: existing.cachedAtMs,
+      };
+    }
+    throw new AppError(
+      "POE2-IMPORT-ERROR",
+      "ImportError",
+      `HTTP ${resp.status} fetching ${this.redact(options.url)}`,
+      { exitCode: EXIT_CODES.INVALID_ARGS, details: { status: resp.status } },
+    );
   }
 }
 

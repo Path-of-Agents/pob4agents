@@ -325,6 +325,13 @@ describe("PoE2 1.0 official zh-CN coverage ratchets and verified truth anchors",
 
     // Verified tri-realm anchors
     assert.equal(patch.zh_to_unique.苍白王谕, "Pale Sovereign's Demand");
+    assert.equal(patch.zh_to_unique.蒼白君主的號令, "Pale Sovereign's Demand");
+    assert.equal(patch.zh_to_unique.翠绿獠牙, "Greentusk");
+    assert.equal(patch.base_en_to_cn?.["Sanctuary Sword"], "庇护之剑");
+    assert.equal(
+      patch.templates.会跳跃的技能在落地时触发雷鸣冲击,
+      "Skills which leap into the air Trigger Thunderous Impact when you land",
+    );
     assert.equal(patch.zh_to_unique.狐毛铠, "Foxshade");
     assert.equal(patch.zh_to_unique.狐毛鎧, "Foxshade");
     assert.equal(patch.zh_to_unique.艾佐的诗篇, "Rondel de Ezo");

@@ -6,6 +6,8 @@ export {
   type AffinityCatalogEntry,
   AffinityCatalogSchema,
   type AffinityConflictAlert,
+  type AffinityConflictFlag,
+  type AffinityEngineSettlement,
   type AffinityEvaluatedEntry,
   type AffinityMatchedSlot,
   type AffinityTag,

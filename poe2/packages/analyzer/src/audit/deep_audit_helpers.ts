@@ -195,6 +195,7 @@ export async function runDeepAuditSupplementalModules(
     readonly statsPayload: Readonly<Record<string, unknown>>;
     readonly configPayload: Readonly<Record<string, unknown>>;
     readonly probe: Readonly<Record<string, unknown>>;
+    readonly redTextProbe?: Readonly<Record<string, unknown>> | undefined;
     readonly enemyEleResists: ReturnType<typeof parseEnemyEleResists>;
     readonly resolvedEngineDir: string | undefined;
     readonly notesText: string;
@@ -206,6 +207,7 @@ export async function runDeepAuditSupplementalModules(
     skillGroups: ctx.skillGroups,
     treePayload: ctx.treePayload,
     probe: ctx.probe,
+    redTextProbe: ctx.redTextProbe,
     enemyEleResists: ctx.enemyEleResists,
     assetsDir: ctx.options.assetsDir,
   });

@@ -24,6 +24,11 @@ import type {
 import { loadCraftEngineFromDir } from "../ssot_loaders.js";
 import { readRecord, readRecordArray } from "../worker_adapter.js";
 import {
+  collectUnparsedAffinityNamesFromProbeItems,
+  computeAffinityEngineSettlement,
+  parseAffinityEngineStatusMap,
+} from "./affinity_red_text.js";
+import {
   AFFINITY_ELIGIBLE_SLOTS,
   buildEquippedTagSlotIndex,
   extractItemModifierLines,
@@ -41,6 +46,7 @@ export interface AffinityAuditBuildContext {
   readonly skillGroups?: readonly Readonly<Record<string, unknown>>[] | undefined;
   readonly treePayload?: Readonly<Record<string, unknown>> | undefined;
   readonly probe?: Readonly<Record<string, unknown>> | undefined;
+  readonly redTextProbe?: Readonly<Record<string, unknown>> | undefined;
   readonly enemyEleResists?: EnemyEleResistsContext | null | undefined;
   readonly affinityCatalog?: AffinityCatalogIndex | undefined;
   readonly craftStore?: CraftDataStore | undefined;
@@ -153,6 +159,7 @@ function evaluateAffinityConflicts(
   evaluated: readonly AffinityEvaluatedEntry[],
   catalogIndex: AffinityCatalogIndex,
   signals: BuildConflictSignals,
+  enemyEleResists?: EnemyEleResistsContext | null | undefined,
 ): AffinityConflictAlert[] {
   const alerts: AffinityConflictAlert[] = [];
   for (const item of evaluated) {
@@ -160,6 +167,38 @@ function evaluateAffinityConflicts(
     if (entry === null || item.unlockedThreshold <= 0) continue;
     const flags = new Set(entry.conflictFlags);
     const thr = item.unlockedThreshold;
+
+    if (thr >= 5 && enemyEleResists !== undefined && enemyEleResists !== null) {
+      const penElem = flags.has("ignore_fire_res_at_5")
+        ? { el: "Fire" as const, code: "affinity_penetration_wasted_ignore_fire_res", name: "火焰" }
+        : flags.has("ignore_cold_res_at_5")
+          ? {
+              el: "Cold" as const,
+              code: "affinity_penetration_wasted_ignore_cold_res",
+              name: "冰霜",
+            }
+          : flags.has("ignore_lightning_res_at_5")
+            ? {
+                el: "Lightning" as const,
+                code: "affinity_penetration_wasted_ignore_lightning_res",
+                name: "闪电",
+              }
+            : null;
+      if (penElem !== null) {
+        const penVal = enemyEleResists.elements[penElem.el].penetration;
+        if (penVal > 0) {
+          alerts.push({
+            code: penElem.code,
+            severity: "warning",
+            affinityStatId: item.statId,
+            affinityNameEn: item.nameEn,
+            activeThreshold: 5,
+            conflictingMechanic: `${penVal}% ${penElem.el} Penetration`,
+            message: `\`${item.nameEn}\` 已解锁 5 档（无视敌人${penElem.name}抗性），击中时敌人该抗性视作 0%，导致当前构筑的 ${penVal}% ${penElem.name}穿透（含元素穿透）收益归零，建议改换非穿透词条或辅助。`,
+          });
+        }
+      }
+    }
 
     if (signals.hasRakiatasFlow && thr >= 5) {
       const elem = flags.has("ignore_fire_res_at_5")
@@ -323,6 +362,8 @@ export function auditBuildAffinities(ctx: AffinityAuditBuildContext): AffinityAu
   }
   const matchesByTag = buildEquippedTagSlotIndex(eligibleItems, craftStore);
 
+  const statusMap = parseAffinityEngineStatusMap(ctx.redTextProbe);
+  const unparsedAffinityNames = collectUnparsedAffinityNamesFromProbeItems(ctx.redTextProbe);
   const affinities: AffinityEvaluatedEntry[] = [];
   const unresolvedAffinityLines: string[] = [];
   const seenSourceStat = new Set<string>();
@@ -362,6 +403,12 @@ export function auditBuildAffinities(ctx: AffinityAuditBuildContext): AffinityAu
       const missingForNext =
         nextThreshold !== null ? Math.max(0, nextThreshold - matchedSlotCount) : 0;
 
+      const engineSettlement = computeAffinityEngineSettlement(
+        { nameEn: entry.nameEn, unlockedEffects },
+        statusMap,
+        unparsedAffinityNames,
+      );
+
       affinities.push({
         sourceSlot: jewel.slotName,
         sourceItemName: jewel.itemName,
@@ -379,12 +426,18 @@ export function auditBuildAffinities(ctx: AffinityAuditBuildContext): AffinityAu
         missingForNext,
         unlockedEffects,
         nextEffect,
+        ...(engineSettlement !== undefined ? { engineSettlement } : {}),
       });
     }
   }
 
   const signals = collectBuildConflictSignals(ctx);
-  const conflicts = evaluateAffinityConflicts(affinities, catalogIndex, signals);
+  const conflicts = evaluateAffinityConflicts(
+    affinities,
+    catalogIndex,
+    signals,
+    ctx.enemyEleResists,
+  );
 
   return {
     hasPaleSovereign: true,

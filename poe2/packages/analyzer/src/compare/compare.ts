@@ -30,7 +30,7 @@ import {
   roundTo,
   workerStampOptions,
 } from "../worker_adapter.js";
-import { type CompareDimensionKey, spliceDimensionXml } from "../xml_utils.js";
+import { type CompareDimensionKey, spliceDimensionXml } from "../xml_splice.js";
 import { computeTreeDiff, type TreeDiffReport } from "./tree_diff.js";
 
 export interface ResolvedBuildSource {
@@ -271,7 +271,9 @@ export async function compareBuilds(
 
     for (const dim of DIMENSION_SPECS) {
       try {
-        const hybridXml = spliceDimensionXml(mainXml, refXml, dim.key);
+        const hybridXml = spliceDimensionXml(mainXml, refXml, dim.key, {
+          engineDir: options.engineDir ?? mainWorker.engineDir,
+        });
         await mainWorker.call("import_code", { code: xmlToShareCode(hybridXml), mode: "replace" });
         const dDig = await captureDigest(mainWorker);
         const dDps = asFinite(dDig.primaryDps);

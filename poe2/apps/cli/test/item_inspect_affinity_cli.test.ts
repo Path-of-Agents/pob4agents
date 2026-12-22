@@ -284,13 +284,20 @@ describe("CLI item inspect and audit formatting for Pale Sovereign's Demand Affi
     assert.equal(md.includes("Build: 5 items -> tier 5/7"), true);
     assert.equal(md.includes("[CRITICAL CONFLICT]"), true);
 
-    const auditMd = formatAuditMarkdown({
-      resistances: { policy: "cap_plus_overcap_buffer_no_equalization" },
-      findings: [],
-      affinityAudit: buildAudit,
-    });
+    const auditMd = formatAuditMarkdown(
+      {
+        resistances: { policy: "cap_plus_overcap_buffer_no_equalization" },
+        findings: [],
+        affinityAudit: buildAudit,
+      },
+      { lang: "zh-CN" },
+    );
     assert.equal(auditMd.includes("Pale Sovereign's Demand"), true);
+    assert.equal(auditMd.includes("高阶熔火亲和"), true);
     assert.equal(auditMd.includes("explicit.stat_2541588780|1"), true);
+    assert.equal(auditMd.includes("已解锁生效词条 (5/7)"), true);
+    assert.equal(auditMd.includes("[5]"), true);
+    assert.equal(auditMd.includes("互斥提醒: 令火焰/元素穿透归零"), true);
     assert.equal(auditMd.includes("[CRITICAL CONFLICT]"), true);
   });
 

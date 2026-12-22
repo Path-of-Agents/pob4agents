@@ -10,15 +10,23 @@ import { isToggleableActiveItemSlot } from "@pob4agents/game-data";
 import { type AnalyzerWorker, readInteger, readRecordArray } from "../worker_adapter.js";
 import type { EquippedItemDetail } from "./flask_synergy.js";
 
+export interface CollectEquippedItemOptions {
+  readonly strict?: boolean | undefined;
+}
+
 /** Collect equipped item metadata and raw text from `list_items` (fetching `item_raw` when absent). */
 export async function collectEquippedItemRecords(
   worker: AnalyzerWorker,
   preloadedListing?: Readonly<Record<string, unknown>>,
+  options: CollectEquippedItemOptions = {},
 ): Promise<readonly EquippedItemDetail[]> {
+  const strict = options.strict === true;
   const equipped: EquippedItemDetail[] = [];
   let listing: Readonly<Record<string, unknown>> = {};
   if (preloadedListing !== undefined) {
     listing = preloadedListing;
+  } else if (strict) {
+    listing = await worker.call("list_items", {});
   } else {
     try {
       listing = await worker.call("list_items", {});
@@ -52,11 +60,16 @@ export async function collectEquippedItemRecords(
       }
       let rawText = readStringOr(meta, "raw");
       if (rawText.length === 0) {
-        try {
+        if (strict) {
           const rawRes = await worker.call("item_raw", { id: selId });
           rawText = readStringOr(rawRes, "raw");
-        } catch {
-          rawText = "";
+        } else {
+          try {
+            const rawRes = await worker.call("item_raw", { id: selId });
+            rawText = readStringOr(rawRes, "raw");
+          } catch {
+            rawText = "";
+          }
         }
       }
       const nameZh =
