@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readStringOr } from "@pob4agents/core";
+import { readStringOr, xmlToShareCode } from "@pob4agents/core";
 import { PriceBook } from "@pob4agents/craft";
 import { detectImmutableItemFlag } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
@@ -8,16 +8,173 @@ import {
   auditResistances,
   buildSingleSocketRunePlan,
   type ExtremeCandidateInput,
+  type ExtremeCandidateMutation,
   effectiveAttrDeficits,
+  insertSupportGemIntoSkillGroupXml,
+  replaceSupportGemInSkillGroupXml,
   resolveItemAugmentTypes,
   resolveRunePriceEx,
   type StatSnapshot,
   spiritDeficit,
+  statSnapshotFromPobStats,
 } from "@pob4agents/solvers";
+import { exportBuildFromWorker } from "../bridge_adapter.js";
 import { inspectEquippedItems } from "../inspect.js";
 import { loadRuneInstillCatalogFromDir } from "../ssot_loaders.js";
-import { type AnalyzerWorker, roundTo } from "../worker_adapter.js";
+import {
+  type AnalyzerWorker,
+  readFiniteNumber,
+  readInteger,
+  readRecord,
+  roundTo,
+} from "../worker_adapter.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
+import { resolveEquippedSlotItems } from "./p1_skill_probe.js";
+
+export interface MeasuredBuildState {
+  readonly dps: number;
+  readonly ehp: number;
+  readonly snap: StatSnapshot;
+}
+
+export async function readCurrentStatsAndSnap(
+  worker: AnalyzerWorker,
+  p1: ExtremeP1Result,
+): Promise<MeasuredBuildState> {
+  const statsPayload = await worker.call("get_stats", {}, 20_000);
+  const rawStats = readRecord(statsPayload, "stats");
+  const statsMap = Object.keys(rawStats).length > 0 ? rawStats : statsPayload;
+  const dps =
+    readFiniteNumber(statsMap, "CombinedDPS", 0) ||
+    readFiniteNumber(statsMap, "TotalDPS", 0) ||
+    readFiniteNumber(statsMap, "CombinedAvg", 0);
+  const ehp = readFiniteNumber(statsMap, "TotalEHP", 0);
+  const snap = statSnapshotFromPobStats(statsMap, {
+    level: p1.baseline.level,
+    ascendancy: p1.baseline.ascendClassName,
+  });
+  return { dps, ehp, snap };
+}
+
+export async function applyMutationToWorker(
+  worker: AnalyzerWorker,
+  mutation: ExtremeCandidateMutation,
+): Promise<boolean> {
+  if (mutation.kind === "support_replace") {
+    const exported = await exportBuildFromWorker(worker, {
+      includeXml: true,
+      requireWorkerExport: true,
+      sourceHint: "extreme_p5_support_replace",
+    });
+    const replaced = replaceSupportGemInSkillGroupXml(
+      exported.xml ?? "",
+      mutation.groupIndex,
+      mutation.replaceGemIndex,
+      {
+        nameSpec: mutation.gemName,
+        gemId: mutation.gemId,
+        skillId: mutation.skillId,
+        level: mutation.level,
+        quality: mutation.quality,
+      },
+      mutation.replaceSupportName,
+    );
+    if (!replaced.replaced) {
+      return false;
+    }
+    await worker.call(
+      "import_code",
+      { code: xmlToShareCode(replaced.xml), mode: "replace" },
+      30_000,
+    );
+    return true;
+  }
+
+  if (mutation.kind === "support_add") {
+    const exported = await exportBuildFromWorker(worker, {
+      includeXml: true,
+      requireWorkerExport: true,
+      sourceHint: "extreme_p5_support_add",
+    });
+    const inserted = insertSupportGemIntoSkillGroupXml(exported.xml ?? "", mutation.groupIndex, {
+      nameSpec: mutation.gemName,
+      gemId: mutation.gemId,
+      skillId: mutation.skillId,
+      level: mutation.level,
+      quality: mutation.quality,
+    });
+    if (!inserted.inserted) {
+      return false;
+    }
+    await worker.call(
+      "import_code",
+      { code: xmlToShareCode(inserted.xml), mode: "replace" },
+      30_000,
+    );
+    return true;
+  }
+
+  if (mutation.kind === "equip_item") {
+    const added = await worker.call("add_item", {
+      raw: mutation.rawItemText,
+      slotName: mutation.slot,
+    });
+    const itemId = readInteger(added, "id", 0) || readInteger(added, "itemId", 0);
+    if (itemId > 0) {
+      await worker.call("equip_item", { id: itemId, slotName: mutation.slot });
+    }
+    return true;
+  }
+
+  if (mutation.kind === "tree_remove") {
+    for (const id of mutation.nodeIds) {
+      await worker.call("tree_click", { id });
+    }
+    return mutation.nodeIds.length > 0;
+  }
+  return false;
+}
+
+export function pctDelta(after: number, before: number): number {
+  return before > 0 ? roundTo(((after - before) / before) * 100, 2) : 0;
+}
+
+export function markProtectedSocket(
+  map: Map<string, Set<number>>,
+  slotKey: string,
+  socketIndex: number,
+): void {
+  const existing = map.get(slotKey);
+  if (existing !== undefined) {
+    existing.add(socketIndex);
+    return;
+  }
+  map.set(slotKey, new Set<number>([socketIndex]));
+}
+
+export function extractSocketIndexFromLabel(label: string): number | null {
+  const marker = "Socket #";
+  const idx = label.indexOf(marker);
+  if (idx < 0) {
+    return null;
+  }
+  let pos = idx + marker.length;
+  let digits = "";
+  while (pos < label.length) {
+    const ch = label.charCodeAt(pos);
+    if (ch >= 48 && ch <= 57) {
+      digits += label[pos] ?? "";
+      pos += 1;
+    } else {
+      break;
+    }
+  }
+  if (digits.length === 0) {
+    return null;
+  }
+  const parsed = Number.parseInt(digits, 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed - 1 : null;
+}
 
 export interface IncrementalRemediationProposal {
   readonly candidate: ExtremeCandidateInput;
@@ -135,16 +292,19 @@ export async function buildIncrementalRemediationCandidate(params: {
       continue;
     }
 
-    for (const item of liveEquipped.items) {
-      const slot = readStringOr(item, "slot").trim();
-      const rawText = readStringOr(item, "raw");
-      const baseName = readStringOr(item, "baseName").trim();
-      const itemType = readStringOr(item, "type").trim() || slot;
+    for (const eq of resolveEquippedSlotItems(liveEquipped)) {
+      const { slot, raw: rawText, baseName, itemType } = eq;
       if (slot.length === 0 || rawText.length === 0) {
         continue;
       }
       const slotLow = slot.toLowerCase();
-      if (slotLow.includes("jewel") || slotLow.includes("flask") || slotLow.includes("charm")) {
+      if (
+        slotLow.includes("jewel") ||
+        slotLow.includes("flask") ||
+        slotLow.includes("charm") ||
+        slotLow.includes("swap") ||
+        slotLow.includes("set 3")
+      ) {
         continue;
       }
 
@@ -160,7 +320,9 @@ export async function buildIncrementalRemediationCandidate(params: {
         tempExcludedSet !== undefined && tempExcludedSet.size > 0
           ? new Set<number>([...(protectedSet ?? []), ...tempExcludedSet])
           : protectedSet;
-      const immutableFlag = detectImmutableItemFlag(rawText) ?? undefined;
+      const rawImmutableFlag = detectImmutableItemFlag(rawText) ?? undefined;
+      // In PoE2, Corrupted items can still swap non-bound socketed runes; only Mirrored blocks rune edits.
+      const immutableFlag = rawImmutableFlag === "mirrored" ? rawImmutableFlag : undefined;
 
       for (const rune of matchingRunes) {
         const plan = buildSingleSocketRunePlan(parity, rune.name, blockedSockets);
@@ -186,6 +348,7 @@ export async function buildIncrementalRemediationCandidate(params: {
           divineRateEx > 0 && costEx > 0 ? roundTo(costEx / divineRateEx, 3) : 0.01;
         const effectiveMods = Object.values(rune.slots)[0]?.stats ?? [];
 
+        const itemRarity = readStringOr(eq.item, "rarity").trim().toUpperCase() || undefined;
         return {
           candidate: {
             id: candId,
@@ -194,6 +357,7 @@ export async function buildIncrementalRemediationCandidate(params: {
             tierHint: "budget",
             slot,
             baseName,
+            ...(itemRarity !== undefined ? { rarity: itemRarity } : {}),
             deltaDpsPct: 0,
             deltaEhpPct: 1,
             estimatedCostDiv,

@@ -179,7 +179,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     summary:
       "5-stage zero-buy PoE2 attribute & resistance cap+overcap gap solver (never equalizes resists).",
     usage:
-      "[--build <xml|json>] [--build-summary <path|json>] [--target <slot>] [--overcap 20] [--chaos-target 0] [--apply]",
+      "[--build <xml|json>] [--build-summary <path|json>] [--target <slot>] [--overcap 20] [--chaos-target 75] [--apply]",
   },
   {
     group: "rebalance",

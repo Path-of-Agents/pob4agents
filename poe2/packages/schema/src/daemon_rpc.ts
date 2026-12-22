@@ -321,6 +321,7 @@ export const DAEMON_RPC_PARAMS = {
     ...target,
     overcap: num,
     chaos_target: num,
+    chaos_floor: num,
     apply: bool,
     red_text_ack: str,
     autonomous: bool,

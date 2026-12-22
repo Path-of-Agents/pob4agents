@@ -193,11 +193,13 @@ export function generateItemAblationVariants(
   }
 
   const runeHeaderIndices: number[] = [];
+  const uniqueRuneNames = new Set<string>();
   const headerBound = implicitsIdx >= 0 ? implicitsIdx : startIdx;
   for (let i = 0; i < headerBound; i += 1) {
     const rm = RUNE_HEADER_RE.exec((lines[i] ?? "").trim());
     if (rm?.[1] !== undefined && rm[1].trim().toLowerCase() !== "none") {
       runeHeaderIndices.push(i);
+      uniqueRuneNames.add(rm[1].trim().toLowerCase());
     }
   }
 
@@ -241,13 +243,23 @@ export function generateItemAblationVariants(
         if (onlyHeaderIdx !== undefined && onlyHeaderIdx !== i) {
           deleteIndices.push(onlyHeaderIdx);
         }
+      } else if (uniqueRuneNames.size === 1) {
+        // All Rune: headers on this item belong to the same single rune type (e.g. 2x/4x Greater
+        // Iron Rune merged into combined primary + Bonded {enchant}{rune} lines). Remove all
+        // matching Rune: headers even when header count happens to equal mod-line count, so PoB2
+        // does not call UpdateRunes() and regenerate the ablated line while preserving siblings.
+        for (const hdrIdx of runeHeaderIndices) {
+          if (hdrIdx !== i) {
+            deleteIndices.push(hdrIdx);
+          }
+        }
       } else if (runeHeaderIndices.length === runeModIndices.length) {
         const matchedHeaderIdx = runeHeaderIndices[runeOrd];
         if (matchedHeaderIdx !== undefined && matchedHeaderIdx !== i) {
           deleteIndices.push(matchedHeaderIdx);
         }
       } else {
-        // Multi-header non-1:1 rune mapping (e.g., multi-line rune or merged duplicate lines):
+        // Multi-header non-1:1 distinct-rune mapping (e.g. Rune A + Rune B with 3 {rune} lines):
         // do not guess and delete a wrong Rune: header; keep headers intact and warn clearly.
         warning = `Skipped removing Rune: header for '${trimmed}' because ${runeHeaderIndices.length} Rune headers do not map 1:1 to ${runeModIndices.length} {rune} mod lines; PoB2 may regenerate rune stats during ablation.`;
       }

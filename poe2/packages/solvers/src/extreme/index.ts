@@ -13,9 +13,16 @@ export {
   applyInjectAllocatesToXml,
   insertSupportGemIntoSkillGroupXml,
   inspectXmlHygiene,
+  MAX_SUPPORTS_PER_ACTIVE_GROUP,
   type ParsedXmlHygieneSummary,
   POE2_ASCENDANCY_LOCK_RULES,
   POE2_POOL_EXCLUSION_RULES,
   parseInjectAllocatesSpecs,
+  replaceSupportGemInSkillGroupXml,
+  updateBuildMainSocketGroupXml,
 } from "./rules.js";
-export { detectKnownTriggerSkillFromText, evaluateTriggerModel } from "./trigger_model.js";
+export {
+  detectKnownTriggerSkillFromText,
+  evaluateTriggerModel,
+  hasTriggerSkillAssociation,
+} from "./trigger_model.js";

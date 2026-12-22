@@ -119,12 +119,43 @@ function formatSpiritMarkdown(plan: SpiritKnapsackPlan): string {
   return lines.join("\n");
 }
 
+function resolveFixGapsChaosTarget(strings: ReadonlyMap<string, string>): number {
+  const rawChaosTarget = strings.get("--chaos-target");
+  const rawChaosFloor = strings.get("--chaos-floor");
+  if (rawChaosTarget !== undefined && rawChaosFloor !== undefined) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Use either --chaos-target or --chaos-floor, not both.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return rawChaosFloor !== undefined
+    ? (parseIntFlag(rawChaosFloor, "--chaos-floor", {
+        min: -60,
+        max: 90,
+        fallback: 75,
+      }) ?? 75)
+    : (parseIntFlag(rawChaosTarget, "--chaos-target", {
+        min: -60,
+        max: 90,
+        fallback: 75,
+      }) ?? 75);
+}
+
 async function handleFixGapsCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
       booleans: ["--apply"],
-      strings: ["--build", "--build-summary", "--target", "--overcap", "--chaos-target"],
+      strings: [
+        "--build",
+        "--build-summary",
+        "--target",
+        "--overcap",
+        "--chaos-target",
+        "--chaos-floor",
+      ],
     },
     "fix-gaps",
   );
@@ -135,12 +166,7 @@ async function handleFixGapsCommand(ctx: CliCommandContext): Promise<number> {
       max: 100,
       fallback: 20,
     }) ?? 20;
-  const chaosTarget =
-    parseIntFlag(parsed.strings.get("--chaos-target"), "--chaos-target", {
-      min: -60,
-      max: 90,
-      fallback: 0,
-    }) ?? 0;
+  const chaosTarget = resolveFixGapsChaosTarget(parsed.strings);
   const applyFlag = parsed.booleans.get("--apply") === true;
   const buildFlagRaw = parsed.strings.get("--build");
   const buildSummaryRaw = parsed.strings.get("--build-summary");

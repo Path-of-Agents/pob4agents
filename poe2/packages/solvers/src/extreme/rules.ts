@@ -213,5 +213,8 @@ export {
   detectAndStripCloneSkillGroups,
   insertSupportGemIntoSkillGroupXml,
   inspectXmlHygiene,
+  MAX_SUPPORTS_PER_ACTIVE_GROUP,
   type ParsedXmlHygieneSummary,
+  replaceSupportGemInSkillGroupXml,
+  updateBuildMainSocketGroupXml,
 } from "./xml_hygiene.js";

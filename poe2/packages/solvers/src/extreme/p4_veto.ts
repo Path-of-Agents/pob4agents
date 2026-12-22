@@ -36,6 +36,17 @@ export type ExtremeCandidateMutation =
       readonly quality?: number | undefined;
     }
   | {
+      readonly kind: "support_replace";
+      readonly groupIndex: number;
+      readonly replaceGemIndex: number;
+      readonly replaceSupportName: string;
+      readonly gemName: string;
+      readonly gemId?: string | undefined;
+      readonly skillId?: string | undefined;
+      readonly level?: number | undefined;
+      readonly quality?: number | undefined;
+    }
+  | {
       readonly kind: "equip_item";
       readonly slot: string;
       readonly rawItemText: string;
@@ -51,6 +62,8 @@ export interface ExtremeCandidateInput {
   readonly kind: ExtremeCandidateKind;
   readonly tierHint: ExtremeTierName;
   readonly slot?: string | undefined;
+  readonly replaceSupportName?: string | undefined;
+  readonly targetSupportIndex?: number | undefined;
   readonly baseName?: string | undefined;
   readonly rarity?: string | undefined;
   readonly deltaDpsPct: number;
@@ -63,6 +76,7 @@ export interface ExtremeCandidateInput {
   readonly modLines?: readonly string[] | undefined;
   readonly gemName?: string | undefined;
   readonly isLineage?: boolean | undefined;
+  readonly disablesCrit?: boolean | undefined;
   readonly alreadyEquippedUnique?: boolean | undefined;
   readonly targetSocketOccupiedByUnique?: string | undefined;
   readonly targetItemImmutableFlag?: string | undefined;
@@ -105,6 +119,8 @@ export interface ExtremeVetoContext {
   readonly hasRunicWard: boolean;
   readonly hasUhtredsChalice?: boolean | undefined;
   readonly hasKalandrasTouch: boolean;
+  readonly isCritBuild?: boolean | undefined;
+  readonly hasCritTriggerOrDependency?: boolean | undefined;
   readonly currentWeaponHandedness?: "1h" | "2h" | undefined;
   readonly affinityAudit?: AffinityAuditResult | null | undefined;
   readonly userOverrides?: ExtremeUserOverrides | undefined;
@@ -219,7 +235,28 @@ function checkGate1Illusion(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
   return null;
 }
 
+function looksLikeCritDisabler(cand: ExtremeCandidateInput): boolean {
+  if (cand.disablesCrit === true) {
+    return true;
+  }
+  const gemLow = (cand.gemName ?? "").trim().toLowerCase();
+  const labelLow = cand.label.trim().toLowerCase();
+  if (gemLow.includes("controlled destruction") || labelLow.includes("controlled destruction")) {
+    return true;
+  }
+  return (cand.modLines ?? []).some((m) => {
+    const low = m.toLowerCase();
+    return low.includes("cannot deal critical") || low.includes("never deal critical");
+  });
+}
+
 function checkGate2TagLock(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext): string | null {
+  if (
+    (ctx.isCritBuild === true || ctx.hasCritTriggerOrDependency === true) &&
+    looksLikeCritDisabler(cand)
+  ) {
+    return `Crit-build compatibility lock: '${cand.gemName ?? cand.label}' disables Critical Strikes (CritChance -> 0%), breaking Crit scaling / crit-triggered mechanics.`;
+  }
   if (cand.targetItemImmutableFlag !== undefined && cand.targetItemImmutableFlag.length > 0) {
     return `Target slot '${cand.slot ?? "unknown"}' is ${cand.targetItemImmutableFlag} and cannot be modified.`;
   }

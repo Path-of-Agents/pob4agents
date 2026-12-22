@@ -44,12 +44,70 @@ const KNOWN_INTERVAL_DURATION_SKILLS: ReadonlyArray<{
 }> = [
   {
     pattern: /\bstorm\s+caster\b|\blundara'?s\s+gale\b/i,
-    defaultDurationSec: 4.0,
-    defaultSpawnIntervalSec: 0.5,
-    defaultLimit: 4,
+    defaultDurationSec: 6.0,
+    defaultSpawnIntervalSec: 0.2,
+    defaultLimit: 2,
     isFixedCooldown: false,
   },
 ];
+
+export interface TriggerAssociationInput {
+  readonly primarySkillName: string;
+  readonly primarySkillId?: string | undefined;
+  readonly primarySkillSource?: string | undefined;
+  readonly primarySkillTypes?: readonly string[] | undefined;
+  readonly candidateTriggerSkill: string;
+  readonly buildXmlText?: string | undefined;
+}
+
+/**
+ * Verify that `candidateTriggerSkill` (e.g. Leap Slam) has a real trigger relationship with
+ * `primarySkillName` (e.g. Thunderstep -> Thunderous Impact, Mjölner -> Thundergod's Wrath,
+ * or primary skill IS the trigger skill itself), preventing false pairings onto unrelated
+ * utility skills like Shroud.
+ */
+export function hasTriggerSkillAssociation(input: TriggerAssociationInput): boolean {
+  const primaryLow = input.primarySkillName.trim().toLowerCase();
+  const triggerLow = input.candidateTriggerSkill.trim().toLowerCase();
+  if (primaryLow.length === 0 || triggerLow.length === 0) {
+    return false;
+  }
+  if (primaryLow === triggerLow || primaryLow.includes(triggerLow)) {
+    return true;
+  }
+  const skillIdLow = (input.primarySkillId ?? "").trim().toLowerCase();
+  const sourceLow = (input.primarySkillSource ?? "").trim().toLowerCase();
+  const typesLow = new Set((input.primarySkillTypes ?? []).map((t) => t.trim().toLowerCase()));
+  const xmlLow = (input.buildXmlText ?? "").toLowerCase();
+
+  // Leap Slam triggers Thunderstep's Thunderous Impact on landing.
+  if (triggerLow === "leap slam") {
+    const isThunderous =
+      primaryLow.includes("thunderous impact") ||
+      skillIdLow.includes("thunderousimpact") ||
+      sourceLow.includes("thunderstep");
+    if (isThunderous) {
+      return true;
+    }
+    const isMjolnerMeta =
+      primaryLow.includes("thundergod") ||
+      skillIdLow.includes("metacastlightningspellonhit") ||
+      sourceLow.includes("mjölner") ||
+      sourceLow.includes("mjolner");
+    if (isMjolnerMeta) {
+      return true;
+    }
+    if (
+      (typesLow.has("triggered") || typesLow.has("inbuilttrigger") || typesLow.has("meta")) &&
+      (xmlLow.includes("skills which leap") || xmlLow.includes("会跳跃的技能"))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  return typesLow.has("triggered") || typesLow.has("inbuilttrigger") || typesLow.has("meta");
+}
 
 export function resolveKnownMinUseTime(skillName: string): {
   readonly minUseTimeSec: number | undefined;

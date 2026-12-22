@@ -75,6 +75,12 @@ function toCandidateResult(
     kind: cand.kind,
     tierHint: cand.tierHint,
     ...(cand.slot !== undefined ? { slot: cand.slot } : {}),
+    ...(cand.replaceSupportName !== undefined
+      ? { replaceSupportName: cand.replaceSupportName }
+      : {}),
+    ...(cand.targetSupportIndex !== undefined
+      ? { targetSupportIndex: cand.targetSupportIndex }
+      : {}),
     deltaDpsPct: roundDecimals(cand.deltaDpsPct, 2),
     deltaEhpPct: roundDecimals(cand.deltaEhpPct, 2),
     trueDpsDeltaPct: roundDecimals(ev.trueDpsDeltaPct, 2),
@@ -121,7 +127,7 @@ export function selectTierStackingCandidates(params: {
     }
     const ev = evaluateCandidateSevenGates(cand, tierCtx);
     for (const entry of ev.ledgerEntries) {
-      const key = `${params.tier}:${entry.candidateId}:${entry.gateId}:${entry.verdict}`;
+      const key = `${entry.candidateId}:${entry.gateId}:${entry.verdict}`;
       if (!seenLedgerKey.has(key)) {
         seenLedgerKey.add(key);
         vetoLedgerEntries.push(entry);
@@ -135,10 +141,16 @@ export function selectTierStackingCandidates(params: {
       }
       continue;
     }
+    const bossDps =
+      params.tier === "boss" && cand.shadowBossDpsPct !== undefined
+        ? Math.min(ev.trueDpsDeltaPct, cand.shadowBossDpsPct)
+        : ev.trueDpsDeltaPct;
     const score =
       params.tier === "boss"
-        ? ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.5
-        : ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.35;
+        ? bossDps + cand.deltaEhpPct * 0.6
+        : params.tier === "endgame"
+          ? ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.25
+          : ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.35;
     evaluatedPool.push({ raw: cand, result: toCandidateResult(cand, ev), score });
   }
   evaluatedPool.sort((a, b) => b.score - a.score || a.raw.id.localeCompare(b.raw.id));
