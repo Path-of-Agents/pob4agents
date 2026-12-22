@@ -170,37 +170,176 @@ export function parseGemsFromWegamePayload(raw: unknown): readonly CatalogGemEnt
   return out;
 }
 
+/**
+ * Verified PoB2 v0.27.0 `Data/ModItem.lua` special-pool Cooldown Recovery Rate modifiers
+ * absent from `modsview_weights.json.gz` `pools.normal`:
+ * - `SpellCooldownRecovery1..5` (`explicit.stat_1493485657`, `weightKey = { "ring", "genesis_tree_caster", "default" }`,
+ *   `weightVal = { 0, 1, 0 }`): Belt prefixes (`Belts` has `genesis_tree_caster` and NO `ring` tag; strictly excluded from `Rings`).
+ * - `TimeInfluenceCooldownRecovery1..3` (`explicit.stat_1004011302`, `weightKey = { "chronomancy", "default" }`,
+ *   `weightVal = { 1, 0 }`): Boots suffixes unlocked by `Uhtred's Sidereus` (`"Can roll Chronomancy modifiers"`).
+ */
+const BELT_SPELL_COOLDOWN_RECOVERY_MODS: readonly ModPoolSummaryEntry[] = [
+  {
+    modId: "SpellCooldownRecovery5",
+    name: "Ingenious",
+    affix: "Prefix",
+    group: "SpellCooldownRecovery",
+    ilvl: 74,
+    weight: 1,
+    text: "Spells have (21-25)% increased Cooldown Recovery Rate",
+    itemClassSlug: "Belts",
+    pool: "genesis_tree_caster",
+    statId: "explicit.stat_1493485657",
+    unlockNote: "Belt prefix (genesis_tree_caster; ring weight=0)",
+  },
+  {
+    modId: "SpellCooldownRecovery4",
+    name: "Trailblazing",
+    affix: "Prefix",
+    group: "SpellCooldownRecovery",
+    ilvl: 59,
+    weight: 1,
+    text: "Spells have (16-20)% increased Cooldown Recovery Rate",
+    itemClassSlug: "Belts",
+    pool: "genesis_tree_caster",
+    statId: "explicit.stat_1493485657",
+    unlockNote: "Belt prefix (genesis_tree_caster; ring weight=0)",
+  },
+  {
+    modId: "SpellCooldownRecovery3",
+    name: "Pioneering",
+    affix: "Prefix",
+    group: "SpellCooldownRecovery",
+    ilvl: 41,
+    weight: 1,
+    text: "Spells have (11-15)% increased Cooldown Recovery Rate",
+    itemClassSlug: "Belts",
+    pool: "genesis_tree_caster",
+    statId: "explicit.stat_1493485657",
+    unlockNote: "Belt prefix (genesis_tree_caster; ring weight=0)",
+  },
+  {
+    modId: "SpellCooldownRecovery2",
+    name: "Inventive",
+    affix: "Prefix",
+    group: "SpellCooldownRecovery",
+    ilvl: 28,
+    weight: 1,
+    text: "Spells have (6-10)% increased Cooldown Recovery Rate",
+    itemClassSlug: "Belts",
+    pool: "genesis_tree_caster",
+    statId: "explicit.stat_1493485657",
+    unlockNote: "Belt prefix (genesis_tree_caster; ring weight=0)",
+  },
+  {
+    modId: "SpellCooldownRecovery1",
+    name: "Imaginative",
+    affix: "Prefix",
+    group: "SpellCooldownRecovery",
+    ilvl: 12,
+    weight: 1,
+    text: "Spells have (2-4)% increased Cooldown Recovery Rate",
+    itemClassSlug: "Belts",
+    pool: "genesis_tree_caster",
+    statId: "explicit.stat_1493485657",
+    unlockNote: "Belt prefix (genesis_tree_caster; ring weight=0)",
+  },
+];
+
+const BOOTS_CHRONOMANCY_COOLDOWN_RECOVERY_MODS: readonly ModPoolSummaryEntry[] = [
+  {
+    modId: "TimeInfluenceCooldownRecovery3",
+    name: "of Chronomancy",
+    affix: "Suffix",
+    group: "GlobalCooldownRecovery",
+    ilvl: 78,
+    weight: 1,
+    text: "(24-30)% increased Cooldown Recovery Rate",
+    itemClassSlug: "Boots",
+    pool: "chronomancy",
+    statId: "explicit.stat_1004011302",
+    unlockNote: "Boots Chronomancy suffix (unlocked by Uhtred's Sidereus)",
+  },
+  {
+    modId: "TimeInfluenceCooldownRecovery2",
+    name: "of Chronomancy",
+    affix: "Suffix",
+    group: "GlobalCooldownRecovery",
+    ilvl: 55,
+    weight: 1,
+    text: "(18-23)% increased Cooldown Recovery Rate",
+    itemClassSlug: "Boots",
+    pool: "chronomancy",
+    statId: "explicit.stat_1004011302",
+    unlockNote: "Boots Chronomancy suffix (unlocked by Uhtred's Sidereus)",
+  },
+  {
+    modId: "TimeInfluenceCooldownRecovery1",
+    name: "of Chronomancy",
+    affix: "Suffix",
+    group: "GlobalCooldownRecovery",
+    ilvl: 45,
+    weight: 1,
+    text: "(12-17)% increased Cooldown Recovery Rate",
+    itemClassSlug: "Boots",
+    pool: "chronomancy",
+    statId: "explicit.stat_1004011302",
+    unlockNote: "Boots Chronomancy suffix (unlocked by Uhtred's Sidereus)",
+  },
+];
+
 export function parseModsViewSummary(raw: unknown): readonly ModPoolSummaryEntry[] {
   if (!isRecord(raw) || !isRecord(raw.classes)) {
     return [];
   }
   const out: ModPoolSummaryEntry[] = [];
+  const seenSlugMod = new Set<string>();
+  let emittedBootsChronomancy = false;
+
+  const pushSupplemental = (entries: readonly ModPoolSummaryEntry[]): void => {
+    for (const entry of entries) {
+      const key = `${entry.itemClassSlug}::${entry.modId}`;
+      if (!seenSlugMod.has(key)) {
+        seenSlugMod.add(key);
+        out.push(entry);
+      }
+    }
+  };
+
   for (const [slug, clsVal] of Object.entries(raw.classes)) {
     if (!isRecord(clsVal) || !isRecord(clsVal.pools)) continue;
     const normal = clsVal.pools.normal;
-    if (!Array.isArray(normal)) continue;
-    for (const row of normal) {
-      if (!isRecord(row)) continue;
-      const modId = readOptionalString(row, "mod_id") ?? "";
-      if (modId.length === 0) continue;
-      const genType = readOptionalNumber(row, "gen_type_id");
-      const families = readStringArray(row, "families");
-      out.push({
-        modId,
-        name: readOptionalString(row, "name") ?? modId,
-        affix:
-          readOptionalString(row, "affix") ??
-          (genType === 1 ? "Prefix" : genType === 2 ? "Suffix" : ""),
-        group: readOptionalString(row, "group") ?? families[0] ?? "",
-        ilvl: readOptionalNumber(row, "level") ?? readOptionalNumber(row, "ilvl") ?? 1,
-        weight: readOptionalNumber(row, "drop_chance") ?? readOptionalNumber(row, "weight") ?? 0,
-        text:
-          readOptionalString(row, "stat_text") ??
-          readOptionalString(row, "text") ??
-          readOptionalString(row, "stat") ??
-          "",
-        itemClassSlug: slug,
-      });
+    if (Array.isArray(normal)) {
+      for (const row of normal) {
+        if (!isRecord(row)) continue;
+        const modId = readOptionalString(row, "mod_id") ?? "";
+        if (modId.length === 0) continue;
+        const genType = readOptionalNumber(row, "gen_type_id");
+        const families = readStringArray(row, "families");
+        seenSlugMod.add(`${slug}::${modId}`);
+        out.push({
+          modId,
+          name: readOptionalString(row, "name") ?? modId,
+          affix:
+            readOptionalString(row, "affix") ??
+            (genType === 1 ? "Prefix" : genType === 2 ? "Suffix" : ""),
+          group: readOptionalString(row, "group") ?? families[0] ?? "",
+          ilvl: readOptionalNumber(row, "level") ?? readOptionalNumber(row, "ilvl") ?? 1,
+          weight: readOptionalNumber(row, "drop_chance") ?? readOptionalNumber(row, "weight") ?? 0,
+          text:
+            readOptionalString(row, "stat_text") ??
+            readOptionalString(row, "text") ??
+            readOptionalString(row, "stat") ??
+            "",
+          itemClassSlug: slug,
+        });
+      }
+    }
+    if (slug === "Belts") {
+      pushSupplemental(BELT_SPELL_COOLDOWN_RECOVERY_MODS);
+    } else if (!emittedBootsChronomancy && slug.startsWith("Boots_")) {
+      emittedBootsChronomancy = true;
+      pushSupplemental(BOOTS_CHRONOMANCY_COOLDOWN_RECOVERY_MODS);
     }
   }
   return out;

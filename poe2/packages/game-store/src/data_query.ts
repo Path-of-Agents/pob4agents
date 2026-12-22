@@ -9,15 +9,13 @@ import {
   formatUniqueOnlyBaseMessage,
   POE2_RUNE_RENAME_PAIRS,
   resolveTabletOrRelicBase,
-  searchPoe2ClassOrAscendancyI18n,
-  TABLET_BASES,
 } from "@pob4agents/game-data";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
+import { queryTranslateData } from "./data_query_translate.js";
 import { queryTreeData } from "./data_query_tree.js";
 import { queryTreeDataByIds } from "./data_query_tree_by_id.js";
 import { queryUniquesData } from "./data_query_uniques.js";
-import { enrichCatalogGemsFromEngineLua } from "./engine_triggered_skills.js";
 import {
   type GameDataStore,
   type GameDataStoreOptions,
@@ -294,7 +292,9 @@ function queryMods(
       matchesNeedle(m.name, needleLow, needleFolded) ||
       matchesNeedle(m.modId, needleLow, needleFolded) ||
       matchesNeedle(m.group, needleLow, needleFolded) ||
-      matchesNeedle(m.text, needleLow, needleFolded)
+      matchesNeedle(m.text, needleLow, needleFolded) ||
+      matchesNeedle(m.itemClassSlug, needleLow, needleFolded) ||
+      (m.statId !== undefined && matchesNeedle(m.statId, needleLow, needleFolded))
     ) {
       out.push({ ...m });
       if (out.length >= limit) {
@@ -305,156 +305,14 @@ function queryMods(
   return out;
 }
 
-function queryTranslate(
-  store: GameDataStore,
-  rawQuery: string,
-  realm: Trade2Realm,
-  limit: number,
-): {
-  readonly items: Record<string, unknown>[];
-  readonly missingTranslations: MissingTranslationEntry[];
-} {
-  const items: Record<string, unknown>[] = [];
-  const missingTranslations: MissingTranslationEntry[] = [];
-  const needleLow = normalizeLookupKey(rawQuery);
-  const needleFolded = foldHan(needleLow);
-
-  for (const cls of searchPoe2ClassOrAscendancyI18n(rawQuery)) {
-    if (items.length >= limit) {
-      break;
-    }
-    const targetVal = realm === "cn" ? cls.cn : realm === "tw" ? cls.tw : cls.en;
-    items.push({
-      domain: cls.kind,
-      kind: cls.kind,
-      en: cls.en,
-      cn: cls.cn,
-      tw: cls.tw,
-      className: cls.className,
-      targetRealmValue: targetVal,
-      localized: targetVal,
-    });
+function parsePureNumericTreeNodeId(rawQuery: string): number | null {
+  const trimmed = rawQuery.trim();
+  const digits = trimmed.startsWith("#") ? trimmed.slice(1).trim() : trimmed;
+  if (!/^\d+$/.test(digits)) {
+    return null;
   }
-
-  const tri = resolveTabletOrRelicBase(rawQuery);
-  if (tri !== null) {
-    items.push({
-      domain: tri.kind,
-      en: tri.canonicalEn,
-      tw: tri.realmNames.tw,
-      cn: tri.realmNames.cn,
-      targetRealmValue: tri.realmNames[realm],
-    });
-  }
-
-  for (const t of TABLET_BASES) {
-    if (items.length >= limit) {
-      break;
-    }
-    if (
-      tri?.canonicalEn !== t.canonicalEn &&
-      (matchesNeedle(t.canonicalEn, needleLow, needleFolded) ||
-        matchesNeedle(t.realmNames.tw, needleLow, needleFolded) ||
-        matchesNeedle(t.realmNames.cn, needleLow, needleFolded))
-    ) {
-      items.push({
-        domain: "tablet",
-        en: t.canonicalEn,
-        tw: t.realmNames.tw,
-        cn: t.realmNames.cn,
-        targetRealmValue: t.realmNames[realm],
-      });
-    }
-  }
-
-  const l10n = store.getCraftL10n();
-  for (const [zh, en] of Object.entries(l10n.zhToBase)) {
-    if (items.length >= limit) {
-      break;
-    }
-    if (matchesNeedle(zh, needleLow, needleFolded) || matchesNeedle(en, needleLow, needleFolded)) {
-      items.push({ domain: "base", en, localized: zh });
-    }
-  }
-  if (items.length < limit) {
-    const luaSrc = store.getGemLuaSource();
-    const enrichedGems = enrichCatalogGemsFromEngineLua(
-      store.getGems(),
-      luaSrc.gems,
-      luaSrc.skills,
-      { engineDir: store.engineDir },
-    );
-    const seenGemKeys = new Set<string>();
-    const pushGemTranslate = (en: string, cn: string, tw: string, skillId: string): void => {
-      if (items.length >= limit || en.length === 0) {
-        return;
-      }
-      const key = `${en.toLowerCase()}|${cn}|${tw}`;
-      if (seenGemKeys.has(key)) {
-        return;
-      }
-      seenGemKeys.add(key);
-      const targetVal = realm === "cn" ? cn || tw || en : realm === "tw" ? tw || cn || en : en;
-      items.push({
-        domain: "gem",
-        en,
-        ...(cn.length > 0 ? { cn } : {}),
-        ...(tw.length > 0 ? { tw } : {}),
-        targetRealmValue: targetVal,
-        localized: targetVal,
-        ...(skillId.length > 0 ? { skillId } : {}),
-      });
-    };
-    for (const gem of enrichedGems) {
-      if (items.length >= limit) {
-        break;
-      }
-      if (
-        gem.baseTypeName !== undefined &&
-        gem.baseTypeName.length > 0 &&
-        gem.baseTypeName.toLowerCase() !== gem.name.toLowerCase()
-      ) {
-        const btCn = gem.baseTypeNameZhCn ?? "";
-        const btTw = gem.baseTypeNameZhTw ?? "";
-        if (
-          matchesNeedle(gem.baseTypeName, needleLow, needleFolded) ||
-          (btCn.length > 0 && matchesNeedle(btCn, needleLow, needleFolded)) ||
-          (btTw.length > 0 && matchesNeedle(btTw, needleLow, needleFolded))
-        ) {
-          pushGemTranslate(gem.baseTypeName, btCn, btTw, gem.skillId);
-        }
-      }
-      if (
-        (gem.zhCn.length > 0 || gem.zhTw.length > 0) &&
-        (matchesNeedle(gem.name, needleLow, needleFolded) ||
-          matchesNeedle(gem.zhCn, needleLow, needleFolded) ||
-          matchesNeedle(gem.zhTw, needleLow, needleFolded))
-      ) {
-        pushGemTranslate(gem.name, gem.zhCn, gem.zhTw, gem.skillId);
-      }
-    }
-  }
-  for (const [zhStat, enStat] of Object.entries(l10n.zhStatTemplates)) {
-    if (items.length >= limit) {
-      break;
-    }
-    if (
-      matchesNeedle(zhStat, needleLow, needleFolded) ||
-      matchesNeedle(enStat, needleLow, needleFolded)
-    ) {
-      items.push({ domain: "stat", en: enStat, localized: zhStat });
-    }
-  }
-
-  if (items.length === 0 && realm !== "intl" && rawQuery.trim().length > 0) {
-    missingTranslations.push({
-      kind: "base",
-      idOrKey: rawQuery.trim(),
-      realm,
-      fallbackEn: rawQuery.trim(),
-    });
-  }
-  return { items, missingTranslations };
+  const parsed = Number.parseInt(digits, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 const VALID_DATA_KINDS: ReadonlySet<string> = new Set([
@@ -562,7 +420,7 @@ export function queryGameData(
       return { ...baseEnvelope, count: items.length, items };
     }
     case "translate": {
-      const res = queryTranslate(store, query, realm, limit);
+      const res = queryTranslateData(store, query, realm, limit);
       return {
         ...baseEnvelope,
         count: res.items.length,
@@ -571,8 +429,18 @@ export function queryGameData(
       };
     }
     case "tree": {
-      if (options.treeNodeIds !== undefined && options.treeNodeIds.length > 0) {
-        const byId = queryTreeDataByIds(store, options.treeNodeIds, {
+      const positionalNodeId =
+        options.treeNodeIds !== undefined && options.treeNodeIds.length > 0
+          ? null
+          : parsePureNumericTreeNodeId(query);
+      const effectiveNodeIds =
+        options.treeNodeIds !== undefined && options.treeNodeIds.length > 0
+          ? options.treeNodeIds
+          : positionalNodeId !== null
+            ? [positionalNodeId]
+            : null;
+      if (effectiveNodeIds !== null) {
+        const byId = queryTreeDataByIds(store, effectiveNodeIds, {
           includeNeighbors: options.includeNeighbors,
           preferBundled: options.preferBundledTree,
         });

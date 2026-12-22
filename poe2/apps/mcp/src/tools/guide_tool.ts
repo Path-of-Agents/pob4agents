@@ -96,7 +96,7 @@ const GUIDE_MECHANICS = [
   "# PoE2 1.0 机制边界（严禁套用 PoE1 经验）",
   "",
   "1. **职业、精魂与技能辅助**：",
-  "   - PoE2 1.0 为 10 职业 / 27 升华（含 `The Duelist`[`The Knight`/`The Master at Arms`，解锁第 3 武器套]、`The Shadow`[`The Assassin`/`The Infiltrator`]；PoB2 `v0.26.0` 原生支持 `TreeData/1_0`）。",
+  "   - PoE2 1.0 为 10 职业 / 27 升华（含 `The Duelist`[`The Knight`/`The Master at Arms`，解锁第 3 武器套]、`The Shadow`[`The Assassin`/`The Infiltrator`]；PoB2 `v0.27.0` 原生支持 `TreeData/1_0`）。",
   "   - 独立精魂池（`SpiritUnreserved` 已扣减保留精魂，当 `SpiritUnreserved < 0` 即精魂超支、无法正常启用全部保留技能），核对精魂缺口先检查多武器组（Weapon Set 1/2/3）、重复技能组与 9 种精魂灵体重做。",
   "   - 常规辅助宝石可跨技能组复用（同组同族限 1）；全构筑唯一仅适用于血脉辅助（Lineage Support）与全局保留类辅助；1.0 触发辅助同时支持攻击与法术，非击中攻击（Hollow Form/投掷陷阱）不可连击中类辅助。",
   "2. **防御、珠宝与伤害转化**：",

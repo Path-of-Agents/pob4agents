@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan, normalizeLookupKey } from "@pob4agents/core";
+import { foldHan, isAscii, normalizeLookupKey } from "@pob4agents/core";
 import {
   classifyGemObtainability,
   type FilteredUnobtainableGemSummary,
@@ -32,11 +32,54 @@ interface RankedGemCandidate {
   readonly item: Record<string, unknown>;
 }
 
+interface GemVariantFallbackMeta {
+  readonly variantLabel: string;
+  readonly fallbackTags: readonly string[];
+  readonly fallbackDescription: string;
+}
+
+/**
+ * Verified PoB2 v0.27.0 `Data/Gems.lua` + `Data/Skills/other.lua` variant metadata for
+ * same-name elemental variant skills so offline `pob2 data gem` distinguishes them clearly
+ * even without a local engine directory.
+ */
+const GEM_VARIANT_FALLBACK_META: ReadonlyMap<string, GemVariantFallbackMeta> = new Map([
+  [
+    "ByrnabasTornadoColdPlayer",
+    {
+      variantLabel: "Cold",
+      fallbackTags: ["Cold", "Spell", "Persistent", "Trigger", "Area", "Duration", "Storm", "Buff"],
+      fallbackDescription:
+        "Harness the power of the storms, regularly conjuring a Cold tornado that chases down and Slows enemies.",
+    },
+  ],
+  [
+    "ByrnabasTornadoLightningPlayer",
+    {
+      variantLabel: "Lightning",
+      fallbackTags: [
+        "Lightning",
+        "Spell",
+        "Persistent",
+        "Trigger",
+        "Area",
+        "Duration",
+        "Storm",
+        "Buff",
+      ],
+      fallbackDescription:
+        "Harness the power of the storms, regularly conjuring a Lightning tornado that chases down and Slows enemies.",
+    },
+  ],
+]);
+
 interface GemMatchableFields {
   readonly name: string;
   readonly zhCn: string;
   readonly zhTw: string;
   readonly skillId: string;
+  readonly variantId?: string | undefined;
+  readonly variantLabel?: string | undefined;
   readonly baseTypeName?: string | undefined;
   readonly baseTypeNameZhCn?: string | undefined;
   readonly baseTypeNameZhTw?: string | undefined;
@@ -58,7 +101,13 @@ export function matchesNeedle(haystack: string, needleLow: string, needleFolded:
     return true;
   }
   const low = haystack.toLowerCase();
-  return low.includes(needleLow) || foldHan(low).includes(needleFolded);
+  if (low.includes(needleLow)) {
+    return true;
+  }
+  if (isAscii(needleFolded)) {
+    return false;
+  }
+  return foldHan(low).includes(needleFolded);
 }
 
 function scoreNeedleMatch(
@@ -100,6 +149,11 @@ function scoreEnrichedGemMatch(
     gem.zhCn,
     gem.zhTw,
     gem.skillId,
+    gem.variantId,
+    gem.variantLabel !== undefined ? `${gem.name} ${gem.variantLabel}` : undefined,
+    gem.variantLabel !== undefined && gem.zhCn.length > 0
+      ? `${gem.zhCn} ${gem.variantLabel}`
+      : undefined,
     gem.baseTypeName,
     gem.baseTypeNameZhCn,
     gem.baseTypeNameZhTw,
@@ -302,7 +356,12 @@ export function queryGemsData(
   });
   let sourceIndex = 0;
   for (const gem of catalogGems) {
-    const tier = scoreEnrichedGemMatch(gem, normNeedleLow, normNeedleFolded);
+    const variantMeta = GEM_VARIANT_FALLBACK_META.get(gem.skillId);
+    const tier = scoreEnrichedGemMatch(
+      variantMeta !== undefined ? { ...gem, variantLabel: variantMeta.variantLabel } : gem,
+      normNeedleLow,
+      normNeedleFolded,
+    );
     if (tier === null) {
       continue;
     }
@@ -372,9 +431,11 @@ export function queryGemsData(
       continue;
     }
 
-    const tags = [
+    const luaTags = [
       ...new Set([...(luaGem?.tags ?? []), ...relatedSkills.flatMap((sk) => sk.skillTypes ?? [])]),
     ];
+    const tags = luaTags.length > 0 ? luaTags : [...(variantMeta?.fallbackTags ?? [])];
+    const description = luaSkill?.description || variantMeta?.fallbackDescription || "";
     const spiritCost = luaSkill?.spiritReservation ?? spiritSupByName.get(gem.name.toLowerCase());
     const { qualityStats, gemlingAltQualityStats } = collectGemQualityStatLists(relatedSkills);
 
@@ -388,6 +449,7 @@ export function queryGemsData(
       sourceIndex,
       item: {
         ...gem,
+        ...(variantMeta !== undefined ? { variantLabel: variantMeta.variantLabel } : {}),
         ...(luaGem?.gemType ? { gemType: luaGem.gemType } : {}),
         ...(luaGem?.tier !== undefined ? { tier: luaGem.tier } : {}),
         ...(luaGem?.naturalMaxLevel !== undefined
@@ -402,7 +464,7 @@ export function queryGemsData(
           : {}),
         ...(qualityStats.length > 0 ? { qualityStats } : {}),
         ...(gemlingAltQualityStats.length > 0 ? { gemlingAltQualityStats } : {}),
-        ...(luaSkill?.description ? { description: luaSkill.description } : {}),
+        ...(description.length > 0 ? { description } : {}),
         ...(luaSkill?.statLines !== undefined && luaSkill.statLines.length > 0
           ? { stats: luaSkill.statLines }
           : {}),
