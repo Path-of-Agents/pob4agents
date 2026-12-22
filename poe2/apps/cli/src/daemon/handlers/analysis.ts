@@ -23,6 +23,7 @@ import {
   JEWEL_RADIUS_SIZES,
   markSlotRedTextProbeDegraded,
   normalizeJewelRadiusTierKey,
+  parseDiagnoseIncludeSections,
   RED_TEXT_PROBE_DEGRADED_PREFIX,
   refreshSlotRedTextGate,
   runDeepAudit,
@@ -546,6 +547,10 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
     }
     const rec = host.requireLoadedSlot(target);
     const includeNodePower = readOptionalBoolean(params, "node_power");
+    const includeRaw = Array.isArray(params.include)
+      ? params.include.filter((s): s is string => typeof s === "string")
+      : undefined;
+    const include = includeRaw !== undefined ? parseDiagnoseIncludeSections(includeRaw) : undefined;
     const ack = readNonBlankString(params, "red_text_ack");
     const autonomous = readOptionalBoolean(params, "autonomous") === true;
     return runAnalyzerOnSlot(host, target, async (worker) => {
@@ -556,6 +561,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         engineDir: host.engineDir,
         allRed: readOptionalBoolean(params, "all_red"),
         full: readOptionalBoolean(params, "full") === true,
+        ...(include !== undefined && include.length > 0 ? { include } : {}),
         target,
       });
       const probeDegraded = res.audit.warnings.some((w) =>

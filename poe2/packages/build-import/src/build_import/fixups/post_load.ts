@@ -59,6 +59,7 @@ export interface PostLoadFixupsResult {
   readonly notes: CleanBuildNotes;
   readonly savedXml?: string | null | undefined;
   readonly buildInfo?: Record<string, unknown> | undefined;
+  readonly baselineStats?: Record<string, unknown> | undefined;
   readonly disconnectedNodesDropped?: number | undefined;
   readonly requestedNodeCount?: number | undefined;
   readonly loadedNodeCount?: number | undefined;
@@ -287,6 +288,8 @@ export async function applyPostLoadFixups(
     warnings.push(...resScan.warnings);
   }
 
+  const r2Applied = r2.fixups.some((f) => f.applied === true);
+  const baselineStats = !r1Mutated && !r2Applied && !r3.mutated ? r1.baselineStats : undefined;
   const notes = await fetchCleanNotes(worker);
   return {
     fixups,
@@ -294,6 +297,7 @@ export async function applyPostLoadFixups(
     notes,
     savedXml: xmlAfterBonded,
     ...(r3.buildInfo !== undefined ? { buildInfo: r3.buildInfo } : {}),
+    ...(baselineStats !== undefined ? { baselineStats } : {}),
     ...(treeDisc.disconnectedNodesDropped !== undefined
       ? {
           disconnectedNodesDropped: treeDisc.disconnectedNodesDropped,

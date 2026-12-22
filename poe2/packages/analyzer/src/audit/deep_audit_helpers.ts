@@ -23,7 +23,15 @@ export interface DeepAuditHelperOptions {
   readonly treeGraphOverride?: TreeGraph | undefined;
 }
 
-export async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
+export interface PreloadedDeepAuditInputs {
+  readonly diag?: EngineDiagnostics | undefined;
+  readonly stats?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export async function fetchDeepAuditRpcInputs(
+  worker: AnalyzerWorker,
+  preloaded?: PreloadedDeepAuditInputs,
+): Promise<{
   readonly diag: EngineDiagnostics;
   readonly itemsPayload: Record<string, unknown>;
   readonly skillsPayload: Record<string, unknown>;
@@ -32,15 +40,17 @@ export async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
   readonly statsPayload: Record<string, unknown>;
   readonly treePayload: Record<string, unknown>;
 }> {
-  let diag: EngineDiagnostics = {};
-  try {
-    const rawDiag =
-      typeof worker.getEngineDiagnostics === "function"
-        ? await worker.getEngineDiagnostics()
-        : await worker.call("get_engine_diagnostics", {});
-    diag = normalizeEngineDiagnostics(rawDiag);
-  } catch {
-    diag = {};
+  let diag: EngineDiagnostics = preloaded?.diag ?? {};
+  if (preloaded?.diag === undefined) {
+    try {
+      const rawDiag =
+        typeof worker.getEngineDiagnostics === "function"
+          ? await worker.getEngineDiagnostics()
+          : await worker.call("get_engine_diagnostics", {});
+      diag = normalizeEngineDiagnostics(rawDiag);
+    } catch {
+      diag = {};
+    }
   }
 
   const itemsPayload = await worker.call("list_items", {}).catch(() => ({}));
@@ -53,10 +63,13 @@ export async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
   } catch {
     configPayload = {};
   }
-  const statsPayload = await worker
-    .call("get_stats", {})
-    .then((sRes) => readRecord(sRes, "stats"))
-    .catch(() => ({}));
+  const statsPayload =
+    preloaded?.stats !== undefined
+      ? { ...preloaded.stats }
+      : await worker
+          .call("get_stats", {})
+          .then((sRes) => readRecord(sRes, "stats"))
+          .catch(() => ({}));
   const treePayload = await worker.call("get_tree_state", {}).catch(() => ({}));
 
   return {

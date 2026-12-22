@@ -24,6 +24,7 @@ import {
   type EngineCaller,
 } from "@pob4agents/lua-bridge";
 import type { RedTextGateSummary } from "@pob4agents/schema";
+import { buildCompactItemsTriage } from "../src/audit/intake_sections.js";
 import {
   appendRedTextGateWarningIfNeeded,
   augmentPostLoadFixups,
@@ -459,6 +460,145 @@ describe("post-load calibration and red-text gate state", () => {
       existingFixups: [],
     });
     assert.ok(augOffline.fixupWarnings.some((w) => w.includes("[bonded-non-shaman]")));
+    assert.equal(res.baselineStats, undefined);
+  });
+
+  it("runBridgeLoadWithFixups preserves baselineStats when only read-only warnings occur", async () => {
+    const readOnlyXml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      "<PathOfBuilding2>",
+      '  <Build level="95" className="Witch" ascendClassName="Stormweaver" />',
+      '  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="10,20,30" /></Tree>',
+      '  <Items activeItemSet="1">',
+      '    <Item id="1">Rarity: RARE\nFox Chest\nExpert Plate\nRune: Fox Idol\nBonded: +5% to Quality of all Skills</Item>',
+      '    <Item id="2">Rarity: RARE\nRes Ring\nGold Ring\nFire Resistance is 40%</Item>',
+      '    <ItemSet id="1"><Slot name="Body Armour" itemId="1" /><Slot name="Ring 1" itemId="2" /></ItemSet>',
+      "  </Items>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+    const initialCode = xmlToShareCode(readOnlyXml);
+    const baseline = { CombinedDPS: 123456, TotalEHP: 54321, Spirit: 120, SpiritUnreserved: 40 };
+
+    const call: EngineCaller = async (method) => {
+      if (method === "import_code") return { ok: true };
+      if (method === "get_build_info") {
+        return { level: 95, className: "Witch", ascendClassName: "Stormweaver" };
+      }
+      if (method === "get_stats") return { stats: baseline };
+      if (method === "save_xml") return { xml: readOnlyXml };
+      if (method === "get_tree_state") return { allocatedNodes: [10, 30] };
+      if (method === "export_code") return { code: initialCode };
+      return {};
+    };
+
+    const res = await runBridgeLoadWithFixups(
+      {
+        call,
+        getCaps: () => ({ cowSnapshot: true }),
+        recordLoadedBuild() {},
+      },
+      initialCode,
+      readOnlyXml,
+    );
+
+    assert.ok(res.fixupWarnings.some((w) => w.includes("[tree-disconnected]")));
+    assert.ok(res.fixupWarnings.some((w) => w.includes("[fox-idol-bonded-unsimulated]")));
+    assert.ok(res.fixupWarnings.some((w) => w.includes("Fire Resistance is 40%")));
+    assert.deepEqual(res.baselineStats, baseline);
+  });
+
+  it("buildCompactItemsTriage parses rune and runic ward headers linearly without regex backtracking", () => {
+    const spaces = " ".repeat(40_000);
+    const items = buildCompactItemsTriage({
+      equippedItems: [
+        {
+          slotName: "Weapon 1",
+          itemName: "Storm Pillar",
+          baseName: "Crackling Quarterstaff",
+          rarity: "RARE",
+          type: "Quarterstaff",
+          rawText: [
+            `Rune:${spaces}`,
+            `Rune : ${spaces}Greater Iron Rune`,
+            `Runic Ward:${spaces}520 (augmented)`,
+            "{enchant}{rune}+25% increased Physical Damage",
+          ].join("\n"),
+        },
+      ],
+      itemsPayload: {
+        slots: [
+          { name: "Weapon 1", selItemId: 1 },
+          { name: "Weapon 2", selItemId: 0 },
+        ],
+        items: [{ id: 1, name: "Storm Pillar", type: "Quarterstaff" }],
+      },
+    });
+    assert.equal(items.coreSlotCount, 1);
+    assert.deepEqual(items.occupiedBy2H, ["Weapon 2"]);
+    assert.equal(items.slots[0]?.runicWard, 520);
+    assert.deepEqual(items.slots[0]?.runes, [
+      "Greater Iron Rune",
+      "+25% increased Physical Damage",
+    ]);
+
+    const wardCases: ReadonlyArray<{
+      readonly line: string;
+      readonly expectedWard: number | undefined;
+      readonly expectedHasFlag: true | undefined;
+      readonly expectedActive: boolean | undefined;
+    }> = [
+      {
+        line: "Runic Ward: 0",
+        expectedWard: undefined,
+        expectedHasFlag: undefined,
+        expectedActive: undefined,
+      },
+      {
+        line: "Runic Ward: 000",
+        expectedWard: undefined,
+        expectedHasFlag: undefined,
+        expectedActive: undefined,
+      },
+      {
+        line: "Ward: 0",
+        expectedWard: undefined,
+        expectedHasFlag: undefined,
+        expectedActive: undefined,
+      },
+      {
+        line: "Runic Ward: abc",
+        expectedWard: undefined,
+        expectedHasFlag: true,
+        expectedActive: true,
+      },
+      {
+        line: "Runic Ward: 520",
+        expectedWard: 520,
+        expectedHasFlag: undefined,
+        expectedActive: true,
+      },
+    ];
+    for (const tc of wardCases) {
+      const res = buildCompactItemsTriage({
+        equippedItems: [
+          {
+            slotName: "Helmet",
+            itemName: "Test Helm",
+            baseName: "Tiara",
+            rarity: "RARE",
+            type: "Helmet",
+            rawText: `Rarity: RARE\nTest Helm\nTiara\n${tc.line}`,
+          },
+        ],
+        itemsPayload: {
+          slots: [{ name: "Helmet", selItemId: 1 }],
+          items: [{ id: 1, name: "Test Helm", type: "Helmet" }],
+        },
+      });
+      assert.equal(res.slots[0]?.runicWard, tc.expectedWard, tc.line);
+      assert.equal(res.slots[0]?.hasRunicWard, tc.expectedHasFlag, tc.line);
+      assert.equal(res.runicWardActive, tc.expectedActive, tc.line);
+    }
   });
 
   it("red-text gate tracks verified gates, acks, and degraded probes on generic RedTextGateSlotState", async () => {

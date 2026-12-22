@@ -275,6 +275,7 @@ export interface Detect2401SpiritResult {
   readonly warnings: string[];
   readonly mutated: boolean;
   readonly rollbackFailed: boolean;
+  readonly baselineStats?: Record<string, unknown> | undefined;
 }
 
 async function probeAndDisableOffSetSpiritGroups(
@@ -382,15 +383,9 @@ export async function detectAndFix2401Spirit(
   const fixups: Record<string, unknown>[] = [];
   const warnings: string[] = [];
   let stats: Record<string, unknown>;
-  let wsState: Record<string, unknown>;
-  let skills: Record<string, unknown>;
   try {
     const statsResp = await worker.call("get_stats", {});
     stats = isRecord(statsResp) && isRecord(statsResp.stats) ? statsResp.stats : {};
-    const wsResp = await worker.call("get_weapon_set_state", {});
-    wsState = isRecord(wsResp) ? wsResp : {};
-    const skillsResp = await worker.call("list_skills", {});
-    skills = isRecord(skillsResp) ? skillsResp : {};
   } catch {
     return { fixups, warnings, mutated: false, rollbackFailed: false };
   }
@@ -398,7 +393,18 @@ export async function detectAndFix2401Spirit(
   const spiritTotal = readOptionalNumber(stats, "Spirit") ?? 0;
   const spiritUnres = readOptionalNumber(stats, "SpiritUnreserved") ?? spiritTotal;
   if (spiritUnres >= 0) {
-    return { fixups, warnings, mutated: false, rollbackFailed: false };
+    return { fixups, warnings, mutated: false, rollbackFailed: false, baselineStats: stats };
+  }
+
+  let wsState: Record<string, unknown>;
+  let skills: Record<string, unknown>;
+  try {
+    const wsResp = await worker.call("get_weapon_set_state", {});
+    wsState = isRecord(wsResp) ? wsResp : {};
+    const skillsResp = await worker.call("list_skills", {});
+    skills = isRecord(skillsResp) ? skillsResp : {};
+  } catch {
+    return { fixups, warnings, mutated: false, rollbackFailed: false, baselineStats: stats };
   }
 
   const breakdown = await fetchSpiritReservationBreakdown(worker);

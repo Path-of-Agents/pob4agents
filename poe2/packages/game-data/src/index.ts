@@ -293,6 +293,7 @@ export {
   type SupportMatchResult,
   type SupportRejectionReason,
 } from "./mechanics/support_matcher.js";
+export { isTwoHandBlockingOffhand } from "./mechanics/weapon_occupancy.js";
 export {
   evaluateSharedAllocationEligibility,
   evaluateWeaponSetEligibility,
