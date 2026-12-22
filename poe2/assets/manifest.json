@@ -85,8 +85,8 @@
     },
     {
       "file": "lua/notable_batch_eval.lua",
-      "bytes": 15099,
-      "sha256": "945db980ede6a6bf6f796839cfc017814c36171cf2d162c48d0d85fbfac66c92"
+      "bytes": 15535,
+      "sha256": "fcc24ff153b2bf50aedd6932ccda45630b5c8459dde8ebd80199f7aa0762ad60"
     },
     {
       "file": "lua/pob_host.lua",

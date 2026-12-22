@@ -27,7 +27,10 @@ import {
 } from "@pob4agents/lua-bridge";
 import {
   type EvalUnallocatedNotableItem,
+  type EvalUnallocatedNotablesRequest,
   EvalUnallocatedNotablesRequestSchema,
+  type EvalUnallocatedNotablesResponse,
+  EvalUnallocatedNotablesResponseSchema,
 } from "@pob4agents/schema";
 import { parseRuneInstillCatalog, type RankedCandidate } from "@pob4agents/solvers";
 
@@ -289,6 +292,88 @@ function assertNodeRowClose(
   }
 }
 
+function assertPass1NodeRowClose(
+  actual: EvalUnallocatedNotableItem,
+  expected: EvalUnallocatedNotableItem,
+  skipEhp: boolean,
+  label: string,
+): void {
+  assert.equal(actual.id, expected.id, `${label} id`);
+  assert.ok(
+    Math.abs(actual.dps - expected.dps) <= 1e-6 * Math.max(1, Math.abs(expected.dps)),
+    `${label} dps: ${actual.dps} vs ${expected.dps}`,
+  );
+  assert.ok(
+    Math.abs(actual.dpsDelta - expected.dpsDelta) <=
+      1e-6 * Math.max(1, Math.abs(expected.dpsDelta)),
+    `${label} dpsDelta: ${actual.dpsDelta} vs ${expected.dpsDelta}`,
+  );
+  assert.ok(
+    Math.abs(actual.dpsPct - expected.dpsPct) <= 1e-4,
+    `${label} dpsPct: ${actual.dpsPct} vs ${expected.dpsPct}`,
+  );
+  if (skipEhp) {
+    assert.equal(actual.ehpDelta, 0, `${label} skipEHP pass1 must leave ehpDelta=0`);
+    assert.equal(actual.ehpPct, 0, `${label} skipEHP pass1 must leave ehpPct=0`);
+  } else {
+    assert.ok(
+      Math.abs(actual.ehp - expected.ehp) <= 1e-6 * Math.max(1, Math.abs(expected.ehp)),
+      `${label} ehp: ${actual.ehp} vs ${expected.ehp}`,
+    );
+    assert.ok(
+      Math.abs(actual.ehpDelta - expected.ehpDelta) <=
+        1e-6 * Math.max(1, Math.abs(expected.ehpDelta)),
+      `${label} ehpDelta: ${actual.ehpDelta} vs ${expected.ehpDelta}`,
+    );
+    assert.ok(
+      Math.abs(actual.ehpPct - expected.ehpPct) <= 1e-4,
+      `${label} ehpPct: ${actual.ehpPct} vs ${expected.ehpPct}`,
+    );
+  }
+  if (expected.metric !== undefined) {
+    assert.ok(
+      Math.abs((actual.metric ?? 0) - expected.metric) <=
+        1e-6 * Math.max(1, Math.abs(expected.metric)),
+      `${label} metric: ${actual.metric} vs ${expected.metric}`,
+    );
+    assert.ok(
+      Math.abs((actual.metricDelta ?? 0) - (expected.metricDelta ?? 0)) <=
+        1e-6 * Math.max(1, Math.abs(expected.metricDelta ?? 0)),
+      `${label} metricDelta: ${actual.metricDelta} vs ${expected.metricDelta}`,
+    );
+    assert.ok(
+      Math.abs((actual.metricPct ?? 0) - (expected.metricPct ?? 0)) <= 1e-4,
+      `${label} metricPct: ${actual.metricPct} vs ${expected.metricPct}`,
+    );
+  }
+}
+
+interface CapturedEvalBatchCall {
+  readonly req: EvalUnallocatedNotablesRequest;
+  readonly res: EvalUnallocatedNotablesResponse;
+}
+
+function createRecordingEvalWorker(base: AnalyzerWorker): {
+  readonly worker: AnalyzerWorker;
+  readonly calls: CapturedEvalBatchCall[];
+} {
+  const calls: CapturedEvalBatchCall[] = [];
+  const worker: AnalyzerWorker = {
+    ...base,
+    async call(method, params, timeoutMs) {
+      const raw = await base.call(method, params, timeoutMs);
+      if (method === "eval_unallocated_notables") {
+        calls.push({
+          req: EvalUnallocatedNotablesRequestSchema.parse(params),
+          res: EvalUnallocatedNotablesResponseSchema.parse(raw),
+        });
+      }
+      return raw;
+    },
+  };
+  return { worker, calls };
+}
+
 const UNACCEL_CHUNK = 40;
 
 const LIVE_EQUIV_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -348,16 +433,6 @@ Allocates Heart of Thunder
   </Config>
 </PathOfBuilding2>`;
 
-const LIVE_UNANOINTED_RAW = [
-  "Rarity: RARE",
-  "Solar Pendant",
-  "Gold Amulet",
-  "Implicits: 0",
-  "+50 to maximum Life",
-  "+35 to Spirit",
-  "+25% to Lightning Resistance",
-].join("\n");
-
 function createUnaccelReferenceWorker(
   worker: AnalyzerWorker,
   client: BridgeClient,
@@ -405,49 +480,75 @@ function createUnaccelReferenceWorker(
 }
 
 async function verifyMetricLiveEquivalence(params: {
-  readonly client: BridgeClient;
   readonly worker: AnalyzerWorker;
   readonly refWorker: AnalyzerWorker;
   readonly catalog: ReturnType<typeof loadRuneInstillCatalogFromDir>;
   readonly engineDir: string;
   readonly metric: "CombinedDPS" | "FullDPS" | "balanced" | "TotalEHP" | "Spirit";
 }): Promise<void> {
-  const { client, worker, refWorker, catalog, engineDir, metric } = params;
-  const fastRep = await evaluateInstillsLive(worker, { catalog, metric, limit: 15, engineDir });
-  const verifyIds = Array.from(
-    new Set(
-      [...fastRep.topCandidates, ...fastRep.paretoFrontier]
-        .map((c) => c.details.nodeId)
-        .filter((n): n is number => typeof n === "number"),
-    ),
+  const { worker, refWorker, catalog, engineDir, metric } = params;
+  const expectsTwoPass = metric === "CombinedDPS" || metric === "FullDPS" || metric === "Spirit";
+
+  const fastRec = createRecordingEvalWorker(worker);
+  const refRec = createRecordingEvalWorker(refWorker);
+
+  const fastRep = await evaluateInstillsLive(fastRec.worker, {
+    catalog,
+    metric,
+    limit: 15,
+    engineDir,
+  });
+  const refRep = await evaluateInstillsLive(refRec.worker, {
+    catalog,
+    metric,
+    limit: 15,
+    engineDir,
+  });
+
+  // Verify Pass 1 actually hit the fast channel (>40 candidates, skipEHP=true for 2-pass metrics)
+  // and compare EVERY Pass 1 node against the <=40 chunked unaccelerated reference by nodeId.
+  assert.equal(
+    fastRec.calls.length,
+    expectsTwoPass ? 2 : 1,
+    `${metric} expected ${expectsTwoPass ? 2 : 1} eval_unallocated_notables call(s), got ${fastRec.calls.length}`,
+  );
+  assert.ok(refRec.calls.length >= 1, `${metric} refWorker must record Pass 1 call`);
+  const fastPass1 = fastRec.calls[0];
+  const refPass1 = refRec.calls[0];
+  assert.ok(fastPass1 !== undefined && refPass1 !== undefined);
+  assert.equal(
+    fastPass1.req.skipEHP,
+    expectsTwoPass ? true : undefined,
+    `${metric} Pass 1 skipEHP flag mismatch`,
   );
   assert.ok(
-    verifyIds.length > 0 && verifyIds.length <= UNACCEL_CHUNK,
-    `${metric} verifyIds must stay <= ${UNACCEL_CHUNK} to force unaccelerated baseline`,
+    fastPass1.res.evaluatedCount > UNACCEL_CHUNK,
+    `${metric} Pass 1 must cross >${UNACCEL_CHUNK} fastEnv threshold, got ${fastPass1.res.evaluatedCount}`,
   );
-  const exactBatch = await callEvalUnallocatedNotables(
-    client,
-    {
-      nodeIds: verifyIds,
-      includeKeystones: false,
-      useFullDPS: metric === "FullDPS",
-      ...(metric === "Spirit" ? { metric: "Spirit" } : {}),
-      replaceSlotName: "Amulet",
-      replaceItemRaw: LIVE_UNANOINTED_RAW,
-    },
-    60_000,
+  assert.equal(fastPass1.res.errorCount, 0, `${metric} fastPass1 errorCount`);
+  assert.equal(refPass1.res.errorCount, 0, `${metric} refPass1 errorCount`);
+
+  const refPass1ById = new Map(refPass1.res.nodes.map((n) => [n.id, n]));
+  assert.equal(
+    fastPass1.res.nodes.length,
+    refPass1ById.size,
+    `${metric} Pass 1 node count vs unaccelerated reference`,
   );
-  assert.equal(exactBatch.errorCount, 0);
-  const exactById = new Map(exactBatch.nodes.map((n) => [n.id, n]));
+  for (const fastRow of fastPass1.res.nodes) {
+    const refRow = refPass1ById.get(fastRow.id);
+    assert.ok(refRow !== undefined, `${metric} refPass1 missing node ${fastRow.id}`);
+    assertPass1NodeRowClose(fastRow, refRow, expectsTwoPass, `${metric}:pass1:${fastRow.id}`);
+  }
+
+  // Also verify final reported topCandidates + paretoFrontier against the <=40 unaccelerated ground truth.
   for (const cand of [...fastRep.topCandidates, ...fastRep.paretoFrontier]) {
     const nid = cand.details.nodeId;
     assert.equal(typeof nid, "number", `${metric} candidate ${cand.name} must carry nodeId`);
-    const exactRow = typeof nid === "number" ? exactById.get(nid) : undefined;
-    assert.ok(exactRow !== undefined, `${metric} exactBatch missing node ${String(nid)}`);
+    const exactRow = typeof nid === "number" ? refPass1ById.get(nid) : undefined;
+    assert.ok(exactRow !== undefined, `${metric} refPass1 missing candidate node ${String(nid)}`);
     assertExactNodeMatchesCandidate(cand, exactRow, metric, `${metric}:${cand.name}`);
   }
 
-  const refRep = await evaluateInstillsLive(refWorker, { catalog, metric, limit: 15, engineDir });
   assert.equal(fastRep.evaluatedCount, refRep.evaluatedCount, `${metric} evaluatedCount`);
   assert.equal(
     fastRep.topCandidates.length,
@@ -477,7 +578,31 @@ async function verifyBoundaryAndHygieneLive(
   client: BridgeClient,
   catalog: ReturnType<typeof loadRuneInstillCatalogFromDir>,
 ): Promise<void> {
-  const sampleIds41 = catalog.instills.slice(0, 41).map((i) => i.nodeId);
+  // Build the real evaluable candidate pool (present in pinned tree, non-ascendancy, unallocated, unlocked)
+  // so 40 vs 41 truly crosses the `> 40` fastEnv threshold instead of shrinking below 40 after filtering.
+  const fullPool = await callEvalUnallocatedNotables(
+    client,
+    {
+      nodeIds: catalog.instills.map((i) => i.nodeId),
+      includeKeystones: false,
+      useFullDPS: false,
+      skipEHP: true,
+      skipTranslate: true,
+    },
+    60_000,
+  );
+  assert.equal(fullPool.errorCount, 0);
+  const validPoolIds = fullPool.nodes.map((n) => n.id);
+  const validPoolSet = new Set(validPoolIds);
+  const belowTalisman = validPoolIds.filter((id) => id < 39935);
+  const aboveTalisman = validPoolIds.filter((id) => id > 39935);
+  assert.ok(
+    belowTalisman.length >= 20 && aboveTalisman.length >= 21,
+    `expected >=20 valid notables below and >=21 above #39935, got ${belowTalisman.length}/${aboveTalisman.length}`,
+  );
+  const sampleIds41 = [...belowTalisman.slice(0, 20), ...aboveTalisman.slice(0, 21)];
+  assert.equal(sampleIds41.length, 41);
+
   const batch40a = await callEvalUnallocatedNotables(
     client,
     { nodeIds: sampleIds41.slice(0, 40), includeKeystones: false, useFullDPS: false },
@@ -493,6 +618,13 @@ async function verifyBoundaryAndHygieneLive(
     { nodeIds: sampleIds41, includeKeystones: false, useFullDPS: false },
     60_000,
   );
+  assert.equal(batch40a.evaluatedCount, 40, "40-node batch must evaluate all 40 valid candidates");
+  assert.equal(batch40b.evaluatedCount, 1, "1-node tail batch must evaluate 1 valid candidate");
+  assert.equal(batch41.evaluatedCount, 41, "41-node batch must evaluate all 41 valid candidates");
+  assert.ok(
+    batch41.evaluatedCount > UNACCEL_CHUNK,
+    `41-node batch must cross >${UNACCEL_CHUNK} fastEnv threshold, got ${batch41.evaluatedCount}`,
+  );
   const ref40Map = new Map([...batch40a.nodes, ...batch40b.nodes].map((n) => [n.id, n]));
   assert.equal(batch41.nodes.length, ref40Map.size, "40/41 boundary evaluated count");
   for (const row of batch41.nodes) {
@@ -501,24 +633,43 @@ async function verifyBoundaryAndHygieneLive(
     assertNodeRowClose(row, exp, `boundary40_41:${row.id}`);
   }
 
-  // Necromantic Talisman (#39935) inside a >40 fastEnv batch must not poison subsequent nodes.
-  const talismanBatchIds = Array.from(new Set([39935, ...sampleIds41]));
+  // Necromantic Talisman (#39935) inside a >40 fastEnv batch must be evaluated and must not poison subsequent nodes.
+  const talismanBatchIds = [39935, ...sampleIds41];
   const talismanFast = await callEvalUnallocatedNotables(
     client,
     { nodeIds: talismanBatchIds, includeKeystones: true, useFullDPS: false },
     60_000,
   );
-  for (const row of talismanFast.nodes) {
+  assert.equal(talismanFast.errorCount, 0);
+  assert.ok(
+    talismanFast.evaluatedCount > UNACCEL_CHUNK,
+    `talismanFast must cross >${UNACCEL_CHUNK} fastEnv threshold, got ${talismanFast.evaluatedCount}`,
+  );
+  const talismanIdx = talismanFast.nodes.findIndex((n) => n.id === 39935);
+  assert.ok(
+    talismanIdx >= 0,
+    "Necromantic Talisman (#39935) must be evaluated in talismanFast batch",
+  );
+  let comparedAfterTalisman = 0;
+  for (let i = 0; i < talismanFast.nodes.length; i += 1) {
+    const row = talismanFast.nodes[i];
+    if (row === undefined || row.id === 39935) continue;
     const exp = ref40Map.get(row.id);
-    if (exp !== undefined) {
-      assertNodeRowClose(row, exp, `postTalisman:${row.id}`);
+    assert.ok(exp !== undefined, `postTalisman missing ref node ${row.id}`);
+    assertNodeRowClose(row, exp, `postTalisman:${row.id}`);
+    if (i > talismanIdx) {
+      comparedAfterTalisman += 1;
     }
   }
+  assert.ok(
+    comparedAfterTalisman >= 20,
+    `expected >=20 nodes evaluated and compared after #39935, got ${comparedAfterTalisman}`,
+  );
 
   // Same-modKey dual-node equivalence (live engine): cached pair batch matches 1-by-1 uncached calls.
   const byStatSig = new Map<string, number[]>();
   for (const inst of catalog.instills) {
-    if (inst.stats.length === 0) continue;
+    if (inst.stats.length === 0 || !validPoolSet.has(inst.nodeId)) continue;
     const sig = inst.stats.join("|");
     const list = byStatSig.get(sig) ?? [];
     list.push(inst.nodeId);
@@ -668,7 +819,6 @@ describe("instill rank two-pass fast screening and exact verification", () => {
 
       for (const metric of ["CombinedDPS", "FullDPS", "balanced", "TotalEHP", "Spirit"] as const) {
         await verifyMetricLiveEquivalence({
-          client,
           worker,
           refWorker,
           catalog,
