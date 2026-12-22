@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { RuneEntry, RuneInstillCatalog } from "../rune/catalog.js";
-import { checkSocketableLimitConflict } from "../rune/limit_rules.js";
+import { checkSocketableLimitConflict, getSocketableLimitInfo } from "../rune/limit_rules.js";
 import { type PriceLookup, resolveRunePriceEx } from "../rune/pricing.js";
 import { eligibleRunesForItem, socketEffectMultiplier } from "../rune/socket_rules.js";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
@@ -79,12 +79,21 @@ function buildSlotOptions(
 
   const pruned: AugmentOption[] = [];
   for (const cand of opts) {
-    const dominated = pruned.some(
-      (prev) =>
+    const candLim = getSocketableLimitInfo(catalog, cand.rune);
+    const dominated = pruned.some((prev) => {
+      const prevLim = getSocketableLimitInfo(catalog, prev.rune);
+      const limitDominates =
+        prevLim === null ||
+        (candLim !== null &&
+          prevLim.groupKey === candLim.groupKey &&
+          prevLim.limit >= candLim.limit);
+      return (
+        limitDominates &&
         prev.priceEx + prev.penaltyEx <= cand.priceEx + cand.penaltyEx &&
         prev.penaltyEx <= cand.penaltyEx &&
-        REBALANCE_STAT_KEYS.every((k) => prev.gains[k] >= cand.gains[k]),
-    );
+        REBALANCE_STAT_KEYS.every((k) => prev.gains[k] >= cand.gains[k])
+      );
+    });
     if (!dominated) {
       pruned.push(cand);
     }
@@ -105,16 +114,58 @@ export interface SolveRuneAllocationOptions {
   readonly excludedRunes?: ReadonlySet<string> | undefined;
 }
 
+interface OpenSocketEntry {
+  readonly slot: EquippedSlotAudit;
+  readonly socketIndex: number;
+  currentRune: string | null;
+}
+
+function collectOtherActiveRunes(
+  fixedRunes: readonly string[],
+  openSockets: readonly OpenSocketEntry[],
+  excludeOpenIdx: number,
+): string[] {
+  const out = [...fixedRunes];
+  for (let i = 0; i < openSockets.length; i += 1) {
+    if (i === excludeOpenIdx) {
+      continue;
+    }
+    const rune = openSockets[i]?.currentRune;
+    if (rune !== null && rune !== undefined && rune.length > 0) {
+      out.push(rune);
+    }
+  }
+  return out;
+}
+
+function extractNonBoundExistingRunes(slot: EquippedSlotAudit): string[] {
+  const boundCounts = new Map<string, number>();
+  for (const rn of slot.preservedBoundRunes) {
+    boundCounts.set(rn, (boundCounts.get(rn) ?? 0) + 1);
+  }
+  const nonBound: string[] = [];
+  for (const rn of slot.parity.existingRunes) {
+    const rem = boundCounts.get(rn) ?? 0;
+    if (rem > 0) {
+      boundCounts.set(rn, rem - 1);
+    } else {
+      nonBound.push(rn);
+    }
+  }
+  return nonBound;
+}
+
 function runOvercapBufferPhase(
   catalog: RuneInstillCatalog,
-  openSockets: ReadonlyArray<readonly [EquippedSlotAudit, number]>,
+  fixedRunes: readonly string[],
+  openSockets: OpenSocketEntry[],
   optsCache: ReadonlyMap<string, readonly AugmentOption[]>,
   used: Set<number>,
-  activeRunes: string[],
   remOver: Record<ElementalKey, number>,
   overcapMaxSingleEx: number,
   upgradeMaxSingleEx: number,
   assignments: SocketAssignment[],
+  assignmentOpenIndices: number[],
 ): number {
   const elemKeys: readonly ElementalKey[] = ["fire", "cold", "lightning"];
   let addedCostEx = 0.0;
@@ -122,16 +173,17 @@ function runOvercapBufferPhase(
   while (remOver.fire > 0 || remOver.cold > 0 || remOver.lightning > 0) {
     let best: { score: number; idx: number; opt: AugmentOption } | null = null;
     for (let idx = 0; idx < openSockets.length; idx += 1) {
-      const pair = openSockets[idx];
-      if (used.has(idx) || pair === undefined || pair[0].isWeaponSlot) {
+      const entry = openSockets[idx];
+      if (used.has(idx) || entry === undefined || entry.slot.isWeaponSlot) {
         continue;
       }
-      for (const opt of optsCache.get(pair[0].slotName) ?? []) {
+      const others = collectOtherActiveRunes(fixedRunes, openSockets, idx);
+      for (const opt of optsCache.get(entry.slot.slotName) ?? []) {
         if (
           opt.priceEx > overcapMaxSingleEx ||
           opt.penaltyEx > 0.0 ||
           REBALANCE_STAT_KEYS.some((k) => opt.gains[k] < 0) ||
-          checkSocketableLimitConflict(catalog, opt.rune, activeRunes) !== null
+          checkSocketableLimitConflict(catalog, opt.rune, others) !== null
         ) {
           continue;
         }
@@ -148,17 +200,16 @@ function runOvercapBufferPhase(
     if (best === null) {
       break;
     }
-    const sockPair = openSockets[best.idx];
-    if (sockPair === undefined) {
+    const entry = openSockets[best.idx];
+    if (entry === undefined) {
       break;
     }
-    const [sl, sockI] = sockPair;
     used.add(best.idx);
-    activeRunes.push(best.opt.rune.name);
+    entry.currentRune = best.opt.rune.name;
     addedCostEx += best.opt.priceEx;
     assignments.push({
-      slotName: sl.slotName,
-      socketIndex: sockI,
+      slotName: entry.slot.slotName,
+      socketIndex: entry.socketIndex,
       runeName: best.opt.rune.name,
       zhCn: best.opt.rune.zhCn,
       priceEx: best.opt.priceEx,
@@ -166,6 +217,7 @@ function runOvercapBufferPhase(
       gains: { ...best.opt.gains },
       purpose: "overcap_buffer",
     });
+    assignmentOpenIndices.push(best.idx);
     for (const ek of elemKeys) {
       remOver[ek] = Math.max(0, remOver[ek] - best.opt.gains[ek]);
     }
@@ -173,7 +225,7 @@ function runOvercapBufferPhase(
 
   // Upgrade existing non-weapon socket runes to higher tiers when sockets are full and overcap remains unmet.
   const weaponSlotNames = new Set(
-    openSockets.filter(([sl]) => sl.isWeaponSlot).map(([sl]) => sl.slotName),
+    openSockets.filter((entry) => entry.slot.isWeaponSlot).map((entry) => entry.slot.slotName),
   );
   while (remOver.fire > 0 || remOver.cold > 0 || remOver.lightning > 0) {
     let bestUpgrade: {
@@ -185,12 +237,11 @@ function runOvercapBufferPhase(
     } | null = null;
     for (let ai = 0; ai < assignments.length; ai += 1) {
       const cur = assignments[ai];
-      if (cur === undefined || weaponSlotNames.has(cur.slotName)) continue;
-      const removeIdx = activeRunes.indexOf(cur.runeName);
-      const others =
-        removeIdx >= 0
-          ? [...activeRunes.slice(0, removeIdx), ...activeRunes.slice(removeIdx + 1)]
-          : activeRunes;
+      const openIdx = assignmentOpenIndices[ai];
+      if (cur === undefined || openIdx === undefined || weaponSlotNames.has(cur.slotName)) {
+        continue;
+      }
+      const others = collectOtherActiveRunes(fixedRunes, openSockets, openIdx);
       for (const opt of optsCache.get(cur.slotName) ?? []) {
         if (
           opt.rune.name === cur.runeName ||
@@ -220,13 +271,10 @@ function runOvercapBufferPhase(
     }
     if (bestUpgrade === null) break;
     const prev = assignments[bestUpgrade.asgnIdx];
-    if (prev === undefined) break;
-    const prevIdx = activeRunes.indexOf(prev.runeName);
-    if (prevIdx >= 0) {
-      activeRunes[prevIdx] = bestUpgrade.opt.rune.name;
-    } else {
-      activeRunes.push(bestUpgrade.opt.rune.name);
-    }
+    const prevOpenIdx = assignmentOpenIndices[bestUpgrade.asgnIdx];
+    const prevEntry = prevOpenIdx !== undefined ? openSockets[prevOpenIdx] : undefined;
+    if (prev === undefined || prevEntry === undefined) break;
+    prevEntry.currentRune = bestUpgrade.opt.rune.name;
     addedCostEx += bestUpgrade.costDiff;
     assignments[bestUpgrade.asgnIdx] = {
       ...prev,
@@ -243,75 +291,19 @@ function runOvercapBufferPhase(
   return addedCostEx;
 }
 
-export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2RunePlan {
-  const charLevel = opts.charLevel ?? 90;
-  const isShaman = opts.isShaman ?? false;
-  const maxSingleEx = opts.maxSingleEx ?? 200.0;
-  const overcapMaxSingleEx = opts.overcapMaxSingleEx ?? 8.0;
-  const excluded = opts.excludedRunes ?? new Set<string>();
-
-  const remHard: Record<RebalanceStatKey, number> = {
-    str: Math.max(0, Math.floor(opts.hardDeficits.str)),
-    dex: Math.max(0, Math.floor(opts.hardDeficits.dex)),
-    int: Math.max(0, Math.floor(opts.hardDeficits.int)),
-    fire: Math.max(0, Math.floor(opts.hardDeficits.fire)),
-    cold: Math.max(0, Math.floor(opts.hardDeficits.cold)),
-    lightning: Math.max(0, Math.floor(opts.hardDeficits.lightning)),
-    chaos: Math.max(0, Math.floor(opts.hardDeficits.chaos)),
-    spirit: Math.max(0, Math.floor(opts.hardDeficits.spirit)),
-  };
-  const remOver: Record<ElementalKey, number> = {
-    fire: Math.max(0, Math.floor(opts.overcapNeeds.fire)),
-    cold: Math.max(0, Math.floor(opts.overcapNeeds.cold)),
-    lightning: Math.max(0, Math.floor(opts.overcapNeeds.lightning)),
-  };
-
-  const hasNeed =
-    REBALANCE_STAT_KEYS.some((k) => remHard[k] > 0) ||
-    remOver.fire > 0 ||
-    remOver.cold > 0 ||
-    remOver.lightning > 0;
-  const rejectedMaxRes = new Map<string, string>();
-
-  const orderedSlots = [...opts.slots].sort(
-    (a, b) =>
-      Number(a.isWeaponSlot) - Number(b.isWeaponSlot) ||
-      socketEffectMultiplier(b.parity, "Rune") - socketEffectMultiplier(a.parity, "Rune") ||
-      compareAscii(a.slotName, b.slotName),
-  );
-
-  const openSockets: Array<readonly [EquippedSlotAudit, number]> = [];
-  const optsCache = new Map<string, readonly AugmentOption[]>();
-  const activeRunes: string[] = [];
-  for (const sl of orderedSlots) {
-    if (sl.editableSocketCount <= 0) {
-      activeRunes.push(...sl.parity.existingRunes);
-      continue;
-    }
-    activeRunes.push(...sl.preservedBoundRunes);
-    const startIdx = sl.preservedBoundRunes.length;
-    for (let k = 0; k < sl.editableSocketCount; k += 1) {
-      openSockets.push([sl, startIdx + k]);
-    }
-    optsCache.set(
-      sl.slotName,
-      buildSlotOptions(
-        sl,
-        opts.catalog,
-        charLevel,
-        isShaman,
-        maxSingleEx,
-        opts.priceBook,
-        excluded,
-        hasNeed ? rejectedMaxRes : null,
-      ),
-    );
-  }
-
-  const assignments: SocketAssignment[] = [];
-  const used = new Set<number>();
-  let totalEx = 0.0;
+function runHardFloorPhase(
+  catalog: RuneInstillCatalog,
+  fixedRunes: readonly string[],
+  openSockets: OpenSocketEntry[],
+  optsCache: ReadonlyMap<string, readonly AugmentOption[]>,
+  used: Set<number>,
+  remHard: Record<RebalanceStatKey, number>,
+  remOver: Record<ElementalKey, number>,
+  assignments: SocketAssignment[],
+  assignmentOpenIndices: number[],
+): number {
   const elemKeys: readonly ElementalKey[] = ["fire", "cold", "lightning"];
+  let addedCostEx = 0.0;
 
   while (REBALANCE_STAT_KEYS.some((k) => remHard[k] > 0)) {
     const remSockets = openSockets.length - used.size;
@@ -334,13 +326,14 @@ export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2Run
       if (used.has(idx)) {
         continue;
       }
-      const pair = openSockets[idx];
-      if (pair === undefined) {
+      const entry = openSockets[idx];
+      if (entry === undefined) {
         continue;
       }
-      const [sl] = pair;
+      const sl = entry.slot;
+      const others = collectOtherActiveRunes(fixedRunes, openSockets, idx);
       for (const opt of optsCache.get(sl.slotName) ?? []) {
-        if (checkSocketableLimitConflict(opts.catalog, opt.rune, activeRunes) !== null) {
+        if (checkSocketableLimitConflict(catalog, opt.rune, others) !== null) {
           continue;
         }
         let posCov = 0;
@@ -388,17 +381,16 @@ export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2Run
     if (chosen === undefined) {
       break;
     }
-    const sockPair = openSockets[chosen.idx];
-    if (sockPair === undefined) {
+    const entry = openSockets[chosen.idx];
+    if (entry === undefined) {
       break;
     }
-    const [sl, sockI] = sockPair;
     used.add(chosen.idx);
-    activeRunes.push(chosen.opt.rune.name);
-    totalEx += chosen.opt.priceEx;
+    entry.currentRune = chosen.opt.rune.name;
+    addedCostEx += chosen.opt.priceEx;
     assignments.push({
-      slotName: sl.slotName,
-      socketIndex: sockI,
+      slotName: entry.slot.slotName,
+      socketIndex: entry.socketIndex,
       runeName: chosen.opt.rune.name,
       zhCn: chosen.opt.rune.zhCn,
       priceEx: chosen.opt.priceEx,
@@ -406,6 +398,7 @@ export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2Run
       gains: { ...chosen.opt.gains },
       purpose: "hard_floor",
     });
+    assignmentOpenIndices.push(chosen.idx);
     for (const k of REBALANCE_STAT_KEYS) {
       remHard[k] = Math.max(0, remHard[k] - chosen.opt.gains[k]);
     }
@@ -413,17 +406,108 @@ export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2Run
       remOver[ek] = Math.max(0, remOver[ek] - chosen.opt.gains[ek]);
     }
   }
+  return addedCostEx;
+}
 
-  totalEx += runOvercapBufferPhase(
+export function solveRuneAllocation(opts: SolveRuneAllocationOptions): Stage2RunePlan {
+  const charLevel = opts.charLevel ?? 90;
+  const isShaman = opts.isShaman ?? false;
+  const maxSingleEx = opts.maxSingleEx ?? 200.0;
+  const overcapMaxSingleEx = opts.overcapMaxSingleEx ?? 8.0;
+  const excluded = opts.excludedRunes ?? new Set<string>();
+
+  const remHard: Record<RebalanceStatKey, number> = {
+    str: Math.max(0, Math.floor(opts.hardDeficits.str)),
+    dex: Math.max(0, Math.floor(opts.hardDeficits.dex)),
+    int: Math.max(0, Math.floor(opts.hardDeficits.int)),
+    fire: Math.max(0, Math.floor(opts.hardDeficits.fire)),
+    cold: Math.max(0, Math.floor(opts.hardDeficits.cold)),
+    lightning: Math.max(0, Math.floor(opts.hardDeficits.lightning)),
+    chaos: Math.max(0, Math.floor(opts.hardDeficits.chaos)),
+    spirit: Math.max(0, Math.floor(opts.hardDeficits.spirit)),
+  };
+  const remOver: Record<ElementalKey, number> = {
+    fire: Math.max(0, Math.floor(opts.overcapNeeds.fire)),
+    cold: Math.max(0, Math.floor(opts.overcapNeeds.cold)),
+    lightning: Math.max(0, Math.floor(opts.overcapNeeds.lightning)),
+  };
+
+  const hasNeed =
+    REBALANCE_STAT_KEYS.some((k) => remHard[k] > 0) ||
+    remOver.fire > 0 ||
+    remOver.cold > 0 ||
+    remOver.lightning > 0;
+  const rejectedMaxRes = new Map<string, string>();
+
+  const orderedSlots = [...opts.slots].sort(
+    (a, b) =>
+      Number(a.isWeaponSlot) - Number(b.isWeaponSlot) ||
+      socketEffectMultiplier(b.parity, "Rune") - socketEffectMultiplier(a.parity, "Rune") ||
+      compareAscii(a.slotName, b.slotName),
+  );
+
+  const openSockets: OpenSocketEntry[] = [];
+  const optsCache = new Map<string, readonly AugmentOption[]>();
+  const fixedRunes: string[] = [];
+  for (const sl of orderedSlots) {
+    if (sl.editableSocketCount <= 0) {
+      fixedRunes.push(...sl.parity.existingRunes);
+      continue;
+    }
+    fixedRunes.push(...sl.preservedBoundRunes);
+    const nonBoundExisting = extractNonBoundExistingRunes(sl);
+    const startIdx = sl.preservedBoundRunes.length;
+    for (let k = 0; k < sl.editableSocketCount; k += 1) {
+      openSockets.push({
+        slot: sl,
+        socketIndex: startIdx + k,
+        currentRune: nonBoundExisting[k] ?? null,
+      });
+    }
+    if (nonBoundExisting.length > sl.editableSocketCount) {
+      fixedRunes.push(...nonBoundExisting.slice(sl.editableSocketCount));
+    }
+    optsCache.set(
+      sl.slotName,
+      buildSlotOptions(
+        sl,
+        opts.catalog,
+        charLevel,
+        isShaman,
+        maxSingleEx,
+        opts.priceBook,
+        excluded,
+        hasNeed ? rejectedMaxRes : null,
+      ),
+    );
+  }
+
+  const assignments: SocketAssignment[] = [];
+  const assignmentOpenIndices: number[] = [];
+  const used = new Set<number>();
+  let totalEx = runHardFloorPhase(
     opts.catalog,
+    fixedRunes,
     openSockets,
     optsCache,
     used,
-    activeRunes,
+    remHard,
+    remOver,
+    assignments,
+    assignmentOpenIndices,
+  );
+
+  totalEx += runOvercapBufferPhase(
+    opts.catalog,
+    fixedRunes,
+    openSockets,
+    optsCache,
+    used,
     remOver,
     overcapMaxSingleEx,
     maxSingleEx,
     assignments,
+    assignmentOpenIndices,
   );
 
   return {

@@ -60,6 +60,10 @@ describe("legacy Config quest rewards XML migration to TreeData/1_0 nodes", () =
     assert.ok(res.xml.includes('<VariantOverride nodeId="61559" effectId="37405"/>'));
     assert.ok(res.xml.includes('<VariantOverride nodeId="30762" effectId="24890"/>'));
 
+    // Consumed legacy <Input name="quest..."/> entries are stripped from <Config>
+    assert.equal(res.xml.includes('name="questAct 2Valley of the TitansMedallion"'), false);
+    assert.equal(res.xml.includes('name="questAct 4Halls Of The DeadNgamahu'), false);
+
     // Re-running on migrated XML is strictly idempotent
     const second = migrateLegacyQuestRewardsXml(res.xml);
     assert.equal(second.changed, false);
@@ -70,6 +74,139 @@ describe("legacy Config quest rewards XML migration to TreeData/1_0 nodes", () =
     const resolved = await resolvePoe2BuildSource(LEGACY_SPARSE_NINJA_XML);
     assert.ok(resolved.warnings.some((w) => w.startsWith("[legacy-quest-migrated]")));
     assert.equal(extractActiveSpecNodeIds(resolved.xml).includes(46213), true);
+  });
+
+  it("preserves unrelated Config inputs and unmapped quest inputs while stripping only consumed legacy quest inputs", () => {
+    const mixedXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+\t<Build className="Witch" level="90"/>
+\t<Tree activeSpec="1">
+\t\t<Spec classId="1" nodes="517" treeVersion="1_0"/>
+\t</Tree>
+\t<Config activeConfigSet="1">
+\t\t<ConfigSet id="1">
+\t\t\t<Input name="enemyIsBoss" string="Pinnacle"/>
+\t\t\t<Input name="questAct 1FreythornKing In The Mists" boolean="true"/>
+\t\t\t<Input name="questAct 9Unknown AltarReward" string="+99% Mystery Stat"/>
+\t\t</ConfigSet>
+\t</Config>
+</PathOfBuilding2>`;
+    const res = migrateLegacyQuestRewardsXml(mixedXml);
+    assert.equal(res.changed, true);
+    assert.equal(extractActiveSpecNodeIds(res.xml).includes(46213), true);
+    assert.ok(res.xml.includes('<Input name="enemyIsBoss" string="Pinnacle"/>'));
+    assert.equal(res.xml.includes('name="questAct 1FreythornKing In The Mists"'), false);
+    assert.ok(
+      res.xml.includes('<Input name="questAct 9Unknown AltarReward" string="+99% Mystery Stat"/>'),
+    );
+    assert.deepEqual(res.unmappedInputs, ["questAct 9Unknown AltarReward"]);
+    assert.ok(res.warnings.some((w) => w.startsWith("[legacy-quest-migrated]")));
+    assert.ok(res.warnings.some((w) => w.startsWith("[legacy-quest-xml]")));
+  });
+
+  it("never resurrects unallocated quest nodes on modern v0.27.0 builds that already carry any quest tree node", () => {
+    const modernWithStaleConfig = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+\t<Build className="Witch" level="92"/>
+\t<Tree activeSpec="1">
+\t\t<Spec classId="1" nodes="517,46213" treeVersion="1_0"/>
+\t</Tree>
+\t<Config activeConfigSet="1">
+\t\t<ConfigSet id="1">
+\t\t\t<Input name="questAct 1FreythornKing In The Mists" boolean="true"/>
+\t\t\t<Input name="questAct 3Azak BogIgnagduk" boolean="true"/>
+\t\t\t<Input name="questAct 4Halls Of The DeadNgamahu&apos;s Test" string="+5% to Fire Resistance"/>
+\t\t</ConfigSet>
+\t</Config>
+</PathOfBuilding2>`;
+    const res = migrateLegacyQuestRewardsXml(modernWithStaleConfig);
+    assert.equal(res.changed, false);
+    assert.equal(res.migratedNodes.length, 0);
+    assert.deepEqual(res.warnings, []);
+    assert.deepEqual(extractActiveSpecNodeIds(res.xml), [517, 46213]);
+  });
+
+  it("ignores legacy LogbookQuestRune Config inputs without emitting campaign unmapped warnings while still warning on truly unknown quest keys", () => {
+    const logbookOnlyXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+\t<Build className="Witch" level="92"/>
+\t<Tree activeSpec="1">
+\t\t<Spec classId="1" nodes="517" treeVersion="1_0"/>
+\t</Tree>
+\t<Config activeConfigSet="1">
+\t\t<ConfigSet id="1">
+\t\t\t<Input name="questLogbookQuestRune3" boolean="true"/>
+\t\t\t<Input name="questFlagRewardPassiveLogbookQuestRune2Used_" boolean="true"/>
+\t\t</ConfigSet>
+\t</Config>
+</PathOfBuilding2>`;
+    const logbookOnly = migrateLegacyQuestRewardsXml(logbookOnlyXml);
+    assert.equal(logbookOnly.changed, false);
+    assert.deepEqual(logbookOnly.migratedNodes, []);
+    assert.deepEqual(logbookOnly.unmappedInputs, []);
+    assert.deepEqual(logbookOnly.warnings, []);
+
+    const logbookPlusUnknownXml = logbookOnlyXml.replace(
+      "</ConfigSet>",
+      '\t\t\t<Input name="questAct 9Unknown AltarReward" string="+99% Mystery Stat"/>\n\t\t</ConfigSet>',
+    );
+    const logbookPlusUnknown = migrateLegacyQuestRewardsXml(logbookPlusUnknownXml);
+    assert.equal(logbookPlusUnknown.changed, false);
+    assert.deepEqual(logbookPlusUnknown.unmappedInputs, ["questAct 9Unknown AltarReward"]);
+    assert.equal(logbookPlusUnknown.warnings.length, 1);
+    assert.ok(logbookPlusUnknown.warnings[0]?.startsWith("[legacy-quest-xml]"));
+  });
+
+  it("ignores commented-out <VariantOverride> and <Overrides/> inside <Spec>", () => {
+    const commentedOverridesXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+\t<Build className="Witch" level="90"/>
+\t<Tree activeSpec="1">
+\t\t<Spec classId="1" nodes="517" treeVersion="1_0">
+\t\t\t<!-- <Overrides/> -->
+\t\t\t<!-- <VariantOverride nodeId="7855" effectId="28411"/> -->
+\t\t\t<Overrides>
+\t\t\t\t<AttributeOverride dexNodes="" intNodes="" strNodes=""/>
+\t\t\t</Overrides>
+\t\t</Spec>
+\t</Tree>
+\t<Config activeConfigSet="1">
+\t\t<ConfigSet id="1">
+\t\t\t<Input name="questAct 1FreythornKing In The Mists" boolean="true"/>
+\t\t\t<Input name="questAct 4Halls Of The DeadNgamahu&apos;s Test" string="+5% to Fire Resistance"/>
+\t\t</ConfigSet>
+\t</Config>
+</PathOfBuilding2>`;
+    const res = migrateLegacyQuestRewardsXml(commentedOverridesXml);
+    assert.equal(res.changed, true);
+    assert.ok(res.xml.includes("<!-- <Overrides/> -->"));
+    assert.ok(res.xml.includes('<!-- <VariantOverride nodeId="7855" effectId="28411"/> -->'));
+    assert.ok(res.xml.includes('<VariantOverride nodeId="7855" effectId="47471"/>'));
+    const overridesOpenCount = res.xml.split("<Overrides>").length - 1;
+    assert.equal(overridesOpenCount, 1);
+  });
+
+  it("scans adversarial long unclosed <Input> and <VariantOverride> tags in linear time without backtracking", () => {
+    const adversarialInputXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+\t<Build className="Witch" level="90"/>
+\t<Tree activeSpec="1">
+\t\t<Spec classId="1" nodes="517" treeVersion="1_0">
+\t\t\t<VariantOverride ${" ".repeat(20_000)}
+\t\t</Spec>
+\t</Tree>
+\t<Config activeConfigSet="1">
+\t\t<ConfigSet id="1">
+\t\t\t<Input ${" ".repeat(20_000)}
+\t\t</ConfigSet>
+\t</Config>
+</PathOfBuilding2>`;
+    const startMs = performance.now();
+    const res = migrateLegacyQuestRewardsXml(adversarialInputXml);
+    const elapsedMs = performance.now() - startMs;
+    assert.equal(res.changed, false);
+    assert.equal(res.migratedNodes.length, 0);
+    assert.ok(elapsedMs < 500, `expected linear-time scan (<500ms), got ${elapsedMs.toFixed(1)}ms`);
   });
 
   it("migrates strictly explicit boolean=true and matched choices when explicit booleans are present, honoring boolean=false", () => {

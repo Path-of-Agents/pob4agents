@@ -117,8 +117,6 @@ export {
   getSocketableLimitInfo,
   isLimitOneSocketable,
   remainingRunesOnTargetItem,
-  type SocketableLimitConflict,
-  type SocketableLimitInfo,
 } from "./rune/limit_rules.js";
 export {
   formatOrderedRecipe,

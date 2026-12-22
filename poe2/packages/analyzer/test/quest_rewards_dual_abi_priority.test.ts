@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { auditCampaignQuestRewards } from "@pob4agents/analyzer";
 import { clearGameDataStoreCache } from "@pob4agents/game-store";
-import { CampaignQuestRewardsAuditSchema } from "@pob4agents/schema";
+import { DiagnoseOutputSchema } from "@pob4agents/schema";
 import {
   buildCampaignQuestRewardsFinding,
   buildExpeditionLogbookBoonsFinding,
@@ -106,7 +106,7 @@ describe("@pob4agents/analyzer campaign quest rewards dual-ABI priority", () => 
       assert.equal(audit.missedLogbookBoons?.length, 3);
       assert.equal(audit.missingLogbookSpiritTotal, 10);
       assert.deepEqual(audit.missingLogbookResists, { Fire: 5, Cold: 5, Lightning: 5 });
-      assert.doesNotThrow(() => CampaignQuestRewardsAuditSchema.parse(audit));
+      assert.doesNotThrow(() => DiagnoseOutputSchema.shape.audit.shape.questRewards.parse(audit));
     } finally {
       clearGameDataStoreCache();
       fs.rmSync(tmp, { recursive: true, force: true });
@@ -237,7 +237,9 @@ describe("@pob4agents/analyzer campaign quest rewards dual-ABI priority", () => 
     assert.equal(onlyLogbookMissing.missedLogbookBoons?.length, 4);
     assert.equal(onlyLogbookMissing.missingLogbookSpiritTotal, 10);
     assert.deepEqual(onlyLogbookMissing.missingLogbookResists, { Fire: 5, Cold: 5, Lightning: 5 });
-    assert.doesNotThrow(() => CampaignQuestRewardsAuditSchema.parse(onlyLogbookMissing));
+    assert.doesNotThrow(() =>
+      DiagnoseOutputSchema.shape.audit.shape.questRewards.parse(onlyLogbookMissing),
+    );
 
     assert.equal(
       buildCampaignQuestRewardsFinding(onlyLogbookMissing, { charLevel: 92 }),

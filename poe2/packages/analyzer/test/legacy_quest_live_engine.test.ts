@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { resolveFullPoe2BuildSource } from "@pob4agents/analyzer";
-import { POB2_ENV_KEYS, xmlToShareCode } from "@pob4agents/core";
+import { POB2_ENV_KEYS, shareCodeToXml, xmlToShareCode } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { readFiniteNumber, readRecord } from "../src/worker_adapter.js";
 
@@ -110,7 +110,8 @@ describe("legacy Config quest rewards live PoB2 engine restoration", {
 
       // 3. Re-importing exported migrated XML is idempotent (zero double-counting, zero extra migration)
       const exported = await client.call("export_code", {}, 20_000);
-      const reResolved = await resolveFullPoe2BuildSource(String(exported.code ?? ""), {
+      const exportedCode = String(exported.code ?? "");
+      const reResolved = await resolveFullPoe2BuildSource(exportedCode, {
         engineDir: LIVE_ENGINE_DIR,
       });
       assert.equal(
@@ -123,6 +124,31 @@ describe("legacy Config quest rewards live PoB2 engine restoration", {
       assert.equal(readFiniteNumber(reStats, "FireResist", 0), migratedFire);
       assert.equal(readFiniteNumber(reStats, "ColdResist", 0), migratedCold);
       assert.equal(readFiniteNumber(reStats, "LightningResist", 0), migratedLightning);
+
+      // 4. After migration + engine save, if the user removes all quest tree nodes and re-imports,
+      // stripped legacy Config quest inputs must NOT resurrect fixed campaign rewards.
+      const exportedXml = shareCodeToXml(exportedCode);
+      assert.equal(exportedXml.includes('name="questAct 2Valley of the TitansMedallion"'), false);
+      const userDeallocatedXml = exportedXml
+        .replace(/nodes="[^"]*"/i, 'nodes="517"')
+        .replace(/<VariantOverride\b[^>]*\/>/gi, "");
+      const afterDeallocResolved = await resolveFullPoe2BuildSource(userDeallocatedXml, {
+        engineDir: LIVE_ENGINE_DIR,
+      });
+      assert.equal(
+        afterDeallocResolved.warnings.some((w) => w.startsWith("[legacy-quest-migrated]")),
+        false,
+      );
+      await client.call(
+        "import_code",
+        { code: afterDeallocResolved.code, mode: "replace" },
+        30_000,
+      );
+      const deallocStats = readRecord(await client.call("get_stats", {}, 20_000), "stats");
+      assert.equal(readFiniteNumber(deallocStats, "Spirit", 0), rawSpirit);
+      assert.equal(readFiniteNumber(deallocStats, "FireResist", 0), rawFire);
+      assert.equal(readFiniteNumber(deallocStats, "ColdResist", 0), rawCold);
+      assert.equal(readFiniteNumber(deallocStats, "LightningResist", 0), rawLightning);
     } finally {
       await client.close().catch(() => undefined);
       fs.rmSync(tmpDir, { recursive: true, force: true });
