@@ -247,10 +247,44 @@ export function lockSecurableQuery(body: unknown): Trade2QueryBody {
 }
 
 /**
- * Preserve a caller-supplied `sort` verbatim; default to `{ price: "asc" }` only when omitted.
+ * True when the realm's gateway refuses a `sort` key in a Trade2 query body.
+ *
+ * The CN gateway answers `400 Unknown or invalid top-level filter: sort`, so a
+ * CN query never carries the key — neither the default one nor a caller's.
  */
-export function withDefaultTrade2Sort(body: Trade2QueryBody): Trade2QueryBody {
+export function realmRejectsTrade2Sort(realm: Trade2Realm): boolean {
+  return realm === "cn";
+}
+
+/**
+ * Drop the `sort` key from a query body when the realm's gateway refuses it.
+ *
+ * The caller keeps its intent visible through the result's warnings; the key
+ * itself can never reach the CN gateway.
+ */
+export function withoutRejectedTrade2Sort(
+  body: Trade2QueryBody,
+  realm: Trade2Realm,
+): Trade2QueryBody {
+  if (!realmRejectsTrade2Sort(realm) || body.sort === undefined) {
+    return body;
+  }
+  const { sort: _sort, ...rest } = body;
+  return rest;
+}
+
+/**
+ * Preserve a caller-supplied `sort` verbatim; default to `{ price: "asc" }` only when omitted.
+ *
+ * On a realm whose gateway refuses the key, the `sort` is dropped instead: the
+ * CN gateway answers `400 Unknown or invalid top-level filter: sort`, so a CN
+ * query that carries one never returns a result.
+ */
+export function withDefaultTrade2Sort(body: Trade2QueryBody, realm?: Trade2Realm): Trade2QueryBody {
   const locked = lockSecurableQuery(body);
+  if (realm !== undefined && realmRejectsTrade2Sort(realm)) {
+    return withoutRejectedTrade2Sort(locked, realm);
+  }
   if (locked.sort !== undefined) {
     return locked;
   }
@@ -453,7 +487,7 @@ export function buildTrade2Shortlink(
   body: Trade2QueryBody,
   options: { readonly format?: ShortlinkFormat | undefined } = {},
 ): BuiltTrade2Shortlink {
-  let locked = lockSecurableQuery(body);
+  let locked = lockSecurableQuery(withoutRejectedTrade2Sort(body, realm));
   const requested = options.format ?? "auto";
   const chosenFormat: "gzip_path" | "query_json" =
     requested === "auto"
