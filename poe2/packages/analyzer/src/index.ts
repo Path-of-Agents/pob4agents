@@ -97,6 +97,24 @@ export {
 } from "./audit/config_options.js";
 export { diagnoseBuild, runDeepAudit } from "./audit/deep_audit.js";
 export {
+  type AttrDeficitEntry,
+  buildCompactItemsTriage,
+  buildCompactSkillsTriage,
+  buildCompactSpiritTriage,
+  type CompactItemSlotTriage,
+  type CompactItemsTriage,
+  type CompactSkillGroupSummary,
+  type CompactSkillsTriage,
+  type CompactSpiritReservationEntry,
+  type CompactSpiritTriage,
+  parseDiagnoseIncludeSections,
+} from "./audit/intake_sections.js";
+export {
+  buildCompactIntakePayload,
+  type CompactIntakeInput,
+  INTAKE_MAX_JSON_BYTES,
+} from "./audit/intake_triage.js";
+export {
   auditCampaignQuestRewards,
   auditLineageSupportConflicts,
 } from "./audit/l2_quest_lineage.js";

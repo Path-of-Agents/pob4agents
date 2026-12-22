@@ -431,6 +431,7 @@ export interface BridgeLoadWithFixupsResult {
   readonly notes: CleanBuildNotes;
   readonly fixupWarnings: readonly string[];
   readonly loadExtras: Record<string, unknown>;
+  readonly baselineStats?: Record<string, unknown> | undefined;
 }
 
 /**
@@ -500,11 +501,13 @@ export async function runBridgeLoadWithFixups(
   }
   const effectiveCode = await exportPostFixupCode(resolvedCode, aug, (m, p) => client.call(m, p));
   client.recordLoadedBuild(effectiveCode, buildInfo);
+  const baselineStats = aug.postLoadFixups.length === 0 ? fixups.baselineStats : undefined;
   return {
     effectiveCode,
     buildInfo,
     notes: fixups.notes,
     fixupWarnings: aug.fixupWarnings,
     loadExtras,
+    ...(baselineStats !== undefined ? { baselineStats } : {}),
   };
 }

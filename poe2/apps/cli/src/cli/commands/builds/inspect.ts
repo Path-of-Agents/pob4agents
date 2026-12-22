@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { parseDiagnoseIncludeSections } from "@pob4agents/analyzer";
 import {
   isRecord,
   isTruthyEnv,
@@ -26,6 +27,7 @@ import {
   formatSummaryMarkdown,
   resolveSkillGroupLabel,
 } from "./inspect_format.js";
+import { formatIncludedSectionsMarkdown } from "./intake_format.js";
 import { handleSkillsSupportsCommand } from "./skills_supports.js";
 import {
   formatSquireItemsSectionMarkdown,
@@ -105,7 +107,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     {
       positionals: 1,
       booleans: ["--clipboard", "--node-power", "--all-red", "--full"],
-      strings: ["--target", "--slot", "--overcap", "--chaos-floor", "--file"],
+      strings: ["--target", "--slot", "--overcap", "--chaos-floor", "--file", "--include"],
     },
     "diagnose",
   );
@@ -121,6 +123,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     max: 90,
     fallback: 0,
   });
+  const includeSections = parseDiagnoseIncludeSections(parsed.strings.get("--include"));
   const includeNodePower = parsed.booleans.get("--node-power") === true;
   const allRed = parsed.booleans.get("--all-red") === true;
   const full = parsed.booleans.get("--full") === true;
@@ -135,6 +138,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     overcap,
     chaos_floor: chaosFloor,
     node_power: includeNodePower,
+    ...(includeSections.length > 0 ? { include: includeSections } : {}),
     ...(allRed ? { all_red: true } : {}),
     ...(full ? { full: true } : {}),
     ...(isOffline ? { offline: true } : {}),
@@ -198,11 +202,13 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
           .filter((ln): ln is string => typeof ln === "string" && ln.trim().length > 0)
           .slice(0, 2)
       : [];
+  const includedMd = formatIncludedSectionsMarkdown(res, lang);
   const mdParts = [
     ...(banner !== null ? [banner] : []),
     ...(banner === null && gateWarns.length > 0 ? [gateWarns.map((w) => `> ${w}`).join("\n")] : []),
     formatSummaryMarkdown(summaryRec, auditRec, lang),
     formatAuditMarkdown(auditForMd, { includeBanner: false, lang, verbose: full || allRed }),
+    ...(includedMd.length > 0 ? [includedMd] : []),
     ...(nodePowerMd.length > 0 ? [nodePowerMd] : []),
     ...(treeHintsLines.length > 0 ? [treeHintsLines.join("\n")] : []),
   ];

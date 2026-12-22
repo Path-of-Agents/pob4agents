@@ -134,9 +134,9 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "build_io",
     name: "load",
     summary:
-      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
+      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/pob.codes/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml); add --intake for single-shot composite triage.",
     usage:
-      "[<source>] [--var <N>] [--strict] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]",
+      "[<source>] [--intake] [--var <N>] [--strict] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]",
   },
   {
     group: "build_io",
@@ -187,9 +187,9 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "inspect",
     name: "diagnose",
     summary:
-      "One-shot PoE2 build diagnosis (optional <source>/--clipboard load + summary + deep audit + notes).",
+      "One-shot PoE2 build diagnosis (optional <source>/--clipboard load + summary + deep audit + notes; --include items,skills,spirit for compact triage).",
     usage:
-      "[<source>] [--clipboard] [--target main|compare] [--overcap 15] [--chaos-floor 0] [--node-power] [--all-red] [--full]",
+      "[<source>] [--clipboard] [--target main|compare] [--overcap 15] [--chaos-floor 0] [--include items,skills,spirit] [--node-power] [--all-red] [--full]",
   },
   {
     group: "inspect",

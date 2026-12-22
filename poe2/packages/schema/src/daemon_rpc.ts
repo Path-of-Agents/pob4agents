@@ -59,6 +59,10 @@ const target = { target: str };
 const NoParams = z.object({});
 const TargetOnly = z.object(target);
 
+export const DIAGNOSE_INCLUDE_SECTIONS = ["items", "skills", "spirit"] as const;
+export const DiagnoseIncludeSectionSchema = z.enum(DIAGNOSE_INCLUDE_SECTIONS);
+export type DiagnoseIncludeSection = z.infer<typeof DiagnoseIncludeSectionSchema>;
+
 const LoadParams = z.object({
   ...target,
   // The first string of code, xml, xml_code, source is the build to load.
@@ -71,6 +75,11 @@ const LoadParams = z.object({
   proxy: str,
   offline: bool,
   force: bool,
+  intake: bool,
+  overcap: num,
+  chaos_floor: num,
+  red_text_ack: str,
+  autonomous: bool,
   buildInfo: record,
 });
 
@@ -148,6 +157,7 @@ export const DAEMON_RPC_PARAMS = {
     all_red: bool,
     full: bool,
     offline: bool,
+    include: z.array(DiagnoseIncludeSectionSchema).readonly().nullish(),
     red_text_ack: str,
     autonomous: bool,
   }),

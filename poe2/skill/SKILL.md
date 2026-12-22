@@ -7,7 +7,7 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 
 > **首屏红线**
 > 1. **默认 Markdown 优先**：直读 Markdown；全红字用 `diagnose --all-red`，禁 `export --xml` 手解、禁 `/tmp/*.json` 拆解及翻源码/`tree.lua`。
-> 2. **体检限 5–8 步**：`load`→`diagnose`→`items`/`skills`/`spirit` 即答；`RED-TEXT-GATE` 停闸，初诊 `item inspect` 限 1–2 槽，禁续跑 `summary`/`audit`/`--help`。
+> 2. **体检限 5–8 步**：首诊推荐单次 `pob2 load <src> --intake`（等价 `load`+`diagnose --include items,skills,spirit` 紧凑体检）；`RED-TEXT-GATE` 停闸，初诊 `item inspect` 限 1–2 槽，禁续跑 `summary`/`audit`/`--help`。
 > 3. **禁 `;`/`&&` 串烧（只读豁免）**：碰 Daemon（含 `ground --verify`）及慢命令务必单跑；无 Daemon `ground`/`data` 可 `;` 串跑，多词用 `pob2 ground -q "a" -q "b"`。
 > 4. **禁整块回读截断文件**：落盘改 Markdown、`--fields`/`--section` 或小切片。
 > 5. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；`POE2-RUNTIME-DIR-PERMISSION` 设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
@@ -32,8 +32,8 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 
 ## 3. 核心命令入口（`--target` 槽位，`--slot` 装备，`--want` 做装）
 ```powershell
-pob2 load <src> [--target main|compare] | pob2 import <src> [--load] | pob2 compare [REF] | pob2 diff <src>
-pob2 diagnose [--all-red] [--node-power] | pob2 items [--squire] | pob2 skills [supports] | pob2 export [--share poe2db]
+pob2 load <src> [--intake] [--target main|compare] | pob2 import <src> [--load] | pob2 compare [REF] | pob2 diff <src>
+pob2 diagnose [--include items,skills,spirit] [--all-red] [--node-power] | pob2 items [--squire] | pob2 skills [supports] | pob2 export [--share poe2db]
 pob2 tree <plan|prune|steiner|route|weapon-set|jewel-radar> | pob2 what-if <equip|tree|skill|config|set|apply> [--apply]
 pob2 item <inspect|db> --slot S | pob2 instill <rank|lookup|bridge> | pob2 rune rank --slot S | pob2 rune inspect "<name>"
 pob2 fix-gaps [--apply] | pob2 spirit [--apply] | pob2 trade <link|recommend> --slot S | pob2 craft <plan-v2|next-v2> --want "<mod>"

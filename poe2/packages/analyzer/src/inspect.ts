@@ -63,6 +63,8 @@ export type BuildSummaryPoints = BuildPoints & {
 
 export interface BuildSummaryOptions {
   readonly full?: boolean | undefined;
+  readonly preloadedDigest?: Awaited<ReturnType<typeof captureDigest>> | undefined;
+  readonly preloadedDiag?: EngineDiagnostics | undefined;
 }
 
 export interface BuildSummaryResult extends VersionStampMeta {
@@ -237,22 +239,24 @@ export async function buildSummary(
   const full = options.full === true;
   const worker = ensureAnalyzerWorker(workerOrTransport);
   const workerLang = worker.getLocale?.();
-  const digest = await captureDigest(worker);
+  const digest = options.preloadedDigest ?? (await captureDigest(worker));
   const compact = compactDigestSummary(digest, workerLang);
   const info = digest.buildInfo;
   const buildRaw = readRecord(compact, "build");
   const warnings = [...readStringArray(compact, "warnings")];
 
-  let engineDiagnostics: EngineDiagnostics | undefined;
-  try {
-    const rawDiagnostics =
-      typeof worker.getEngineDiagnostics === "function"
-        ? await worker.getEngineDiagnostics()
-        : await worker.call("get_engine_diagnostics", {});
-    engineDiagnostics = normalizeEngineDiagnostics(rawDiagnostics);
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    warnings.push(`[summary-degraded] get_engine_diagnostics failed (${msg}).`);
+  let engineDiagnostics: EngineDiagnostics | undefined = options.preloadedDiag;
+  if (engineDiagnostics === undefined) {
+    try {
+      const rawDiagnostics =
+        typeof worker.getEngineDiagnostics === "function"
+          ? await worker.getEngineDiagnostics()
+          : await worker.call("get_engine_diagnostics", {});
+      engineDiagnostics = normalizeEngineDiagnostics(rawDiagnostics);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      warnings.push(`[summary-degraded] get_engine_diagnostics failed (${msg}).`);
+    }
   }
 
   let weaponSetState: Record<string, unknown> | undefined;

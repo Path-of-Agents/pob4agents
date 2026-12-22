@@ -10,16 +10,18 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
-import type { QuestRewardKeys } from "@pob4agents/lua-bridge";
+import { captureDigest, type QuestRewardKeys } from "@pob4agents/lua-bridge";
 import type {
   CookbookRuntimeBundle,
   DiagnoseCookbookNote,
   DiagnoseFinding,
+  DiagnoseIncludeSection,
   EngineDiagnostics,
   RedTextGateSummary,
 } from "@pob4agents/schema";
 import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
+import { normalizeEngineDiagnostics } from "../inspect_slim.js";
 import { resolveLockedNodeIdsForWorker } from "../tree/unlock_guard.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
@@ -55,6 +57,17 @@ import {
   detectConstantLifeFlaskSynergy,
   findHerbalismConstantFlaskSynergies,
 } from "./flask_synergy.js";
+import {
+  type AttrDeficitEntry,
+  buildCompactItemsTriage,
+  buildCompactSkillsTriage,
+  buildCompactSpiritTriage,
+  type CompactItemsTriage,
+  type CompactSkillsTriage,
+  type CompactSpiritTriage,
+  extractAttrDeficits,
+  parseDiagnoseIncludeSections,
+} from "./intake_sections.js";
 import {
   auditCampaignQuestRewards,
   auditLineageSupportConflicts,
@@ -97,6 +110,8 @@ export interface DeepAuditOptions {
   readonly target?: string | undefined;
   readonly treePoints?: Readonly<Record<string, unknown>> | undefined;
   readonly treeGraphOverride?: TreeGraph | undefined;
+  readonly preloadedStats?: Readonly<Record<string, unknown>> | undefined;
+  readonly preloadedDiag?: EngineDiagnostics | undefined;
 }
 
 export type { DeepAuditResult };
@@ -107,6 +122,17 @@ export interface DiagnoseOptions extends DeepAuditOptions {
   readonly nodePowerStat?: string | undefined;
   readonly nodePowerSortBy?: "pathPower" | "power" | undefined;
   readonly full?: boolean | undefined;
+  readonly include?: readonly DiagnoseIncludeSection[] | undefined;
+  readonly preloadedBuildInfo?: Readonly<Record<string, unknown>> | undefined;
+  readonly preloadedNotes?:
+    | {
+        readonly text: string;
+        readonly preview: string;
+        readonly lineCount: number;
+        readonly rawLength: number;
+        readonly hasNotes: boolean;
+      }
+    | undefined;
 }
 
 export type DiagnoseAuditResult = Omit<
@@ -136,13 +162,13 @@ export interface DiagnoseResult extends VersionStampMeta {
   readonly warnings?: readonly string[] | undefined;
   readonly nodePower?: Readonly<Record<string, unknown>> | undefined;
   readonly treeHealthHints?: TreeHealthHints | undefined;
+  readonly items?: CompactItemsTriage | undefined;
+  readonly skills?: CompactSkillsTriage | undefined;
+  readonly spirit?: CompactSpiritTriage | undefined;
+  readonly attrDeficits?: Readonly<Record<string, AttrDeficitEntry>> | undefined;
 }
 
-export async function runDeepAudit(
-  workerOrTransport: AnalyzerWorker | BridgeTransport,
-  options: DeepAuditOptions = {},
-): Promise<DeepAuditResult> {
-  const worker = ensureAnalyzerWorker(workerOrTransport);
+async function runDeepAuditInternal(worker: AnalyzerWorker, options: DeepAuditOptions = {}) {
   const probe = await worker.call("deep_audit_probe", {}, 45_000);
   const dehydration = await worker.call("eval_honest_dehydration", {}, 45_000);
   const {
@@ -153,7 +179,10 @@ export async function runDeepAudit(
     configPayloadOk,
     statsPayload,
     treePayload,
-  } = await fetchDeepAuditRpcInputs(worker);
+  } = await fetchDeepAuditRpcInputs(worker, {
+    stats: options.preloadedStats,
+    diag: options.preloadedDiag,
+  });
 
   const equippedItemDetails = await collectEquippedItemRecords(worker, itemsPayload);
   const resOverride = scanResOverrideLinesInItems(
@@ -332,10 +361,39 @@ export async function runDeepAudit(
     configPayload,
   });
 
-  return attachVersionStamp(basePayload, {
+  const audit = attachVersionStamp(basePayload, {
     pob2Version: readStringOr(probe, "pob2Version") || resolveWorkerPobVersion(worker),
     treeVersion: readStringOr(probe, "treeVersion") || undefined,
     ...(worker.getCaps().tree10Overlay === true ? { tree10OverlayActive: true } : {}),
+  });
+  return { audit, itemsPayload, equippedItemDetails, skillsPayload, probe, statsPayload };
+}
+
+export async function runDeepAudit(
+  workerOrTransport: AnalyzerWorker | BridgeTransport,
+  options: DeepAuditOptions = {},
+): Promise<DeepAuditResult> {
+  const worker = ensureAnalyzerWorker(workerOrTransport);
+  return (await runDeepAuditInternal(worker, options)).audit;
+}
+
+async function buildPreloadedDigest(
+  worker: AnalyzerWorker,
+  preloadedStats: Readonly<Record<string, unknown>>,
+  preloadedBuildInfo?: Readonly<Record<string, unknown>>,
+): Promise<Awaited<ReturnType<typeof captureDigest>>> {
+  const { callBatch: _omitBatch, ...rest } = worker;
+  return captureDigest({
+    ...rest,
+    call: async (method, params) => {
+      if (method === "get_stats") {
+        return { stats: preloadedStats };
+      }
+      if (method === "get_build_info" && preloadedBuildInfo !== undefined) {
+        return { ...preloadedBuildInfo };
+      }
+      return worker.call(method, params ?? {});
+    },
   });
 }
 
@@ -344,16 +402,41 @@ export async function diagnoseBuild(
   options: DiagnoseOptions = {},
 ): Promise<DiagnoseResult> {
   const full = options.full === true;
+  const includeSections =
+    options.include !== undefined && options.include.length > 0
+      ? parseDiagnoseIncludeSections(options.include)
+      : [];
   const worker = ensureAnalyzerWorker(workerOrTransport);
-  const rawSummary = await buildSummary(worker, { full });
-  const notes = await fetchCleanNotesData(worker);
+  const digest =
+    options.preloadedStats !== undefined
+      ? await buildPreloadedDigest(worker, options.preloadedStats, options.preloadedBuildInfo)
+      : await captureDigest(worker);
+  let preloadedDiag: EngineDiagnostics | undefined;
+  try {
+    const rawDiag =
+      typeof worker.getEngineDiagnostics === "function"
+        ? await worker.getEngineDiagnostics()
+        : await worker.call("get_engine_diagnostics", {});
+    preloadedDiag = normalizeEngineDiagnostics(rawDiag);
+  } catch {
+    preloadedDiag = undefined;
+  }
+  const rawSummary = await buildSummary(worker, {
+    full,
+    preloadedDigest: digest,
+    ...(preloadedDiag !== undefined ? { preloadedDiag } : {}),
+  });
+  const notes = options.preloadedNotes ?? (await fetchCleanNotesData(worker));
   const rawPoints = rawSummary.build.points;
-  const audit = await runDeepAudit(worker, {
+  const deepRun = await runDeepAuditInternal(worker, {
     ...options,
     charLevel: options.charLevel ?? rawSummary.build.level,
     notesText: options.notesText ?? notes.text,
+    preloadedStats: digest.stats,
+    ...(preloadedDiag !== undefined ? { preloadedDiag } : {}),
     ...(isRecord(rawPoints) ? { treePoints: rawPoints } : {}),
   });
+  const audit = deepRun.audit;
   const summary = annotateWs2MetAttributeWarnings(rawSummary, audit.weaponSetSwapAudit);
   const diagWarnings = [...audit.warnings];
 
@@ -453,6 +536,32 @@ export async function diagnoseBuild(
     };
   }
 
+  const includeSet = new Set<DiagnoseIncludeSection>(includeSections);
+  const includedItems = includeSet.has("items")
+    ? buildCompactItemsTriage({
+        equippedItems: deepRun.equippedItemDetails,
+        itemsPayload: deepRun.itemsPayload,
+        engineDiagnostics: preloadedDiag ?? audit.engineDiagnostics,
+        rawStats: digest.stats,
+      })
+    : undefined;
+  const includedSkills = includeSet.has("skills")
+    ? buildCompactSkillsTriage({
+        skillsPayload: deepRun.skillsPayload,
+        weaponSetState: summary.weaponSetState,
+      })
+    : undefined;
+  const includedSpirit = includeSet.has("spirit")
+    ? buildCompactSpiritTriage({
+        probeSpirit: audit.spirit,
+        weaponSetSwapAudit: audit.weaponSetSwapAudit,
+        questRewards: audit.questRewards,
+        rawStats: digest.stats,
+      })
+    : undefined;
+
+  const attrDeficits = extractAttrDeficits(digest.stats, audit.weaponSetSwapAudit);
+
   return attachVersionStamp(
     {
       ok: true as const,
@@ -466,6 +575,10 @@ export async function diagnoseBuild(
       ...(diagWarnings.length > 0 ? { warnings: diagWarnings } : {}),
       ...(nodePower !== undefined ? { nodePower } : {}),
       ...(audit.treeHealthHints?.hasIssues ? { treeHealthHints: audit.treeHealthHints } : {}),
+      ...(includedItems !== undefined ? { items: includedItems } : {}),
+      ...(includedSkills !== undefined ? { skills: includedSkills } : {}),
+      ...(includedSpirit !== undefined ? { spirit: includedSpirit } : {}),
+      ...(attrDeficits !== undefined ? { attrDeficits } : {}),
     },
     {
       pob2Version: audit.pob2Version,

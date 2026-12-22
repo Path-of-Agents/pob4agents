@@ -46,6 +46,7 @@ import {
   formatNotesMarkdown,
 } from "./build_io_format.js";
 import { handleD2CoreNotesCommand } from "./d2core_notes.js";
+import { formatLoadIntakeMarkdown } from "./intake_format.js";
 
 export { formatLoadMarkdown };
 
@@ -57,12 +58,45 @@ function resolveTargetSlotFlag(
   return resolveTargetSlot(raw, env);
 }
 
+function mergePreResolvedLoadResult(
+  rawRes: Record<string, unknown>,
+  preResolved: ResolvedBuildSource | null,
+  intake: boolean,
+): Record<string, unknown> {
+  if (preResolved === null) {
+    return rawRes;
+  }
+  const existingImportWarns = Array.isArray(rawRes.importWarnings)
+    ? rawRes.importWarnings.filter((w): w is string => typeof w === "string")
+    : [];
+  const existingWarns = Array.isArray(rawRes.warnings)
+    ? rawRes.warnings.filter((w): w is string => typeof w === "string")
+    : [];
+  const mergedImportWarns = Array.from(new Set([...preResolved.warnings, ...existingImportWarns]));
+  const mergedAllWarns = Array.from(new Set([...preResolved.warnings, ...existingWarns]));
+  if (intake) {
+    return {
+      ...rawRes,
+      sourceKind: preResolved.sourceKind,
+      ...(mergedAllWarns.length > 0 ? { warnings: mergedAllWarns.slice(0, 6) } : {}),
+    };
+  }
+  return {
+    ...rawRes,
+    sourceKind: preResolved.sourceKind,
+    importWarnings: mergedImportWarns,
+    ...(Object.keys(preResolved.stats).length > 0 ? { importStats: preResolved.stats } : {}),
+    ...(Object.keys(preResolved.summary).length > 0 ? { importSummary: preResolved.summary } : {}),
+    ...(mergedAllWarns.length > 0 ? { warnings: mergedAllWarns } : {}),
+  };
+}
+
 async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
       positionals: 1,
-      booleans: ["--clipboard", "--force", "--strict"],
+      booleans: ["--clipboard", "--force", "--strict", "--intake"],
       strings: ["--target", "--slot", "--file", "--builds-dir", "--var"],
     },
     "load",
@@ -71,6 +105,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
   const useClipboard = parsed.booleans.get("--clipboard") === true;
   const forceReload = parsed.booleans.get("--force") === true;
   const strictImport = parsed.booleans.get("--strict") === true;
+  const intake = parsed.booleans.get("--intake") === true;
   const variantFlag = parseIntFlag(parsed.strings.get("--var"), "--var", { min: 1 });
   const fileFlag = parsed.strings.get("--file");
   const inlinePos = parsed.positionals[0];
@@ -211,6 +246,11 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
         ...(isOffline ? { offline: true } : {}),
         ...(forceReload ? { force: true } : {}),
         ...(strictImport ? { strict: true } : {}),
+        ...(intake ? { intake: true } : {}),
+        ...(intake && ctx.flags.redTextAck !== undefined
+          ? { red_text_ack: ctx.flags.redTextAck }
+          : {}),
+        ...(intake && ctx.flags.autonomous ? { autonomous: true } : {}),
       },
       { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
     );
@@ -221,29 +261,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     throw err;
   }
 
-  let res: Record<string, unknown> = rawRes;
-  if (preResolved !== null) {
-    const existingImportWarns = Array.isArray(rawRes.importWarnings)
-      ? rawRes.importWarnings.filter((w): w is string => typeof w === "string")
-      : [];
-    const existingWarns = Array.isArray(rawRes.warnings)
-      ? rawRes.warnings.filter((w): w is string => typeof w === "string")
-      : [];
-    const mergedImportWarns = Array.from(
-      new Set([...preResolved.warnings, ...existingImportWarns]),
-    );
-    const mergedAllWarns = Array.from(new Set([...preResolved.warnings, ...existingWarns]));
-    res = {
-      ...rawRes,
-      sourceKind: preResolved.sourceKind,
-      importWarnings: mergedImportWarns,
-      ...(Object.keys(preResolved.stats).length > 0 ? { importStats: preResolved.stats } : {}),
-      ...(Object.keys(preResolved.summary).length > 0
-        ? { importSummary: preResolved.summary }
-        : {}),
-      ...(mergedAllWarns.length > 0 ? { warnings: mergedAllWarns } : {}),
-    };
-  }
+  let res: Record<string, unknown> = mergePreResolvedLoadResult(rawRes, preResolved, intake);
 
   const lang = resolveDisplayLang(ctx);
   if (isRecord(res.buildInfo)) {
@@ -252,8 +270,18 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
       buildInfo: normalizeLocalizedBuildClassFields(res.buildInfo, lang),
     };
   }
+  if (intake && isRecord(res.build)) {
+    res = {
+      ...res,
+      build: normalizeLocalizedBuildClassFields(res.build, lang),
+    };
+  }
 
-  return emitCommandOutput(ctx, res, formatLoadMarkdown(res, target, lang));
+  return emitCommandOutput(
+    ctx,
+    res,
+    intake ? formatLoadIntakeMarkdown(res, target, lang) : formatLoadMarkdown(res, target, lang),
+  );
 }
 
 async function handleExportCommand(ctx: CliCommandContext): Promise<number> {

@@ -31,6 +31,7 @@ import {
   pushUndoEntry,
   stepHistory,
 } from "@pob4agents/lua-bridge";
+import { runLoadIntakeOnClient } from "./handlers/load_intake.js";
 import { slotHistoryEntry } from "./handlers/worker_bridge.js";
 import type { DaemonSlotRecord } from "./types.js";
 
@@ -50,6 +51,67 @@ function pushUndoSnapshot(rec: DaemonSlotRecord): void {
   const current = slotHistoryEntry(rec);
   if (current !== null) {
     pushUndoEntry(rec, current);
+  }
+}
+
+async function runIntakeWithGateFallback(
+  host: DaemonSlotOpsHost,
+  client: BridgeClient,
+  rec: DaemonSlotRecord,
+  input: {
+    readonly target: string;
+    readonly params: Readonly<Record<string, unknown>>;
+    readonly reused: boolean;
+    readonly sourceKind: string;
+    readonly sourceLabel: string;
+    readonly buildInfo: Record<string, unknown>;
+    readonly notes: Record<string, unknown>;
+    readonly baselineStats?: Record<string, unknown> | undefined;
+    readonly warnings: readonly string[];
+  },
+): Promise<Record<string, unknown>> {
+  const baseLoadResult: Record<string, unknown> = {
+    ok: true,
+    game: GAME_ID,
+    loaded: true,
+    ...(input.reused ? { reused: true } : {}),
+    target: input.target,
+    sourceKind: input.sourceKind,
+    sourceLabel: input.sourceLabel,
+    rev: rec.rev,
+    buildInfo: input.buildInfo,
+    ...(input.warnings.length > 0 ? { warnings: input.warnings } : {}),
+  };
+  const preloadedNotes =
+    typeof input.notes.text === "string" &&
+    typeof input.notes.preview === "string" &&
+    typeof input.notes.lineCount === "number" &&
+    typeof input.notes.rawLength === "number" &&
+    typeof input.notes.hasNotes === "boolean"
+      ? {
+          text: input.notes.text,
+          preview: input.notes.preview,
+          lineCount: input.notes.lineCount,
+          rawLength: input.notes.rawLength,
+          hasNotes: input.notes.hasNotes,
+        }
+      : undefined;
+  try {
+    return await runLoadIntakeOnClient(client, rec, {
+      target: input.target,
+      engineDir: host.engineDir,
+      params: input.params,
+      loadResult: baseLoadResult,
+      ...(input.baselineStats !== undefined ? { preloadedStats: input.baselineStats } : {}),
+      preloadedBuildInfo: input.buildInfo,
+      ...(preloadedNotes !== undefined ? { preloadedNotes } : {}),
+      persistSlotsRecovery: () => host.persistSlotsRecovery(),
+    });
+  } catch (err) {
+    if (rec.redTextGate?.rev !== rec.rev) {
+      await refreshSlotRedTextGate(rec, client).catch(() => markSlotRedTextProbeDegraded(rec));
+    }
+    throw err;
   }
 }
 
@@ -104,6 +166,7 @@ export async function executeDaemonSlotLoad(
   const rec = host.getSlotRecord(target);
 
   const forceReload = readOptionalBoolean(params, "force") === true;
+  const intakeRequested = readOptionalBoolean(params, "intake") === true;
   const explicitBuildInfo = isRecord(params.buildInfo) ? params.buildInfo : null;
   let buildInfo: Record<string, unknown> =
     explicitBuildInfo !== null
@@ -114,6 +177,8 @@ export async function executeDaemonSlotLoad(
   let loadExtras: Record<string, unknown> = {};
   let effectiveCode = resolved.code;
   let reused = false;
+  let baselineStats: Record<string, unknown> | undefined;
+  let intakePayload: Record<string, unknown> | null = null;
   // Commit under the slot lock so concurrent loads never split record and engine.
   const commitRecord = (): void => {
     pushUndoSnapshot(rec);
@@ -128,6 +193,14 @@ export async function executeDaemonSlotLoad(
   };
 
   const bridgePool = host.getBridgePool();
+  if (intakeRequested && bridgePool === null) {
+    throw new AppError(
+      "POE2-ENGINE-NOT-FOUND",
+      "EngineUnavailable",
+      `No valid PoB2 LuaJIT engine found at '${host.engineDir}'. Run 'pob2 bootstrap' first.`,
+      { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+    );
+  }
   if (bridgePool !== null) {
     await bridgePool.runOnSlot(target, async (client) => {
       const snap = rec.lastLoadSnapshot;
@@ -161,26 +234,42 @@ export async function executeDaemonSlotLoad(
           rec.sourceLabel = sourceLabel;
           host.persistSlotsRecovery();
         }
-        return;
+      } else {
+        const res = await runBridgeLoadWithFixups(client, resolved.code, resolved.xml);
+        effectiveCode = res.effectiveCode;
+        buildInfo = res.buildInfo;
+        notes = { ...res.notes };
+        fixupWarnings = res.fixupWarnings;
+        loadExtras = res.loadExtras;
+        baselineStats = res.baselineStats;
+        commitRecord();
+        if (!intakeRequested) {
+          await refreshSlotRedTextGate(rec, client).catch(() => markSlotRedTextProbeDegraded(rec));
+        }
+        rec.lastLoadSnapshot = {
+          inputCode: resolved.code,
+          committedCode: effectiveCode,
+          locale: client.getLocale(),
+          rev: rec.rev,
+          notes: { ...notes },
+          fixupWarnings: [...fixupWarnings],
+          loadExtras: { ...loadExtras },
+        };
       }
 
-      const res = await runBridgeLoadWithFixups(client, resolved.code, resolved.xml);
-      effectiveCode = res.effectiveCode;
-      buildInfo = res.buildInfo;
-      notes = { ...res.notes };
-      fixupWarnings = res.fixupWarnings;
-      loadExtras = res.loadExtras;
-      commitRecord();
-      await refreshSlotRedTextGate(rec, client).catch(() => markSlotRedTextProbeDegraded(rec));
-      rec.lastLoadSnapshot = {
-        inputCode: resolved.code,
-        committedCode: effectiveCode,
-        locale: client.getLocale(),
-        rev: rec.rev,
-        notes: { ...notes },
-        fixupWarnings: [...fixupWarnings],
-        loadExtras: { ...loadExtras },
-      };
+      if (intakeRequested) {
+        intakePayload = await runIntakeWithGateFallback(host, client, rec, {
+          target,
+          params,
+          reused,
+          sourceKind: resolved.sourceKind,
+          sourceLabel,
+          buildInfo,
+          notes,
+          ...(baselineStats !== undefined ? { baselineStats } : {}),
+          warnings: mergeUniqueWarnings(resolved.warnings, fixupWarnings),
+        });
+      }
     });
   } else {
     const aug = await augmentPostLoadFixups({
@@ -192,6 +281,10 @@ export async function executeDaemonSlotLoad(
     fixupWarnings = aug.fixupWarnings;
     loadExtras = buildLoadFixupExtras(aug, null);
     commitRecord();
+  }
+
+  if (intakePayload !== null) {
+    return intakePayload;
   }
 
   const allWarnings = mergeUniqueWarnings(resolved.warnings, fixupWarnings);
