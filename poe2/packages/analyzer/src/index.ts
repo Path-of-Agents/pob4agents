@@ -97,7 +97,11 @@ export {
 } from "./audit/config_options.js";
 export { diagnoseBuild, runDeepAudit } from "./audit/deep_audit.js";
 export { parseDiagnoseIncludeSections } from "./audit/intake_sections.js";
-export { buildCompactIntakePayload } from "./audit/intake_triage.js";
+export {
+  buildCompactIntakePayload,
+  compactPinnedIntakeWarning,
+  prioritizeIntakeWarnings,
+} from "./audit/intake_triage.js";
 export {
   auditCampaignQuestRewards,
   auditLineageSupportConflicts,

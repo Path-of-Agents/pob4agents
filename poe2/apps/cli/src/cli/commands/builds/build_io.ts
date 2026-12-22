@@ -5,6 +5,7 @@ import {
   buildPoe2DbWeaponSet3Warning,
   inspectBuildXmlWeaponSets,
   parseWeaponSetIndex,
+  prioritizeIntakeWarnings,
   stripWeaponSetFromBuildXml,
   type WeaponSetIndex,
 } from "@pob4agents/analyzer";
@@ -49,7 +50,6 @@ import { handleD2CoreNotesCommand } from "./d2core_notes.js";
 import {
   CLI_INTAKE_WARNING_MAX_CHARS,
   enforceCliIntakeByteBudget,
-  prioritizeIntakeWarnings,
   truncateWarningChars,
 } from "./intake_budget.js";
 import { formatLoadIntakeMarkdown } from "./intake_format.js";

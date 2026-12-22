@@ -6,7 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";
-import { isRecord, xmlToShareCode } from "@pob4agents/core";
+import { RED_TEXT_PROBE_DEGRADED_WARNING } from "@pob4agents/analyzer";
+import { AppError, EXIT_CODES, isRecord, xmlToShareCode } from "@pob4agents/core";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,
@@ -741,6 +742,177 @@ describe("load --intake degradation fallback and CLI final byte budget", () => {
       assert.ok(tightWarns.some((w) => w.startsWith("[intake-degraded]")));
       assert.ok(tightWarns.some((w) => w.startsWith("[red-text-probe-degraded]")));
       assert.ok(tightWarns.some((w) => w.startsWith("[RED-TEXT-GATE")));
+    } finally {
+      await server.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("drops bulky loadExtras (650 droppedNodeIds, droppedItems, engineWarnings) and trims items before warnings while keeping all pinned alerts", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-intake-extras-budget-"));
+    try {
+      const intakeDegradedWarn =
+        "[intake-degraded] Build loaded into slot 'main' (rev 2), but composite intake failed (simulated get_sidebar crash); run 'pob2 diagnose' to retry.";
+      const redTextGateWarn =
+        "[RED-TEXT-GATE] 1 core red-text lines unconfirmed (gateKey=abcdef123456; see pob2 audit)";
+
+      // 1. 650 droppedNodeIds + droppedItems + engineWarnings + 3 pinned alerts (> 8 KB raw).
+      const bloatedExtrasPayload: Record<string, unknown> = {
+        ok: true,
+        game: "poe2",
+        redTextGate: { required: false, coreCount: 0, gateKey: null, state: "CLEAR" },
+        loaded: true,
+        intake: true,
+        intakeDegraded: true,
+        target: "main",
+        sourceKind: "xml",
+        sourceLabel: "heavy_extras.xml",
+        rev: 2,
+        buildInfo: { className: "Witch", ascendClassName: "Stormweaver", level: 94 },
+        disconnectedNodesDropped: 650,
+        requestedNodeCount: 750,
+        loadedNodeCount: 100,
+        droppedNodeIds: Array.from({ length: 650 }, (_, i) => 10_000 + i),
+        droppedItems: [{ slot: "Ring 1", raw: "dropped-item-text ".repeat(350) }],
+        engineWarnings: ["engine-warning-detail ".repeat(300)],
+        mainOutputShield: "guard",
+        warnings: [intakeDegradedWarn, RED_TEXT_PROBE_DEGRADED_WARNING, redTextGateWarn],
+      };
+      assert.ok(Buffer.byteLength(JSON.stringify(bloatedExtrasPayload, null, 2), "utf8") > 7_500);
+
+      const bounded = enforceCliIntakeByteBudget(bloatedExtrasPayload, CLI_INTAKE_MAX_JSON_BYTES);
+      const emitted = emitIntakeJson(tmpDir, bounded);
+      const emittedBytes = Buffer.byteLength(emitted, "utf8");
+      assert.ok(
+        emittedBytes <= CLI_INTAKE_MAX_JSON_BYTES,
+        `Expected extras-trimmed stdout <= ${CLI_INTAKE_MAX_JSON_BYTES}B, got ${emittedBytes}B`,
+      );
+      const obj = parseJsonObj(emitted);
+      assert.equal(obj.droppedNodeIds, undefined);
+      assert.equal(obj.droppedItems, undefined);
+      assert.equal(obj.engineWarnings, undefined);
+      const warns = Array.isArray(obj.warnings)
+        ? obj.warnings.filter((w): w is string => typeof w === "string")
+        : [];
+      assert.ok(warns.some((w) => w.startsWith("[intake-degraded]")));
+      assert.ok(warns.some((w) => w.startsWith("[red-text-probe-degraded]")));
+      assert.ok(warns.some((w) => w.startsWith("[RED-TEXT-GATE")));
+
+      // 2. Extreme budget fallback still retains compact pinned prefixes rather than wiping warnings.
+      const extreme = enforceCliIntakeByteBudget(bloatedExtrasPayload, 420);
+      const extremeWarns = Array.isArray(extreme.warnings)
+        ? extreme.warnings.filter((w): w is string => typeof w === "string")
+        : [];
+      assert.ok(extremeWarns.some((w) => w.startsWith("[intake-degraded]")));
+      assert.ok(extremeWarns.some((w) => w.startsWith("[red-text-probe-degraded]")));
+      assert.ok(extremeWarns.some((w) => w.startsWith("[RED-TEXT-GATE")));
+
+      // 3. Oversized items trim before non-pinned warnings when space permits after item compaction.
+      const itemHeavyPayload: Record<string, unknown> = {
+        ok: true,
+        game: "poe2",
+        redTextGate: { required: false, coreCount: 0, gateKey: null, state: "CLEAR" },
+        loaded: true,
+        intake: true,
+        target: "main",
+        panel: { dps: 100000, totalEhp: 40000 },
+        items: {
+          coreSlotCount: 9,
+          missingCoreSlots: [],
+          slots: buildMockItems(true).map((it) => ({
+            slot: it.slot,
+            name: it.name,
+            nameZh: it.nameZh,
+          })),
+        },
+        warnings: ["info-warn-1", "info-warn-2", "info-warn-3", "info-warn-4"],
+      };
+      const itemBounded = enforceCliIntakeByteBudget(itemHeavyPayload, CLI_INTAKE_MAX_JSON_BYTES);
+      const itemStdout = emitIntakeJson(tmpDir, itemBounded);
+      assert.ok(Buffer.byteLength(itemStdout, "utf8") <= CLI_INTAKE_MAX_JSON_BYTES);
+      const itemObj = parseJsonObj(itemStdout);
+      assert.deepEqual(itemObj.warnings, [
+        "info-warn-1",
+        "info-warn-2",
+        "info-warn-3",
+        "info-warn-4",
+      ]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rethrows POE2-INVALID-ARGS inside load --intake instead of degrading to ok=true", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-intake-invalid-args-"));
+    const faults: FaultControls = {
+      failSidebar: false,
+      failRedTextProbe: false,
+      longItemNames: false,
+      longChineseWarnings: false,
+    };
+    const spawner = createFaultableSpawner(faults);
+    class InvalidArgsIntakeBridgeClient extends BridgeClient {
+      override async callRaw(
+        method: string,
+        params: Readonly<Record<string, unknown>> = {},
+        timeoutMs?: number,
+      ): Promise<Record<string, unknown>> {
+        if (method === "get_sidebar") {
+          throw new AppError(
+            "POE2-INVALID-ARGS",
+            "InvalidArgs",
+            "simulated invalid intake parameter",
+            { exitCode: EXIT_CODES.INVALID_ARGS },
+          );
+        }
+        return super.callRaw(method, params, timeoutMs);
+      }
+    }
+    const factory: BridgeClientFactory = (slotName) =>
+      new InvalidArgsIntakeBridgeClient({
+        slotName,
+        engineDir: tmpDir,
+        runtimeDir: tmpDir,
+        spawnChild: spawner,
+        launchSpecOverride: {
+          exe: "mock",
+          args: [],
+          cwd: tmpDir,
+          env: {},
+          gameDir: tmpDir,
+          dataRoot: tmpDir,
+          bridgeLua: path.join(tmpDir, "bridge.lua"),
+          runnerLua: path.join(tmpDir, "runner.lua"),
+          backend: "custom-cmd",
+        },
+        skipVersionProbe: true,
+      });
+    const server = await startDaemonServer({
+      runtimeDir: tmpDir,
+      engineDir: tmpDir,
+      bridgeClientFactory: factory,
+      disableGlobalIdle: true,
+      offline: true,
+      announceStderr: () => {},
+    });
+
+    try {
+      const cliOpts = {
+        runtimeDir: tmpDir,
+        cwd: tmpDir,
+        env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      };
+      const xmlFile = path.join(tmpDir, "invalid_args.xml");
+      fs.writeFileSync(xmlFile, SAMPLE_XML, "utf8");
+
+      const cap = await captureCli(["load", xmlFile, "--intake", "--json"], cliOpts);
+      assert.equal(cap.code, EXIT_CODES.INVALID_ARGS, cap.stdout + cap.stderr);
+      assert.equal(cap.stderr, "");
+      const obj = parseJsonObj(cap.stdout);
+      assert.equal(obj.ok, false);
+      assert.equal(obj.code, "POE2-INVALID-ARGS");
+      assert.equal(obj.intakeDegraded, undefined);
+      assert.match(String(obj.error), /simulated invalid intake parameter/);
     } finally {
       await server.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });

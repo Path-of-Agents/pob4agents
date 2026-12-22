@@ -5,8 +5,51 @@ import type { DiagnoseFinding, RedTextGateSummary } from "@pob4agents/schema";
 import { readFiniteNumber } from "../worker_adapter.js";
 import type { DiagnoseResult } from "./deep_audit.js";
 import { extractAttrDeficits, truncateUtf8Text } from "./intake_sections.js";
+import { RED_TEXT_PROBE_DEGRADED_PREFIX } from "./red_text_gate.js";
 
 export const INTAKE_MAX_JSON_BYTES = 5_500;
+
+const PINNED_INTAKE_WARNING_PREFIXES = [
+  "[intake-degraded]",
+  RED_TEXT_PROBE_DEGRADED_PREFIX,
+  "[RED-TEXT-GATE",
+] as const;
+
+const PINNED_WARNING_MIN_BYTES = 160;
+
+export function prioritizeIntakeWarnings(warnings: readonly string[]): {
+  readonly pinned: readonly string[];
+  readonly others: readonly string[];
+} {
+  const pinned: string[] = [];
+  const others: string[] = [];
+  for (const w of warnings) {
+    const trimmed = w.trimStart();
+    if (PINNED_INTAKE_WARNING_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+      pinned.push(w);
+    } else {
+      others.push(w);
+    }
+  }
+  return { pinned, others };
+}
+
+export function compactPinnedIntakeWarning(warning: string): string {
+  const trimmed = warning.trimStart();
+  if (trimmed.startsWith("[intake-degraded]")) {
+    return "[intake-degraded]";
+  }
+  if (trimmed.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX)) {
+    return RED_TEXT_PROBE_DEGRADED_PREFIX;
+  }
+  if (trimmed.startsWith("[RED-TEXT-GATE: AUTONOMOUS]")) {
+    return "[RED-TEXT-GATE: AUTONOMOUS]";
+  }
+  if (trimmed.startsWith("[RED-TEXT-GATE")) {
+    return "[RED-TEXT-GATE]";
+  }
+  return trimmed;
+}
 
 const FINDING_RANK: Readonly<Record<string, number>> = {
   critical: 0,
@@ -145,7 +188,8 @@ function collectIntakeWarnings(
   if (isUnknownArray(input.loadResult.warnings)) {
     for (const w of input.loadResult.warnings) add(w);
   }
-  return out;
+  const { pinned, others } = prioritizeIntakeWarnings(out);
+  return [...pinned, ...others];
 }
 
 function trimRecordTextField(rec: Record<string, unknown>, key: string, maxBytes: number): void {
@@ -190,19 +234,25 @@ function applyOverflowBudgetGuard(
   }
   if (jsonBytes(next) <= targetBytes) return next;
 
-  // Step 2: drop remaining secondary tails while keeping core counts and redTextGate.
-  delete next.warnings;
+  // Step 2: drop secondary tails before touching warnings so pinned alerts survive.
+  if (Object.hasOwn(next, "notes")) {
+    delete next.notes;
+    if (jsonBytes(next) <= targetBytes) return next;
+  }
   if (isRecord(next.spirit)) {
     next.spirit = { ...next.spirit, reservations: [] };
+    if (jsonBytes(next) <= targetBytes) return next;
   }
   if (isRecord(next.affinity)) {
     const { conflicts: _omitConflicts, ...affRest } = next.affinity;
     next.affinity = affRest;
+    if (jsonBytes(next) <= targetBytes) return next;
   }
-  if (isRecord(next.redText) && isUnknownArray(next.redText.coreSuspects)) {
+  const rawRedText = next.redText;
+  if (isRecord(rawRedText) && isUnknownArray(rawRedText.coreSuspects)) {
     next.redText = {
-      ...next.redText,
-      coreSuspects: next.redText.coreSuspects.slice(0, 1).map((entry) =>
+      ...rawRedText,
+      coreSuspects: rawRedText.coreSuspects.slice(0, 1).map((entry) =>
         isRecord(entry)
           ? {
               ...(typeof entry.slot === "string" ? { slot: entry.slot } : {}),
@@ -215,29 +265,67 @@ function applyOverflowBudgetGuard(
           : entry,
       ),
     };
-  }
-  if (jsonBytes(next) <= targetBytes) return next;
-
-  // Step 3: extreme overflow fallback — clear remaining lists and shrink sourceLabel.
-  if (isRecord(next.redText)) {
-    next.redText = { ...next.redText, coreSuspects: [] };
+    if (jsonBytes(next) <= targetBytes) return next;
+    next.redText = { ...rawRedText, coreSuspects: [] };
+    if (jsonBytes(next) <= targetBytes) return next;
   }
   if (isRecord(next.skills) && isRecord(next.skills.mainGroup)) {
     next.skills = { ...next.skills, mainGroup: { ...next.skills.mainGroup, gems: [] } };
+    if (jsonBytes(next) <= targetBytes) return next;
   }
-  delete next.notes;
-  delete next.affinity;
-  trimRecordTextField(next, "sourceLabel", 48);
-  if (jsonBytes(next) <= targetBytes) return next;
+  if (Object.hasOwn(next, "affinity")) {
+    delete next.affinity;
+    if (jsonBytes(next) <= targetBytes) return next;
+  }
+
+  // Step 3: trim non-pinned warnings while preserving pinned degradation/gate alerts.
+  if (isUnknownArray(next.warnings)) {
+    const rawWarns = next.warnings.filter((w): w is string => typeof w === "string");
+    const { pinned } = prioritizeIntakeWarnings(rawWarns);
+    if (pinned.length === 0) {
+      delete next.warnings;
+    } else {
+      next.warnings = pinned.map((w) => truncateUtf8Text(w, PINNED_WARNING_MIN_BYTES));
+    }
+    if (jsonBytes(next) <= targetBytes) return next;
+  }
 
   // Step 4: drop optional triage sections one by one until within targetBytes.
-  for (const key of ["skills", "spirit", "items", "reviewFlag", "findingsTotal"] as const) {
-    if (jsonBytes(next) <= targetBytes) return next;
-    delete next[key];
+  trimRecordTextField(next, "sourceLabel", 48);
+  if (jsonBytes(next) <= targetBytes) return next;
+  for (const key of [
+    "findings",
+    "findingsTotal",
+    "skills",
+    "spirit",
+    "items",
+    "reviewFlag",
+  ] as const) {
+    if (Object.hasOwn(next, key)) {
+      delete next[key];
+      if (jsonBytes(next) <= targetBytes) return next;
+    }
   }
   trimRecordTextField(next, "sourceLabel", 24);
-  if (jsonBytes(next) > targetBytes) {
-    delete next.versionStamp;
+  if (jsonBytes(next) <= targetBytes) return next;
+  for (const key of ["versionStamp", "redText"] as const) {
+    if (Object.hasOwn(next, key)) {
+      delete next[key];
+      if (jsonBytes(next) <= targetBytes) return next;
+    }
+  }
+  if (isUnknownArray(next.warnings)) {
+    const rawWarns = next.warnings.filter((w): w is string => typeof w === "string");
+    const { pinned } = prioritizeIntakeWarnings(rawWarns);
+    if (pinned.length > 0) {
+      for (const byteCap of [120, 80, 48] as const) {
+        next.warnings = pinned.map((w) => truncateUtf8Text(w, byteCap));
+        if (jsonBytes(next) <= targetBytes) return next;
+      }
+      next.warnings = Array.from(new Set(pinned.map((w) => compactPinnedIntakeWarning(w))));
+    } else {
+      delete next.warnings;
+    }
   }
   return next;
 }
@@ -279,6 +367,7 @@ export function buildCompactIntakePayload(input: CompactIntakeInput): Record<str
     message: truncateUtf8Text(f.message, 150),
   }));
   const mergedWarnings = collectIntakeWarnings(input, summary.warnings);
+  const { pinned: pinnedWarnings } = prioritizeIntakeWarnings(mergedWarnings);
   const affinity = compactAffinitySummary(diagnoseResult.audit.affinityAudit);
 
   const state = {
@@ -333,7 +422,10 @@ export function buildCompactIntakePayload(input: CompactIntakeInput): Record<str
           }
         : undefined;
     const findingsSlice = allFindings.slice(0, state.findingsLimit);
-    const warningsSlice = mergedWarnings.slice(0, state.warningsLimit);
+    const warningsSlice = mergedWarnings.slice(
+      0,
+      Math.max(state.warningsLimit, pinnedWarnings.length),
+    );
 
     return {
       ok: true,

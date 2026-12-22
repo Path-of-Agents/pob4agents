@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { RED_TEXT_PROBE_DEGRADED_PREFIX } from "@pob4agents/analyzer";
+import { compactPinnedIntakeWarning, prioritizeIntakeWarnings } from "@pob4agents/analyzer";
 import {
   isRecord,
   isUnknownArray,
@@ -13,34 +13,7 @@ import { normalizeCliEnvelope } from "../../output.js";
 export const CLI_INTAKE_MAX_JSON_BYTES = 5_500;
 export const CLI_INTAKE_WARNING_MAX_CHARS = 180;
 
-const PINNED_INTAKE_WARNING_PREFIXES = [
-  "[intake-degraded]",
-  RED_TEXT_PROBE_DEGRADED_PREFIX,
-  "[RED-TEXT-GATE",
-] as const;
-
 const PINNED_WARNING_MIN_BYTES = 160;
-
-function isPinnedIntakeWarning(warning: string): boolean {
-  const trimmed = warning.trimStart();
-  return PINNED_INTAKE_WARNING_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
-}
-
-export function prioritizeIntakeWarnings(warnings: readonly string[]): {
-  readonly pinned: readonly string[];
-  readonly others: readonly string[];
-} {
-  const pinned: string[] = [];
-  const others: string[] = [];
-  for (const w of warnings) {
-    if (isPinnedIntakeWarning(w)) {
-      pinned.push(w);
-    } else {
-      others.push(w);
-    }
-  }
-  return { pinned, others };
-}
 
 export function truncateWarningChars(raw: string, maxChars = CLI_INTAKE_WARNING_MAX_CHARS): string {
   const clean = raw.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
@@ -221,15 +194,22 @@ export function enforceCliIntakeByteBudget(
   }
   const next: Record<string, unknown> = { ...payload };
 
-  // Drop bulky non-core raw-load sections first so long notes or import metadata do not
-  // crush core intake warnings before the space is reclaimed.
+  // Drop bulky non-core raw-load and loadExtras sections first so long notes, dropped node
+  // arrays, or import metadata do not crush core warnings before the space is reclaimed.
   for (const key of [
     "notes",
+    "droppedNodeIds",
+    "droppedItems",
+    "engineWarnings",
     "importStats",
     "importSummary",
     "importWarnings",
     "fixupWarnings",
     "postLoadFixups",
+    "disconnectedNodesDropped",
+    "requestedNodeCount",
+    "loadedNodeCount",
+    "mainOutputShield",
   ] as const) {
     if (Object.hasOwn(next, key)) {
       delete next[key];
@@ -237,12 +217,12 @@ export function enforceCliIntakeByteBudget(
     }
   }
 
-  if (trimIntakeWarningsForBudget(next, maxBytes)) return next;
-
   trimItemsAndSkillsForBudget(next);
   if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
 
   if (trimSecondarySectionsForBudget(next, maxBytes)) return next;
+
+  if (trimIntakeWarningsForBudget(next, maxBytes)) return next;
 
   if (isUnknownArray(next.warnings)) {
     const rawWarns = next.warnings.filter((w): w is string => typeof w === "string");
@@ -286,8 +266,10 @@ export function enforceCliIntakeByteBudget(
         next.warnings = pinned.map((w) => truncateUtf8Bytes(w, byteCap));
         if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
       }
+      next.warnings = Array.from(new Set(pinned.map((w) => compactPinnedIntakeWarning(w))));
+    } else {
+      delete next.warnings;
     }
-    delete next.warnings;
   }
   return next;
 }
