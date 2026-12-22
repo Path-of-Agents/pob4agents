@@ -70,6 +70,9 @@ function M.with_batch_gc(fn, opts)
 			return { n = select("#", ...), ... }
 		end
 		packed = pack(fn(tick))
+		if (entered_outer or batch_gc_depth == 1) and iters > 0 then
+			collectgarbage("step", step)
+		end
 	end, function(e)
 		return e
 	end)
@@ -77,9 +80,6 @@ function M.with_batch_gc(fn, opts)
 	batch_gc_depth = batch_gc_depth - 1
 	if batch_gc_depth < 0 then batch_gc_depth = 0 end
 	if entered_outer or batch_gc_depth == 0 then
-		if ok and iters > 0 then
-			collectgarbage("step", step)
-		end
 		collectgarbage("restart")
 	end
 

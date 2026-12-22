@@ -532,6 +532,7 @@ export class BridgePool {
         }
         if (this.exclusiveActive) {
           entry.busy = false;
+          this.idleRssGuard?.schedulePoolWorkerCheck(entry);
           this.notifyPoolDrainedIfIdle();
           return;
         }

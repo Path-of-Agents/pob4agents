@@ -85,8 +85,8 @@
     },
     {
       "file": "lua/pob_host.lua",
-      "bytes": 10633,
-      "sha256": "1cfaec7a1e145033775bc232bc80477ab08c35257420852bc83151b79b36c4ad"
+      "bytes": 10669,
+      "sha256": "0f317d7c9d9e9d45bf5903c96ec84f71457d01a17aa95b2aa7113f5771fb18db"
     },
     {
       "file": "lua/poe2_corpse_explosion_shield.lua",
