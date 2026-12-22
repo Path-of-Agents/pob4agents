@@ -375,31 +375,191 @@ Implicits: 4
     // Single-pass entity decoding must not double-unescape `&amp;lt;` into raw `<`
     assert.ok(cleaned.includes("Test &amp;lt;Vest's&amp;gt;"), cleaned);
   });
-});
 
-describe("extreme live PoB2 engine: CJK UTF-8 item name preservation, non-Shaman vs Shaman Bonded cloning, and zero orphan clones", {
-  skip: LIVE_ENGINE_DIR.length === 0,
-}, () => {
-  it("preserves CJK rare name '乱世 保身', strips re-injected Bonded lines on Titan while keeping them on Shaman, and cleans orphan intermediate clones", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-extreme-utf8-bonded-live-"));
-    const runtimeDir = path.join(tmpDir, "runtime");
-    fs.mkdirSync(runtimeDir, { recursive: true });
-    const assets = locatePoe2Assets({});
-    const client = new BridgeClient({
-      engineDir: LIVE_ENGINE_DIR,
-      runtimeDir,
-      assetsDir: assets.assetsRoot,
-      luaDir: assets.luaDir,
-      dataDir: assets.dataDir,
+  it("skips `Requires Class ...` unconditionally before implicits so <ModRange> indices stay aligned", () => {
+    const baseXml = `<PathOfBuilding2><Items activeItemSet="1"><Item id="1">Rarity: RARE\nBase\nSlipstrike Vest\nImplicits: 0\n</Item></Items></PathOfBuilding2>`;
+    // PoB2 Item.lua:2267,2274 outputs `Requires Class ...` between enchantModLines and
+    // implicitModLines without counting it in `Implicits:` or `<ModRange>` indices.
+    // Mod index order:
+    //   1: enchant  -> {enchant}Allocates Heavy Buffer (ModRange id=1 -> stays 1)
+    //   2: rune     -> {enchant}{rune}+26% to Chaos Resistance
+    //   3: rune     -> {enchant}{rune}Bonded: +40 to maximum Life (REMOVED; ModRange id=3 -> deleted)
+    //   4: implicit -> +(10-20) to Strength (ModRange id=4 -> shifts to id=3)
+    //   5: explicit -> +(80-120) to maximum Life (ModRange id=5 -> shifts to id=4)
+    const clonedXml = `<PathOfBuilding2><Items activeItemSet="1">
+  <Item id="25">Rarity: RARE
+Class Vest
+Slipstrike Vest
+Sockets: S
+Implicits: 4
+{enchant}Allocates Heavy Buffer
+Requires Class Warrior
+{enchant}{rune}+26% to Chaos Resistance
+{enchant}{rune}Bonded: +40 to maximum Life
++(10-20) to Strength
++(80-120) to maximum Life
+<ModRange id="1" range="0.2"/>
+<ModRange id="3" range="0.6"/>
+<ModRange id="4" range="0.8"/>
+<ModRange id="5" range="0.95"/>
+</Item>
+  <ItemSet id="1">
+    <Slot name="Body Armour" itemId="25"/>
+  </ItemSet>
+</Items></PathOfBuilding2>`;
+
+    const cleaned = sanitizeExtremeClonedItemsXml({
+      xml: clonedXml,
+      originalItemIds: collectXmlItemIds(baseXml),
+      ascendClassName: "Titan",
     });
 
-    const makeXml = (
-      ascendClassName: string,
-      className: string,
-      classId: number,
-      ascendClassId: number,
-    ): string =>
-      `<?xml version="1.0" encoding="UTF-8"?>
+    assert.equal(cleaned.includes("Bonded:"), false);
+    assert.ok(cleaned.includes("Requires Class Warrior"), cleaned);
+    assert.ok(cleaned.includes("Implicits: 3"), cleaned);
+    assert.ok(cleaned.includes('<ModRange id="1" range="0.2"/>'), cleaned);
+    assert.equal(cleaned.includes('range="0.6"'), false);
+    assert.ok(cleaned.includes('<ModRange id="3" range="0.8"/>'), cleaned);
+    assert.ok(cleaned.includes('<ModRange id="4" range="0.95"/>'), cleaned);
+    assert.equal(cleaned.includes('id="5"'), false);
+  });
+
+  it("supports single-quoted XML attributes on <Item>, <Slot>, and <ModRange> while preserving quote style", () => {
+    const baseXml = `<PathOfBuilding2><Items activeItemSet='1'><Item id='1'>Rarity: RARE\nBase\nSlipstrike Vest\nImplicits: 0\n</Item></Items></PathOfBuilding2>`;
+    const clonedXml = `<PathOfBuilding2><Items activeItemSet='1'>
+  <Item id='23'>Rarity: RARE
+Orphan Clone
+Slipstrike Vest
+Implicits: 0
+</Item>
+  <Item id='25'>Rarity: RARE
+Single Quote Vest
+Slipstrike Vest
+Sockets: S S
+Implicits: 4
+{enchant}Allocates Heavy Buffer
+{enchant}{rune}+26% to Chaos Resistance
+{enchant}{rune}Bonded: +40 to maximum Life
+{enchant}{rune}Bonded: +40 to maximum Mana
++(80-120) to maximum Life
+<ModRange id='1' range='0.25'/>
+<ModRange id='3' range='0.75'/>
+<ModRange id='5' range='0.9'/>
+</Item>
+  <ItemSet id='1'>
+    <Slot name='Body Armour' itemId='25'/>
+  </ItemSet>
+</Items></PathOfBuilding2>`;
+
+    const cleaned = sanitizeExtremeClonedItemsXml({
+      xml: clonedXml,
+      originalItemIds: collectXmlItemIds(baseXml),
+      ascendClassName: "Titan",
+    });
+
+    assert.equal(cleaned.includes("<Item id='23'>"), false, "Orphan single-quoted clone pruned");
+    assert.ok(cleaned.includes("<Item id='25'>"), cleaned);
+    assert.equal(cleaned.includes("Bonded:"), false);
+    assert.ok(cleaned.includes("Implicits: 2"), cleaned);
+    assert.ok(cleaned.includes("<ModRange id='1' range='0.25'/>"), cleaned);
+    assert.equal(cleaned.includes("range='0.75'"), false);
+    assert.ok(
+      cleaned.includes("<ModRange id='3' range='0.9'/>"),
+      `Single-quoted ModRange id='5' must shift to id='3' preserving single quotes, got:\n${cleaned}`,
+    );
+    assert.equal(cleaned.includes("id='5'"), false);
+  });
+
+  it("preserves unequipped original Fox Idol Body Armour Bonded lines and ModRange verbatim while still pruning newly cloned unreferenced orphans", () => {
+    const baseXml = `<PathOfBuilding2><Items activeItemSet="1">
+  <Item id="1">Rarity: RARE
+Equipped Chest
+Slipstrike Vest
+Implicits: 0
+</Item>
+  <Item id="4">Rarity: RARE
+Spare Fox Vest
+Slipstrike Vest
+Sockets: S S
+Rune: Fox Idol
+Rune: Panther Idol
+Implicits: 2
+{enchant}{rune}Idols socketed in this item gain the benefits of their Bonded modifiers
+{enchant}{rune}Bonded: +8% to Chaos Resistance
++(80-120) to maximum Life
+<ModRange id="3" range="0.85"/>
+</Item>
+  <ItemSet id="1">
+    <Slot name="Body Armour" itemId="1"/>
+  </ItemSet>
+</Items></PathOfBuilding2>`;
+
+    const clonedXml = `<PathOfBuilding2><Items activeItemSet="1">
+  <Item id="1">Rarity: RARE
+Equipped Chest
+Slipstrike Vest
+Implicits: 0
+</Item>
+  <Item id="4">Rarity: RARE
+Spare Fox Vest
+Slipstrike Vest
+Sockets: S S
+Rune: Fox Idol
+Rune: Panther Idol
+Implicits: 2
+{enchant}{rune}Idols socketed in this item gain the benefits of their Bonded modifiers
+{enchant}{rune}Bonded: +8% to Chaos Resistance
++(80-120) to maximum Life
+<ModRange id="3" range="0.85"/>
+</Item>
+  <Item id="23">Rarity: RARE
+Orphan Clone
+Slipstrike Vest
+Sockets: S
+Rune: Perfect Body Rune
+Implicits: 2
+{enchant}{rune}+90 to maximum Life
+{enchant}{rune}Bonded: +40 to maximum Life
+</Item>
+  <ItemSet id="1">
+    <Slot name="Body Armour" itemId="1"/>
+  </ItemSet>
+</Items></PathOfBuilding2>`;
+
+    const cleaned = sanitizeExtremeClonedItemsXml({
+      xml: clonedXml,
+      originalItemIds: collectXmlItemIds(baseXml),
+      ascendClassName: "Titan",
+    });
+
+    assert.equal(
+      cleaned.includes('<Item id="23">'),
+      false,
+      "Newly created unreferenced clone must still be pruned",
+    );
+    assert.ok(cleaned.includes('<Item id="4">'), "Unequipped original spare must be kept");
+    assert.ok(
+      cleaned.includes("{enchant}{rune}Bonded: +8% to Chaos Resistance"),
+      "Unequipped original Fox Idol Body Armour Bonded line must be preserved verbatim",
+    );
+    assert.ok(
+      cleaned.includes("Implicits: 2"),
+      "Unequipped original spare Implicits count must be preserved verbatim",
+    );
+    assert.ok(
+      cleaned.includes('<ModRange id="3" range="0.85"/>'),
+      "Unequipped original spare ModRange must be preserved verbatim",
+    );
+  });
+});
+
+function buildLiveCjkBondedTestXml(
+  ascendClassName: string,
+  className: string,
+  classId: number,
+  ascendClassId: number,
+): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
   <Build level="92" targetVersion="0_1" className="${className}" ascendClassName="${ascendClassName}" mainSocketGroup="1"/>
   <Tree activeSpec="1">
@@ -438,13 +598,30 @@ Implicits: 0
     </ItemSet>
   </Items>
 </PathOfBuilding2>`;
+}
+
+describe("extreme live PoB2 engine: CJK UTF-8 item name preservation, non-Shaman vs Shaman Bonded cloning, and zero orphan clones", {
+  skip: LIVE_ENGINE_DIR.length === 0,
+}, () => {
+  it("preserves CJK rare name '乱世 保身', strips re-injected Bonded lines on Titan while keeping them on Shaman, and cleans orphan intermediate clones", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-extreme-utf8-bonded-live-"));
+    const runtimeDir = path.join(tmpDir, "runtime");
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    const assets = locatePoe2Assets({});
+    const client = new BridgeClient({
+      engineDir: LIVE_ENGINE_DIR,
+      runtimeDir,
+      assetsDir: assets.assetsRoot,
+      luaDir: assets.luaDir,
+      dataDir: assets.dataDir,
+    });
 
     try {
       await client.start();
       const worker = createBridgeClientWorkerAdapter(client, { engineDir: LIVE_ENGINE_DIR });
       const catalog = loadRuneInstillCatalogFromDir(assets.dataDir);
 
-      const titanXml = makeXml("Titan", "Warrior", 6, 1);
+      const titanXml = buildLiveCjkBondedTestXml("Titan", "Warrior", 6, 1);
       const titanCode = xmlToShareCode(titanXml);
       await client.call("import_code", { code: titanCode, mode: "replace" }, 30_000);
       worker.lastGoodCode = titanCode;
@@ -509,9 +686,28 @@ Implicits: 0
       });
       const titanCandXml = fs.readFileSync(titanOut.tiers[0]?.exportXmlPath ?? "", "utf8");
       assert.ok(titanCandXml.includes("乱世 保身"));
-      assert.equal(titanCandXml.includes("Bonded:"), false);
-      assert.ok(titanCandXml.includes('<Item id="2">'), "[Squire] item must be preserved");
+      const bodySlotTag = /<Slot\b[^>]*name="Body Armour"[^>]*>/.exec(titanCandXml)?.[0] ?? "";
+      const bodySlotMatch = /itemId="(\d+)"/.exec(bodySlotTag);
+      assert.ok(
+        bodySlotMatch?.[1] !== undefined,
+        `Expected equipped Body Armour slot, got tag=${bodySlotTag}`,
+      );
+      const equippedBodyId = bodySlotMatch[1];
       const origIds = collectXmlItemIds(titanXml);
+      assert.equal(origIds.has(equippedBodyId), false, "Equipped Body Armour should be cloned");
+      const openMarker = `<Item id="${equippedBodyId}">`;
+      const openIdx = titanCandXml.indexOf(openMarker);
+      assert.ok(openIdx >= 0, `Expected ${openMarker}`);
+      const closeIdx = titanCandXml.indexOf("</Item>", openIdx + openMarker.length);
+      assert.ok(closeIdx > openIdx, `Expected closing </Item> for id=${equippedBodyId}`);
+      const equippedBodyBlock = titanCandXml.slice(openIdx + openMarker.length, closeIdx);
+      assert.ok(equippedBodyBlock.includes("乱世 保身"));
+      assert.equal(
+        equippedBodyBlock.includes("Bonded:"),
+        false,
+        `Equipped cloned Body Armour id=${equippedBodyId} must not contain Bonded:\n${equippedBodyBlock}`,
+      );
+      assert.ok(titanCandXml.includes('<Item id="2">'), "[Squire] item must be preserved");
       for (const id of collectXmlItemIds(titanCandXml)) {
         if (!origIds.has(id)) {
           assert.ok(
@@ -521,7 +717,7 @@ Implicits: 0
         }
       }
 
-      const shamanXml = makeXml("Shaman", "Druid", 11, 2);
+      const shamanXml = buildLiveCjkBondedTestXml("Shaman", "Druid", 11, 2);
       const shamanCode = xmlToShareCode(shamanXml);
       await client.call("import_code", { code: shamanCode, mode: "replace" }, 30_000);
       worker.lastGoodCode = shamanCode;

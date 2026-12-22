@@ -23,7 +23,7 @@ function isTagBoundary(code: number): boolean {
 }
 
 function readAttrLinear(attrs: string, attrName: string): string {
-  const needle = `${attrName.toLowerCase()}="`;
+  const needle = `${attrName.toLowerCase()}=`;
   const low = attrs.toLowerCase();
   let cursor = 0;
   while (cursor < low.length) {
@@ -36,8 +36,14 @@ function readAttrLinear(attrs: string, attrName: string): string {
       cursor = idx + needle.length;
       continue;
     }
-    const valStart = idx + needle.length;
-    const valEnd = attrs.indexOf('"', valStart);
+    const quoteIdx = idx + needle.length;
+    const quoteChar = attrs.charCodeAt(quoteIdx);
+    if (quoteChar !== 34 && quoteChar !== 39) {
+      cursor = quoteIdx;
+      continue;
+    }
+    const valStart = quoteIdx + 1;
+    const valEnd = attrs.indexOf(quoteChar === 34 ? '"' : "'", valStart);
     return valEnd > valStart ? attrs.slice(valStart, valEnd) : "";
   }
   return "";
@@ -215,10 +221,13 @@ function collectRemovedModIndices(
       continue;
     }
     const low = trimmed.toLowerCase();
-    if (seenImplicitLines >= implicitCount) {
-      if (TRAILING_FLAG_LINES.has(low) || low.startsWith("requires class ")) {
-        continue;
-      }
+    // PoB2 Item.lua:2267,2274 outputs `Requires Class ...` between enchantModLines and
+    // implicitModLines without counting it in `Implicits:` or `<ModRange>` indices.
+    if (low.startsWith("requires class ")) {
+      continue;
+    }
+    if (seenImplicitLines >= implicitCount && TRAILING_FLAG_LINES.has(low)) {
+      continue;
     }
     const isRemoved =
       removedCursor < inactiveBondedLines.length && trimmed === inactiveBondedLines[removedCursor];
@@ -252,7 +261,7 @@ function collectRemovedModIndices(
 
 function replaceIdAttrInTagLinear(tagText: string, newId: number): string {
   const low = tagText.toLowerCase();
-  const needle = 'id="';
+  const needle = "id=";
   let cursor = 0;
   while (cursor < low.length) {
     const idx = low.indexOf(needle, cursor);
@@ -264,8 +273,14 @@ function replaceIdAttrInTagLinear(tagText: string, newId: number): string {
       cursor = idx + needle.length;
       continue;
     }
-    const valStart = idx + needle.length;
-    const valEnd = tagText.indexOf('"', valStart);
+    const quoteIdx = idx + needle.length;
+    const quoteChar = tagText.charCodeAt(quoteIdx);
+    if (quoteChar !== 34 && quoteChar !== 39) {
+      cursor = quoteIdx;
+      continue;
+    }
+    const valStart = quoteIdx + 1;
+    const valEnd = tagText.indexOf(quoteChar === 34 ? '"' : "'", valStart);
     if (valEnd <= valStart) {
       return tagText;
     }
@@ -355,6 +370,9 @@ function remapModRangeTailLinear(tailPart: string, removedIndices: ReadonlySet<n
 }
 
 function sanitizeItemBlockBodyForNonShaman(body: string, slotName: string): string {
+  if (slotName.length === 0) {
+    return body;
+  }
   const low = body.toLowerCase();
   const childTagIdx = low.indexOf("<modrange");
   const textPart = childTagIdx >= 0 ? body.slice(0, childTagIdx) : body;
@@ -437,12 +455,14 @@ export function sanitizeExtremeClonedItemsXml(opts: SanitizeExtremeExportXmlOpti
 
     if (!allowBonded) {
       const slotName = itemIdToSlot.get(span.id) ?? "";
-      const sanitizedBody = sanitizeItemBlockBodyForNonShaman(span.body, slotName);
-      if (sanitizedBody !== span.body) {
-        out += opts.xml.slice(cursor, span.start);
-        out += `${span.openTag}${sanitizedBody}${span.closeTag}`;
-        cursor = span.end;
-        changed = true;
+      if (slotName.length > 0) {
+        const sanitizedBody = sanitizeItemBlockBodyForNonShaman(span.body, slotName);
+        if (sanitizedBody !== span.body) {
+          out += opts.xml.slice(cursor, span.start);
+          out += `${span.openTag}${sanitizedBody}${span.closeTag}`;
+          cursor = span.end;
+          changed = true;
+        }
       }
     }
   }

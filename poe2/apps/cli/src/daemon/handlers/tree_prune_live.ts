@@ -205,6 +205,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       pruneRanked: ranked,
       pruneWarnings,
       redTextProtectionDegraded,
+      weaponSetProtectionDegraded,
     } = await evaluatePruneBranchesLive(worker, {
       graph,
       inventory,
@@ -252,6 +253,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
         protectedCandidates: protectedRows,
         candidates: includeUnsafe ? [...safeRows, ...protectedRows] : safeRows,
         ...(redTextProtectionDegraded ? { redTextProtectionDegraded: true } : {}),
+        ...(weaponSetProtectionDegraded ? { weaponSetProtectionDegraded: true } : {}),
         ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       },
       decision,

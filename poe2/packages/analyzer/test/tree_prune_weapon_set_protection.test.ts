@@ -16,6 +16,7 @@ function buildWeaponSetPruneFixture(opts: {
   readonly activeWeaponSet: 1 | 2;
   readonly nodeModes: Readonly<Record<string, number>>;
   readonly includeWsOnTreeState?: boolean;
+  readonly weaponSetBehavior?: "normal" | "throw" | "missing_node_modes";
 }) {
   const makeNode = (
     nodeId: number,
@@ -88,6 +89,12 @@ function buildWeaponSetPruneFixture(opts: {
         return { allocatedNodes, overrides: {}, sockets: [] };
       }
       if (method === "get_weapon_set_state") {
+        if (opts.weaponSetBehavior === "throw") {
+          throw new Error("get_weapon_set_state RPC timeout");
+        }
+        if (opts.weaponSetBehavior === "missing_node_modes") {
+          return { activeWeaponSet: opts.activeWeaponSet };
+        }
         return weaponSetState;
       }
       if (method === "get_build_info") {
@@ -267,6 +274,126 @@ describe("prune_pipeline SSOT inactive Weapon Set protection guardrail", () => {
       ws1Prot.guardrails.violations.some(
         (v) => v.includes("WS1-only") && v.includes("WS2 is active"),
       ),
+    );
+  });
+
+  it("fails closed with weaponSetProtectionDegraded=true and warning when get_weapon_set_state throws", async () => {
+    const fixture = buildWeaponSetPruneFixture({
+      activeWeaponSet: 1,
+      nodeModes: {},
+      weaponSetBehavior: "throw",
+    });
+
+    const socketOcc = detectSocketOccupancyFromItems(
+      null,
+      fixture.topology,
+      fixture.allocatedNodes,
+    );
+    const inv = preparePruneBranchInventory({
+      graph: fixture.graph,
+      treeState: { allocatedNodes: fixture.allocatedNodes },
+      characterLevel: 94,
+      socketOcc,
+      maxClusterSize: 10,
+    });
+    const res = await evaluatePruneBranchesLive(fixture.worker, {
+      graph: fixture.graph,
+      inventory: inv,
+      socketOcc,
+      limit: 10,
+    });
+
+    assert.equal(res.weaponSetProtectionDegraded, true);
+    assert.ok(
+      res.pruneWarnings.some((w) => w.includes("[weapon-set-prune-degraded]")),
+      JSON.stringify(res.pruneWarnings),
+    );
+    assert.equal(
+      res.pruneRanked.safe.length,
+      0,
+      "Fail-closed: no unverified branches may be surfaced in safe when WS RPC throws",
+    );
+    assert.ok(res.pruneRanked.protected.length > 0);
+    for (const br of res.pruneRanked.protected) {
+      assert.equal(br.guardrails.safe, false);
+      assert.ok(br.guardrails.protectionReasons.includes("weapon_set"));
+    }
+
+    const plan = await buildTreePlan(fixture.worker, {
+      topologyOverride: fixture.topology,
+      graphOverride: fixture.graph,
+    });
+    assert.equal(plan.prune.weaponSetProtectionDegraded, true);
+    assert.equal(plan.prune.safe.length, 0);
+    assert.ok((plan.warnings ?? []).some((w) => w.includes("[weapon-set-prune-degraded]")));
+  });
+
+  it("fails closed with weaponSetProtectionDegraded=true when get_weapon_set_state returns payload without nodeModes", async () => {
+    const fixture = buildWeaponSetPruneFixture({
+      activeWeaponSet: 1,
+      nodeModes: {},
+      weaponSetBehavior: "missing_node_modes",
+    });
+
+    const socketOcc = detectSocketOccupancyFromItems(
+      null,
+      fixture.topology,
+      fixture.allocatedNodes,
+    );
+    const inv = preparePruneBranchInventory({
+      graph: fixture.graph,
+      treeState: { allocatedNodes: fixture.allocatedNodes },
+      characterLevel: 94,
+      socketOcc,
+      maxClusterSize: 10,
+    });
+    const res = await evaluatePruneBranchesLive(fixture.worker, {
+      graph: fixture.graph,
+      inventory: inv,
+      socketOcc,
+      limit: 10,
+    });
+
+    assert.equal(res.weaponSetProtectionDegraded, true);
+    assert.ok(
+      res.pruneWarnings.some(
+        (w) => w.includes("[weapon-set-prune-degraded]") && w.includes("without nodeModes"),
+      ),
+      JSON.stringify(res.pruneWarnings),
+    );
+    assert.equal(res.pruneRanked.safe.length, 0);
+    assert.ok(res.pruneRanked.protected.length > 0);
+    for (const br of res.pruneRanked.protected) {
+      assert.equal(br.guardrails.safe, false);
+      assert.ok(br.guardrails.protectionReasons.includes("weapon_set"));
+    }
+  });
+
+  it("stays non-degraded and allows normal pruning when get_weapon_set_state returns valid empty nodeModes: {}", async () => {
+    const fixture = buildWeaponSetPruneFixture({
+      activeWeaponSet: 1,
+      nodeModes: {},
+    });
+
+    const plan = await buildTreePlan(fixture.worker, {
+      topologyOverride: fixture.topology,
+      graphOverride: fixture.graph,
+    });
+
+    assert.equal(plan.prune.weaponSetProtectionDegraded, undefined);
+    assert.equal(
+      (plan.warnings ?? []).some((w) => w.includes("[weapon-set-prune-degraded]")),
+      false,
+    );
+    assert.ok(plan.prune.safe.length > 0, "Valid empty nodeModes: {} must allow normal pruning");
+    assert.equal(plan.prune.protected.length, 0);
+    assert.ok(
+      plan.prune.safe.some((b) => b.nodeIds.includes(30)),
+      "Node 30 must be included in safe prune branches when nodeModes is {}",
+    );
+    assert.ok(
+      plan.prune.safe.some((b) => b.nodeIds.includes(40)),
+      "Node 40 must be included in safe prune branches when nodeModes is {}",
     );
   });
 });

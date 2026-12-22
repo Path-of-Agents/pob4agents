@@ -45,6 +45,7 @@ export interface TreePlanPruneSection {
   readonly protectedTotalCount: number;
   readonly safe: readonly EvaluatedPruneBranch[];
   readonly protected: readonly EvaluatedPruneBranch[];
+  readonly weaponSetProtectionDegraded?: boolean | undefined;
 }
 
 export interface TreePlanGlobalSection {

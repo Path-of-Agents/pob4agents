@@ -235,18 +235,38 @@ export async function evaluatePruneBranchesLive(
 ) {
   let activeWeaponSet = opts.inventory.activeWeaponSet;
   let inactiveWeaponSetNodeModes = opts.inventory.inactiveWeaponSetNodeModes;
+  let weaponSetProtectionDegraded = false;
+  const wsWarnings: string[] = [];
+
   if (inactiveWeaponSetNodeModes === undefined) {
-    const wsPayload = await worker.call("get_weapon_set_state", {}).catch(() => null);
-    const wsCtx = isRecord(wsPayload) ? extractInactiveWeaponSetContext(wsPayload) : null;
-    if (wsCtx !== null) {
-      activeWeaponSet = wsCtx.activeWeaponSet;
-      inactiveWeaponSetNodeModes = wsCtx.inactiveWeaponSetNodeModes;
+    try {
+      const wsPayload = await worker.call("get_weapon_set_state", {});
+      const wsCtx = isRecord(wsPayload) ? extractInactiveWeaponSetContext(wsPayload) : null;
+      if (wsCtx !== null) {
+        activeWeaponSet = wsCtx.activeWeaponSet;
+        inactiveWeaponSetNodeModes = wsCtx.inactiveWeaponSetNodeModes;
+      } else {
+        weaponSetProtectionDegraded = true;
+        wsWarnings.push(
+          "[weapon-set-prune-degraded] get_weapon_set_state returned a payload without nodeModes; active vs inactive Weapon Set ownership could not be verified — safe prune is fail-closed.",
+        );
+      }
+    } catch (err) {
+      weaponSetProtectionDegraded = true;
+      const reason = sanitizeProbeError(err);
+      wsWarnings.push(
+        `[weapon-set-prune-degraded] get_weapon_set_state failed (${reason || "unknown error"}); active vs inactive Weapon Set ownership could not be verified — safe prune is fail-closed.`,
+      );
     }
   }
 
   const inactiveWsBranches: PrunableBranch[] = [];
   const activeBranches: PrunableBranch[] = [];
-  if (inactiveWeaponSetNodeModes !== undefined && inactiveWeaponSetNodeModes.size > 0) {
+  if (
+    !weaponSetProtectionDegraded &&
+    inactiveWeaponSetNodeModes !== undefined &&
+    inactiveWeaponSetNodeModes.size > 0
+  ) {
     for (const br of opts.inventory.prunableAll) {
       if (br.nodeIds.some((id) => inactiveWeaponSetNodeModes.has(id))) {
         inactiveWsBranches.push(br);
@@ -300,12 +320,14 @@ export async function evaluatePruneBranchesLive(
     redTextProtectedNodeIds: redTextCtx.redTextProtectedNodeIds,
     ...(activeWeaponSet !== undefined ? { activeWeaponSet } : {}),
     ...(inactiveWeaponSetNodeModes !== undefined ? { inactiveWeaponSetNodeModes } : {}),
+    ...(weaponSetProtectionDegraded ? { weaponSetProtectionDegraded: true } : {}),
   });
   return {
     prunePool,
     pruneEval,
     pruneRanked,
-    pruneWarnings: redTextCtx.warnings,
+    pruneWarnings: [...redTextCtx.warnings, ...wsWarnings],
     redTextProtectionDegraded: redTextCtx.degraded,
+    weaponSetProtectionDegraded,
   };
 }

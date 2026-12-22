@@ -327,7 +327,7 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       if (method === "list_items") return { slots: [], items: [] };
       if (method === "list_skills") return { mainSocketGroup: 1, groups: [] };
       if (method === "list_specs") return { activeSpec: 1, specs: [] };
-      if (method === "get_weapon_set_state") return {};
+      if (method === "get_weapon_set_state") return { activeWeaponSet: 1, nodeModes: {} };
       return {};
     };
     return {
@@ -756,7 +756,7 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
         }
         if (method === "list_items") return { slots: [], items: [] };
         if (method === "list_specs") return { activeSpec: 1, specs: [] };
-        if (method === "get_weapon_set_state") return {};
+        if (method === "get_weapon_set_state") return { activeWeaponSet: 1, nodeModes: {} };
         if (method === "red_text_probe") {
           return { ok: true, items: [], skills: [], passives: [], customMods: [] };
         }
