@@ -13,6 +13,7 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 > 5. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；`POE2-RUNTIME-DIR-PERMISSION` 设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
 > 6. **官译零篡改**：逐字使用 `pob2` 输出中的国服官译；未出镜专有名词先单次查 `pob2 data translate`，真无国服译名则保留英文原名，严禁意译或混用台服词。
 > 7. **做装止步**：拿到 `plan-v2`/`next-v2` 路线即答，不反查 `craft odds --outcomes`。
+> 8. **不猜 BD**：用户没说明目标时，`diagnose` 只报告面板与红字，**不替用户选定主输出或流派**；给"该改哪"的结论前先确认目标（例："提升主输出技能伤害"），多候选时列候选让用户选，命中不到就澄清，禁止用"主输出"兜底抢语义。
 
 ## 1. 四阶段流程与红线
 1. **导入**：`load` 支持 `--clipboard`/`@file`/`-`/URL/d2core/WeGame；WeGame 转述 `warnings`；缺文件 1 查停。
