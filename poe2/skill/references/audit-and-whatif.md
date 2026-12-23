@@ -61,11 +61,20 @@ pob2 fix-gaps [--overcap 20] [--chaos-target 75] [--apply]       # 5-stage attr 
 pob2 spirit [--budget 220] [--apply]                              # Spirit deficit rescue or persistent-buff knapsack
 pob2 instill rank [--metric M] [--budget N] [--limit 15] | pob2 instill lookup "<kw>" | pob2 instill bridge "<emotion>"
 pob2 rune rank --slot S [--type T] [--base B] [--shaman] | pob2 rune inspect "<name>" # --type auto-maps armour/Focus/Shield/Buckler/Quiver
-pob2 tree plan [--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8]
-pob2 tree prune [--max-cluster 14] [--protect <ids>] [--include-unsafe] | pob2 tree rank-wheels [--metric M] [--max-points 12]
-pob2 tree steiner --targets <ids> [--from <ids|class>] [--forbid <ids>] [--weapon-set-eligible] [--spec <json|@file>]
-pob2 tree route --class Duelist --ascendancy "Master at Arms" --shared <ids> --ws1 <ids> --ws2 <ids> --ws3 <ids> [--auto-promote-bridges] [--validate] [--xml-snippet] [--active-spec <n>] [--apply]
+pob2 tree plan [--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8] [--viz]
+pob2 tree prune [--max-cluster 14] [--protect <ids>] [--include-unsafe] [--viz] | pob2 tree rank-wheels [--metric M] [--max-points 12]
+pob2 tree steiner --targets <ids> [--from <ids|class>] [--forbid <ids>] [--weapon-set-eligible] [--spec <json|@file>] [--viz]
+pob2 tree route --class Duelist --ascendancy "Master at Arms" --shared <ids> --ws1 <ids> --ws2 <ids> --ws3 <ids> [--auto-promote-bridges] [--validate] [--xml-snippet] [--active-spec <n>] [--apply] [--viz]
+pob2 tree view [--last] [--diff] [--jewel <socketId>:<tier>]... [--nodes <csv>] [--class <C>] [--ascendancy <A>] [--html [path]] [--svg [path]] [--poe2db] [--open] [--json]
 ```
+- **Passive Tree Visualization Harness (`pob2 tree view` / `--viz`)**: `tree plan|prune|jewel-radar|route|steiner` auto-persist `<runtime>/last_tree_scene.json`, append compact Layer 0 text anchors (`clock/sector/ring/nearest notable`) in Markdown without breaking `--json`, and accept `--viz` to render local HTML immediately. Pass `className`/`ascendClassName` (auto-carried from live/routed scenes or `--class`/`--ascendancy`) so all 175 `isSwitchable` nodes render with accurate class text.
+
+  | Tier | Flag / Output | Best For | Notes |
+  | --- | --- | --- | --- |
+  | **Layer 0** | Default Markdown anchors | Fast chat localization (`clock · sector · ring · nearest notable`) | Zero browser/file overhead; appended automatically |
+  | **Tier 1** | `tree view --html [path] --open` | Diff (red/green), dual-ring Controlled Metamorphosis, multi-jewel overlap hotspots, multi-tab plans, WS1–WS3 | Self-contained offline HTML (`<512 KB`, zero external URLs); local non-UNC `.html`/`.htm` only; argv-only `--open` (non-symlink `.html`/`.htm`/`.svg` or `https://`) |
+  | **Tier 2** | `tree view --svg [path]` | Tight focused 2-column static vector (focus crop + minimap + CN legend) | Pure TS, zero headless browser, finite-coord guarded; local non-UNC `.svg` only |
+  | **Tier 3** | `tree view --poe2db` | Shareable PoE2DB URL | Online non-WS3 full builds reuse `shareBuildToPoe2Db`; else offline `encodePoe2DbTreeUrl` v6/v7 (advises `--html --open` when `recommendLocalHtml=true`) |
 - **Daemon-Free Multi-WS Tree Routing (`pob2 tree route`)**: Runs offline against bundled `tree_1_0.lua.gz` (`<30ms`); prefer it + `pob2 data tree --id <ids> [--neighbors]` over hand-crafting `<Spec>` XML. Enforces Shared connectivity, Ascendancy isolation, pairwise disjoint `WS1/WS2/WS3`, WS-eligibility filtering (Keystone, Jewel Socket, `containJewelSocket`, Ascendancy, Start, Mastery, MultipleChoice, anoint-only, locked `unlockConstraint`), and auto-cap (default `24/2-set`; `30/3-set` only with `#50042` `Manifold Master` in `shared`/`from` or `--ws-cap`; `--ws3` requires `#50042`).
   - **Strict `--spec` JSON Schema (NO `level` field)**: Validated with `z.strictObject` — any unrecognized key (such as `level`) fails with `POE2-INVALID-ARGS`.
     - Batch (`1..16` stages): `{ class?, ascendancy?, forbid?, wsCap?, autoPromoteBridges?, validate?, activeSpec?, stages: [{ title?, class?, ascendancy?, from?, shared?, ws1?, ws2?, ws3?, forbid?, wsCap?, autoPromoteBridges?, validate? }] }`. Single-stage `--spec` accepts one stage object directly.

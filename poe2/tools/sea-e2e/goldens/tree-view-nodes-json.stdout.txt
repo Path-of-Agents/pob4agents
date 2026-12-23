@@ -1,0 +1,99 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "mode": "view",
+  "source": "offline_nodes",
+  "title": "PoE2 Passive Tree",
+  "treeVersion": "1_0",
+  "className": "Duelist",
+  "ascendClassName": "Master at Arms",
+  "allocatedCount": 4,
+  "weaponSetCounts": {
+    "ws1": 0,
+    "ws2": 0,
+    "ws3": 0
+  },
+  "jewelCount": 1,
+  "overlapHotspots": [],
+  "tabCount": 0,
+  "anchors": [
+    {
+      "nodeId": 41210,
+      "clockHour": 6,
+      "clockLabel": "6点钟",
+      "sector": "佣兵/决斗者",
+      "ring": "内环",
+      "nearestLandmarkId": 11037,
+      "nearestLandmarkName": "Combatant",
+      "displayName": "Armed to the Teeth",
+      "summary": "#41210 · 6点钟·佣兵/决斗者内环·近「Combatant」"
+    },
+    {
+      "nodeId": 56910,
+      "clockHour": 6,
+      "clockLabel": "6点钟",
+      "sector": "佣兵/决斗者",
+      "ring": "内环",
+      "nearestLandmarkId": 20686,
+      "nearestLandmarkName": "典范",
+      "displayName": "Untouchable",
+      "summary": "#56910 · 6点钟·佣兵/决斗者内环·近「典范」"
+    },
+    {
+      "nodeId": 58953,
+      "clockHour": 8,
+      "clockLabel": "8点钟",
+      "sector": "战士",
+      "ring": "中环",
+      "nearestLandmarkId": 14540,
+      "nearestLandmarkName": "烈士意志",
+      "displayName": "珠宝插槽",
+      "summary": "#58953 · 8点钟·战士中环·近「烈士意志」"
+    },
+    {
+      "nodeId": 50986,
+      "clockHour": 6,
+      "clockLabel": "6点钟",
+      "sector": "佣兵/决斗者",
+      "ring": "内环",
+      "nearestLandmarkId": 20686,
+      "nearestLandmarkName": "典范",
+      "displayName": "DUELIST",
+      "summary": "#50986 · 6点钟·佣兵/决斗者内环·近「典范」"
+    },
+    {
+      "nodeId": 59915,
+      "clockHour": 6,
+      "clockLabel": "6点钟",
+      "sector": "佣兵/决斗者",
+      "ring": "内环",
+      "nearestLandmarkId": 20686,
+      "nearestLandmarkName": "典范",
+      "smallLabelZh": "攻击伤害",
+      "displayName": "攻击伤害",
+      "summary": "#59915 攻击伤害 · 6点钟·佣兵/决斗者内环·近「典范」"
+    }
+  ],
+  "poe2db": {
+    "mode": "offline_tree_url",
+    "url": "https://poe2db.tw/cn/passive-skill-tree/AAAABgMBBMcq6gug-t5OAAAAAA",
+    "locale": "cn",
+    "version": 6,
+    "nodeCount": 4,
+    "weaponSetCounts": {
+      "ws1": 0,
+      "ws2": 0,
+      "ws3": 0
+    },
+    "overrideCount": 0,
+    "omittedVisualFeatures": [
+      "jewel_dual_rings"
+    ],
+    "recommendLocalHtml": true,
+    "degradationNotes": [
+      "编年史不支持 1.0 受控的蜕变 8 档精准双环参数化展示，建议配发本地交互 HTML。"
+    ],
+    "fallbackReason": "offline_mode",
+    "adviseHtmlCommand": "pob2 tree view --html --open"
+  }
+}

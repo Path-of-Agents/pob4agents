@@ -112,6 +112,9 @@ export const READY_STAMP = "rt/.ready-version";
 /** Version-keyed `v8.serialize` parsed passive tree cache written under `rt/cache/`. */
 export const TREE_V8_CACHE = "rt/cache/tree_1_0.*.v8";
 
+/** Last persisted passive-tree visualization scene written by tree plan/prune/jewel-radar/route/steiner. */
+export const LAST_TREE_SCENE = "rt/last_tree_scene.json";
+
 /** The `env` of a case that runs online, for the startup notice and the skill check. */
 export const ONLINE: Readonly<Record<string, string | undefined>> = { POB2_OFFLINE: undefined };
 
