@@ -375,7 +375,7 @@ async function executeSingleTierInCow(
       (lastStats.snap.spiritUnreserved >= 0 ||
         nextStats.snap.spiritUnreserved < lastStats.snap.spiritUnreserved ||
         item.raw.id.startsWith("buff_support:"));
-    const momCliff = detectLiveStackingMomCliff(input.p1, nextStats.snap);
+    const momCliff = detectLiveStackingMomCliff(input.p1, nextStats.snap, lastStats.snap);
     if (nextEhpPct <= -15 || brokeHardFloor || brokeSpiritFloor || momCliff !== null) {
       await w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
       const revertReason = brokeSpiritFloor

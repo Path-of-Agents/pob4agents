@@ -93,12 +93,32 @@ function computeMomStats(xml: string, opts: MomMockStateOpts): Record<string, nu
   const hasBigDrop = ring1Raw.includes("DROP_RECOUP_12");
   const hasStepA = ring1Raw.includes("DROP_RECOUP_4A");
   const hasStepB = ring2Raw.includes("DROP_RECOUP_4B");
+  const hasStep1Boost = ring1Raw.includes("BOOST_MOM_POOL");
+  const hasStep2Cliff = ring2Raw.includes("CLIFF_FROM_BOOST");
   const hasDesertRune = chestRaw.toLowerCase().includes("desert rune");
 
-  const dps = 80_000 + (hasBigDrop ? 8_000 : 0) + (hasStepA ? 5_000 : 0) + (hasStepB ? 4_000 : 0);
-  const manaRecoup = 24 - (hasBigDrop ? 12 : 0) - (hasStepA ? 4 : 0) - (hasStepB ? 4 : 0);
-  const manaUnreserved = hasDesertRune && opts.remediationDropsManaUnres === true ? 4_200 : 4_800;
-  const manaRegen = hasDesertRune && opts.remediationFlipsRegenNeg === true ? -5 : 300;
+  const dps =
+    80_000 +
+    (hasBigDrop ? 8_000 : 0) +
+    (hasStepA ? 5_000 : 0) +
+    (hasStepB ? 4_000 : 0) +
+    (hasStep1Boost ? 6_000 : 0) +
+    (hasStep2Cliff ? 5_000 : 0);
+  const manaRecoup =
+    24 -
+    (hasBigDrop ? 12 : 0) -
+    (hasStepA ? 4 : 0) -
+    (hasStepB ? 4 : 0) +
+    (hasStep1Boost ? 10 : 0) -
+    (hasStep2Cliff ? 10 : 0);
+  const manaUnreserved =
+    hasDesertRune && opts.remediationDropsManaUnres === true
+      ? 4_200
+      : 4_800 + (hasStep1Boost ? 1_200 : 0) - (hasStep2Cliff ? 840 : 0);
+  const manaRegen =
+    hasDesertRune && opts.remediationFlipsRegenNeg === true
+      ? -5
+      : 300 + (hasStep1Boost ? 80 : 0) - (hasStep2Cliff ? 55 : 0);
   const fireRes = opts.baseFireRes + (hasDesertRune ? 18 : 0);
 
   return {
@@ -586,5 +606,67 @@ describe("Live CoW stacking and remediation MoM survival cliffs", () => {
     );
     const finalXml = res.tierXmlByTier.get("balanced") ?? "";
     assert.equal(finalXml.toLowerCase().includes("desert rune"), false);
+  });
+
+  it("reverts step-2 single-step MoM cliff relative to prevSnap even when values remain above initial baseline", async () => {
+    const initialXml = makeMomTestXml(BASE_CHEST_RAW, baseRing1, baseRing2);
+    const opts: MomMockStateOpts = { initialXml, baseFireRes: 95 };
+    const worker = createStatefulMomWorker(opts);
+    const p1 = await buildMomP1(worker, initialXml, computeMomStats(initialXml, opts), true);
+
+    // Step 1 raises ManaUnres 4800 -> 6000, ManaRegen 300 -> 380, ManaRecoup 24 -> 34.
+    // Step 2 drops ManaUnres 6000 -> 5160 (-14% vs prevSnap, still +7.5% vs initial 4800),
+    // ManaRegen 380 -> 325 (-14.5% vs prevSnap), ManaRecoup 34 -> 24 (-10 pts vs prevSnap).
+    const cands: readonly ExtremeCandidateInput[] = [
+      {
+        id: "ring1_boost_mom",
+        label: "Upgrade Ring 1 (+1200 Mana, +80 ManaRegen, +10% ManaRecoup)",
+        kind: "item",
+        tierHint: "balanced",
+        slot: "Ring 1",
+        deltaDpsPct: 7.5,
+        deltaEhpPct: 5,
+        mutation: {
+          kind: "equip_item",
+          slot: "Ring 1",
+          rawItemText: `${baseRing1}\nBOOST_MOM_POOL`,
+        },
+      },
+      {
+        id: "ring2_cliff_from_boost",
+        label: "Swap Ring 2 (single-step -14% Mana / -10% ManaRecoup vs prevSnap)",
+        kind: "item",
+        tierHint: "balanced",
+        slot: "Ring 2",
+        deltaDpsPct: 6.25,
+        deltaEhpPct: 0,
+        mutation: {
+          kind: "equip_item",
+          slot: "Ring 2",
+          rawItemText: `${baseRing2}\nCLIFF_FROM_BOOST`,
+        },
+      },
+    ];
+
+    const res = await runLiveCowStackingLoop({
+      worker,
+      shadowXml: initialXml,
+      p1,
+      profile: "balanced",
+      candidates: cands,
+      baseContext: makeMomBaseContext(),
+      maxRounds: 2,
+      maxSeconds: 30,
+      elapsedSecondsFn: () => 0,
+    });
+
+    const tier = res.tiers[0];
+    assert.ok(tier !== undefined);
+    assert.equal(tier.selectedCandidates.length, 1);
+    assert.equal(tier.selectedCandidates[0]?.id, "ring1_boost_mom");
+    assert.ok(tier.cliffRemediationNotes.some((n) => n.includes("MoM ManaUnreserved")));
+    const finalXml = res.tierXmlByTier.get("balanced") ?? "";
+    assert.equal(finalXml.includes("BOOST_MOM_POOL"), true);
+    assert.equal(finalXml.includes("CLIFF_FROM_BOOST"), false);
   });
 });

@@ -4,7 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { isValidEngineDir, locatePoe2Assets, runLuaHostCli } from "@pob4agents/lua-bridge";
+import { ownValue } from "@pob4agents/core";
+import { isValidEngineDir } from "@pob4agents/lua-bridge";
+import { runLuajitHarness } from "./live_engine_lua_harness.js";
 
 function resolveLiveEngineDir(): string {
   for (const raw of [process.env.POB2_ENGINE_DIR, process.env.POB2_ROOT]) {
@@ -16,11 +18,6 @@ function resolveLiveEngineDir(): string {
   return "";
 }
 
-function resolveGameDir(engineDir: string): string {
-  const poe2Sub = path.join(engineDir, "PoE2");
-  return fs.existsSync(path.join(poe2Sub, "HeadlessWrapper.lua")) ? poe2Sub : engineDir;
-}
-
 describe("unsimulated_skill_probe — generic defensive stat filtering, auto-retirement, WS, and additionalGrantedEffectId", () => {
   const liveEngineDir = resolveLiveEngineDir();
 
@@ -30,14 +27,8 @@ describe("unsimulated_skill_probe — generic defensive stat filtering, auto-ret
   }, () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-def-probe-lua-"));
     try {
-      const assets = locatePoe2Assets();
-      const runnerPath = path.join(tmpDir, "run_probe_checks.lua");
-      const outPath = path.join(tmpDir, "out.json");
-      const luaScript = [
-        `local lua_dir = ${JSON.stringify(assets.luaDir)}`,
-        'package.path = lua_dir .. "/?.lua;" .. package.path',
+      const bodyLua = [
         'local USP = require("unsimulated_skill_probe")',
-        `local out_path = ${JSON.stringify(outPath)}`,
         "data = { skillStatMap = {}, skills = {} }",
         "",
         "-- 1. Timing/cooldown/speed-only stats must produce 0 hits.",
@@ -96,16 +87,12 @@ describe("unsimulated_skill_probe — generic defensive stat filtering, auto-ret
         "local ws2_hits = USP.scan_unmapped_defensive_skill_stats(ws_build, { player = { activeSkillList = {} } }, 2)",
         'assert(#ws2_hits == 1 and ws2_hits[1].skillName == "WS Guard", "expected hit on active WS2")',
         "",
-        'local f = assert(io.open(out_path, "wb"))',
-        'f:write("{\\"ok\\":true}")',
-        "f:close()",
+        'io.stdout:write(dkjson.encode({ ok = true }), "\\n")',
+        "io.stdout:flush()",
       ].join("\n");
-      fs.writeFileSync(runnerPath, luaScript, "utf8");
 
-      const rc = runLuaHostCli([runnerPath, resolveGameDir(liveEngineDir)]);
-      assert.equal(rc, 0, "Lua probe assertion runner must exit 0");
-      assert.equal(fs.existsSync(outPath), true);
-      assert.equal(fs.readFileSync(outPath, "utf8"), '{"ok":true}');
+      const res = runLuajitHarness(liveEngineDir, tmpDir, "unmapped-def-probe", bodyLua);
+      assert.equal(ownValue(res, "ok"), true);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
