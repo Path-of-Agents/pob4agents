@@ -188,7 +188,7 @@ function scanAllEngineSkillsIndex(engineDir: string | undefined): EngineSkillInd
   return { skillIdsLower, skillNamesLower, gemIdsLower };
 }
 
-function isBuiltinDefaultAttackGem(
+export function isBuiltinDefaultAttackGem(
   groupSource: string,
   name: string,
   skillId: string,

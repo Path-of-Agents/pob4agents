@@ -35,8 +35,11 @@ pob2 extreme --target <slot> [options]
 6. **P5 Joint Stacking & Cliff Re-Check**: Greedy + backtracking tier stacking honoring 3-prefix rare caps, `limit=1` Lineage/unique caps, and `<2%` convergence / `--max-rounds` / `--max-seconds` circuit breakers.
 7. **P6 Pareto Report & Artifact Export**: Emits clean `--json` (`schemaVersion: "1.0"`) or Markdown report with the two-tier xQc Mode (Beta) banner, safe placeholder gem mapping for engine-missing 1.0 gems, and full Invariant I8 secret/token redaction (zero cookies or `hideout_token`).
 
-## 3. 上层多子代理并发用法提示（Optional Client Fan-Out）
+## 3. 上层多子代理并发用法提示与硬护栏（Optional Client Fan-Out）
 
 - `pob2 extreme` CLI 本体严格单 Daemon 本地只读运行，**不会**自行拉起任何子代理或联网发包。
 - 仅在支持多子代理的 AI 客户端、且用户明确要求深度跨流派寻优时，可在 `pob2 extreme --out-dir <dir>` 产出的只读底稿（`extreme-base.xml`、`extreme-cand-*.xml`、`veto-ledger.json`）之上并发分派只读子代理（例如同步调研天梯构筑、对比国际服/国服 `securable` 市集价差、拆解 `NEEDS-IN-GAME-CHECK` 未模拟机制）。
 - 并发研究全程以底稿与报告为输入，**严禁**写回或污染原始构建槽位（`--target` 保持 SHA-256 零篡改）；所有最终改动仍需玩家确认后再落地。
+- **衍生 XML 回灌全量硬校验红线**：任何手工或子代理生成的衍生 XML，在进入最终对比矩阵或向玩家推荐前，必须回灌 `pob2` 完成全量硬校验——包括角色等级合法天赋点数上限、天赋树 BFS 连通零孤岛、3 前缀 + 3 后缀词缀池与职业切换点合法性、苍白王谕（Pale Sovereign's Demand）亲和档位、`isSocketBound` 与限 1 镶嵌物约束；未过校验的构筑草案严禁入表。
+- **MoM 生存防坑红线**：100% Mind over Matter（MoM）构筑严禁把 `LifeUnreserved` 当成一击线而建议牺牲大额魔力池（如拔除关键精魂光环或牺牲胸甲平盾/高魔前缀）；严禁仅凭未计入未映射护卫层、魔力残片溢出或持续回蓝吸纳的静态 `TotalEHP`，建议砍掉护卫层或核心回蓝节点。
+- **终局先祖探险日志恩赐（Logbook Boons）红线**：严禁将终局先祖探险日志恩赐（Logbook Boons）当作默认“免费白嫖”写死进全部分支的精魂与抗性溢抗达标前提；如某方案依赖特定恩赐，必须显式单列前置假设并给出无恩赐基线。

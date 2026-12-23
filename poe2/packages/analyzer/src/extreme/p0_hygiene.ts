@@ -18,6 +18,7 @@ import {
 } from "@pob4agents/solvers";
 import { exportBuildFromWorker } from "../bridge_adapter.js";
 import { type AnalyzerWorker, readFiniteNumber, readRecord, roundTo } from "../worker_adapter.js";
+import { canonicalizePob2XmlDocument } from "./p0_xml_canonical.js";
 
 export interface ExtremeP0Result {
   readonly baseCode: string;
@@ -34,22 +35,13 @@ export function sha256Hex(text: string): string {
 }
 
 /**
- * Normalize PoB2 `SaveDB()`'s harmless first-round-trip Lua `tostring(nil)` / default
- * serialization artifacts (`includeInFullDPS="nil"` -> `"false"`, `mainActiveSkillCalcs="nil"`
- * -> `"1"`, default `socketFilterDistance="0"`, and unset `statSetIndex="nil"` /
- * `statSetIndexCalcs="nil"` from `SkillsTab.lua:511,529-530`) so Invariant I1 SHA-256 detects
- * every real build change (including non-nil `statSetIndex="2"` or `mainActiveSkillCalcs="2"`)
- * while remaining invariant across PoB2's own `import_code` restore serialization.
+ * Canonicalize PoB2 XML for Invariant I1 SHA-256 verification via the linear-time
+ * structural normalizer in `p0_xml_canonical.ts` (order-independent attributes,
+ * self-closing/empty-tag equivalence, Lua `tostring(nil)` defaults, and unordered
+ * `pairs()` child tables) while staying strictly sensitive to every real build change.
  */
 export function canonicalizePob2XmlForHash(xml: string): string {
-  return xml
-    .replaceAll(' includeInFullDPS="nil"', ' includeInFullDPS="false"')
-    .replaceAll(' mainActiveSkillCalcs="nil"', ' mainActiveSkillCalcs="1"')
-    .replaceAll(' socketFilterDistance="0"', "")
-    .replaceAll(' statSetIndex="nil"', "")
-    .replaceAll(' statSetIndexCalcs="nil"', "")
-    .replaceAll('<ConfigSet id="1" title="Default">', '<ConfigSet id="1">')
-    .replaceAll('<ConfigSet id="1" title="Default"/>', '<ConfigSet id="1"/>');
+  return canonicalizePob2XmlDocument(xml);
 }
 
 function readMainDps(statsPayload: Readonly<Record<string, unknown>>): number {
