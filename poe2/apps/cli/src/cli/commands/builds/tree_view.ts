@@ -214,12 +214,13 @@ async function applyViewSceneOverrides(
 ): Promise<SerializableTreeSceneInput> {
   let sceneInput = initial;
   if (opts.explicitLast && opts.explicitNodes.length > 0) {
+    const { tabs: _droppedTabs, diff: _droppedDiff, ...baseWithoutTabsOrDiff } = sceneInput;
     if (opts.wantDiff) {
       const prevAlloc = sceneInput.allocated ?? [];
       const prevSet = new Set(prevAlloc);
       const nextSet = new Set(opts.explicitNodes);
       sceneInput = {
-        ...sceneInput,
+        ...baseWithoutTabsOrDiff,
         allocated: [...opts.explicitNodes],
         diff: {
           added: opts.explicitNodes.filter((id) => !prevSet.has(id)),
@@ -230,7 +231,7 @@ async function applyViewSceneOverrides(
       };
     } else {
       sceneInput = {
-        ...sceneInput,
+        ...baseWithoutTabsOrDiff,
         allocated: [...opts.explicitNodes],
         focusNodeIds: [...opts.explicitNodes],
       };
@@ -238,7 +239,15 @@ async function applyViewSceneOverrides(
   }
 
   if (opts.parsedJewels.length > 0 && source !== "offline_jewels") {
-    sceneInput = { ...sceneInput, jewels: [...(sceneInput.jewels ?? []), ...opts.parsedJewels] };
+    const nextTabs = sceneInput.tabs?.map((tab) => ({
+      ...tab,
+      jewels: [...(tab.jewels ?? []), ...opts.parsedJewels],
+    }));
+    sceneInput = {
+      ...sceneInput,
+      jewels: [...(sceneInput.jewels ?? []), ...opts.parsedJewels],
+      ...(nextTabs !== undefined ? { tabs: nextTabs } : {}),
+    };
   }
 
   if (opts.explicitClass !== undefined || opts.explicitAsc !== undefined) {
@@ -251,12 +260,20 @@ async function applyViewSceneOverrides(
       ascendClassName: prevAscName,
       ascendClassId: prevAscId,
       secondaryAscendClassId: prevSecAscId,
+      tabs: prevTabs,
       ...restScene
     } = sceneInput;
     const clearAsc = opts.explicitClass !== undefined && opts.explicitAsc === undefined;
     const nextAscName = resolvedCls.ascendClassName ?? (clearAsc ? undefined : prevAscName);
     const nextAscId = resolvedCls.ascendClassId ?? (clearAsc ? undefined : prevAscId);
     const nextSecAscId = clearAsc ? undefined : prevSecAscId;
+    const nextTabs = prevTabs?.map((tab) => {
+      const { ascendancyName: _prevTabAsc, ...tabRest } = tab;
+      return {
+        ...tabRest,
+        ...(nextAscName !== undefined ? { ascendancyName: nextAscName } : {}),
+      };
+    });
     sceneInput = {
       ...restScene,
       ...(resolvedCls.className !== undefined ? { className: resolvedCls.className } : {}),
@@ -264,6 +281,7 @@ async function applyViewSceneOverrides(
       ...(resolvedCls.classId !== undefined ? { classId: resolvedCls.classId } : {}),
       ...(nextAscId !== undefined ? { ascendClassId: nextAscId } : {}),
       ...(nextSecAscId !== undefined ? { secondaryAscendClassId: nextSecAscId } : {}),
+      ...(nextTabs !== undefined ? { tabs: nextTabs } : {}),
     };
   }
 
@@ -281,10 +299,11 @@ async function applyViewSceneOverrides(
       const mainLive = await fetchLiveTreeContextBestEffort(ctx, opts.targetSlot);
       const cmpLive = await fetchLiveTreeContextBestEffort(ctx, "compare");
       if (mainLive !== null && cmpLive !== null) {
+        const { tabs: _droppedTabs, ...baseWithoutTabs } = sceneInput;
         const oldSet = new Set(cmpLive.allocated);
         const newSet = new Set(mainLive.allocated);
         sceneInput = {
-          ...sceneInput,
+          ...baseWithoutTabs,
           diff: {
             added: mainLive.allocated.filter((id) => !oldSet.has(id)),
             removed: cmpLive.allocated.filter((id) => !newSet.has(id)),
@@ -292,10 +311,11 @@ async function applyViewSceneOverrides(
           },
         };
       } else if (mainLive !== null && sceneInput.allocated !== undefined) {
+        const { tabs: _droppedTabs, ...baseWithoutTabs } = sceneInput;
         const oldSet = new Set(mainLive.allocated);
         const nextSet = new Set(sceneInput.allocated);
         sceneInput = {
-          ...sceneInput,
+          ...baseWithoutTabs,
           diff: {
             added: sceneInput.allocated.filter((id) => !oldSet.has(id)),
             removed: mainLive.allocated.filter((id) => !nextSet.has(id)),
@@ -306,6 +326,81 @@ async function applyViewSceneOverrides(
     }
   }
   return sceneInput;
+}
+
+interface TreeViewHtmlOutput {
+  readonly path: string;
+  readonly byteLength: number;
+  readonly nodeCount: number;
+  readonly edgeCount: number;
+  readonly tabCount: number;
+}
+
+interface TreeViewSvgOutput {
+  readonly path: string;
+  readonly byteLength: number;
+  readonly renderMs: number;
+}
+
+function renderTreeViewFiles(
+  ctx: CliCommandContext,
+  baseMap: ReturnType<typeof loadBaseMapForCli>,
+  scene: ReturnType<typeof buildTreeScene>,
+  opts: {
+    readonly htmlFlag?: string | undefined;
+    readonly svgFlag?: string | undefined;
+    readonly wantOpen: boolean;
+    readonly wantPoe2Db: boolean;
+    readonly tabId?: string | undefined;
+  },
+): {
+  readonly htmlOutput?: TreeViewHtmlOutput | undefined;
+  readonly svgOutput?: TreeViewSvgOutput | undefined;
+} {
+  const wantHtml =
+    opts.htmlFlag !== undefined ||
+    (opts.wantOpen && opts.svgFlag === undefined && !opts.wantPoe2Db);
+  const wantSvg = opts.svgFlag !== undefined;
+
+  let htmlOutput: TreeViewHtmlOutput | undefined;
+  if (wantHtml) {
+    const hasExplicitHtmlPath = opts.htmlFlag !== undefined && opts.htmlFlag.trim().length > 0;
+    const outPath = validateSafeVizFilePath(
+      hasExplicitHtmlPath ? opts.htmlFlag : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "html"),
+      ALLOWED_HTML_EXTENSIONS,
+      { cwd: ctx.cwd, label: "--html output path" },
+    );
+    const rendered = renderTreeSceneHtml(baseMap, scene);
+    atomicWriteText(outPath, rendered.html, {
+      guardRuntimePermission: !hasExplicitHtmlPath,
+    });
+    htmlOutput = {
+      path: outPath,
+      byteLength: rendered.byteLength,
+      nodeCount: rendered.nodeCount,
+      edgeCount: rendered.edgeCount,
+      tabCount: rendered.tabCount,
+    };
+  }
+
+  let svgOutput: TreeViewSvgOutput | undefined;
+  if (wantSvg) {
+    const hasExplicitSvgPath = opts.svgFlag !== undefined && opts.svgFlag.trim().length > 0;
+    const outPath = validateSafeVizFilePath(
+      hasExplicitSvgPath ? opts.svgFlag : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "svg"),
+      ALLOWED_SVG_EXTENSIONS,
+      { cwd: ctx.cwd, label: "--svg output path" },
+    );
+    const rendered = renderTreeSceneSvg(baseMap, scene, {
+      ...(opts.tabId !== undefined ? { tabId: opts.tabId } : {}),
+    });
+    atomicWriteText(outPath, rendered.svg, {
+      guardRuntimePermission: !hasExplicitSvgPath,
+    });
+    svgOutput = { path: outPath, byteLength: rendered.byteLength, renderMs: rendered.renderMs };
+  }
+
+  return { htmlOutput, svgOutput };
 }
 
 export async function handleTreeView(
@@ -369,55 +464,13 @@ export async function handleTreeView(
   });
   const scene = buildTreeScene(baseMap, toTreeSceneInput(resolved.sceneInput));
 
-  const wantHtml = htmlFlag !== undefined || (wantOpen && svgFlag === undefined && !wantPoe2Db);
-  const wantSvg = svgFlag !== undefined;
-  let htmlOutput:
-    | {
-        readonly path: string;
-        readonly byteLength: number;
-        readonly nodeCount: number;
-        readonly edgeCount: number;
-        readonly tabCount: number;
-      }
-    | undefined;
-  if (wantHtml) {
-    const hasExplicitHtmlPath = htmlFlag !== undefined && htmlFlag.trim().length > 0;
-    const outPath = validateSafeVizFilePath(
-      hasExplicitHtmlPath ? htmlFlag : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "html"),
-      ALLOWED_HTML_EXTENSIONS,
-      { cwd: ctx.cwd, label: "--html output path" },
-    );
-    const rendered = renderTreeSceneHtml(baseMap, scene);
-    atomicWriteText(outPath, rendered.html, {
-      guardRuntimePermission: !hasExplicitHtmlPath,
-    });
-    htmlOutput = {
-      path: outPath,
-      byteLength: rendered.byteLength,
-      nodeCount: rendered.nodeCount,
-      edgeCount: rendered.edgeCount,
-      tabCount: rendered.tabCount,
-    };
-  }
-
-  let svgOutput:
-    | { readonly path: string; readonly byteLength: number; readonly renderMs: number }
-    | undefined;
-  if (wantSvg) {
-    const hasExplicitSvgPath = svgFlag !== undefined && svgFlag.trim().length > 0;
-    const outPath = validateSafeVizFilePath(
-      hasExplicitSvgPath ? svgFlag : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "svg"),
-      ALLOWED_SVG_EXTENSIONS,
-      { cwd: ctx.cwd, label: "--svg output path" },
-    );
-    const rendered = renderTreeSceneSvg(baseMap, scene, {
-      ...(tabId !== undefined ? { tabId } : {}),
-    });
-    atomicWriteText(outPath, rendered.svg, {
-      guardRuntimePermission: !hasExplicitSvgPath,
-    });
-    svgOutput = { path: outPath, byteLength: rendered.byteLength, renderMs: rendered.renderMs };
-  }
+  const { htmlOutput, svgOutput } = renderTreeViewFiles(ctx, baseMap, scene, {
+    htmlFlag,
+    svgFlag,
+    wantOpen,
+    wantPoe2Db,
+    tabId,
+  });
 
   const hasOfflineInputs = explicitNodes.length > 0 || parsedJewels.length > 0;
   let poe2dbOutput: TreeViewPoe2DbOutput | undefined;

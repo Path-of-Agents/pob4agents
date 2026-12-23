@@ -23,7 +23,6 @@ export const BUILD_CASES: readonly E2eCase[] = [
     seed: GRAPH,
     exit: 0,
     stdout: GOLDEN,
-    writes: [LAST_TREE_SCENE],
   },
   {
     id: "tree-steiner-graph-json",
@@ -33,7 +32,6 @@ export const BUILD_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     json: { ok: true, mode: "steiner", topologySource: "offline_graph_file", totalPoints: 1 },
-    writes: [LAST_TREE_SCENE],
   },
   {
     id: "tree-rank-wheels-graph-json",
@@ -52,7 +50,6 @@ export const BUILD_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     json: { ok: true },
-    writes: [LAST_TREE_SCENE],
   },
   {
     id: "tree-weapon-set-graph-json",

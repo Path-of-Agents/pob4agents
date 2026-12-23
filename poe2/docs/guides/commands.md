@@ -137,3 +137,5 @@ pob2 setup [--workspace <dir>] [--workspace-only | --global | --global-only | --
 | **Tier 2** | `pob2 tree view [--last] --svg [path]` | Tight 2-column focused SVG (crop + minimap + CN legend) | Zero-browser static vector snapshot |
 | **Tier 3** | `pob2 tree view [--last] --poe2db` | Online non-WS3 `shareBuildToPoe2Db` else offline `encodePoe2DbTreeUrl` v6/v7 | Shareable PoE2DB URL (advises `--html --open` when `recommendLocalHtml=true`) |
 
+> Path safety: `--html` allows only local non-UNC `.html`/`.htm` paths, `--svg` allows only local non-UNC `.svg` paths, and `--open` only launches local non-symlink `.html`/`.htm`/`.svg` files or `https://` URLs.
+

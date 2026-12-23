@@ -454,7 +454,7 @@ export interface TreeCommandVizAttachment {
 
 /**
  * Shared post-processing for `tree plan|prune|jewel-radar|route|steiner`:
- * 1. Persists `last_tree_scene.json` in `ctx.runtimeDir`.
+ * 1. Persists `last_tree_scene.json` in `ctx.runtimeDir` (skipped for synthetic `--graph-file` runs).
  * 2. Computes compact Layer 0 text anchors (skipped for synthetic `--graph-file` toy IDs).
  * 3. When `--viz` is passed, renders local interactive HTML and returns structured `viz` metadata.
  */
@@ -473,13 +473,16 @@ export function finalizeTreeCommandViz(
   readonly markdownSuffix: string;
   readonly viz?: TreeCommandVizAttachment | undefined;
 } {
-  const scenePath = saveLastTreeScene(ctx.runtimeDir, {
-    sourceCommand: params.sourceCommand,
-    targetSlot: params.targetSlot,
-    sceneInput: params.sceneInput,
-  });
+  const isSyntheticGraph = params.skipBaseMapAnchors === true;
+  const scenePath = isSyntheticGraph
+    ? null
+    : saveLastTreeScene(ctx.runtimeDir, {
+        sourceCommand: params.sourceCommand,
+        targetSlot: params.targetSlot,
+        sceneInput: params.sceneInput,
+      });
 
-  if ((params.skipBaseMapAnchors === true || ctx.flags.json) && !params.emitViz) {
+  if ((isSyntheticGraph || ctx.flags.json) && !params.emitViz) {
     return { markdownSuffix: "" };
   }
 

@@ -518,15 +518,25 @@ describe("pob2 tree view CLI: --last, --viz, Layer 0 anchors, multi-jewel, --poe
         return { opened: true, command: req.command, args: req.args };
       };
       const symPath = path.join(tmp, "link.html");
-      fs.symlinkSync(call.target, symPath);
-      assert.throws(
-        () =>
-          openTargetInBrowser(symPath, "file", {
-            platform: "linux",
-            browserOpener: trackingOpener,
-          }),
-        /non-regular or symlinked/,
-      );
+      let createdFileSymlink = false;
+      try {
+        fs.symlinkSync(call.target, symPath);
+        createdFileSymlink = true;
+      } catch (err) {
+        if (!(err instanceof Error && "code" in err && err.code === "EPERM")) {
+          throw err;
+        }
+      }
+      if (createdFileSymlink) {
+        assert.throws(
+          () =>
+            openTargetInBrowser(symPath, "file", {
+              platform: "linux",
+              browserOpener: trackingOpener,
+            }),
+          /non-regular or symlinked/,
+        );
+      }
       const dirAsHtml = path.join(tmp, "dir.html");
       fs.mkdirSync(dirAsHtml);
       assert.throws(
@@ -601,11 +611,21 @@ describe("pob2 tree view CLI: --last, --viz, Layer 0 anchors, multi-jewel, --poe
       assert.equal(loaded.sceneInput.attrOverrides?.["50986"], "str");
       assert.equal(loaded.sceneInput.variantOverrides?.["50986"], 2);
 
-      // Symlink rejection.
+      // Symlink rejection (skip only symlink creation on unprivileged Windows EPERM).
       const symRt = path.join(tmp, "sym");
       fs.mkdirSync(symRt, { recursive: true });
-      fs.symlinkSync(savedPath, resolveLastTreeScenePath(symRt));
-      assert.throws(() => loadLastTreeScene(symRt), /regular non-symlink/);
+      let createdStoreSymlink = false;
+      try {
+        fs.symlinkSync(savedPath, resolveLastTreeScenePath(symRt));
+        createdStoreSymlink = true;
+      } catch (err) {
+        if (!(err instanceof Error && "code" in err && err.code === "EPERM")) {
+          throw err;
+        }
+      }
+      if (createdStoreSymlink) {
+        assert.throws(() => loadLastTreeScene(symRt), /regular non-symlink/);
+      }
 
       // Oversized (> 2 MiB) rejection.
       const bigRt = path.join(tmp, "big");
