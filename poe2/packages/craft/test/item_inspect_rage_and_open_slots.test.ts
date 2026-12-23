@@ -585,7 +585,7 @@ describe("item inspect PoE2 1.0 Maximum Rage, unknown-side open slots, and Uniqu
     assert.equal(boneRes.weightConfidence, "unmeasured");
     assert.equal(boneRes.notes.includes("target_weight_unmeasured"), true);
 
-    // 4. CraftMdpSolver.planCraft must report weightConfidence=unmeasured + explicit warning
+    // 4. CraftMdpSolver.planCraft must report recommendation=unmeasured, null costs, and explicit warning
     const priceBook = PriceBook.build();
     const mdpSolver = new CraftMdpSolver(engine);
     const mdpPlan = mdpSolver.planCraft("Crown Mace", 82, ["Maximum Rage"], {
@@ -593,7 +593,12 @@ describe("item inspect PoE2 1.0 Maximum Rage, unknown-side open slots, and Uniqu
       nSims: 25,
       seed: 42,
     });
+    assert.equal(mdpPlan.recommendation, "unmeasured");
     assert.equal(mdpPlan.weightConfidence, "unmeasured");
+    assert.equal(mdpPlan.expectedCostEx, null);
+    assert.equal(mdpPlan.p50CostEx, null);
+    assert.equal(mdpPlan.policySteps.length, 0);
+    assert.equal(mdpPlan.candidateActions.length, 0);
     assert.equal(
       mdpPlan.warnings.some(
         (w) => w.includes("[UNMEASURED_TARGET_WEIGHT]") && w.includes("weight=0"),

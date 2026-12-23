@@ -18,6 +18,7 @@ export {
   type AtomicWriteOptions,
   atomicWriteFile,
   atomicWriteJson,
+  atomicWriteText,
   ensureWritableDir,
   readJsonRecord,
   type WritableDirFsOps,

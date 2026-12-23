@@ -585,7 +585,13 @@ describe("independent clean-room Monte Carlo craft oracle", () => {
     assert.ok(minCost !== undefined);
     const recipes: ReadonlyArray<readonly [string, string, number, GoalSetInput, number]> = [
       ["boots_ms_bc100", "Sekhema Sandals", 82, { mustHave: ["T2 movement speed"] }, 100],
-      ["gloves_ias_bc3", "Furtive Wraps", 82, { mustHave: ["T2 attack speed"] }, 3],
+      [
+        "gloves_pen_alloy_bc3",
+        "Furtive Wraps",
+        82,
+        { mustHave: ["Damage Penetrates Elemental Resistances"] },
+        3,
+      ],
       ["ring_life_bc80", "Amethyst Ring", 82, { mustHave: ["T2 maximum life"] }, 80],
       [
         "robe_es_cold_bc3",
@@ -678,7 +684,7 @@ describe("independent clean-room Monte Carlo craft oracle", () => {
       assert.equal(completed, TIER_B_N, `${label}: all ${TIER_B_N} episodes must finish`);
       const mcMean = sum / TIER_B_N;
       const se = Math.sqrt(Math.max(0, sumSq / TIER_B_N - mcMean * mcMean) / TIER_B_N);
-      const tol = SIGMA * se;
+      const tol = Math.max(1e-9, SIGMA * se);
       assert.ok(
         Math.abs(mcMean - solverExp) <= tol,
         `${label}: MC=${mcMean.toFixed(2)} vs ssp_v2=${solverExp.toFixed(2)} (SE=${se.toFixed(2)}, tol=${tol.toFixed(2)})`,

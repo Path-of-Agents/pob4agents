@@ -74,23 +74,23 @@
       "translatedText": "+3% to Critical Hit Chance",
       "modId": "LocalCriticalStrikeChance4",
       "affixSide": "suffix",
-      "sourcePool": "normal",
+      "sourcePool": "essence",
       "familyId": "CriticalStrikeChanceIncrease",
-      "displayTier": 3,
+      "displayTier": 1,
       "requiredLevel": 44,
-      "isCrafted": false,
+      "isCrafted": true,
       "fractured": false,
       "isDesecrated": false,
       "resolved": true,
-      "weightConfidence": "verified_community"
+      "weightConfidence": "exact_deterministic"
     }
   ],
   "implicits": [],
-  "craftedModCount": 0,
+  "craftedModCount": 1,
   "craftedSlot": {
-    "count": 0,
+    "count": 1,
     "max": 1,
-    "occupied": false
+    "occupied": true
   },
   "desecratedModCount": 0,
   "fracturedCraftedLocked": false,

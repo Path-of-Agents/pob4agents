@@ -19,6 +19,7 @@ import { evaluatePruneBranchesLive } from "../tree/prune_pipeline.js";
 import { type AnalyzerWorker, roundTo } from "../worker_adapter.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
 import { resolveEquippedSlotItems } from "./p1_skill_probe.js";
+import { mineZeroSpiritBuffSupportCandidatesLive } from "./p3_buff_supports.js";
 import { mineInstillCandidatesLive, mineSupportCandidatesWithCap } from "./p3_mining_helpers.js";
 
 export interface ExtremeMiningOptions {
@@ -237,6 +238,62 @@ async function mineRuneCandidatesLive(
   return out;
 }
 
+function deriveZeroDeltaPruneProtectionTags(p1: ExtremeP1Result): ReadonlySet<string> {
+  const tags = new Set<string>();
+  const mainDetail = p1.skills.activeSkillDetails.find(
+    (d) => d.groupIndex === p1.selectedMainSocketGroup || d.isMainGroup,
+  );
+  const typeSet = new Set((mainDetail?.skillTypes ?? []).map((t) => t.trim().toLowerCase()));
+  const isUnmodeled =
+    p1.baseline.dps <= 0 ||
+    p1.nonLinearOverlays.some((o) => o.status === "UNSIMULATED") ||
+    p1.inGameChecks.some(
+      (c) => c.category === "zero_dps_skill" || c.category === "unsimulated_mechanic",
+    ) ||
+    p1.diagnose.audit.unsupportedMods.coreSuspects.length > 0;
+  const isTriggered = p1.triggerModel.kind !== "standard" || p1.buildProfile.isTriggered === true;
+  const isProjectile = p1.buildProfile.isProjectile === true || typeSet.has("projectile");
+
+  if (isUnmodeled) {
+    for (const t of ["projectile", "trigger", "cdr", "duration", "ailment"] as const) {
+      tags.add(t);
+    }
+  }
+  if (isTriggered) {
+    tags.add("trigger");
+    tags.add("cdr");
+    tags.add("duration");
+    tags.add("ailment");
+    if (p1.buildProfile.isProjectile !== false) {
+      tags.add("projectile");
+    }
+  }
+  if (isProjectile) {
+    tags.add("projectile");
+    tags.add("ailment");
+    tags.add("duration");
+  }
+  if (typeSet.has("cooldown") || typeSet.has("hascooldown")) {
+    tags.add("cdr");
+  }
+  if (typeSet.has("duration")) {
+    tags.add("duration");
+  }
+  if (
+    p1.buildProfile.isDot ||
+    typeSet.has("damageovertime") ||
+    typeSet.has("ailment") ||
+    typeSet.has("shock") ||
+    typeSet.has("ignite") ||
+    typeSet.has("freeze") ||
+    typeSet.has("bleed") ||
+    typeSet.has("poison")
+  ) {
+    tags.add("ailment");
+  }
+  return tags;
+}
+
 async function mineTreePruneCandidatesLive(
   worker: AnalyzerWorker,
   p1: ExtremeP1Result,
@@ -253,12 +310,14 @@ async function mineTreePruneCandidatesLive(
     return [];
   }
   try {
+    const zeroDeltaProtectedMechanicTags = deriveZeroDeltaPruneProtectionTags(p1);
     const pruneRes = await evaluatePruneBranchesLive(worker, {
       graph: p1.treeGraph,
       inventory: p1.pruneInventory,
       socketOcc: p1.socketOccupancy,
       limit: 4,
       evalCap: 24,
+      ...(zeroDeltaProtectedMechanicTags.size > 0 ? { zeroDeltaProtectedMechanicTags } : {}),
     });
     warnings.push(...pruneRes.pruneWarnings);
     const out: ExtremeCandidateInput[] = [];
@@ -373,14 +432,30 @@ export async function mineExtremeCandidates(
     appliedShadowNames,
     warnings,
   );
+  const buffSupportCandidates = await mineZeroSpiritBuffSupportCandidatesLive(
+    worker,
+    p1,
+    shadows,
+    options,
+    appliedShadowNames,
+    warnings,
+  );
   const runeCandidates = await mineRuneCandidatesLive(worker, p1, options, warnings);
-  const instillCandidates = await mineInstillCandidatesLive(worker, p1, options, warnings);
+  const instillCandidates = await mineInstillCandidatesLive(
+    worker,
+    p1,
+    shadows,
+    options,
+    appliedShadowNames,
+    warnings,
+  );
   const treeCandidates = await mineTreePruneCandidatesLive(worker, p1, options, warnings);
   const jewelCandidates = await mineJewelCandidatesLive(worker, p1, options, warnings);
 
   return {
     candidates: [
       ...supportCandidates,
+      ...buffSupportCandidates,
       ...runeCandidates,
       ...instillCandidates,
       ...treeCandidates,

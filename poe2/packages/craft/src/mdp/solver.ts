@@ -8,7 +8,7 @@
 import type { ModPoolEngine } from "../pool/engine.js";
 import type { TargetQueryInput } from "../pool/target_resolver.js";
 import { compareBuyVsCraft, PriceBook } from "../price_book.js";
-import { percentileSorted } from "../prng.js";
+import { percentileSorted, roundDecimals } from "../prng.js";
 import { assertRareCraftableBase } from "../rules/errors.js";
 import {
   cloneCraftingState,
@@ -42,16 +42,151 @@ import {
   type BellmanSolution,
   buildPolicyPlaybook,
   MDP_INF_COST,
+  MDP_UNREACHABLE_INIT_COST,
   replayConcretePolicy,
   solveBellmanPolicy,
 } from "./bellman.js";
 import {
   createFreshMdpState,
   encodeMdpState,
+  type MdpAction,
   type MdpState,
   resolveBuiltInLever,
   stateToMdpKey,
 } from "./cache.js";
+
+interface UnmeasuredPlanContext {
+  readonly patch: string;
+  readonly bEntry: BaseItemEntry;
+  readonly ilvl: number;
+  readonly targets: readonly TargetSpec[];
+  readonly warnings: readonly string[];
+  readonly usedFallbackPrices: boolean;
+  readonly buyPriceEx: number | null;
+}
+
+function buildUnmeasuredCraftPlan(
+  ctx: UnmeasuredPlanContext,
+  mdpStatesSolved: number,
+  mdpIterations: number,
+): CraftPlan {
+  return {
+    game: "poe2",
+    patch: ctx.patch,
+    baseType: ctx.bEntry.name,
+    baseSlug: ctx.bEntry.poe2dbSlug,
+    ilvl: ctx.ilvl,
+    targets: ctx.targets.map((t) => t.label),
+    expectedCostEx: null,
+    expectedCostDiv: null,
+    p50CostEx: null,
+    p80CostEx: null,
+    p95CostEx: null,
+    restartRate: null,
+    mdpStatesSolved,
+    mdpIterations,
+    recommendation: "unmeasured",
+    weightConfidence: "unmeasured",
+    policySteps: [],
+    candidateActions: [],
+    warnings: ctx.warnings,
+    usedFallbackPrices: ctx.usedFallbackPrices,
+    buyPriceEx: ctx.buyPriceEx,
+    buyVsCraft: null,
+  };
+}
+
+function collectProtectedModIds(
+  st: CraftingState,
+  targets: readonly TargetSpec[],
+  protectExisting: boolean,
+): Set<string> {
+  const protectedSet = new Set<string>();
+  if (protectExisting) {
+    for (const m of st.mods) protectedSet.add(m.modId);
+  } else {
+    for (const t of targets) {
+      for (const m of st.mods) {
+        if (t.matchingModIds.has(m.modId)) protectedSet.add(m.modId);
+      }
+    }
+  }
+  return protectedSet;
+}
+
+function policyRisksUnmeasuredTarget(
+  startKey: MdpState,
+  fullMask: number,
+  unmeasuredMask: number,
+  policy: ReadonlyMap<number, MdpAction>,
+): boolean {
+  const visited = new Set<number>([encodeMdpState(startKey)]);
+  const queue: MdpState[] = [startKey];
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head];
+    head += 1;
+    if (cur === undefined || cur.hitMask === fullMask) continue;
+    const act = policy.get(encodeMdpState(cur));
+    if (act === undefined || act.kind === "restart") return true;
+    for (const [ns, p] of act.transitions) {
+      if (p <= 0.0) continue;
+      if ((ns.hitMask & unmeasuredMask) !== unmeasuredMask) return true;
+      const nc = encodeMdpState(ns);
+      if (!visited.has(nc)) {
+        visited.add(nc);
+        queue.push(ns);
+      }
+    }
+  }
+  return false;
+}
+
+function buildBuyVsCraftWithoutNormal(
+  buyPriceEx: number | null,
+  fracBaseCost: number | null,
+  fracCraftCost: number | null,
+): BuyVsCraftComparison | null {
+  const options: Array<{
+    readonly strategy: "buy_finished" | "craft_from_fractured";
+    readonly baseCostEx: number;
+    readonly craftCostEx: number;
+    readonly totalExpectedEx: number;
+  }> = [];
+  if (fracBaseCost !== null && fracBaseCost > 0 && fracCraftCost !== null && fracCraftCost >= 0) {
+    options.push({
+      strategy: "craft_from_fractured",
+      baseCostEx: roundDecimals(fracBaseCost, 2),
+      craftCostEx: roundDecimals(fracCraftCost, 2),
+      totalExpectedEx: roundDecimals(fracBaseCost + fracCraftCost, 2),
+    });
+  }
+  if (buyPriceEx !== null && buyPriceEx > 0) {
+    options.push({
+      strategy: "buy_finished",
+      baseCostEx: roundDecimals(buyPriceEx, 2),
+      craftCostEx: 0,
+      totalExpectedEx: roundDecimals(buyPriceEx, 2),
+    });
+  }
+  if (options.length === 0) return null;
+  options.sort((a, b) => a.totalExpectedEx - b.totalExpectedEx);
+  const best = options[0];
+  const second = options[1];
+  if (best === undefined) return null;
+  const savings =
+    second !== undefined ? roundDecimals(second.totalExpectedEx - best.totalExpectedEx, 2) : 0;
+  return {
+    recommendation: best.strategy,
+    bestExpectedEx: best.totalExpectedEx,
+    savingsVsSecondBestEx: savings,
+    options,
+    notes:
+      best.strategy === "buy_finished"
+        ? `Buying finished item (${best.totalExpectedEx} Ex) is optimal among reachable options (fresh normal crafting unmeasured/unreachable).`
+        : `Buying fractured base + self-crafting (${best.totalExpectedEx} Ex) is optimal among reachable options (fresh normal crafting unmeasured/unreachable).`,
+  };
+}
 
 export interface PlanCraftOptions {
   readonly startingState?: CraftingState | null;
@@ -218,6 +353,53 @@ export class CraftMdpSolver {
     return results;
   }
 
+  private resolvePlanBuyVsCraft(
+    bEntry: BaseItemEntry,
+    ilvl: number,
+    targets: readonly TargetSpec[],
+    pb: PriceBook,
+    baseCostEx: number,
+    normalCraftCost: number | null,
+    buyPriceEx: number | null,
+    fullMask: number,
+    unmeasuredMask: number,
+    options?: PlanCraftOptions,
+  ): BuyVsCraftComparison | null {
+    const fracBaseCost = options?.fracturedBaseBuyoutEx ?? null;
+    if ((buyPriceEx === null || buyPriceEx <= 0) && (fracBaseCost === null || fracBaseCost <= 0)) {
+      return null;
+    }
+    let fracCraftCost = options?.fracturedCraftExpectedCostEx ?? null;
+    if (
+      fracCraftCost === null &&
+      fracBaseCost !== null &&
+      fracBaseCost > 0 &&
+      options?.fracturedStartingState !== undefined &&
+      options.fracturedStartingState !== null
+    ) {
+      const fracKey = stateToMdpKey(options.fracturedStartingState, targets);
+      if ((fracKey.hitMask & unmeasuredMask) === unmeasuredMask) {
+        const fracSol = this.solveBellman(fracKey, bEntry, ilvl, targets, pb, fracBaseCost);
+        const fracRaw = fracSol.values.get(encodeMdpState(fracKey));
+        const fracValid =
+          fracRaw !== undefined &&
+          fracRaw < MDP_UNREACHABLE_INIT_COST &&
+          (unmeasuredMask === 0 ||
+            !policyRisksUnmeasuredTarget(fracKey, fullMask, unmeasuredMask, fracSol.policy));
+        fracCraftCost = fracValid ? fracRaw : null;
+      }
+    }
+    return normalCraftCost !== null
+      ? compareBuyVsCraft({
+          normalBaseCostEx: baseCostEx,
+          normalCraftExpectedCostEx: normalCraftCost,
+          finishedBuyoutEx: buyPriceEx,
+          fracturedBaseBuyoutEx: fracBaseCost,
+          fracturedCraftExpectedCostEx: fracCraftCost,
+        })
+      : buildBuyVsCraftWithoutNormal(buyPriceEx, fracBaseCost, fracCraftCost);
+  }
+
   planCraft(
     base: string | BaseItemEntry,
     ilvl: number,
@@ -248,48 +430,6 @@ export class CraftMdpSolver {
         ? cloneCraftingState(options.startingState)
         : createCraftingState(bEntry, ilvl, { rarity: "NORMAL" });
 
-    const startKey = stateToMdpKey(st, targets);
-    const startCode = encodeMdpState(startKey);
-    const freshKey = createFreshMdpState();
-    const freshCode = encodeMdpState(freshKey);
-
-    const sol = this.solveBellman(freshKey, bEntry, ilvl, targets, pb, baseCostEx);
-    const policy = new Map(sol.policy);
-    const values = new Map(sol.values);
-    let iters = sol.iterations;
-
-    if (!values.has(startCode)) {
-      const sol2 = this.solveBellman(startKey, bEntry, ilvl, targets, pb, baseCostEx);
-      for (const [k, v] of sol2.policy.entries()) policy.set(k, v);
-      for (const [k, v] of sol2.values.entries()) values.set(k, v);
-      iters = Math.max(iters, sol2.iterations);
-    }
-
-    const mdpExpected =
-      (values.get(startCode) ?? MDP_INF_COST) + (st.rarity === "NORMAL" ? baseCostEx : 0.0);
-    const replay = replayConcretePolicy(st, targets, policy, baseCostEx, nSims, seed);
-    const p50 = percentileSorted(replay.sortedCosts, 0.5);
-    const p80 = percentileSorted(replay.sortedCosts, 0.8);
-    const p95 = percentileSorted(replay.sortedCosts, 0.95);
-    let sumSim = 0.0;
-    for (const c of replay.sortedCosts) sumSim += c;
-    const meanSim = sumSim / Math.max(1, replay.sortedCosts.length);
-    const expCost = mdpExpected < MDP_INF_COST / 2 ? Math.min(mdpExpected, meanSim) : meanSim;
-
-    const protectedSet = new Set<string>();
-    if (options?.protectExisting === true) {
-      for (const m of st.mods) protectedSet.add(m.modId);
-    } else {
-      for (const t of targets) {
-        for (const m of st.mods) {
-          if (t.matchingModIds.has(m.modId)) protectedSet.add(m.modId);
-        }
-      }
-    }
-
-    const cands = this.evaluateNextActions(st, targets, pb, protectedSet);
-    const playbook = buildPolicyPlaybook(startKey, targets, policy);
-
     const warnings: string[] = [...pb.warnings];
     if (this.engine.store.patchMismatchWarning !== null) {
       warnings.push(this.engine.store.patchMismatchWarning);
@@ -301,46 +441,107 @@ export class CraftMdpSolver {
       warnings.push(`底材 \`${bEntry.poe2dbSlug}\` 常规权重未实测（confidence=unmeasured）。`);
     }
     const unmeasuredTargets = targets.filter(isUnmeasuredWeightOnlyTarget);
-    for (const ut of unmeasuredTargets) {
-      warnings.push(formatUnmeasuredTargetWarning(ut.label, bEntry.poe2dbSlug));
+    let unmeasuredMask = 0;
+    for (let i = 0; i < targets.length; i += 1) {
+      const t = targets[i];
+      if (t !== undefined && isUnmeasuredWeightOnlyTarget(t)) {
+        unmeasuredMask |= 1 << i;
+        warnings.push(formatUnmeasuredTargetWarning(t.label, bEntry.poe2dbSlug));
+      }
     }
 
-    const freshTotal = (values.get(freshCode) ?? MDP_INF_COST) + baseCostEx;
+    const unmeasuredCtx: UnmeasuredPlanContext = {
+      patch: this.engine.patch,
+      bEntry,
+      ilvl,
+      targets,
+      warnings,
+      usedFallbackPrices: pb.usedFallback,
+      buyPriceEx,
+    };
+
+    if (unmeasuredTargets.some((t) => !isTargetSatisfied(t, st))) {
+      return buildUnmeasuredCraftPlan(unmeasuredCtx, 0, 0);
+    }
+
+    const startKey = stateToMdpKey(st, targets);
+    const startCode = encodeMdpState(startKey);
+    const freshKey = createFreshMdpState();
+    const freshCode = encodeMdpState(freshKey);
+
+    const policy = new Map<number, MdpAction>();
+    const values = new Map<number, number>();
+    let iters = 0;
+
+    if (unmeasuredMask === 0) {
+      const sol = this.solveBellman(freshKey, bEntry, ilvl, targets, pb, baseCostEx);
+      for (const [k, v] of sol.policy.entries()) policy.set(k, v);
+      for (const [k, v] of sol.values.entries()) values.set(k, v);
+      iters = sol.iterations;
+    }
+
+    if (!values.has(startCode)) {
+      const sol2 = this.solveBellman(startKey, bEntry, ilvl, targets, pb, baseCostEx);
+      for (const [k, v] of sol2.policy.entries()) policy.set(k, v);
+      for (const [k, v] of sol2.values.entries()) values.set(k, v);
+      iters = Math.max(iters, sol2.iterations);
+    }
+
+    const fullMask = (1 << targets.length) - 1;
+    const mdpExpected =
+      (values.get(startCode) ?? MDP_INF_COST) + (st.rarity === "NORMAL" ? baseCostEx : 0.0);
+    if (
+      unmeasuredMask !== 0 &&
+      (mdpExpected >= MDP_UNREACHABLE_INIT_COST ||
+        policyRisksUnmeasuredTarget(startKey, fullMask, unmeasuredMask, policy))
+    ) {
+      return buildUnmeasuredCraftPlan(unmeasuredCtx, values.size, iters);
+    }
+
+    const replay = replayConcretePolicy(st, targets, policy, baseCostEx, nSims, seed);
+    if (unmeasuredMask !== 0 && (replay.restartRate > 0 || replay.incompleteRate > 0)) {
+      return buildUnmeasuredCraftPlan(unmeasuredCtx, values.size, iters);
+    }
+
+    const p50 = percentileSorted(replay.sortedCosts, 0.5);
+    const p80 = percentileSorted(replay.sortedCosts, 0.8);
+    const p95 = percentileSorted(replay.sortedCosts, 0.95);
+    let sumSim = 0.0;
+    for (const c of replay.sortedCosts) sumSim += c;
+    const meanSim = sumSim / Math.max(1, replay.sortedCosts.length);
+    const expCost = mdpExpected < MDP_INF_COST / 2 ? Math.min(mdpExpected, meanSim) : meanSim;
+
+    const protectedSet = collectProtectedModIds(st, targets, options?.protectExisting === true);
+    const cands = this.evaluateNextActions(st, targets, pb, protectedSet);
+    const playbook = buildPolicyPlaybook(startKey, targets, policy);
+
+    const freshRaw = values.get(freshCode);
+    const freshReachable =
+      unmeasuredMask === 0 && freshRaw !== undefined && freshRaw < MDP_UNREACHABLE_INIT_COST;
+    const freshTotal = freshReachable ? freshRaw + baseCostEx : null;
     const startPolicyAct = policy.get(startCode);
     let rec: "craft" | "buy" | "stop_loss_restart" = "craft";
     if (buyPriceEx !== null && buyPriceEx > 0 && buyPriceEx < expCost * 0.95) {
       rec = "buy";
     } else if (
       st.rarity !== "NORMAL" &&
-      (startPolicyAct?.kind === "restart" || expCost > freshTotal * 1.05)
+      (startPolicyAct?.kind === "restart" || (freshTotal !== null && expCost > freshTotal * 1.05))
     ) {
       rec = "stop_loss_restart";
     }
 
-    // #23 Pure Buy-vs-Craft comparison hook
-    let buyVsCraft: BuyVsCraftComparison | null = null;
-    const fracBaseCost = options?.fracturedBaseBuyoutEx ?? null;
-    if ((buyPriceEx !== null && buyPriceEx > 0) || (fracBaseCost !== null && fracBaseCost > 0)) {
-      let fracCraftCost = options?.fracturedCraftExpectedCostEx ?? null;
-      if (
-        fracCraftCost === null &&
-        fracBaseCost !== null &&
-        fracBaseCost > 0 &&
-        options?.fracturedStartingState !== undefined &&
-        options.fracturedStartingState !== null
-      ) {
-        const fracKey = stateToMdpKey(options.fracturedStartingState, targets);
-        const fracSol = this.solveBellman(fracKey, bEntry, ilvl, targets, pb, fracBaseCost);
-        fracCraftCost = fracSol.values.get(encodeMdpState(fracKey)) ?? MDP_INF_COST;
-      }
-      buyVsCraft = compareBuyVsCraft({
-        normalBaseCostEx: baseCostEx,
-        normalCraftExpectedCostEx: st.rarity === "NORMAL" ? expCost : freshTotal,
-        finishedBuyoutEx: buyPriceEx,
-        fracturedBaseBuyoutEx: fracBaseCost,
-        fracturedCraftExpectedCostEx: fracCraftCost,
-      });
-    }
+    const buyVsCraft = this.resolvePlanBuyVsCraft(
+      bEntry,
+      ilvl,
+      targets,
+      pb,
+      baseCostEx,
+      st.rarity === "NORMAL" ? expCost : freshTotal,
+      buyPriceEx,
+      fullMask,
+      unmeasuredMask,
+      options,
+    );
 
     const confs: WeightConfidence[] =
       playbook.length > 0

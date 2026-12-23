@@ -15,7 +15,7 @@
       "group": "IncreasedLife",
       "ilvl": 60,
       "weight": 1000,
-      "text": "+(120-149) to maximum Life",
+      "text": "+(140-159) to maximum Life",
       "itemClassSlug": "Amulets"
     },
     {
@@ -25,7 +25,7 @@
       "group": "IncreasedLife",
       "ilvl": 54,
       "weight": 1000,
-      "text": "+(100-119) to maximum Life",
+      "text": "+(120-139) to maximum Life",
       "itemClassSlug": "Amulets"
     }
   ]

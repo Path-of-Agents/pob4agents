@@ -787,7 +787,11 @@ Implicits: 3
       assert.equal(parsed.engineMissingGems.length, 0);
       assert.equal(parsed.exportPlaceholders.length, 0);
       assert.equal(parsed.triggerModel.kind, "interval_duration_cap");
-      assert.equal(parsed.triggerModel.durationSec, 6);
+      assert.ok(
+        parsed.triggerModel.durationSec !== undefined &&
+          Math.abs(parsed.triggerModel.durationSec - 6) <= 0.033,
+        `Expected computed duration within 1 server tick (33ms) of 6s, got ${String(parsed.triggerModel.durationSec)}`,
+      );
       assert.equal(parsed.triggerModel.spawnIntervalSec, 0.2);
       assert.equal(parsed.triggerModel.activeLimit, 2);
       assert.equal(parsed.baseline.verisiumAnvilAlerts.length, 0);

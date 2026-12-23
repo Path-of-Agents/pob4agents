@@ -168,7 +168,7 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
       : []),
     `- **Red-Text Gate**: state=\`${output.gate.state ?? "CLEAR"}\`, coreCount=\`${output.gate.coreCount}\`, gateKey=\`${output.gate.gateKey ?? "none"}\``,
     `- **Source Integrity (I1)**: unmodified=\`${String(output.hygiene.sourceUnmodified)}\` (SHA-256 \`${output.hygiene.sourceSha256Before.slice(0, 12)}...\`)`,
-    `- **Trigger / Frequency Model**: kind=\`${output.triggerModel.kind}\`, skill=\`${output.triggerModel.skillName}\`, rawDPS=\`${output.triggerModel.rawPanelDps}\`, modeledRealDPS=\`${output.triggerModel.modeledRealDps}\`, cappedByMinUseTime=\`${String(output.triggerModel.cappedByMinUseTime)}\``,
+    `- **Trigger / Frequency Model**: kind=\`${output.triggerModel.kind}\`, skill=\`${output.triggerModel.skillName}\`, rawDPS=\`${output.triggerModel.rawPanelDps}\`, modeledRealDPS=\`${output.triggerModel.modeledRealDps}\`${output.triggerModel.durationSec !== undefined ? `, duration=\`${output.triggerModel.durationSec}s\`` : ""}${output.triggerModel.cdrPct !== undefined ? `, cdr=\`${output.triggerModel.cdrPct}%\`` : ""}, cappedByMinUseTime=\`${String(output.triggerModel.cappedByMinUseTime)}\``,
     `- **Convergence**: rounds=\`${output.convergence.roundsExecuted}/${output.convergence.maxRounds}\`, elapsed=\`${output.convergence.elapsedSeconds}s/${output.convergence.maxSeconds}s\`, reason=\`${output.convergence.stoppedReason}\``,
   ];
 
@@ -197,6 +197,11 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
         lines.push(
           `- [${c.verdict}] **${c.label}** (\`${c.kind}\`): raw DPS \`${c.deltaDpsPct}%\`, true DPS \`${c.trueDpsDeltaPct ?? c.deltaDpsPct}%\`, EHP \`${c.deltaEhpPct}%\``,
         );
+        if (c.feelTradeoff !== undefined) {
+          lines.push(
+            `  - Feel Tradeoff (\`${c.feelTradeoff.dimension}\`, recommended=\`${c.feelTradeoff.recommendedProfile}\`): ${c.feelTradeoff.summary}`,
+          );
+        }
       }
     }
     for (const rem of tier.cliffRemediationNotes) {

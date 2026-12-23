@@ -35,11 +35,12 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 ```powershell
 pob2 load <src> [--intake] [--target main|compare] | pob2 import <src> [--load] | pob2 compare [REF] | pob2 diff <src>
 pob2 diagnose [--include items,skills,spirit] [--all-red] [--node-power] | pob2 items [--squire] | pob2 skills [supports] | pob2 export [--share poe2db]
-pob2 tree <plan|prune|steiner|route|weapon-set|jewel-radar> | pob2 what-if <equip|tree|skill|config|set|apply> [--apply]
+pob2 tree <plan|prune|steiner|route|weapon-set|jewel-radar|view> [--viz] | pob2 what-if <equip|tree|skill|config|set|apply> [--apply]
 pob2 item <inspect|db> --slot S | pob2 instill <rank|lookup|bridge> | pob2 rune rank --slot S | pob2 rune inspect "<name>"
 pob2 fix-gaps [--apply] | pob2 spirit [--apply] | pob2 trade <link|recommend> --slot S | pob2 craft <plan-v2|next-v2> --want "<mod>"
 pob2 tablet <plan|inspect|regex> | pob2 relic plan | pob2 regex waystone --avoid "<词>" | pob2 cookbook draft --json @file
 ```
+- **天赋可视化**：`tree plan|prune|jewel-radar|route|steiner` 落盘 `last_tree_scene.json` 并附 Layer 0 地标（`--viz` 出图）；`pob2 tree view [--last] [--html --open|--svg|--poe2db]`（Diff/双环优先 `--html --open`）。
 
 ## 4. 按需参考
 - I/O、错误码、`tree route`/`what-if`、生命周期：`references/audit-and-whatif.md`

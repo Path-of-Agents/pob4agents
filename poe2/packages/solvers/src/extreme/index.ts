@@ -3,6 +3,7 @@ export type {
   ExtremeCandidateInput,
   ExtremeCandidateMutation,
   ExtremeVetoContext,
+  NegativeEnemyEleResists,
 } from "./p4_veto.js";
 export {
   resolveTargetTiers,

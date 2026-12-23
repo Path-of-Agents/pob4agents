@@ -82,7 +82,7 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
     const base = engine.resolveBase("Attuned Wand");
     const mods = engine.getModTiers(base.poe2dbSlug, "normal");
     const { resolved } = resolveGoalSet(engine, base.poe2dbSlug, 82, {
-      mustHave: ["T1 Spell Damage"],
+      mustHave: ["T2 Gain Extra Lightning Damage"],
     });
     const targetMod = mods.find((m) => resolved.allTargets[0]?.matchingModIds.has(m.modId));
     assert.ok(targetMod !== undefined);
@@ -119,7 +119,7 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
     const report = solver.planCraftV2(
       "Attuned Wand",
       82,
-      { mustHave: ["T2 Spell Damage", "T2 Cast Speed"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage", "T2 Cast Speed"] },
       { nSims: 120, seed: 42 },
     );
 
@@ -192,13 +192,13 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
     const basePlan = solver.planCraftV2(
       "Attuned Wand",
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage"] },
       { baseCostEx: 3.0, nSims: 100, seed: 11 },
     );
     const finisherPlan = solver.planCraftV2(
       "Attuned Wand",
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage"] },
       {
         baseCostEx: 3.0,
         finisher: {
@@ -212,9 +212,9 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
       },
     );
     const jpBasePlan = solver.planCraftV2(
-      "Attuned Wand",
+      "Kamasan Tiara",
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 maximum Energy Shield"] },
       { baseCostEx: 15.0, nSims: 100, seed: 11 },
     );
     const jpOverride: Record<string, number> = {};
@@ -222,9 +222,9 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
       jpOverride[entry.id] = 40;
     }
     const jackpotPlan = solver.planCraftV2(
-      "Attuned Wand",
+      "Kamasan Tiara",
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 maximum Energy Shield"] },
       {
         baseCostEx: 15.0,
         jackpotWhitelist: jackpotDoc,
@@ -578,10 +578,10 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
     // 3. Fractured buyout: default auto_rarest vs user_specified fractured target
     const focusGoals = {
       mustHave: [
-        "T1 Spell Damage",
         "T1 maximum Energy Shield",
         "T1 increased Energy Shield",
-        "+2 to Level of all Spell Skills",
+        "T1 Critical Hit Chance for Spells",
+        "T1 Critical Spell Damage Bonus",
       ],
     };
     const fracAuto = solver.planCraftV2("Tasalian Focus", 83, focusGoals, {
@@ -623,11 +623,11 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
     const engine = loadRealEngine();
     const solver = new CraftSspV2Solver(engine);
 
-    // 1. Maintainer blocker: cyclic multi-click Wand T1 Spell Damage must NOT claim playbookComplete=true
+    // 1. Maintainer blocker: cyclic multi-click Wand T1 Gain Extra Lightning Damage must NOT claim playbookComplete=true
     const wandT1 = solver.planCraftV2(
       "Attuned Wand",
       82,
-      { mustHave: ["T1 increased Spell Damage"] },
+      { mustHave: ["T1 Gain Extra Lightning Damage"] },
       { nSims: 60, seed: 42 },
     );
     assert.equal(wandT1.feasible, true);
@@ -640,14 +640,18 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
       );
     }
 
-    // 2. Broader fractured quote (T2 Spell Damage) rejected for stricter T1 Spell Damage goal
+    // 2. Broader fractured quote (T2 Gain Extra Lightning Damage) rejected for stricter T1 goal
     assert.throws(
       () =>
         solver.planCraftV2(
           "Attuned Wand",
           82,
-          { mustHave: ["T1 Spell Damage"] },
-          { fracturedBaseBuyoutEx: 20, fracturedTarget: "T2 Spell Damage", nSims: 40 },
+          { mustHave: ["T1 Gain Extra Lightning Damage"] },
+          {
+            fracturedBaseBuyoutEx: 20,
+            fracturedTarget: "T2 Gain Extra Lightning Damage",
+            nSims: 40,
+          },
         ),
       /档位范围宽于目标|tier/i,
     );
@@ -658,7 +662,7 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
         solver.planCraftV2(
           "Attuned Wand",
           82,
-          { mustHave: ["T2 Spell Damage"] },
+          { mustHave: ["T2 Gain Extra Lightning Damage"] },
           { nSims: Number.POSITIVE_INFINITY },
         ),
       /nSims/i,
@@ -666,7 +670,7 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
     const infeasible = solver.planCraftV2(
       "Attuned Wand",
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage"] },
       {
         excluded: [
           "Orb of Transmutation",

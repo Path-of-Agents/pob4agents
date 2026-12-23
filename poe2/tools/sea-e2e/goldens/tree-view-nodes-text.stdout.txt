@@ -1,0 +1,11 @@
+### PoE2 Tree View — PoE2 Passive Tree (Duelist / Master at Arms)
+- Source: `offline_nodes` | Allocated: 2 | WS1/WS2/WS3: 0/0/0
+- Jewels (1): 受控的蜕变 #58953 (ring_large)
+- PoE2DB (Tier 3, offline passive tree v6): https://poe2db.tw/cn/passive-skill-tree/AAAABgMBAscq3k4AAAAA
+- Omitted in PoE2DB: jewel_dual_rings
+- Advisory: PoE2DB cannot display local diff/jewel/multi-tab overlays; run `pob2 tree view --html --open` for full local interactive rendering.
+
+#### 方位地标 (Layer 0)
+- Untouchable (#56910 · 6点钟·佣兵/决斗者内环·近「典范」)
+- 珠宝插槽 (#58953 · 8点钟·战士中环·近「烈士意志」)
+- DUELIST (#50986 · 6点钟·佣兵/决斗者内环·近「典范」)

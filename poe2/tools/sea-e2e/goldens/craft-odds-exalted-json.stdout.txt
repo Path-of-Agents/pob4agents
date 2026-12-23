@@ -7,41 +7,41 @@
   "ilvl": 82,
   "matchedTiers": [
     {
-      "modId": "SpellDamageOnWeapon8_",
+      "modId": "MoreSpellDamageOnWeapon8",
       "tier": "T1",
       "displayTier": 1,
       "ilvlReq": 80,
       "valueRange": [
-        105,
-        119
+        52,
+        57
       ],
-      "statText": "(105-119)% increased Spell Damage",
-      "weight": 50,
-      "probability": 0.00043706
+      "statText": "(52-57)% more Spell Damage",
+      "weight": 0,
+      "probability": 0
     },
     {
-      "modId": "SpellDamageOnWeapon7",
+      "modId": "MoreSpellDamageOnWeapon7",
       "tier": "T2",
       "displayTier": 2,
       "ilvlReq": 70,
       "valueRange": [
-        90,
-        104
+        47,
+        51
       ],
-      "statText": "(90-104)% increased Spell Damage",
-      "weight": 100,
-      "probability": 0.00087413
+      "statText": "(47-51)% more Spell Damage",
+      "weight": 0,
+      "probability": 0
     }
   ],
   "evaluation": {
     "lever": "Exalted Orb",
     "omens": [],
-    "hitProbability": 0.0013111888111888112,
-    "targetWeight": 150,
-    "eligiblePoolWeight": 114400,
+    "hitProbability": 0,
+    "targetWeight": 0,
+    "eligiblePoolWeight": 79500,
     "collateralRemoveProbability": 0,
-    "weightConfidence": "verified_community",
-    "notes": "floor=1",
+    "weightConfidence": "unmeasured",
+    "notes": "floor=1; target_weight_unmeasured: target mod spawn weight is unmeasured in the current craft data snapshot (weight=0 backfill from PoB2 ModItem.lua; 0% reflects missing weight data rather than impossibility)",
     "whittling": null
   }
 }

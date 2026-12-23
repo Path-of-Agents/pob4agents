@@ -17,6 +17,8 @@ export interface Poe2BuildProfile {
   readonly isMinion: boolean;
   readonly isCrit: boolean;
   readonly isDot: boolean;
+  readonly isTriggered?: boolean | undefined;
+  readonly isProjectile?: boolean | undefined;
   readonly primaryDamageType: PrimaryDamageType;
 }
 
@@ -32,6 +34,8 @@ export interface BuildProfileHintInput {
   readonly allocatedKeystones?: readonly string[] | undefined;
   readonly hasEldritchBattery?: boolean | undefined;
   readonly hasMindOverMatter?: boolean | undefined;
+  readonly hasControlledDestruction?: boolean | undefined;
+  readonly isTriggered?: boolean | undefined;
   readonly skillHints?:
     | {
         readonly skillTypes?: readonly string[] | undefined;
@@ -40,6 +44,9 @@ export interface BuildProfileHintInput {
         readonly isMinion?: boolean | undefined;
         readonly isCrit?: boolean | undefined;
         readonly isDot?: boolean | undefined;
+        readonly isTriggered?: boolean | undefined;
+        readonly isProjectile?: boolean | undefined;
+        readonly hasControlledDestruction?: boolean | undefined;
         readonly primaryDamageType?: PrimaryDamageType | undefined;
       }
     | undefined;
@@ -48,6 +55,23 @@ export interface BuildProfileHintInput {
 function readNum(stats: Readonly<Record<string, number>>, key: string): number {
   const v = ownValue(stats, key);
   return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+function hasRealCritInvestment(stats: Readonly<Record<string, number>>): boolean {
+  const critChance = readNum(stats, "CritChance");
+  if (critChance <= 0) {
+    return false;
+  }
+  const critMult = readNum(stats, "CritMultiplier");
+  // PoE2 base spell/weapon crit is typically 5-15% with 2.0x base CritMultiplier.
+  // Require meaningful crit investment rather than bare non-zero base crit.
+  if (critChance >= 25) {
+    return true;
+  }
+  if (critMult >= 2.35 && critChance >= 15) {
+    return true;
+  }
+  return critChance >= 20 && critMult >= 2.15;
 }
 
 export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildProfile {
@@ -86,9 +110,14 @@ export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildPr
   const hasSpellType = skillTypeSet.has("spell") || skillTypeSet.has("areaspell");
   const hasAttackType = skillTypeSet.has("attack") || skillTypeSet.has("melee");
   const hasMinionType = skillTypeSet.has("minion");
+  const hasTriggeredType =
+    skillTypeSet.has("triggered") || skillTypeSet.has("inbuilttrigger") || skillTypeSet.has("meta");
+  const hasProjectileType = skillTypeSet.has("projectile");
 
   const isMinion = hints.isMinion === true || hasMinionType;
   const isDot = hints.isDot ?? (totalDps > 0 && dotDps / totalDps >= 0.45);
+  const isTriggered = input.isTriggered === true || hints.isTriggered === true || hasTriggeredType;
+  const isProjectile = hints.isProjectile ?? (hasProjectileType ? true : undefined);
 
   let isSpell: boolean;
   let isAttack: boolean;
@@ -114,7 +143,16 @@ export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildPr
     isAttack = hints.isAttack ?? !hints.isSpell;
     isSpell = hints.isSpell === true && !isAttack;
   }
-  const isCrit = hints.isCrit ?? !isDot;
+
+  const critDisabled =
+    input.hasControlledDestruction === true ||
+    hints.hasControlledDestruction === true ||
+    keystonesLow.has("resolute technique");
+  const isCrit = critDisabled
+    ? false
+    : hints.isCrit !== undefined
+      ? hints.isCrit
+      : !isDot && hasRealCritInvestment(s);
   const primaryDamageType: PrimaryDamageType = hints.primaryDamageType ?? "physical";
 
   return {
@@ -131,7 +169,49 @@ export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildPr
     isMinion,
     isCrit,
     isDot,
+    ...(isTriggered ? { isTriggered: true } : {}),
+    ...(isProjectile !== undefined ? { isProjectile } : {}),
     primaryDamageType,
+  };
+}
+
+function buildNonCritTriggerEmeraldProxy(profile: Poe2BuildProfile): Poe2ProxyJewelTemplate {
+  const modLines: string[] = [];
+  const labels: string[] = [];
+  const isEle =
+    profile.primaryDamageType === "fire" ||
+    profile.primaryDamageType === "cold" ||
+    profile.primaryDamageType === "lightning";
+  const useProjectileMods = profile.isProjectile !== false;
+
+  if (useProjectileMods) {
+    modLines.push("12% increased Projectile Damage");
+    labels.push("12% Proj Dmg");
+  } else {
+    modLines.push("15% increased Damage with Hits against Rare and Unique Enemies");
+    labels.push("15% Rare/Unique Dmg");
+  }
+  if (isEle) {
+    modLines.push("12% increased Elemental Damage");
+    labels.push("12% Ele Dmg");
+  } else {
+    modLines.push("15% increased Evasion Rating");
+    labels.push("15% Evasion");
+  }
+  modLines.push("4% increased Cooldown Recovery Rate");
+  labels.push("4% CDR");
+  if (useProjectileMods) {
+    modLines.push("6% increased Projectile Speed");
+    labels.push("6% Proj Spd");
+  } else {
+    modLines.push("2% increased Movement Speed");
+    labels.push("2% Move Spd");
+  }
+  return {
+    proxyBenchmark: true,
+    jewelBase: "Emerald",
+    summary: `[Proxy Benchmark] 4-mod Rare Emerald (${labels.join(" + ")})`,
+    modLines,
   };
 }
 
@@ -141,6 +221,12 @@ export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildPr
  * line parses and calculates in PoB2 with zero unparsed red lines.
  */
 export function buildPoe2ProxyJewelTemplate(profile: Poe2BuildProfile): Poe2ProxyJewelTemplate {
+  // Non-crit trigger builds scale with Cooldown Recovery Rate and Projectile Damage/Speed
+  // (Emerald pool; Sapphire cannot roll generic CDR and Cast Speed is dead on triggered skills).
+  if (profile.isTriggered === true && !profile.isCrit && !profile.isMinion && !profile.isDot) {
+    return buildNonCritTriggerEmeraldProxy(profile);
+  }
+
   const modLines: string[] = [];
   const labels: string[] = [];
   let defenseBase: "Sapphire" | "Emerald" | "Ruby";

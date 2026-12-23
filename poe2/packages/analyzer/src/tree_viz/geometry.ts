@@ -203,6 +203,10 @@ export function extractTreeVizBaseMapFromLua(
         x = 0;
         y = 0;
       }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        x = 0;
+        y = 0;
+      }
     }
 
     const kind = classifyNodeKind({

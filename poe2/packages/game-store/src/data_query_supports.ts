@@ -164,6 +164,9 @@ function evaluateSupportForActiveSkill(
       ...(sup.gemFamily !== undefined ? { gemFamily: sup.gemFamily } : {}),
       gemFamilies: sup.gemFamilies,
       ...(sup.spiritReservation !== undefined ? { spiritReservation: sup.spiritReservation } : {}),
+      ...(sup.reservationMultiplier !== undefined
+        ? { reservationMultiplier: sup.reservationMultiplier }
+        : {}),
       requireSkillTypes: sup.requireSkillTypes,
       excludeSkillTypes: sup.excludeSkillTypes,
       addSkillTypes: sup.addSkillTypes,

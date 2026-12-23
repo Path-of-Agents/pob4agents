@@ -178,17 +178,19 @@ export function detectSocketOccupancyFromItems(
 
 export function inferSkillProfileHints(
   skillsRes: SkillGroupsResult | null,
+  selectedGroupIndex?: number | undefined,
 ): BuildProfileHintInput["skillHints"] {
   if (skillsRes === null) {
     return undefined;
   }
-  const mainIdx = Math.max(1, skillsRes.mainSocketGroup);
+  const mainIdx = Math.max(1, selectedGroupIndex ?? skillsRes.mainSocketGroup);
   const group = skillsRes.groups[mainIdx - 1] ?? skillsRes.groups[0];
   if (group === undefined) {
     return undefined;
   }
   const mainDetail =
-    skillsRes.activeSkillDetails?.find((d) => d.groupIndex === mainIdx || d.isMainGroup) ??
+    skillsRes.activeSkillDetails?.find((d) => d.groupIndex === mainIdx) ??
+    skillsRes.activeSkillDetails?.find((d) => d.isMainGroup) ??
     skillsRes.activeSkillDetails?.[0];
   const skillTypes = mainDetail?.skillTypes;
   const typeSet = new Set(
@@ -196,10 +198,20 @@ export function inferSkillProfileHints(
   );
 
   const textParts: string[] = [readStringOr(group, "label"), readStringOr(group, "displayLabel")];
-  const rawGems = Array.isArray(group.gems) ? group.gems : [];
+  const rawGems = Array.isArray(group.gems)
+    ? group.gems
+    : Array.isArray(group.gemList)
+      ? group.gemList
+      : [];
+  let hasControlledDestruction = false;
   for (const g of rawGems) {
     if (isRecord(g) && g.enabled !== false) {
-      textParts.push(readStringOr(g, "nameSpec"), readStringOr(g, "name"));
+      const nameSpec = readStringOr(g, "nameSpec");
+      const name = readStringOr(g, "name");
+      textParts.push(nameSpec, name);
+      if (`${nameSpec} ${name}`.toLowerCase().includes("controlled destruction")) {
+        hasControlledDestruction = true;
+      }
     }
   }
   if (mainDetail?.name) {
@@ -228,6 +240,16 @@ export function inferSkillProfileHints(
   const isDot =
     typeSet.has("damageovertime") ||
     /poison|bleed|ignite|essence drain|contagion|burning|decompose|caustic/.test(combined);
+  const isTriggered =
+    typeSet.has("triggered") ||
+    typeSet.has("inbuilttrigger") ||
+    typeSet.has("meta") ||
+    /cast on|invocation|trigger|storm caster|lundara|thundergod|thunderous impact/.test(combined);
+  const isProjectile =
+    typeSet.has("projectile") ||
+    /projectile|spark|arrow|bolt|spear|tornado|frostbolt|fireball|eye of winter|ball lightning|scattershot|multishot|fork|chain|pierce/.test(
+      combined,
+    );
   let primaryDamageType: PrimaryDamageType = "physical";
   if (typeSet.has("cold")) {
     primaryDamageType = "cold";
@@ -252,7 +274,9 @@ export function inferSkillProfileHints(
     isSpell,
     isAttack: !isMinion && !isSpell && (isAttack || (!hasSpellType && !hasAttackType)),
     isDot,
-    isCrit: !isDot,
+    ...(hasControlledDestruction ? { hasControlledDestruction: true, isCrit: false } : {}),
+    ...(isTriggered ? { isTriggered: true } : {}),
+    isProjectile,
     primaryDamageType,
   };
 }
