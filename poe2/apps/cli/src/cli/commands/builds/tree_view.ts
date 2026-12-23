@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
-import path from "node:path";
 import {
   buildTreeScene,
   renderTreeSceneHtml,
   renderTreeSceneSvg,
   type TreeJewelOverlayInput,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, GAME_ID } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoPath, GAME_ID } from "@pob4agents/core";
+import { atomicWriteText } from "@pob4agents/platform";
 import { hasRunningDaemon } from "../../../daemon/index.js";
 import { parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveDisplayLang } from "../../display_lang.js";
@@ -22,9 +21,12 @@ import {
   resolveClassIdentity,
 } from "./tree_view_args.js";
 import {
+  ALLOWED_HTML_EXTENSIONS,
+  ALLOWED_SVG_EXTENSIONS,
   openTargetInBrowser,
   resolvePoe2DbLinkForScene,
   type TreeViewPoe2DbOutput,
+  validateSafeVizFilePath,
 } from "./tree_viz_open.js";
 import { fetchLiveTreeContextBestEffort } from "./tree_viz_scenes.js";
 import {
@@ -41,6 +43,7 @@ interface ResolvedViewSource {
   readonly sceneInput: SerializableTreeSceneInput;
   readonly source: string;
   readonly allowOnlineFullBuild: boolean;
+  readonly savedTargetSlot?: string | undefined;
 }
 
 async function resolveTreeViewSceneInput(
@@ -57,17 +60,18 @@ async function resolveTreeViewSceneInput(
     readonly targetSlot: string;
   },
 ): Promise<ResolvedViewSource> {
-  const savedDoc = loadLastTreeScene(ctx.runtimeDir);
   let source = "last_tree_scene";
   let sceneInput: SerializableTreeSceneInput;
   let allowOnlineFullBuild = false;
+  let savedTargetSlot: string | undefined;
 
   if (opts.explicitLast) {
+    const savedDoc = loadLastTreeScene(ctx.runtimeDir);
     if (savedDoc === null) {
       throw new AppError(
         "POE2-NO-BUILD",
         "InvalidArgs",
-        `No saved tree scene found at '${resolveLastTreeScenePath(ctx.runtimeDir)}'.`,
+        `No saved tree scene found at '${echoPath(resolveLastTreeScenePath(ctx.runtimeDir))}'.`,
         {
           exitCode: EXIT_CODES.INVALID_ARGS,
           hint: "Run 'pob2 tree plan|prune|jewel-radar|route|steiner' first, or pass '--nodes <csv>' / '--jewel <socketId>:<tier>' for offline rendering.",
@@ -76,6 +80,7 @@ async function resolveTreeViewSceneInput(
     }
     sceneInput = { ...savedDoc.sceneInput };
     source = `last_tree_scene (${savedDoc.sourceCommand})`;
+    savedTargetSlot = savedDoc.targetSlot;
     allowOnlineFullBuild =
       opts.explicitNodes.length === 0 &&
       (savedDoc.sourceCommand === "tree plan" ||
@@ -88,88 +93,107 @@ async function resolveTreeViewSceneInput(
       focusNodeIds: [...opts.explicitNodes],
     };
     source = "offline_nodes";
-    if (opts.wantDiff && savedDoc !== null) {
-      const prevAlloc = savedDoc.sceneInput.allocated ?? [];
-      const prevSet = new Set(prevAlloc);
-      const nextSet = new Set(opts.explicitNodes);
-      sceneInput = {
-        ...sceneInput,
-        ...(savedDoc.sceneInput.className !== undefined
-          ? { className: savedDoc.sceneInput.className }
-          : {}),
-        ...(savedDoc.sceneInput.ascendClassName !== undefined
-          ? { ascendClassName: savedDoc.sceneInput.ascendClassName }
-          : {}),
-        ...(savedDoc.sceneInput.classId !== undefined
-          ? { classId: savedDoc.sceneInput.classId }
-          : {}),
-        ...(savedDoc.sceneInput.ascendClassId !== undefined
-          ? { ascendClassId: savedDoc.sceneInput.ascendClassId }
-          : {}),
-        diff: {
-          added: opts.explicitNodes.filter((id) => !prevSet.has(id)),
-          removed: prevAlloc.filter((id) => !nextSet.has(id)),
-          kept: opts.explicitNodes.filter((id) => prevSet.has(id)),
-        },
-      };
-      source = "diff_vs_last";
+    if (opts.wantDiff) {
+      const savedDoc = loadLastTreeScene(ctx.runtimeDir);
+      if (savedDoc !== null) {
+        const prevAlloc = savedDoc.sceneInput.allocated ?? [];
+        const prevSet = new Set(prevAlloc);
+        const nextSet = new Set(opts.explicitNodes);
+        sceneInput = {
+          ...sceneInput,
+          ...(savedDoc.sceneInput.className !== undefined
+            ? { className: savedDoc.sceneInput.className }
+            : {}),
+          ...(savedDoc.sceneInput.ascendClassName !== undefined
+            ? { ascendClassName: savedDoc.sceneInput.ascendClassName }
+            : {}),
+          ...(savedDoc.sceneInput.classId !== undefined
+            ? { classId: savedDoc.sceneInput.classId }
+            : {}),
+          ...(savedDoc.sceneInput.ascendClassId !== undefined
+            ? { ascendClassId: savedDoc.sceneInput.ascendClassId }
+            : {}),
+          diff: {
+            added: opts.explicitNodes.filter((id) => !prevSet.has(id)),
+            removed: prevAlloc.filter((id) => !nextSet.has(id)),
+            kept: opts.explicitNodes.filter((id) => prevSet.has(id)),
+          },
+        };
+        source = "diff_vs_last";
+        savedTargetSlot = savedDoc.targetSlot;
+      }
     }
-  } else if (savedDoc !== null) {
-    sceneInput = { ...savedDoc.sceneInput };
-    source = `last_tree_scene (${savedDoc.sourceCommand})`;
-    allowOnlineFullBuild =
-      savedDoc.sourceCommand === "tree plan" ||
-      savedDoc.sourceCommand === "tree prune" ||
-      savedDoc.sourceCommand === "tree jewel-radar";
-  } else if (opts.parsedJewels.length > 0) {
+  } else if (opts.parsedJewels.length > 0 && !opts.wantDiff) {
     sceneInput = {
       title: opts.explicitTitle ?? "PoE2 Jewel Overlay",
       jewels: [...opts.parsedJewels],
     };
     source = "offline_jewels";
   } else {
-    const daemonUp = await hasRunningDaemon({
-      runtimeDir: ctx.runtimeDir,
-      env: ctx.env,
-      platform: ctx.options.platform,
-    }).catch(() => false);
-    const live = daemonUp ? await fetchLiveTreeContextBestEffort(ctx, opts.targetSlot) : null;
-    if (live === null) {
-      throw new AppError(
-        "POE2-NO-BUILD",
-        "InvalidArgs",
-        `No saved tree scene at '${resolveLastTreeScenePath(ctx.runtimeDir)}' and no loaded daemon build.`,
-        {
-          exitCode: EXIT_CODES.INVALID_ARGS,
-          hint: "Run 'pob2 tree plan|prune|jewel-radar|route|steiner' first, or pass '--nodes <csv>' / '--jewel <socketId>:<tier>' for offline rendering.",
-        },
-      );
+    const savedDoc = loadLastTreeScene(ctx.runtimeDir);
+    if (savedDoc !== null) {
+      sceneInput = { ...savedDoc.sceneInput };
+      source = `last_tree_scene (${savedDoc.sourceCommand})`;
+      savedTargetSlot = savedDoc.targetSlot;
+      allowOnlineFullBuild =
+        savedDoc.sourceCommand === "tree plan" ||
+        savedDoc.sourceCommand === "tree prune" ||
+        savedDoc.sourceCommand === "tree jewel-radar";
+    } else if (opts.parsedJewels.length > 0) {
+      sceneInput = {
+        title: opts.explicitTitle ?? "PoE2 Jewel Overlay",
+        jewels: [...opts.parsedJewels],
+      };
+      source = "offline_jewels";
+    } else {
+      const daemonUp = await hasRunningDaemon({
+        runtimeDir: ctx.runtimeDir,
+        env: ctx.env,
+        platform: ctx.options.platform,
+      }).catch(() => false);
+      const live = daemonUp ? await fetchLiveTreeContextBestEffort(ctx, opts.targetSlot) : null;
+      if (live === null) {
+        throw new AppError(
+          "POE2-NO-BUILD",
+          "InvalidArgs",
+          `No saved tree scene at '${echoPath(resolveLastTreeScenePath(ctx.runtimeDir))}' and no loaded daemon build.`,
+          {
+            exitCode: EXIT_CODES.INVALID_ARGS,
+            hint: "Run 'pob2 tree plan|prune|jewel-radar|route|steiner' first, or pass '--nodes <csv>' / '--jewel <socketId>:<tier>' for offline rendering.",
+          },
+        );
+      }
+      sceneInput = {
+        title: opts.explicitTitle ?? `Live Tree (${opts.targetSlot})`,
+        ...(live.className !== undefined ? { className: live.className } : {}),
+        ...(live.ascendClassName !== undefined ? { ascendClassName: live.ascendClassName } : {}),
+        ...(live.classId !== undefined ? { classId: live.classId } : {}),
+        ...(live.ascendClassId !== undefined ? { ascendClassId: live.ascendClassId } : {}),
+        allocated: [...live.allocated],
+        ...(live.weaponSets !== undefined
+          ? {
+              weaponSets: {
+                ws1: [...live.weaponSets.ws1],
+                ws2: [...live.weaponSets.ws2],
+                ws3: [...live.weaponSets.ws3],
+              },
+            }
+          : {}),
+        ...(live.attrOverrides !== undefined ? { attrOverrides: live.attrOverrides } : {}),
+        ...(live.variantOverrides !== undefined ? { variantOverrides: live.variantOverrides } : {}),
+      };
+      source = `live_slot (${opts.targetSlot})`;
+      allowOnlineFullBuild = true;
     }
-    sceneInput = {
-      title: opts.explicitTitle ?? `Live Tree (${opts.targetSlot})`,
-      ...(live.className !== undefined ? { className: live.className } : {}),
-      ...(live.ascendClassName !== undefined ? { ascendClassName: live.ascendClassName } : {}),
-      ...(live.classId !== undefined ? { classId: live.classId } : {}),
-      ...(live.ascendClassId !== undefined ? { ascendClassId: live.ascendClassId } : {}),
-      allocated: [...live.allocated],
-      ...(live.weaponSets !== undefined
-        ? {
-            weaponSets: {
-              ws1: [...live.weaponSets.ws1],
-              ws2: [...live.weaponSets.ws2],
-              ws3: [...live.weaponSets.ws3],
-            },
-          }
-        : {}),
-      ...(live.attrOverrides !== undefined ? { attrOverrides: live.attrOverrides } : {}),
-      ...(live.variantOverrides !== undefined ? { variantOverrides: live.variantOverrides } : {}),
-    };
-    source = `live_slot (${opts.targetSlot})`;
-    allowOnlineFullBuild = true;
   }
 
   sceneInput = await applyViewSceneOverrides(ctx, sceneInput, source, opts);
-  return { sceneInput, source, allowOnlineFullBuild };
+  return {
+    sceneInput,
+    source,
+    allowOnlineFullBuild,
+    ...(savedTargetSlot !== undefined ? { savedTargetSlot } : {}),
+  };
 }
 
 async function applyViewSceneOverrides(
@@ -223,16 +247,23 @@ async function applyViewSceneOverrides(
       ascendancyInput: opts.explicitAsc,
       engineDir: opts.engineDir,
     });
+    const {
+      ascendClassName: prevAscName,
+      ascendClassId: prevAscId,
+      secondaryAscendClassId: prevSecAscId,
+      ...restScene
+    } = sceneInput;
+    const clearAsc = opts.explicitClass !== undefined && opts.explicitAsc === undefined;
+    const nextAscName = resolvedCls.ascendClassName ?? (clearAsc ? undefined : prevAscName);
+    const nextAscId = resolvedCls.ascendClassId ?? (clearAsc ? undefined : prevAscId);
+    const nextSecAscId = clearAsc ? undefined : prevSecAscId;
     sceneInput = {
-      ...sceneInput,
+      ...restScene,
       ...(resolvedCls.className !== undefined ? { className: resolvedCls.className } : {}),
-      ...(resolvedCls.ascendClassName !== undefined
-        ? { ascendClassName: resolvedCls.ascendClassName }
-        : {}),
+      ...(nextAscName !== undefined ? { ascendClassName: nextAscName } : {}),
       ...(resolvedCls.classId !== undefined ? { classId: resolvedCls.classId } : {}),
-      ...(resolvedCls.ascendClassId !== undefined
-        ? { ascendClassId: resolvedCls.ascendClassId }
-        : {}),
+      ...(nextAscId !== undefined ? { ascendClassId: nextAscId } : {}),
+      ...(nextSecAscId !== undefined ? { secondaryAscendClassId: nextSecAscId } : {}),
     };
   }
 
@@ -316,10 +347,8 @@ export async function handleTreeView(
   );
   const engineDir = parsed.strings.get("--engine-dir");
   const tabId = parsed.strings.get("--tab");
-  const targetSlot = resolveTargetSlot(
-    parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
-    ctx.env,
-  );
+  const explicitTargetFlag = parsed.strings.get("--target") ?? parsed.strings.get("--slot");
+  const targetSlot = resolveTargetSlot(explicitTargetFlag, ctx.env);
 
   const resolved = await resolveTreeViewSceneInput(ctx, {
     explicitLast,
@@ -352,13 +381,16 @@ export async function handleTreeView(
       }
     | undefined;
   if (wantHtml) {
-    const outPath =
-      htmlFlag !== undefined && htmlFlag.trim().length > 0
-        ? path.resolve(ctx.cwd, htmlFlag.trim())
-        : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "html");
+    const hasExplicitHtmlPath = htmlFlag !== undefined && htmlFlag.trim().length > 0;
+    const outPath = validateSafeVizFilePath(
+      hasExplicitHtmlPath ? htmlFlag : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "html"),
+      ALLOWED_HTML_EXTENSIONS,
+      { cwd: ctx.cwd, label: "--html output path" },
+    );
     const rendered = renderTreeSceneHtml(baseMap, scene);
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, rendered.html, "utf8");
+    atomicWriteText(outPath, rendered.html, {
+      guardRuntimePermission: !hasExplicitHtmlPath,
+    });
     htmlOutput = {
       path: outPath,
       byteLength: rendered.byteLength,
@@ -372,15 +404,18 @@ export async function handleTreeView(
     | { readonly path: string; readonly byteLength: number; readonly renderMs: number }
     | undefined;
   if (wantSvg) {
-    const outPath =
-      svgFlag !== undefined && svgFlag.trim().length > 0
-        ? path.resolve(ctx.cwd, svgFlag.trim())
-        : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "svg");
+    const hasExplicitSvgPath = svgFlag !== undefined && svgFlag.trim().length > 0;
+    const outPath = validateSafeVizFilePath(
+      hasExplicitSvgPath ? svgFlag : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "svg"),
+      ALLOWED_SVG_EXTENSIONS,
+      { cwd: ctx.cwd, label: "--svg output path" },
+    );
     const rendered = renderTreeSceneSvg(baseMap, scene, {
       ...(tabId !== undefined ? { tabId } : {}),
     });
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, rendered.svg, "utf8");
+    atomicWriteText(outPath, rendered.svg, {
+      guardRuntimePermission: !hasExplicitSvgPath,
+    });
     svgOutput = { path: outPath, byteLength: rendered.byteLength, renderMs: rendered.renderMs };
   }
 
@@ -388,8 +423,12 @@ export async function handleTreeView(
   let poe2dbOutput: TreeViewPoe2DbOutput | undefined;
   if (wantPoe2Db) {
     const effectiveLang = parsed.strings.get("--lang") ?? resolveDisplayLang(ctx);
+    const poe2dbTargetSlot =
+      explicitTargetFlag !== undefined
+        ? targetSlot
+        : resolveTargetSlot(resolved.savedTargetSlot, ctx.env);
     poe2dbOutput = await resolvePoe2DbLinkForScene(ctx, scene, {
-      targetSlot,
+      targetSlot: poe2dbTargetSlot,
       allowOnlineFullBuild: resolved.allowOnlineFullBuild && !hasOfflineInputs,
       lang: effectiveLang,
     });
@@ -402,9 +441,15 @@ export async function handleTreeView(
       browserOpener: ctx.options.browserOpener,
     };
     if (htmlOutput !== undefined) {
-      openResult = openTargetInBrowser(htmlOutput.path, "file", openOpts);
+      openResult = openTargetInBrowser(htmlOutput.path, "file", {
+        ...openOpts,
+        allowedExtensions: ALLOWED_HTML_EXTENSIONS,
+      });
     } else if (svgOutput !== undefined) {
-      openResult = openTargetInBrowser(svgOutput.path, "file", openOpts);
+      openResult = openTargetInBrowser(svgOutput.path, "file", {
+        ...openOpts,
+        allowedExtensions: ALLOWED_SVG_EXTENSIONS,
+      });
     } else if (poe2dbOutput !== undefined) {
       openResult = openTargetInBrowser(poe2dbOutput.url, "url", openOpts);
     }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -12,7 +13,15 @@ import {
   type TreeScene,
 } from "@pob4agents/analyzer";
 import { type Poe2DbPageLang, shareBuildToPoe2Db } from "@pob4agents/build-import";
-import { AppError, EXIT_CODES, isTruthyEnv, readStringOr, shareCodeToXml } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  echoPath,
+  hasForbiddenSubmissionControlChars,
+  isTruthyEnv,
+  readStringOr,
+  shareCodeToXml,
+} from "@pob4agents/core";
 import { callDaemon, hasRunningDaemon } from "../../../daemon/index.js";
 import type {
   BrowserOpener,
@@ -27,14 +36,94 @@ const ATTR_OVERRIDE_CODE: Readonly<Record<TreeAttrOverrideKind, number>> = {
   int: 3,
 } as const;
 
-function hasControlChar(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
+export const ALLOWED_HTML_EXTENSIONS: ReadonlySet<string> = new Set([".html", ".htm"]);
+export const ALLOWED_SVG_EXTENSIONS: ReadonlySet<string> = new Set([".svg"]);
+export const ALLOWED_BROWSER_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
+  ".html",
+  ".htm",
+  ".svg",
+]);
+
+function isUncOrRemoteFilePath(raw: string): boolean {
+  return raw.startsWith("\\\\") || raw.startsWith("//") || /^file:\/\//i.test(raw);
+}
+
+/**
+ * Validate a local HTML/SVG file path for writing or browser launch:
+ * - non-empty and free of forbidden control characters
+ * - not a UNC path (`\\host\share`, `//host/share`, `file://...`, or non-empty file URL hostname)
+ * - extension matches `allowedExtensions` (case-insensitive)
+ */
+export function validateSafeVizFilePath(
+  rawTarget: string,
+  allowedExtensions: ReadonlySet<string>,
+  options: {
+    readonly cwd?: string | undefined;
+    readonly label?: string | undefined;
+  } = {},
+): string {
+  const label = options.label ?? "File path";
+  const trimmed = rawTarget.trim();
+  if (trimmed.length === 0 || hasForbiddenSubmissionControlChars(trimmed, false)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `${label} must be a non-empty single-line path without control characters.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
   }
-  return false;
+  if (isUncOrRemoteFilePath(trimmed)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Refusing to use UNC or remote file path '${echoPath(trimmed)}'.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const absPath =
+    options.cwd !== undefined ? path.resolve(options.cwd, trimmed) : path.resolve(trimmed);
+  const fileUrl = pathToFileURL(absPath);
+  if (fileUrl.hostname.length > 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Refusing to use UNC or remote file path '${echoPath(trimmed)}'.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const ext = path.extname(absPath).toLowerCase();
+  if (!allowedExtensions.has(ext)) {
+    const allowedList = [...allowedExtensions].join(", ");
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `${label} '${echoPath(trimmed)}' has disallowed extension '${ext || "(none)"}' (expected: ${allowedList}).`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return absPath;
+}
+
+function assertRegularNonSymlinkFile(absPath: string): void {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(absPath);
+  } catch {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Refusing to open missing or unreadable file '${echoPath(absPath)}'.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Refusing to open non-regular or symlinked file '${echoPath(absPath)}'.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
 }
 
 /**
@@ -47,9 +136,10 @@ export function buildBrowserOpenCommand(
   target: string,
   kind: "file" | "url",
   platform: NodeJS.Platform,
+  allowedExtensions: ReadonlySet<string> = ALLOWED_BROWSER_FILE_EXTENSIONS,
 ): { readonly command: string; readonly args: readonly string[] } {
   const trimmed = target.trim();
-  if (trimmed.length === 0 || hasControlChar(trimmed)) {
+  if (trimmed.length === 0 || hasForbiddenSubmissionControlChars(trimmed, false)) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
@@ -81,7 +171,9 @@ export function buildBrowserOpenCommand(
     }
     launchArg = parsed.href;
   } else {
-    const absPath = path.resolve(trimmed);
+    const absPath = validateSafeVizFilePath(trimmed, allowedExtensions, {
+      label: "Browser open file target",
+    });
     launchArg = platform === "win32" ? pathToFileURL(absPath).href : absPath;
   }
 
@@ -113,12 +205,21 @@ export function openTargetInBrowser(
   options: {
     readonly platform?: NodeJS.Platform | undefined;
     readonly browserOpener?: BrowserOpener | undefined;
+    readonly allowedExtensions?: ReadonlySet<string> | undefined;
   } = {},
 ): BrowserOpenResult {
   const platform = options.platform ?? process.platform;
-  const spec = buildBrowserOpenCommand(target, kind, platform);
+  const allowedExts = options.allowedExtensions ?? ALLOWED_BROWSER_FILE_EXTENSIONS;
+  const spec = buildBrowserOpenCommand(target, kind, platform, allowedExts);
+  const resolvedTarget =
+    kind === "file"
+      ? validateSafeVizFilePath(target, allowedExts, { label: "Browser open file target" })
+      : target.trim();
+  if (kind === "file") {
+    assertRegularNonSymlinkFile(resolvedTarget);
+  }
   const request: BrowserOpenRequest = {
-    target: kind === "file" ? path.resolve(target) : target.trim(),
+    target: resolvedTarget,
     kind,
     platform,
     command: spec.command,

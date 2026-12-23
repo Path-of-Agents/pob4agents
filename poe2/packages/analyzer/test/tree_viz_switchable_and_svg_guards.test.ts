@@ -11,7 +11,7 @@ import {
   type TreeVizNode,
 } from "@pob4agents/analyzer";
 
-describe("Wave V1 analyzer guards: isSwitchable class switching & renderTreeSceneSvg finite-coord guard", () => {
+describe("tree_viz analyzer guards: isSwitchable class switching & renderTreeSceneSvg finite-coord guard", () => {
   it("resolves all 175 PoE2 1.0 isSwitchable nodes when className/ascendClassName are passed into loadTreeVizBaseMap", () => {
     const duelistMap = loadTreeVizBaseMap({
       className: "Duelist",

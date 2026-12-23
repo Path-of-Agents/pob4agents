@@ -11,8 +11,17 @@ import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type { HttpTransport } from "@pob4agents/platform";
 import { CLI_VERSION, writeDaemonState } from "@pob4agents/pob2-cli";
 import { DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
-import { buildBrowserOpenCommand } from "../src/cli/commands/builds/tree_viz_open.js";
-import type { BrowserOpenRequest } from "../src/cli/types.js";
+import {
+  buildBrowserOpenCommand,
+  openTargetInBrowser,
+} from "../src/cli/commands/builds/tree_viz_open.js";
+import {
+  finalizeTreeCommandViz,
+  loadLastTreeScene,
+  resolveLastTreeScenePath,
+  saveLastTreeScene,
+} from "../src/cli/commands/builds/tree_viz_store.js";
+import type { BrowserOpenRequest, CliCommandContext } from "../src/cli/types.js";
 import { captureCli } from "./support/cli.js";
 
 function parseJsonObj(raw: string): Record<string, unknown> {
@@ -84,7 +93,7 @@ async function startMockRpcServer(
   };
 }
 
-describe("Wave V1 CLI: pob2 tree view, --last, --viz, Layer 0 anchors, multi-jewel, --poe2db, --open seam", () => {
+describe("pob2 tree view CLI: --last, --viz, Layer 0 anchors, multi-jewel, --poe2db, --open seam", () => {
   const assetsDir = locatePoe2Assets().assetsRoot;
   assert.ok(assetsDir !== undefined && assetsDir.length > 0, "expected bundled PoE2 assets");
 
@@ -151,7 +160,7 @@ describe("Wave V1 CLI: pob2 tree view, --last, --viz, Layer 0 anchors, multi-jew
       const mFirst = isRecord(mAnchors[0]) ? mAnchors[0] : {};
       assert.notEqual(dFirst.displayName, mFirst.displayName);
 
-      // Slimmed Wave V1 explicitly forbids --png.
+      // tree view explicitly forbids --png.
       const pngRes = await captureCli(["tree", "view", "--nodes", "56910", "--png", "--json"], {
         cwd: tmp,
         runtimeDir,
@@ -474,12 +483,360 @@ describe("Wave V1 CLI: pob2 tree view, --last, --viz, Layer 0 anchors, multi-jew
       assert.equal(macUrl.command, "open");
       assert.deepEqual(macUrl.args, ["https://poe2db.tw/cn/passive-skill-tree/abc"]);
 
-      // Reject non-HTTPS URLs and control characters.
+      // Reject non-HTTPS URLs, C0/C1/Unicode line-break control chars, disallowed extensions, and UNC paths.
       assert.throws(() => buildBrowserOpenCommand("javascript:alert(1)", "url", "linux"));
       assert.throws(() =>
         buildBrowserOpenCommand("https://poe2db.tw/cn\nrm -rf /", "url", "linux"),
       );
+      assert.throws(() =>
+        buildBrowserOpenCommand("https://poe2db.tw/cn\u2028inject", "url", "linux"),
+      );
+      assert.throws(() =>
+        buildBrowserOpenCommand("https://poe2db.tw/cn\u0085inject", "url", "linux"),
+      );
+      assert.throws(() => buildBrowserOpenCommand(path.join(tmp, "evil.exe"), "file", "win32"));
+      assert.throws(() => buildBrowserOpenCommand(path.join(tmp, "evil.bat"), "file", "win32"));
+      assert.throws(() => buildBrowserOpenCommand(path.join(tmp, "evil.sh"), "file", "linux"));
+      assert.throws(() =>
+        buildBrowserOpenCommand("\\\\attacker\\share\\view.html", "file", "win32"),
+      );
+      assert.throws(() => buildBrowserOpenCommand("//attacker/share/view.html", "file", "linux"));
+      assert.throws(() =>
+        buildBrowserOpenCommand("file://attacker/share/view.html", "file", "linux"),
+      );
+
+      // Allow .htm and .svg (case-insensitive) as file open targets.
+      const htmCmd = buildBrowserOpenCommand(path.join(tmp, "view.HTM"), "file", "linux");
+      assert.equal(htmCmd.command, "xdg-open");
+      const svgCmd = buildBrowserOpenCommand(path.join(tmp, "view.svg"), "file", "darwin");
+      assert.equal(svgCmd.command, "open");
+
+      // openTargetInBrowser rejects symlinked files, directories, and missing files BEFORE browserOpener.
+      let openerInvoked = false;
+      const trackingOpener = (req: BrowserOpenRequest) => {
+        openerInvoked = true;
+        return { opened: true, command: req.command, args: req.args };
+      };
+      const symPath = path.join(tmp, "link.html");
+      fs.symlinkSync(call.target, symPath);
+      assert.throws(
+        () =>
+          openTargetInBrowser(symPath, "file", {
+            platform: "linux",
+            browserOpener: trackingOpener,
+          }),
+        /non-regular or symlinked/,
+      );
+      const dirAsHtml = path.join(tmp, "dir.html");
+      fs.mkdirSync(dirAsHtml);
+      assert.throws(
+        () =>
+          openTargetInBrowser(dirAsHtml, "file", {
+            platform: "linux",
+            browserOpener: trackingOpener,
+          }),
+        /non-regular or symlinked/,
+      );
+      assert.throws(
+        () =>
+          openTargetInBrowser(path.join(tmp, "missing.html"), "file", {
+            platform: "linux",
+            browserOpener: trackingOpener,
+          }),
+        /missing or unreadable/,
+      );
+      assert.equal(
+        openerInvoked,
+        false,
+        "browserOpener must never be called for unsafe file targets",
+      );
+
+      // handleTreeView enforces extension allowlist & UNC rejection before writing.
+      const badHtmlRes = await captureCli(
+        ["tree", "view", "--nodes", "56910", "--html", path.join(tmp, "bad.svg"), "--json"],
+        { cwd: tmp, runtimeDir, env },
+      );
+      assert.equal(badHtmlRes.code, 1);
+      assert.equal(parseJsonObj(badHtmlRes.stdout).code, "POE2-INVALID-ARGS");
+      assert.equal(fs.existsSync(path.join(tmp, "bad.svg")), false);
+
+      const badSvgRes = await captureCli(
+        ["tree", "view", "--nodes", "56910", "--svg", path.join(tmp, "bad.html"), "--json"],
+        { cwd: tmp, runtimeDir, env },
+      );
+      assert.equal(badSvgRes.code, 1);
+      assert.equal(parseJsonObj(badSvgRes.stdout).code, "POE2-INVALID-ARGS");
+      assert.equal(fs.existsSync(path.join(tmp, "bad.html")), false);
+
+      const uncHtmlRes = await captureCli(
+        ["tree", "view", "--nodes", "56910", "--html", "\\\\evil\\share\\view.html", "--json"],
+        { cwd: tmp, runtimeDir, env },
+      );
+      assert.equal(uncHtmlRes.code, 1);
+      assert.equal(parseJsonObj(uncHtmlRes.stdout).code, "POE2-INVALID-ARGS");
     } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("hardens loadLastTreeScene against symlinks, >2MiB files, prototype pollution, strictObject violations, and bad record keys", () => {
+    const tmp = makeTempDir("pob2-tree-store-safe-");
+    try {
+      // Valid round-trip with positive-integer attrOverrides & variantOverrides keys.
+      const validRt = path.join(tmp, "valid");
+      const savedPath = saveLastTreeScene(validRt, {
+        sourceCommand: "tree route",
+        targetSlot: "compare",
+        sceneInput: {
+          title: "Valid Scene",
+          allocated: [50986],
+          attrOverrides: { "50986": "str" },
+          variantOverrides: { "50986": 2 },
+        },
+      });
+      assert.ok(savedPath !== null);
+      const loaded = loadLastTreeScene(validRt);
+      assert.ok(loaded !== null);
+      assert.equal(loaded.targetSlot, "compare");
+      assert.equal(loaded.sceneInput.attrOverrides?.["50986"], "str");
+      assert.equal(loaded.sceneInput.variantOverrides?.["50986"], 2);
+
+      // Symlink rejection.
+      const symRt = path.join(tmp, "sym");
+      fs.mkdirSync(symRt, { recursive: true });
+      fs.symlinkSync(savedPath, resolveLastTreeScenePath(symRt));
+      assert.throws(() => loadLastTreeScene(symRt), /regular non-symlink/);
+
+      // Oversized (> 2 MiB) rejection.
+      const bigRt = path.join(tmp, "big");
+      fs.mkdirSync(bigRt, { recursive: true });
+      fs.writeFileSync(resolveLastTreeScenePath(bigRt), " ".repeat(2_097_153), "utf8");
+      assert.throws(() => loadLastTreeScene(bigRt), /exceeds the 2097152-byte limit/);
+
+      // Prototype pollution key rejection before safeParse.
+      const protoRt = path.join(tmp, "proto");
+      fs.mkdirSync(protoRt, { recursive: true });
+      fs.writeFileSync(
+        resolveLastTreeScenePath(protoRt),
+        '{"version":1,"sourceCommand":"tree route","savedAt":"2026-01-01T00:00:00Z","sceneInput":{"title":"X","__proto__":{"polluted":true}}}',
+        "utf8",
+      );
+      assert.throws(() => loadLastTreeScene(protoRt), /forbidden object keys/);
+
+      // Strict schema rejects unknown properties (top-level & nested).
+      const extraRt = path.join(tmp, "extra");
+      fs.mkdirSync(extraRt, { recursive: true });
+      fs.writeFileSync(
+        resolveLastTreeScenePath(extraRt),
+        JSON.stringify({
+          version: 1,
+          sourceCommand: "tree route",
+          savedAt: "2026-01-01T00:00:00Z",
+          unexpectedTop: true,
+          sceneInput: { title: "X" },
+        }),
+        "utf8",
+      );
+      assert.throws(() => loadLastTreeScene(extraRt), /failed schema validation/);
+
+      // Non-positive-int keys in attrOverrides / variantOverrides are rejected.
+      const badKeyRt = path.join(tmp, "badkey");
+      fs.mkdirSync(badKeyRt, { recursive: true });
+      fs.writeFileSync(
+        resolveLastTreeScenePath(badKeyRt),
+        JSON.stringify({
+          version: 1,
+          sourceCommand: "tree route",
+          savedAt: "2026-01-01T00:00:00Z",
+          sceneInput: { title: "X", attrOverrides: { "0": "str" } },
+        }),
+        "utf8",
+      );
+      assert.throws(() => loadLastTreeScene(badKeyRt), /failed schema validation/);
+
+      const badVarRt = path.join(tmp, "badvar");
+      fs.mkdirSync(badVarRt, { recursive: true });
+      fs.writeFileSync(
+        resolveLastTreeScenePath(badVarRt),
+        JSON.stringify({
+          version: 1,
+          sourceCommand: "tree route",
+          savedAt: "2026-01-01T00:00:00Z",
+          sceneInput: { title: "X", variantOverrides: { abc: 1 } },
+        }),
+        "utf8",
+      );
+      assert.throws(() => loadLastTreeScene(badVarRt), /failed schema validation/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("isolates offline --nodes/--jewel views from corrupt last_tree_scene.json and clears stale ascendancy on --class override", async () => {
+    const tmp = makeTempDir("pob2-tree-offline-iso-");
+    const runtimeDir = path.join(tmp, "rt");
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    fs.writeFileSync(resolveLastTreeScenePath(runtimeDir), "{corrupt json!!!", "utf8");
+    const env = {
+      POB2_RUNTIME_DIR: runtimeDir,
+      POB2_ASSETS_DIR: assetsDir,
+      POB2_OFFLINE: "1",
+      POB2_NO_CHANGELOG_NOTICE: "1",
+    };
+
+    try {
+      // Offline --nodes and --jewel succeed without reading corrupt last_tree_scene.json.
+      const nodesRes = await captureCli(["tree", "view", "--nodes", "50986,56910", "--json"], {
+        cwd: tmp,
+        runtimeDir,
+        env,
+      });
+      assert.equal(nodesRes.code, 0, nodesRes.stderr);
+      assert.equal(parseJsonObj(nodesRes.stdout).source, "offline_nodes");
+
+      const jewelRes = await captureCli(["tree", "view", "--jewel", "58953:ring_large", "--json"], {
+        cwd: tmp,
+        runtimeDir,
+        env,
+      });
+      assert.equal(jewelRes.code, 0, jewelRes.stderr);
+      assert.equal(parseJsonObj(jewelRes.stdout).source, "offline_jewels");
+
+      // Explicit --last or --diff still validates last_tree_scene.json and reports invalid JSON.
+      const lastRes = await captureCli(["tree", "view", "--last", "--json"], {
+        cwd: tmp,
+        runtimeDir,
+        env,
+      });
+      assert.equal(lastRes.code, 1);
+      assert.equal(parseJsonObj(lastRes.stdout).code, "POE2-INVALID-ARGS");
+
+      // Save Duelist / Master at Arms, then override --class Mercenary without --ascendancy.
+      saveLastTreeScene(runtimeDir, {
+        sourceCommand: "tree route",
+        sceneInput: {
+          title: "Saved Duelist",
+          className: "Duelist",
+          ascendClassName: "Master at Arms",
+          classId: 3,
+          ascendClassId: 1,
+          allocated: [50986, 41210],
+        },
+      });
+      const switchedRes = await captureCli(
+        ["tree", "view", "--last", "--class", "Mercenary", "--json"],
+        { cwd: tmp, runtimeDir, env },
+      );
+      assert.equal(switchedRes.code, 0, switchedRes.stderr);
+      const switchedJson = parseJsonObj(switchedRes.stdout);
+      assert.equal(switchedJson.className, "Mercenary");
+      assert.equal(
+        "ascendClassName" in switchedJson,
+        false,
+        "stale ascendClassName must be cleared",
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("uses savedDoc.targetSlot in --last --poe2db when --target/--slot omitted and skips loadBaseMapForCli on --json without --viz", async () => {
+    const tmp = makeTempDir("pob2-tree-slot-json-");
+    const runtimeDir = path.join(tmp, "rt");
+    const env = {
+      POB2_RUNTIME_DIR: runtimeDir,
+      POB2_ASSETS_DIR: assetsDir,
+      POB2_NO_CHANGELOG_NOTICE: "1",
+    };
+    const exportTargets: string[] = [];
+    const mockTransport: HttpTransport = async () => ({
+      status: 200,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+      body: Buffer.from("https://poe2db.tw/pob/slotCheck123\n", "utf8"),
+    });
+    const daemon = await startMockRpcServer(runtimeDir, (action, params) => {
+      if (action === "export") {
+        exportTargets.push(String(params.target ?? ""));
+        return { ok: true, game: "poe2", code: xmlToShareCode(makeShareXml(false)) };
+      }
+      return { ok: true, game: "poe2" };
+    });
+
+    try {
+      saveLastTreeScene(runtimeDir, {
+        sourceCommand: "tree plan",
+        targetSlot: "compare",
+        sceneInput: {
+          title: "Compare Plan",
+          className: "Duelist",
+          ascendClassName: "Master at Arms",
+          classId: 3,
+          ascendClassId: 1,
+          allocated: [50986, 56910],
+        },
+      });
+
+      const autoSlotRes = await captureCli(["tree", "view", "--last", "--poe2db", "--json"], {
+        cwd: tmp,
+        runtimeDir,
+        env,
+        httpTransport: mockTransport,
+      });
+      assert.equal(autoSlotRes.code, 0, autoSlotRes.stderr);
+      assert.equal(exportTargets[0], "compare");
+
+      const explicitSlotRes = await captureCli(
+        ["tree", "view", "--last", "--poe2db", "--target", "main", "--json"],
+        { cwd: tmp, runtimeDir, env, httpTransport: mockTransport },
+      );
+      assert.equal(explicitSlotRes.code, 0, explicitSlotRes.stderr);
+      assert.equal(exportTargets[1], "main");
+
+      // finalizeTreeCommandViz skips loadBaseMapForCli when ctx.flags.json && !emitViz.
+      const jsonRt = path.join(tmp, "json-skip-rt");
+      const mockCtx: CliCommandContext = {
+        command: "tree",
+        rawArgv: ["tree", "route", "--json"],
+        subArgs: ["route", "--json"],
+        flags: {
+          json: true,
+          compact: false,
+          fields: undefined,
+          section: undefined,
+          outPath: undefined,
+          redTextAck: undefined,
+          autonomous: false,
+          offline: true,
+          quiet: false,
+          help: false,
+          version: false,
+        },
+        version: CLI_VERSION,
+        io: { stdout: () => {}, stderr: () => {} },
+        options: { assetsDir },
+        env: { POB2_RUNTIME_DIR: jsonRt, POB2_ASSETS_DIR: assetsDir },
+        cwd: tmp,
+        runtimeDir: jsonRt,
+        registry: {
+          register: () => {},
+          get: () => undefined,
+          list: () => [],
+          formatBriefHelp: () => "",
+          formatFullHelp: () => "",
+          formatCommandHelp: () => null,
+        },
+      };
+      const vizOut = finalizeTreeCommandViz(mockCtx, {
+        sourceCommand: "tree route",
+        sceneInput: { title: "JSON Skip", className: "Duelist", allocated: [50986] },
+        anchorNodeIds: [50986],
+        emitViz: false,
+      });
+      assert.equal(vizOut.markdownSuffix, "");
+      assert.equal(vizOut.viz, undefined);
+      assert.deepEqual(fs.readdirSync(jsonRt), ["last_tree_scene.json"]);
+    } finally {
+      await daemon.close();
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

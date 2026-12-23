@@ -14,33 +14,42 @@ import {
   type TreeSceneTabInput,
   type TreeVizBaseMap,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  echoPath,
+  hasPrototypePollutionKey,
+  isRecord,
+} from "@pob4agents/core";
+import { atomicWriteJson, atomicWriteText } from "@pob4agents/platform";
 import { z } from "zod";
 import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
 import type { CliCommandContext } from "../../types.js";
 
 export const LAST_TREE_SCENE_FILENAME = "last_tree_scene.json";
+const MAX_LAST_TREE_SCENE_BYTES = 2_097_152;
 const DEFAULT_MAX_ANCHORS = 8;
 
 const PositiveIntSchema = z.number().int().positive();
 const NonNegIntSchema = z.number().int().nonnegative();
+const PositiveIntKeySchema = z.string().regex(/^[1-9]\d*$/);
 
 const PositiveIntListSchema = z.array(PositiveIntSchema).readonly();
 
-const DiffOverlaySchema = z.object({
+const DiffOverlaySchema = z.strictObject({
   added: PositiveIntListSchema.optional(),
   removed: PositiveIntListSchema.optional(),
   kept: PositiveIntListSchema.optional(),
 });
 
-const WeaponSetsSchema = z.object({
+const WeaponSetsSchema = z.strictObject({
   ws1: PositiveIntListSchema.optional(),
   ws2: PositiveIntListSchema.optional(),
   ws3: PositiveIntListSchema.optional(),
 });
 
 const JewelOverlayInputSchema = z.discriminatedUnion("kind", [
-  z.object({
+  z.strictObject({
     kind: z.literal("controlled_metamorphosis"),
     socketNodeId: PositiveIntSchema,
     tier: z.string().min(1),
@@ -48,40 +57,40 @@ const JewelOverlayInputSchema = z.discriminatedUnion("kind", [
     label: z.string().optional(),
     color: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     kind: z.literal("time_lost"),
     socketNodeId: PositiveIntSchema,
     tier: z.string().min(1),
     label: z.string().optional(),
     color: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     kind: z.literal("against_the_darkness"),
     socketNodeId: PositiveIntSchema,
     tier: z.string().min(1),
     label: z.string().optional(),
     color: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     kind: z.literal("from_nothing"),
     keystoneNodeId: PositiveIntSchema,
     tier: z.string().optional(),
     label: z.string().optional(),
     color: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     kind: z.literal("megalomaniac"),
     targetNodeIds: PositiveIntListSchema,
     label: z.string().optional(),
     color: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     kind: z.literal("anoint"),
     targetNodeIds: PositiveIntListSchema,
     label: z.string().optional(),
     color: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     kind: z.literal("undying_hate"),
     socketNodeId: PositiveIntSchema,
     tier: z.string().optional(),
@@ -90,7 +99,7 @@ const JewelOverlayInputSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-const PathHighlightInputSchema = z.object({
+const PathHighlightInputSchema = z.strictObject({
   id: z.string().optional(),
   label: z.string().optional(),
   nodeIds: PositiveIntListSchema,
@@ -98,13 +107,13 @@ const PathHighlightInputSchema = z.object({
   dashed: z.boolean().optional(),
 });
 
-const CalloutInputSchema = z.object({
+const CalloutInputSchema = z.strictObject({
   nodeId: PositiveIntSchema,
   text: z.string().min(1),
   accent: z.enum(["gold", "green", "red", "cyan", "amber", "purple"]).optional(),
 });
 
-const SceneTabInputSchema = z.object({
+const SceneTabInputSchema = z.strictObject({
   id: z.string().min(1),
   label: z.string().min(1),
   allocated: PositiveIntListSchema.optional(),
@@ -117,7 +126,7 @@ const SceneTabInputSchema = z.object({
   ascendancyName: z.string().optional(),
 });
 
-const SerializableTreeSceneInputSchema = z.object({
+const SerializableTreeSceneInputSchema = z.strictObject({
   title: z.string().min(1),
   subtitle: z.string().optional(),
   className: z.string().optional(),
@@ -128,8 +137,8 @@ const SerializableTreeSceneInputSchema = z.object({
   allocated: PositiveIntListSchema.optional(),
   diff: DiffOverlaySchema.optional(),
   weaponSets: WeaponSetsSchema.optional(),
-  attrOverrides: z.record(z.string(), z.enum(["str", "dex", "int"])).optional(),
-  variantOverrides: z.record(z.string(), NonNegIntSchema).optional(),
+  attrOverrides: z.record(PositiveIntKeySchema, z.enum(["str", "dex", "int"])).optional(),
+  variantOverrides: z.record(PositiveIntKeySchema, NonNegIntSchema).optional(),
   anoints: PositiveIntListSchema.optional(),
   jewels: z.array(JewelOverlayInputSchema).readonly().optional(),
   paths: z.array(PathHighlightInputSchema).readonly().optional(),
@@ -138,7 +147,7 @@ const SerializableTreeSceneInputSchema = z.object({
   focusNodeIds: PositiveIntListSchema.optional(),
 });
 
-const PersistedTreeSceneDocSchema = z.object({
+const PersistedTreeSceneDocSchema = z.strictObject({
   version: z.literal(1),
   sourceCommand: z.string().min(1),
   savedAt: z.string().min(1),
@@ -266,8 +275,7 @@ export function saveLastTreeScene(
   };
   const filePath = resolveLastTreeScenePath(runtimeDir);
   try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, `${JSON.stringify(doc, null, 2)}\n`, "utf8");
+    atomicWriteJson(filePath, doc, { guardRuntimePermission: false });
     return filePath;
   } catch {
     return null;
@@ -276,14 +284,47 @@ export function saveLastTreeScene(
 
 export function loadLastTreeScene(runtimeDir: string): PersistedTreeSceneDoc | null {
   const filePath = resolveLastTreeScenePath(runtimeDir);
-  if (!fs.existsSync(filePath)) {
-    return null;
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(filePath);
+  } catch (err) {
+    const code = isRecord(err) && typeof err.code === "string" ? err.code : "";
+    if (code === "ENOENT") {
+      return null;
+    }
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Unable to inspect saved tree scene file '${echoPath(filePath)}'.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Saved tree scene file '${echoPath(filePath)}' must be a regular non-symlink file.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (stat.size > MAX_LAST_TREE_SCENE_BYTES) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Saved tree scene file '${echoPath(filePath)}' exceeds the ${MAX_LAST_TREE_SCENE_BYTES}-byte limit.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
   }
   let rawText: string;
   try {
     rawText = fs.readFileSync(filePath, "utf8");
   } catch {
-    return null;
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Unable to read saved tree scene file '${echoPath(filePath)}'.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
   }
   let parsedJson: unknown;
   try {
@@ -292,7 +333,15 @@ export function loadLastTreeScene(runtimeDir: string): PersistedTreeSceneDoc | n
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      `Saved tree scene file '${filePath}' is not valid JSON.`,
+      `Saved tree scene file '${echoPath(filePath)}' is not valid JSON.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (hasPrototypePollutionKey(parsedJson)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Saved tree scene file '${echoPath(filePath)}' contains forbidden object keys.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -301,7 +350,7 @@ export function loadLastTreeScene(runtimeDir: string): PersistedTreeSceneDoc | n
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      `Saved tree scene file '${filePath}' failed schema validation: ${checked.error.issues[0]?.message ?? "invalid shape"}.`,
+      `Saved tree scene file '${echoPath(filePath)}' failed schema validation: ${checked.error.issues[0]?.message ?? "invalid shape"}.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -430,7 +479,7 @@ export function finalizeTreeCommandViz(
     sceneInput: params.sceneInput,
   });
 
-  if (params.skipBaseMapAnchors === true && !params.emitViz) {
+  if ((params.skipBaseMapAnchors === true || ctx.flags.json) && !params.emitViz) {
     return { markdownSuffix: "" };
   }
 
@@ -460,8 +509,7 @@ export function finalizeTreeCommandViz(
     const scene = buildTreeScene(baseMap, toTreeSceneInput(params.sceneInput));
     const rendered = renderTreeSceneHtml(baseMap, scene);
     const htmlPath = resolveDefaultTreeVizOutPath(ctx.runtimeDir, "html");
-    fs.mkdirSync(path.dirname(htmlPath), { recursive: true });
-    fs.writeFileSync(htmlPath, rendered.html, "utf8");
+    atomicWriteText(htmlPath, rendered.html);
     viz = {
       scenePath,
       htmlPath,
