@@ -329,10 +329,18 @@ export function formatAblationMarkdown(
     const lb = row.isLoadBearing === true ? " [LOAD-BEARING]" : "";
     const dLife = readNumberOr(row, "marginalLife", 0);
     const dSpirit = readNumberOr(row, "marginalSpirit", 0);
+    const dMana = readNumberOr(row, "marginalMana", 0);
+    const dManaRegen = readNumberOr(row, "marginalManaRegen", 0);
     const lifePart =
       Math.abs(dLife) >= 1 ? ` | dLife ${dLife >= 0 ? "+" : ""}${dLife.toFixed(0)}` : "";
     const spiritPart =
       Math.abs(dSpirit) >= 1 ? ` | dSpirit ${dSpirit >= 0 ? "+" : ""}${dSpirit.toFixed(0)}` : "";
+    const manaPart =
+      Math.abs(dMana) >= 1 ? ` | dMana ${dMana >= 0 ? "+" : ""}${dMana.toFixed(0)}` : "";
+    const manaRegenPart =
+      Math.abs(dManaRegen) >= 1
+        ? ` | dManaRegen ${dManaRegen >= 0 ? "+" : ""}${dManaRegen.toFixed(1)}/s`
+        : "";
     const side = readStringOr(row, "affixSide");
     const lock = readStringOr(row, "lockStatus");
     const sacRank = readNumberOr(row, "sacrificeRank", 0);
@@ -342,7 +350,7 @@ export function formatAblationMarkdown(
     if (sacRank > 0) metaParts.push(`sacrifice#${sacRank}`);
     const metaTag = metaParts.length > 0 ? ` [${metaParts.join("/")}]` : "";
     lines.push(
-      `- #${readNumberOr(row, "rank", 0)} (${readStringOr(row, "section")})${metaTag} ${readStringOr(row, "affixLine")} -> dDPS ${readNumberOr(row, "marginalDpsPct", 0).toFixed(2)}% | dEHP ${readNumberOr(row, "marginalEhpPct", 0).toFixed(2)}%${lifePart}${spiritPart}${lb}`,
+      `- #${readNumberOr(row, "rank", 0)} (${readStringOr(row, "section")})${metaTag} ${readStringOr(row, "affixLine")} -> dDPS ${readNumberOr(row, "marginalDpsPct", 0).toFixed(2)}% | dEHP ${readNumberOr(row, "marginalEhpPct", 0).toFixed(2)}%${lifePart}${spiritPart}${manaPart}${manaRegenPart}${lb}`,
     );
   }
   const sac = isRecord(res.sacrificeAnalysis) ? res.sacrificeAnalysis : null;

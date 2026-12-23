@@ -50,8 +50,8 @@
     },
     {
       "file": "lua/deep_audit_probe.lua",
-      "bytes": 23380,
-      "sha256": "684b3f82b6744bb40198590b253025c7174c7fad849ebfcecfdd9970a4f9437c"
+      "bytes": 23344,
+      "sha256": "99c15d930d403b2efde904a17dd0e4f8febe3daf06439cb2a1dae5388094445d"
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
@@ -150,8 +150,8 @@
     },
     {
       "file": "lua/red_text_probe.lua",
-      "bytes": 20777,
-      "sha256": "356de2ff073b536b79df402827369a8f3fa634d9b40e77ca21001d643ca435a2"
+      "bytes": 20891,
+      "sha256": "4e3e8877e4a246b5a4dabaac5a1da5e35abf5d1e5828f04fb281ca72fc953b83"
     },
     {
       "file": "lua/squire_items_probe.lua",
@@ -165,13 +165,13 @@
     },
     {
       "file": "lua/trade_kernel.lua",
-      "bytes": 22051,
-      "sha256": "1f3ad085cd03cd2cfe1fc8b74686747848b91f2f1cb007b15841a70c4a83ad9c"
+      "bytes": 22366,
+      "sha256": "0ab652620b10bce25be7b00e687480cfc1d2b1369dc0741f1fc825596e91e662"
     },
     {
       "file": "lua/tree_eval_kernel.lua",
-      "bytes": 11250,
-      "sha256": "52384ba5979e9900d0eb4327038913b22a5803e7f178dc0ad4ef1c0fc2d0cdd8"
+      "bytes": 11290,
+      "sha256": "998d439b379d253432cb3fd5cd39907807f71eae9212aa3843282dec4d3725ca"
     },
     {
       "file": "lua/tree_topology_kernel.lua",
@@ -190,8 +190,8 @@
     },
     {
       "file": "lua/unsimulated_skill_probe.lua",
-      "bytes": 14449,
-      "sha256": "f91f383a8177a8ea2cbd1530068bd09874ff68a8a13220d4ebc606737dbd9c71"
+      "bytes": 22772,
+      "sha256": "7b1f8afe655a923edaaecae6a0ab7057202b942a321a8835c4865e1ca25f4f1e"
     },
     {
       "file": "lua/weapon_set_abi.lua",

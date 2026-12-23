@@ -295,4 +295,181 @@ function M.scan_missing_base_flags(build, env)
 	return hits
 end
 
+local function is_stat_mapped(ss, sn)
+	if type(ss) == "table" and type(ss.statMap) == "table" and rawget(ss.statMap, sn) ~= nil then
+		return true
+	end
+	if type(data) == "table" and type(data.skillStatMap) == "table" and data.skillStatMap[sn] ~= nil then
+		return true
+	end
+	return false
+end
+
+local function has_token(low, tok)
+	return low == tok or low:find("^" .. tok .. "_") ~= nil
+		or low:find("_" .. tok .. "$") ~= nil or low:find("_" .. tok .. "_") ~= nil
+end
+
+local function is_remnant_overflow_stat(sn, desc_low)
+	if type(sn) ~= "string" or sn == "" then return false end
+	if not (desc_low:find("overflow", 1, true) ~= nil and (desc_low:find("life", 1, true) or desc_low:find("mana", 1, true) or desc_low:find("energy shield", 1, true))) then
+		return false
+	end
+	local low = sn:lower()
+	return low:find("spawn_remnant", 1, true) ~= nil
+		or low:find("spawn_orb", 1, true) ~= nil
+		or low:find("remnant", 1, true) ~= nil and low:find("overflow", 1, true) ~= nil
+end
+
+local function is_defensive_stat_key(sn, desc_low)
+	if type(sn) ~= "string" or sn == "" then return false end
+	local low = sn:lower()
+	if low:find("^display_") or low:find("cost") or low == "base_deal_no_damage" then return false end
+	if low:find("overflowing_channel", 1, true) then return false end
+	if has_token(low, "guard") then return true end
+	if has_token(low, "absorb") or low:find("absorb", 1, true) then return true end
+	if has_token(low, "recoup") or low:find("recoup", 1, true) then return true end
+	if has_token(low, "ward") and not low:find("trigger", 1, true) and not low:find("thorns", 1, true) then
+		return true
+	end
+	if (has_token(low, "overflow") or low:find("overflow", 1, true))
+		and (low:find("life", 1, true) or low:find("mana", 1, true) or low:find("shield", 1, true)
+			or low:find("guard", 1, true) or low:find("ward", 1, true)
+			or (desc_low:find("overflow", 1, true) ~= nil and (desc_low:find("life", 1, true) or desc_low:find("mana", 1, true) or desc_low:find("energy shield", 1, true)))) then
+		return true
+	end
+	if is_remnant_overflow_stat(sn, desc_low) then
+		return true
+	end
+	if low:find("gain_per_globe", 1, true)
+		and (low:find("mana", 1, true) or low:find("life", 1, true) or low:find("ward", 1, true) or low:find("shield", 1, true)) then
+		return true
+	end
+	if (has_token(low, "shield") or low:find("energy_shield", 1, true))
+		and not low:find("requires_shield", 1, true) and not low:find("shield_charge", 1, true)
+		and not low:find("energy_gain", 1, true) and not low:find("gain_energy", 1, true)
+		and not low:find("energy_per", 1, true) and not low:find("per_energy_shield", 1, true)
+		and (low:find("gain_.*shield", 1) or low:find("recover.*shield", 1)
+			or low:find("shield.*recover", 1) or low:find("shield.*overflow", 1)
+			or low:find("mitigat", 1, true)) then
+		return true
+	end
+	return false
+end
+
+local function resolve_stat_value_at_level(ss, idx, eff_lvl)
+	if type(ss) ~= "table" or type(ss.levels) ~= "table" then return nil end
+	local lvl = tonumber(eff_lvl) or 1
+	local row = ss.levels[lvl]
+	if type(row) ~= "table" then
+		local best = nil
+		for k, v in pairs(ss.levels) do
+			if type(k) == "number" and type(v) == "table" and k <= lvl and (best == nil or k > best) then
+				best = k
+			end
+		end
+		row = (best and ss.levels[best]) or ss.levels[1]
+	end
+	local val = type(row) == "table" and tonumber(row[idx]) or nil
+	return val
+end
+
+local function collect_unmapped_defensive_from_ge(ge, ss, eff_lvl, grp, gi, main_g, src_gem, via_name, hits, seen)
+	if type(ge) ~= "table" or type(ss) ~= "table" then return end
+	local desc_low = tostring(ge.description or ""):lower()
+	local unmapped, stat_parts, stat_names = {}, {}, {}
+	for i, sn in ipairs(type(ss.stats) == "table" and ss.stats or {}) do
+		if is_defensive_stat_key(sn, desc_low) and not is_stat_mapped(ss, sn) then
+			local val = resolve_stat_value_at_level(ss, i, eff_lvl)
+			unmapped[#unmapped + 1] = { stat = sn, value = val }
+			stat_names[#stat_names + 1] = sn
+			stat_parts[#stat_parts + 1] = val ~= nil and (sn .. "=" .. tostring(val)) or sn
+		end
+	end
+	for _, cs in ipairs(type(ss.constantStats) == "table" and ss.constantStats or {}) do
+		local sn = type(cs) == "table" and cs[1] or nil
+		if is_defensive_stat_key(sn, desc_low) and not is_stat_mapped(ss, sn) then
+			local val = tonumber(cs[2])
+			unmapped[#unmapped + 1] = { stat = sn, value = val }
+			stat_names[#stat_names + 1] = sn
+			stat_parts[#stat_parts + 1] = val ~= nil and (sn .. "=" .. tostring(val)) or sn
+		end
+	end
+	if #unmapped == 0 then return end
+	local nm = tostring(ge.name or (src_gem and src_gem.nameSpec) or ge.id or "Skill")
+	local key = tostring(ge.id or nm) .. "|" .. table.concat(stat_names, ",")
+	if seen[key] then return end
+	seen[key] = true
+	local lvl_tag = eff_lvl and ("Lv" .. tostring(math.floor(eff_lvl))) or nil
+	local via_tag = (via_name and via_name ~= "" and via_name ~= nm) and ("via " .. via_name) or nil
+	local meta_parts = {}
+	if via_tag then meta_parts[#meta_parts + 1] = via_tag end
+	if lvl_tag then meta_parts[#meta_parts + 1] = lvl_tag end
+	local meta_str = #meta_parts > 0 and (" (" .. table.concat(meta_parts, ", ") .. ")") or ""
+	local overflow_note = desc_low:find("overflow", 1, true) ~= nil and " [can Overflow maximum resource]" or ""
+	hits[#hits + 1] = {
+		tag = "[PoB2未模拟]",
+		severity = "core",
+		issue = "unmapped_defensive_stat",
+		skillName = nm,
+		skillNameZh = gem_tr_zh(src_gem, nm),
+		groupIndex = gi,
+		isMainGroup = (gi ~= nil and gi == main_g),
+		label = via_tag and (nm .. " (" .. via_tag .. ")") or nm,
+		effectiveLevel = eff_lvl and math.floor(eff_lvl) or nil,
+		unmappedDefensiveStats = unmapped,
+		reason = nm .. meta_str .. " declares unmapped defensive stat(s): " .. table.concat(stat_parts, ", ") .. overflow_note .. " (absent from PoB2 statMap; excluded from panel TotalEHP; self-retiring probe).",
+	}
+end
+
+function M.scan_unmapped_defensive_skill_stats(build, env)
+	local list = (type(env) == "table" and type(env.player) == "table" and env.player.activeSkillList) or {}
+	local sgs = (build and build.skillsTab and build.skillsTab.socketGroupList) or {}
+	local idx, main_g, hits, seen = {}, (build and build.mainSocketGroup) or 1, {}, {}
+	for gi, g in ipairs(sgs) do idx[g] = gi end
+	for _, sk in ipairs(list) do
+		local ae = type(sk) == "table" and sk.activeEffect or nil
+		local ge = type(ae) == "table" and ae.grantedEffect or nil
+		local grp = type(sk) == "table" and sk.socketGroup or nil
+		local sf = type(sk) == "table" and type(sk.skillFlags) == "table" and sk.skillFlags or nil
+		if type(ge) == "table" and not (sf and sf.disable) and (not grp or grp.enabled ~= false) then
+			local ss = (type(ae.statSet) == "table" and (ae.statSet.statSet or ae.statSet))
+				or (type(ge.statSets) == "table" and ge.statSets[1]) or nil
+			local src = ae.srcInstance
+			local via = (type(src) == "table" and type(src.gemData) == "table" and src.gemData.name)
+				or (type(src) == "table" and src.nameSpec) or nil
+			local gi = grp and idx[grp] or nil
+			collect_unmapped_defensive_from_ge(ge, ss, ae.level or 1, grp, gi, main_g, src, via, hits, seen)
+		end
+	end
+	for gi, grp in ipairs(sgs) do
+		if type(grp) == "table" and grp.enabled ~= false then
+			for _, gem in ipairs(grp.gemList or {}) do
+				if type(gem) == "table" and gem.enabled ~= false then
+					local gd = gem.gemData
+					local ge = gem.grantedEffect or (gd and gd.grantedEffect)
+					if type(ge) == "table" then
+						local via = tostring(gem.nameSpec or (gd and gd.name) or ge.name or "")
+						for _, ss in ipairs(type(ge.statSets) == "table" and ge.statSets or {}) do
+							collect_unmapped_defensive_from_ge(ge, ss, gem.level or 1, grp, gi, main_g, gem, via, hits, seen)
+						end
+						if type(gd) == "table" and type(data) == "table" and type(data.skills) == "table" then
+							for _, add_k in ipairs({ "additionalGrantedEffectId1", "additionalGrantedEffectId2" }) do
+								local add_id = gd[add_k]
+								local add_ge = type(add_id) == "string" and data.skills[add_id] or nil
+								if type(add_ge) == "table" then
+									for _, ss in ipairs(type(add_ge.statSets) == "table" and add_ge.statSets or {}) do
+										collect_unmapped_defensive_from_ge(add_ge, ss, gem.level or 1, grp, gi, main_g, gem, via, hits, seen)
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return hits
+end
+
 return M

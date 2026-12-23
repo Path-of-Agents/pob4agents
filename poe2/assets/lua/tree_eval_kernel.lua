@@ -52,6 +52,8 @@ local STAT_KEYS = {
 	"LifeRegenRecovery",
 	"ManaRegenRecovery",
 	"EnergyShieldRegenRecovery",
+	"ManaRecoup",
+	"sharedMindOverMatter",
 	"Str",
 	"Dex",
 	"Int",

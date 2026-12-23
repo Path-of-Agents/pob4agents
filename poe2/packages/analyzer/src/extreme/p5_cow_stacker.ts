@@ -23,6 +23,7 @@ import type { ExtremeP1Result } from "./p1_audit.js";
 import {
   applyMutationToWorker,
   buildIncrementalRemediationCandidate,
+  detectLiveStackingMomCliff,
   detectRemediationHardRegression,
   detectRemediationUnmetEhpDrop,
   extractSocketIndexFromLabel,
@@ -407,13 +408,12 @@ async function executeSingleTierInCow(
       (lastStats.snap.spiritUnreserved >= 0 ||
         nextStats.snap.spiritUnreserved < lastStats.snap.spiritUnreserved ||
         item.raw.id.startsWith("buff_support:"));
-    if (nextEhpPct <= -15 || brokeHardFloor || brokeSpiritFloor) {
+    const momCliff = detectLiveStackingMomCliff(input.p1, nextStats.snap);
+    if (nextEhpPct <= -15 || brokeHardFloor || brokeSpiritFloor || momCliff !== null) {
       await w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
       const revertReason = brokeSpiritFloor
         ? `SpiritUnreserved ${nextStats.snap.spiritUnreserved} < 0`
-        : brokeHardFloor
-          ? "violated hard floor"
-          : `EHP ${nextEhpPct}% <= -15%`;
+        : (momCliff ?? (brokeHardFloor ? "violated hard floor" : `EHP ${nextEhpPct}% <= -15%`));
       notes.push(`Reverted '${item.raw.label}' during live CoW stacking (${revertReason}).`);
       continue;
     }

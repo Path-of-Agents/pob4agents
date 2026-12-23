@@ -31,7 +31,15 @@ export interface SacrificeRowInput {
   readonly marginalEhpPct: number;
   readonly marginalLife: number;
   readonly marginalSpirit: number;
+  readonly marginalMana?: number | undefined;
+  readonly marginalManaRegen?: number | undefined;
   readonly isLoadBearing: boolean;
+}
+
+export interface SacrificeScoringContext {
+  readonly isMomOrManaPrimary?: boolean | undefined;
+  readonly baselineMana?: number | undefined;
+  readonly baselineManaRegen?: number | undefined;
 }
 
 export interface EnrichedAffixSacrificeFields {
@@ -71,6 +79,7 @@ export interface WhittlingTargetEntry {
   readonly marginalEhpPct: number;
   readonly marginalLife: number;
   readonly marginalSpirit: number;
+  readonly marginalMana?: number | undefined;
   readonly isLoadBearing: boolean;
 }
 
@@ -121,14 +130,24 @@ function lockStatusFromInspected(mod: InspectedMod): AffixLockStatus {
   return "open";
 }
 
-function computeSacrificeScore(row: SacrificeRowInput): number {
+function computeSacrificeScore(row: SacrificeRowInput, ctx: SacrificeScoringContext = {}): number {
   const dpsCost = Math.abs(row.marginalDpsPct);
   const ehpCost = Math.abs(row.marginalEhpPct);
   const spiritAbs = Math.abs(row.marginalSpirit);
   const spiritCost = spiritAbs >= 15 ? 10 + spiritAbs * 0.2 : spiritAbs * 0.2;
   const lifeAbs = Math.abs(row.marginalLife);
   const lifeCost = lifeAbs >= 40 ? lifeAbs * 0.05 : 0;
-  return dpsCost + ehpCost + spiritCost + lifeCost;
+  const manaAbs = Math.abs(row.marginalMana ?? 0);
+  const manaWeight = ctx.isMomOrManaPrimary === true ? 0.05 : 0.015;
+  const manaCost = manaAbs >= 40 ? manaAbs * manaWeight : 0;
+  const manaRegenAbs = Math.abs(row.marginalManaRegen ?? 0);
+  const manaRegenCost =
+    ctx.isMomOrManaPrimary === true && manaRegenAbs >= 5
+      ? ctx.baselineManaRegen !== undefined && ctx.baselineManaRegen > 0
+        ? (manaRegenAbs / ctx.baselineManaRegen) * 40
+        : manaRegenAbs * 0.15
+      : 0;
+  return dpsCost + ehpCost + spiritCost + lifeCost + manaCost + manaRegenCost;
 }
 
 function buildMetadataLookup(
@@ -236,12 +255,20 @@ export function enrichItemAblationSacrifice<T extends SacrificeRowInput>(
   options: {
     readonly craftEngine?: ModPoolEngine | undefined;
     readonly affixHints?: readonly AffixMetadataHint[] | undefined;
+    readonly isMomOrManaPrimary?: boolean | undefined;
+    readonly baselineMana?: number | undefined;
+    readonly baselineManaRegen?: number | undefined;
   } = {},
 ): {
   readonly rows: readonly (T & EnrichedAffixSacrificeFields)[];
   readonly analysis: ItemSacrificeAnalysis;
 } {
   const metaLookup = buildMetadataLookup(rawText, options.craftEngine, options.affixHints);
+  const scoringCtx: SacrificeScoringContext = {
+    isMomOrManaPrimary: options.isMomOrManaPrimary,
+    baselineMana: options.baselineMana,
+    baselineManaRegen: options.baselineManaRegen,
+  };
 
   const annotated: Array<{
     readonly row: T;
@@ -256,7 +283,7 @@ export function enrichItemAblationSacrifice<T extends SacrificeRowInput>(
         affixSide: undefined,
         lockStatus: undefined,
         requiredLevel: undefined,
-        score: computeSacrificeScore(row),
+        score: computeSacrificeScore(row, scoringCtx),
       };
     }
     const hint = metaLookup.get(normalizeAffixLine(row.affixLine));
@@ -267,7 +294,7 @@ export function enrichItemAblationSacrifice<T extends SacrificeRowInput>(
       affixSide,
       lockStatus,
       requiredLevel: hint?.requiredLevel,
-      score: computeSacrificeScore(row),
+      score: computeSacrificeScore(row, scoringCtx),
     };
   });
 
@@ -370,6 +397,7 @@ export function enrichItemAblationSacrifice<T extends SacrificeRowInput>(
       marginalEhpPct: e.row.marginalEhpPct,
       marginalLife: e.row.marginalLife,
       marginalSpirit: e.row.marginalSpirit,
+      ...(e.row.marginalMana !== undefined ? { marginalMana: e.row.marginalMana } : {}),
       isLoadBearing: e.row.isLoadBearing,
     }));
     const anyLoadBearing = targets.some((t) => t.isLoadBearing);

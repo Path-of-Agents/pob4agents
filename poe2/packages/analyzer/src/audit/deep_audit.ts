@@ -232,6 +232,7 @@ function collectCoreAndExtensionFindings(ctx: {
       configPayloadOk: ctx.configPayloadOk,
     },
     patch10MigrationFindings,
+    readRecord(ctx.probe, "esChaosCi"),
   );
   return findings;
 }

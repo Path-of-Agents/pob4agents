@@ -199,6 +199,12 @@ export function compactDigestSummary(
       }
     }
   }
+  if (statFloat(stats.sharedMindOverMatter) > 0) {
+    defence.sharedMindOverMatter = jsonSafeStat(stats.sharedMindOverMatter);
+  }
+  if (statFloat(stats.ManaRecoup) > 0) {
+    defence.ManaRecoup = jsonSafeStat(stats.ManaRecoup);
+  }
   const eleMin = safeMinEleMaxHit(stats);
   if (eleMin !== null) {
     defence.EleMaxHit = eleMin;

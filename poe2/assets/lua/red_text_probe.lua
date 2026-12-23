@@ -343,6 +343,7 @@ local function handle_red_text_probe(_params)
 	local charm_core, passive_hl = collect_passives_summary(build, active_ws)
 	local unsim = USP.scan_unsimulated_skills(build, env, active_ws)
 	for _, bf_hit in ipairs(USP.scan_missing_base_flags(build, env)) do unsim[#unsim + 1] = bf_hit end
+	for _, def_hit in ipairs(USP.scan_unmapped_defensive_skill_stats(build, env)) do unsim[#unsim + 1] = def_hit end
 	local aff_status = AEP.scan_affinity_engine_status(build, env, active_ws)
 	return {
 		game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws,

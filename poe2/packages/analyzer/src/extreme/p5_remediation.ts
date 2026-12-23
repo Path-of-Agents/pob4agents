@@ -149,6 +149,41 @@ export function pctDelta(after: number, before: number): number {
   return before > 0 ? roundTo(((after - before) / before) * 100, 2) : 0;
 }
 
+/**
+ * Live CoW MoM survival cliff guard (mirrors G4_CLIFF): rejects mutations that drop
+ * unreserved Mana pool by >= 10% or ManaRegenRecovery by >= 12% (or negative) on MoM builds.
+ */
+export function detectLiveStackingMomCliff(
+  p1: ExtremeP1Result,
+  nextSnap: StatSnapshot,
+): string | null {
+  const isMom =
+    p1.buildProfile.hasMindOverMatter === true || (p1.baseline.mindOverMatterPct ?? 0) > 0;
+  if (!isMom) {
+    return null;
+  }
+  const baseManaUnres = p1.baseline.manaUnreserved ?? p1.baseline.mana;
+  if (baseManaUnres > 0 && nextSnap.manaUnreserved !== undefined) {
+    const manaPct = pctDelta(nextSnap.manaUnreserved, baseManaUnres);
+    if (manaPct <= -10) {
+      return `MoM ManaUnreserved ${manaPct}% <= -10%`;
+    }
+  }
+  const baseRegen = p1.baseline.manaRegenRecovery;
+  if (baseRegen !== undefined && nextSnap.manaRegenRecovery !== undefined) {
+    if (baseRegen >= 0 && nextSnap.manaRegenRecovery < 0) {
+      return `MoM ManaRegen ${roundTo(nextSnap.manaRegenRecovery, 1)}/s < 0`;
+    }
+    if (baseRegen > 0) {
+      const regenPct = pctDelta(nextSnap.manaRegenRecovery, baseRegen);
+      if (regenPct <= -12) {
+        return `MoM ManaRegen ${regenPct}% <= -12%`;
+      }
+    }
+  }
+  return null;
+}
+
 export function markProtectedSocket(
   map: Map<string, Set<number>>,
   slotKey: string,

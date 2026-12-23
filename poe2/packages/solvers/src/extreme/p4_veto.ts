@@ -25,6 +25,7 @@ import {
 } from "./rules.js";
 import { evaluateCandidateTrueDps } from "./trigger_model.js";
 import {
+  checkMomSurvivalCliff,
   detectAttackOnlyRiderOnSpell,
   detectNegativeResistAntiSynergyMod,
   type NegativeEnemyEleResists,
@@ -75,6 +76,9 @@ export interface ExtremeCandidateInput {
   readonly rarity?: string | undefined;
   readonly deltaDpsPct: number;
   readonly deltaEhpPct: number;
+  readonly deltaManaUnreservedPct?: number | undefined;
+  readonly deltaManaRegenPct?: number | undefined;
+  readonly deltaManaRecoup?: number | undefined;
   readonly shadowSubzeroDpsPct?: number | undefined;
   readonly shadowBossDpsPct?: number | undefined;
   readonly shadowUnavailable?: boolean | undefined;
@@ -134,6 +138,11 @@ export interface ExtremeVetoContext {
   readonly hasCritTriggerOrDependency?: boolean | undefined;
   readonly hasExistingControlledDestruction?: boolean | undefined;
   readonly currentWeaponHandedness?: "1h" | "2h" | undefined;
+  readonly isMomBuild?: boolean | undefined;
+  readonly baselineMindOverMatterPct?: number | undefined;
+  readonly baselineManaUnreserved?: number | undefined;
+  readonly baselineManaRegenRecovery?: number | undefined;
+  readonly baselineManaRecoup?: number | undefined;
   readonly affinityAudit?: AffinityAuditResult | null | undefined;
   readonly userOverrides?: ExtremeUserOverrides | undefined;
   readonly allowInGameUnverified?: boolean | undefined;
@@ -429,6 +438,10 @@ function checkGate4Cliff(
   }
   if (cand.deltaEhpPct <= -15) {
     return `EHP cliff: candidate drops TotalEHP by ${roundDecimals(cand.deltaEhpPct, 1)}% (exceeds -15% floor).`;
+  }
+  const momCliff = checkMomSurvivalCliff(cand, ctx);
+  if (momCliff !== null) {
+    return momCliff;
   }
   if (cand.spiritUnreservedAfter !== undefined && cand.spiritUnreservedAfter < 0) {
     return `Spirit floor cliff: candidate leaves SpiritUnreserved at ${roundDecimals(cand.spiritUnreservedAfter, 1)} (< 0).`;

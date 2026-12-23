@@ -161,6 +161,20 @@ async function runPhasesInsideShadowCow(params: {
       hasCritTriggerOrDependency: p1.hasCritTriggerOrDependency,
       hasExistingControlledDestruction: p1.hasExistingControlledDestruction,
       currentWeaponHandedness: p1.currentWeaponHandedness,
+      isMomBuild:
+        p1.buildProfile.hasMindOverMatter === true || (p1.baseline.mindOverMatterPct ?? 0) > 0,
+      ...(p1.baseline.mindOverMatterPct !== undefined
+        ? { baselineMindOverMatterPct: p1.baseline.mindOverMatterPct }
+        : {}),
+      ...(p1.baseline.manaUnreserved !== undefined
+        ? { baselineManaUnreserved: p1.baseline.manaUnreserved }
+        : {}),
+      ...(p1.baseline.manaRegenRecovery !== undefined
+        ? { baselineManaRegenRecovery: p1.baseline.manaRegenRecovery }
+        : {}),
+      ...(p1.baseline.manaRecoup !== undefined
+        ? { baselineManaRecoup: p1.baseline.manaRecoup }
+        : {}),
       affinityAudit: p1.affinityAudit,
       userOverrides: options.userOverrides,
       allowInGameUnverified: options.allowInGameUnverified,

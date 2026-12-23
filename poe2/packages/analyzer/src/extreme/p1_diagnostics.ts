@@ -399,12 +399,26 @@ export function buildP1BaselineSnapshot(params: {
   readonly verisiumAnvilAlerts: readonly string[];
 }): ExtremeBaselineSnapshot {
   const { calibration } = params;
+  const lifeUnresRaw = readOptionalNumber(params.statsMap, "LifeUnreserved");
+  const manaUnresRaw = readOptionalNumber(params.statsMap, "ManaUnreserved");
+  const manaRegenRaw = readOptionalNumber(params.statsMap, "ManaRegenRecovery");
+  const manaRecoupRaw = readOptionalNumber(params.statsMap, "ManaRecoup");
+  const momPctRaw = readOptionalNumber(params.statsMap, "sharedMindOverMatter");
   return {
     dps: roundTo(params.primaryDps, 2),
     ehp: roundTo(params.statSnapshot.totalEhp, 2),
     life: roundTo(readFiniteNumber(params.statsMap, "Life", 0), 2),
+    ...(lifeUnresRaw !== undefined ? { lifeUnreserved: roundTo(lifeUnresRaw, 2) } : {}),
     energyShield: roundTo(readFiniteNumber(params.statsMap, "EnergyShield", 0), 2),
     mana: roundTo(readFiniteNumber(params.statsMap, "Mana", 0), 2),
+    ...(manaUnresRaw !== undefined ? { manaUnreserved: roundTo(manaUnresRaw, 2) } : {}),
+    ...(manaRegenRaw !== undefined ? { manaRegenRecovery: roundTo(manaRegenRaw, 2) } : {}),
+    ...(manaRecoupRaw !== undefined && manaRecoupRaw > 0
+      ? { manaRecoup: roundTo(manaRecoupRaw, 2) }
+      : {}),
+    ...(momPctRaw !== undefined && momPctRaw > 0
+      ? { mindOverMatterPct: roundTo(momPctRaw, 2) }
+      : {}),
     spiritUnreserved: roundTo(params.statSnapshot.spiritUnreserved, 2),
     hardFloorsMet: params.hardFloorsMet,
     className: params.className,

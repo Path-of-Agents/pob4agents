@@ -51,6 +51,7 @@ import {
   hasAnyEnabledControlledDestruction,
   hasExistingControlledDestructionInGroup,
 } from "./p1_diagnostics.js";
+import { detectNonLinearOverlaysAndChecks } from "./p1_overlays.js";
 import { calibrateMainSocketGroupInShadow } from "./p1_skill_calibrate.js";
 import {
   detectEngineMissingGemsFull,
@@ -93,144 +94,6 @@ export interface ExtremeP1Result {
   readonly pruneInventory: PruneBranchInventory | null;
   readonly allocatedSet: ReadonlySet<number>;
   readonly warnings: readonly string[];
-}
-
-function detectNonLinearOverlaysAndChecks(params: {
-  readonly diagnose: DiagnoseResult;
-  readonly p0: ExtremeP0Result;
-  readonly primaryDps: number;
-  readonly primarySkillName: string;
-}): {
-  readonly overlays: readonly ExtremeNonLinearOverlay[];
-  readonly checks: readonly ExtremeInGameCheck[];
-  readonly hasLuckyAlready: boolean;
-} {
-  const overlays: ExtremeNonLinearOverlay[] = [];
-  const checks: ExtremeInGameCheck[] = [];
-  const xmlLow = params.p0.shadowXml.toLowerCase();
-  const hasLuckyAlready =
-    /\blucky\b/i.test(xmlLow) ||
-    xmlLow.includes("esh's prowess") ||
-    xmlLow.includes("lightning rod");
-
-  if (xmlLow.includes("fulmination")) {
-    overlays.push({
-      mechanic: "Fulmination Affinity",
-      source: "Pale Sovereign's Demand",
-      status: "UNSIMULATED",
-      reason:
-        "PoB2 does not natively simulate Fulmination affinity stacks; excluded from panel edits (R-06).",
-      directionHint: "Verify Lightning/Shock uptime in-game; never inject synthetic customMods.",
-    });
-  }
-  if (xmlLow.includes("esh's prowess") || xmlLow.includes("lucky")) {
-    overlays.push({
-      mechanic: "Esh's Prowess × Lucky Damage",
-      source: "Unique / Keystone",
-      status: "NON_LINEAR",
-      reason:
-        "Double-Lucky rolls are non-additive and non-linear; treated as overlay rather than panel multiplier.",
-      directionHint: "Avoid stacking redundant Lucky sources (enforced by G1_ILLUSION).",
-    });
-  }
-  if (xmlLow.includes("crushing blows")) {
-    overlays.push({
-      mechanic: "Crushing Blows",
-      source: "Ascendancy / Passive",
-      status: "CONDITIONAL",
-      reason: "Heavy Stun / Crushing Blows uptime depends on boss stun threshold.",
-      directionHint: "Validate stun cadence against Pinnacle bosses in-game.",
-    });
-  }
-  if (xmlLow.includes("agility")) {
-    overlays.push({
-      mechanic: "Agility",
-      source: "Skill / Passive",
-      status: "CONDITIONAL",
-      reason: "Conditional movement/evasion buff uptime varies by encounter.",
-      directionHint: "Verify average uptime in boss encounters.",
-    });
-  }
-
-  for (const suspect of params.diagnose.audit.unsupportedMods.coreSuspects) {
-    overlays.push({
-      mechanic: suspect.sourceName,
-      source: suspect.slot ?? suspect.sourceKind,
-      status: "UNSIMULATED",
-      reason: suspect.line,
-      directionHint: suspect.impactSummary,
-    });
-    checks.push({
-      id: `unsim:${suspect.sourceName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
-      category: "unsimulated_mechanic",
-      target: suspect.slot ?? suspect.sourceName,
-      reason: suspect.line,
-      actionRequired: "Verify effective impact in-game; do not approximate via hidden customMods.",
-    });
-  }
-
-  if (params.primaryDps <= 0) {
-    checks.push({
-      id: "zero_dps_primary_skill",
-      category: "zero_dps_skill",
-      target: params.primarySkillName || "Primary Skill",
-      reason:
-        "Engine reports 0 DPS for primary skill (e.g., missing baseFlags or unsimulated trigger/interval skill).",
-      actionRequired:
-        "Confirm actual hit damage and proc cadence in-game before committing gear changes.",
-    });
-  }
-
-  if (params.p0.parsed.hasUhtredsChalice && !params.p0.parsed.hasRunicWard) {
-    checks.push({
-      id: "sustain_uhtreds_chalice_no_ward",
-      category: "sustain_check",
-      target: "Uhtred's Chalice",
-      reason:
-        "Uhtred's Chalice equipped without Runic Ward; self life degen can create a lethal sustain timer.",
-      actionRequired:
-        "Confirm net positive life recovery in-game or pass --override-json '{\"sustainConfirmed\":true}'.",
-    });
-  }
-
-  if (
-    params.p0.parsed.blueflameConversionPct !== null &&
-    params.p0.parsed.blueflameConversionPct < 100
-  ) {
-    checks.push({
-      id: "blueflame_conversion_regression",
-      category: "unsimulated_mechanic",
-      target: "Blueflame Bracers",
-      reason: `Equipped Blueflame conversion is ${params.p0.parsed.blueflameConversionPct}% (< 100%), leaving unconverted Cold/Lightning damage.`,
-      actionRequired: "Verify intended partial conversion or upgrade to a 100% Blueflame roll.",
-    });
-  }
-
-  for (const miss of params.p0.reportDraft.missingUniqueMetadata) {
-    if (!miss.injected) {
-      checks.push({
-        id: `missing_meta:${miss.slot.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
-        category: "missing_metadata",
-        target: `${miss.slot} (${miss.itemName})`,
-        reason: miss.missingField,
-        actionRequired:
-          "Pass --inject-allocates '<slot>:<notable1>,<notable2>' to include missing notables.",
-      });
-    }
-  }
-
-  if (params.diagnose.audit.affinityAudit?.hasPaleSovereign === true) {
-    checks.push({
-      id: "affinity_zone_swap_bug",
-      category: "zone_swap_bug",
-      target: "Pale Sovereign's Demand",
-      reason:
-        "PoE2 1.0 zone transitions or weapon swaps can temporarily drop Affinity threshold buffs.",
-      actionRequired: "Re-confirm active Affinity icon count after zone load / weapon swap.",
-    });
-  }
-
-  return { overlays, checks, hasLuckyAlready };
 }
 
 async function loadTreeTopologyForP1(params: {
@@ -577,6 +440,7 @@ export async function runExtremeP1Audit(
     p0,
     primaryDps,
     primarySkillName,
+    statsMap,
   });
   const skillSetupAdvisories = detectSkillSetupAdvisories({ skills, items });
   warnings.push(...skillSetupAdvisories.warnings);

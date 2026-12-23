@@ -14,7 +14,7 @@ import {
   type ExtremeVetoContext,
   evaluateCandidateSevenGates,
 } from "./p4_veto.js";
-import { detectSupportFeelTradeoffAdvisory } from "./veto_checks.js";
+import { detectSupportFeelTradeoffAdvisory, resolveCandidateMomDeltas } from "./veto_checks.js";
 
 export interface StackingInput {
   readonly profile: ExtremeProfile;
@@ -179,12 +179,19 @@ export function selectTierStackingCandidates(params: {
       params.tier === "boss" && cand.shadowBossDpsPct !== undefined
         ? Math.min(ev.trueDpsDeltaPct, cand.shadowBossDpsPct)
         : ev.trueDpsDeltaPct;
+    const isMom = tierCtx.isMomBuild === true || (tierCtx.baselineMindOverMatterPct ?? 0) > 0;
+    const momDeltas = isMom ? resolveCandidateMomDeltas(cand, tierCtx) : null;
+    const momBonus =
+      momDeltas !== null
+        ? (momDeltas.deltaManaUnreservedPct ?? 0) * (params.tier === "boss" ? 0.35 : 0.2) +
+          (momDeltas.deltaManaRegenPct ?? 0) * (params.tier === "boss" ? 0.25 : 0.15)
+        : 0;
     const score =
-      params.tier === "boss"
+      (params.tier === "boss"
         ? bossDps + cand.deltaEhpPct * 0.6
         : params.tier === "endgame"
           ? ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.25
-          : ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.35;
+          : ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.35) + momBonus;
     evaluatedPool.push({ raw: cand, result: toCandidateResult(cand, ev, params.tier), score });
   }
   evaluatedPool.sort((a, b) => b.score - a.score || a.raw.id.localeCompare(b.raw.id));
@@ -198,6 +205,9 @@ export function selectTierStackingCandidates(params: {
   const slotPrefixCounts = new Map<string, number>();
   let totalSpentDiv = 0;
   let cumulativeEhpPct = 0;
+  let cumulativeManaUnresPct = 0;
+  let cumulativeManaRegenPct = 0;
+  const isMomStack = tierCtx.isMomBuild === true || (tierCtx.baselineMindOverMatterPct ?? 0) > 0;
 
   for (const item of evaluatedPool) {
     if (item.result.verdict !== "SURVIVED" && params.baseContext.allowInGameUnverified !== true) {
@@ -260,6 +270,21 @@ export function selectTierStackingCandidates(params: {
       );
       continue;
     }
+    const itemMom = isMomStack ? resolveCandidateMomDeltas(item.raw, tierCtx) : null;
+    const nextCumManaUnres = cumulativeManaUnresPct + (itemMom?.deltaManaUnreservedPct ?? 0);
+    const nextCumManaRegen = cumulativeManaRegenPct + (itemMom?.deltaManaRegenPct ?? 0);
+    if (isMomStack && nextCumManaUnres <= -10) {
+      remediationNotes.push(
+        `Backtracked '${item.raw.label}': cumulative MoM ManaUnreserved (${roundDecimals(nextCumManaUnres, 1)}%) would cross -10% cliff.`,
+      );
+      continue;
+    }
+    if (isMomStack && nextCumManaRegen <= -12) {
+      remediationNotes.push(
+        `Backtracked '${item.raw.label}': cumulative MoM ManaRegen (${roundDecimals(nextCumManaRegen, 1)}%) would cross -12% cliff.`,
+      );
+      continue;
+    }
 
     selected.push(item);
     if (jewelSockId !== null) {
@@ -279,6 +304,10 @@ export function selectTierStackingCandidates(params: {
     }
     totalSpentDiv += itemCost;
     cumulativeEhpPct = roundDecimals(cumulativeEhpPct + item.raw.deltaEhpPct, 2);
+    if (isMomStack) {
+      cumulativeManaUnresPct = roundDecimals(nextCumManaUnres, 2);
+      cumulativeManaRegenPct = roundDecimals(nextCumManaRegen, 2);
+    }
   }
 
   return {
