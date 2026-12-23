@@ -5,6 +5,12 @@ import type {
   ExtremeTierName,
 } from "@pob4agents/schema";
 
+export interface NegativeEnemyEleResists {
+  readonly fire: boolean;
+  readonly cold: boolean;
+  readonly lightning: boolean;
+}
+
 export interface StructuralModCheckInput {
   readonly label: string;
   readonly kind: ExtremeCandidateKind;
@@ -30,6 +36,9 @@ const ATTACK_ONLY_LINE_RE =
 
 const HYBRID_SPELL_OR_CAST_RE = /\b(?:spell|spells|cast|casting)\b/i;
 
+const SPELL_OR_GENERIC_OFFENSIVE_RE =
+  /\b(?:spell\s+damage|cast\s+speed|(?:elemental|fire|cold|lightning|chaos|physical|projectile|area|hit|ailment|ignite|shock|chill|freeze|bleed|poison)\s+damage|damage\s+with\s+hits|damage\s+over\s+time|critical\s+(?:hit\s+chance|damage\s+bonus)|gain\s+\d+(?:\.\d+)?%\s+of\s+(?:damage|physical|elemental|fire|cold|lightning|chaos)\s+(?:damage\s+)?as\s+extra|level\s+of\s+all|cooldown\s+recovery|skill\s+effect\s+duration)\b/i;
+
 const AOE_PENALTY_SUPPORT_RE =
   /\b(?:concentrated\s+effect|concentrated\s+area|less\s+area\s+of\s+effect|reduced\s+area\s+of\s+effect)\b/i;
 
@@ -42,13 +51,42 @@ const PROJ_SPEED_PENALTY_SUPPORT_RE =
 const PROJ_SPEED_FEEL_SUPPORT_RE =
   /\b(?:projectile\s+acceleration|acceleration|faster\s+projectiles|projectile\s+speed|fork|chain|ricochet|pierce|scattershot|multishot|wildshards|split)\b/i;
 
+function matchesNegativeElementScope(
+  text: string,
+  negativeElements: NegativeEnemyEleResists | undefined,
+): boolean {
+  if (negativeElements === undefined) {
+    return true;
+  }
+  const low = text.toLowerCase();
+  const mentionsFire = /\bfire\b/.test(low);
+  const mentionsCold = /\bcold\b/.test(low);
+  const mentionsLightning = /\blightning\b/.test(low);
+  const mentionsChaos = /\bchaos\b/.test(low);
+  if (mentionsChaos && !mentionsFire && !mentionsCold && !mentionsLightning) {
+    return false;
+  }
+  if (mentionsFire || mentionsCold || mentionsLightning) {
+    return (
+      (mentionsFire && negativeElements.fire) ||
+      (mentionsCold && negativeElements.cold) ||
+      (mentionsLightning && negativeElements.lightning)
+    );
+  }
+  return negativeElements.fire || negativeElements.cold || negativeElements.lightning;
+}
+
 /**
  * Structurally veto enemy resistance inversion, ignore-resistance, or elemental resistance
- * penetration anoints/mods/supports when enemy resistance is already negative (< 0%).
+ * penetration anoints/mods/supports when enemy resistance is already negative (< 0%) for the
+ * matching element (or all elemental resistances when unspecified).
  */
 export function detectNegativeResistAntiSynergyMod(
   cand: StructuralModCheckInput,
-  options: { readonly preInversionNegative?: boolean | undefined } = {},
+  options: {
+    readonly preInversionNegative?: boolean | undefined;
+    readonly negativeElements?: NegativeEnemyEleResists | undefined;
+  } = {},
 ): string | null {
   const lines = cand.modLines ?? [];
   for (const rawLine of lines) {
@@ -56,18 +94,24 @@ export function detectNegativeResistAntiSynergyMod(
     if (line.length === 0) {
       continue;
     }
-    if (INVERT_RES_RE.test(line)) {
+    if (INVERT_RES_RE.test(line) && matchesNegativeElementScope(line, options.negativeElements)) {
       return `Negative-resistance inversion anti-synergy: '${cand.label}' carries resistance-inversion mod ("${line}"), which flips negative enemy resistance positive into a net DPS loss.`;
     }
-    if (IGNORE_RES_RE.test(line)) {
+    if (IGNORE_RES_RE.test(line) && matchesNegativeElementScope(line, options.negativeElements)) {
       return `Negative-resistance ignore anti-synergy: '${cand.label}' ignores enemy resistance ("${line}"), discarding negative resistance shredding (0% effective res instead of sub-zero).`;
     }
-    if (PENETRATES_RES_RE.test(line)) {
+    if (
+      PENETRATES_RES_RE.test(line) &&
+      matchesNegativeElementScope(line, options.negativeElements)
+    ) {
       return `Sub-zero penetration floor illusion: '${cand.label}' relies on resistance penetration ("${line}"), which yields 0% damage once enemy resistance is <= 0% (PoE2 0% penetration floor).`;
     }
   }
   const nameAndLabel = `${cand.gemName ?? ""} ${cand.label}`;
-  if (ELE_PENETRATION_NAME_RE.test(nameAndLabel)) {
+  if (
+    ELE_PENETRATION_NAME_RE.test(nameAndLabel) &&
+    matchesNegativeElementScope(nameAndLabel, options.negativeElements)
+  ) {
     const negDesc =
       options.preInversionNegative === true
         ? "enemy resistance is negative"
@@ -79,22 +123,43 @@ export function detectNegativeResistAntiSynergyMod(
 
 /**
  * Structurally veto attack-only modifier riders on pure Spell builds (while preserving hybrid
- * "Attack and Cast Speed" / "Attack and Spell" lines).
+ * "Attack and Cast Speed" / "Attack and Spell" lines and multi-mod candidates that still provide
+ * live spell or generic offensive scaling).
  */
-export function detectAttackOnlyRiderOnSpell(cand: StructuralModCheckInput): string | null {
+export function detectAttackOnlyRiderOnSpell(
+  cand: StructuralModCheckInput,
+  options: {
+    readonly negativeElements?: NegativeEnemyEleResists | undefined;
+    readonly subzeroCollapsed?: boolean | undefined;
+  } = {},
+): string | null {
   const lines = cand.modLines ?? [];
-  const matched: string[] = [];
+  const matchedAttackOnly: string[] = [];
+  let hasLiveSpellOrGenericGain = false;
+
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (line.length === 0 || HYBRID_SPELL_OR_CAST_RE.test(line)) {
+    if (line.length === 0) {
       continue;
     }
-    if (ATTACK_ONLY_LINE_RE.test(line)) {
-      matched.push(line);
+    if (!HYBRID_SPELL_OR_CAST_RE.test(line) && ATTACK_ONLY_LINE_RE.test(line)) {
+      matchedAttackOnly.push(line);
+      continue;
+    }
+    const isNullifiedResLine =
+      (INVERT_RES_RE.test(line) || IGNORE_RES_RE.test(line) || PENETRATES_RES_RE.test(line)) &&
+      (options.subzeroCollapsed === true ||
+        (options.negativeElements !== undefined &&
+          matchesNegativeElementScope(line, options.negativeElements)));
+    if (isNullifiedResLine) {
+      continue;
+    }
+    if (HYBRID_SPELL_OR_CAST_RE.test(line) || SPELL_OR_GENERIC_OFFENSIVE_RE.test(line)) {
+      hasLiveSpellOrGenericGain = true;
     }
   }
-  if (matched.length > 0) {
-    return `Spell-build tag lock: '${cand.label}' carries attack-only modifier rider(s) (${matched.slice(0, 2).join("; ")}) that do not scale Spell hits.`;
+  if (matchedAttackOnly.length > 0 && !hasLiveSpellOrGenericGain) {
+    return `Spell-build tag lock: '${cand.label}' carries attack-only modifier rider(s) (${matchedAttackOnly.slice(0, 2).join("; ")}) that do not scale Spell hits.`;
   }
   return null;
 }

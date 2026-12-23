@@ -189,7 +189,8 @@ export function inferSkillProfileHints(
     return undefined;
   }
   const mainDetail =
-    skillsRes.activeSkillDetails?.find((d) => d.groupIndex === mainIdx || d.isMainGroup) ??
+    skillsRes.activeSkillDetails?.find((d) => d.groupIndex === mainIdx) ??
+    skillsRes.activeSkillDetails?.find((d) => d.isMainGroup) ??
     skillsRes.activeSkillDetails?.[0];
   const skillTypes = mainDetail?.skillTypes;
   const typeSet = new Set(

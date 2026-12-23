@@ -14,6 +14,7 @@ import {
   evaluateTriggerModel,
   hasTriggerSkillAssociation,
   inferPoe2BuildProfile,
+  type NegativeEnemyEleResists,
   type Poe2BuildProfile,
   resolveEffectiveWeaponSetCount,
   type StatSnapshot,
@@ -43,13 +44,13 @@ import type { ExtremeP0Result } from "./p0_hygiene.js";
 import {
   buildP1BaselineSnapshot,
   collectEnabledSkillNames,
+  detectNegativeEnemyEleResists,
   detectSkillSetupAdvisories,
   detectWeaponHandedness,
   extractComputedTriggerStats,
   hasActiveConditionCritRecentlyInput,
   hasAnyEnabledControlledDestruction,
   hasExistingControlledDestructionInGroup,
-  hasNegativeEnemyEleResist,
 } from "./p1_diagnostics.js";
 import { calibrateMainSocketGroupInShadow } from "./p1_skill_calibrate.js";
 import {
@@ -75,6 +76,7 @@ export interface ExtremeP1Result {
   readonly affinityAudit: AffinityAuditResult | null;
   readonly hasRakiataInversion: boolean;
   readonly hasNegativeEnemyResist: boolean;
+  readonly negativeEnemyEleResists: NegativeEnemyEleResists;
   readonly hasLuckyAlready: boolean;
   readonly isCritBuild: boolean;
   readonly hasCritTriggerOrDependency: boolean;
@@ -389,20 +391,22 @@ function resolveCritAndProfileForP1(params: {
   const critChance = readFiniteNumber(params.statsMap, "CritChance", 0);
   const enabledSkillsLow = collectEnabledSkillNames(params.skills).toLowerCase();
   const keystonesLow = new Set(params.allocatedKeystones.map((k) => k.trim().toLowerCase()));
+  const hasHardCritMechanic =
+    enabledSkillsLow.includes("cast on critical") ||
+    enabledSkillsLow.includes("castoncrit") ||
+    keystonesLow.has("elemental overload");
   const hasExplicitCritRecently =
     hasActiveConditionCritRecentlyInput(params.effectiveShadowXml) &&
-    !hasControlledDestructionInAny;
-  const hasCritTriggerOrDependency =
     !hasControlledDestructionInMain &&
-    (hasExplicitCritRecently ||
-      enabledSkillsLow.includes("cast on critical") ||
-      enabledSkillsLow.includes("castoncrit") ||
-      keystonesLow.has("elemental overload"));
+    !(!buildProfile.isCrit && !hasHardCritMechanic && hasControlledDestructionInAny);
+  const hasCritTriggerOrDependency =
+    !hasControlledDestructionInMain && (hasHardCritMechanic || hasExplicitCritRecently);
   const isCritBuild =
     !hasControlledDestructionInMain &&
     (buildProfile.isCrit || (hasCritTriggerOrDependency && critChance > 0));
   const hasExistingControlledDestruction =
-    hasControlledDestructionInMain || (!buildProfile.isCrit && hasControlledDestructionInAny);
+    hasControlledDestructionInMain ||
+    (!isCritBuild && !hasCritTriggerOrDependency && hasControlledDestructionInAny);
   return {
     buildProfile,
     hasCritTriggerOrDependency,
@@ -559,7 +563,14 @@ export async function runExtremeP1Audit(
   const engineMissingGems = detectEngineMissingGemsFull(skills, engineDir);
   const enemyEleResists = diagnose.audit.enemyEleResists ?? null;
   const hasRakiataInversion = getEffectiveInversionChance(enemyEleResists) > 0.5;
-  const hasNegativeEnemyResist = hasNegativeEnemyEleResist(enemyEleResists, effectiveShadowXml);
+  const negativeEnemyEleResists = detectNegativeEnemyEleResists(
+    enemyEleResists,
+    effectiveShadowXml,
+  );
+  const hasNegativeEnemyResist =
+    negativeEnemyEleResists.fire ||
+    negativeEnemyEleResists.cold ||
+    negativeEnemyEleResists.lightning;
   const { overlays, checks, hasLuckyAlready } = detectNonLinearOverlaysAndChecks({
     diagnose,
     p0,
@@ -601,6 +612,7 @@ export async function runExtremeP1Audit(
     affinityAudit: diagnose.audit.affinityAudit ?? null,
     hasRakiataInversion,
     hasNegativeEnemyResist,
+    negativeEnemyEleResists,
     hasLuckyAlready,
     isCritBuild,
     hasCritTriggerOrDependency,

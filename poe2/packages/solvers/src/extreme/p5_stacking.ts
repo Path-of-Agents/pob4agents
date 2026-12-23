@@ -112,6 +112,26 @@ function toCandidateResult(
  * Pure deterministic 7-Gate candidate selection for a single tier, enforcing slot exclusivity,
  * Lineage limit=1 uniqueness, true cumulative prefix budgets, and cumulative EHP cliff guards.
  */
+function extractJewelSocketIdFromSlot(slot: string | undefined): number | null {
+  if (slot === undefined) {
+    return null;
+  }
+  const m = /^jewel\s+(\d+)$/i.exec(slot.trim());
+  return m?.[1] !== undefined ? Number.parseInt(m[1], 10) : null;
+}
+
+function extractRemovedNodeIds(cand: ExtremeCandidateInput): readonly number[] {
+  const fromMutation = cand.mutation?.kind === "tree_remove" ? cand.mutation.nodeIds : [];
+  const fromField = cand.removesTreeNodeIds ?? [];
+  if (fromMutation.length === 0) {
+    return fromField;
+  }
+  if (fromField.length === 0) {
+    return fromMutation;
+  }
+  return [...fromMutation, ...fromField];
+}
+
 export function selectTierStackingCandidates(params: {
   readonly tier: ExtremeTierName;
   readonly candidates: readonly ExtremeCandidateInput[];
@@ -165,6 +185,7 @@ export function selectTierStackingCandidates(params: {
   const selectedSlots = new Set<string>();
   const selectedLineageNames = new Set<string>();
   const filledJewelSocketIds = new Set<number>();
+  const removedTreeNodeIds = new Set<number>();
   const slotPrefixCounts = new Map<string, number>();
   let totalSpentDiv = 0;
   let cumulativeEhpPct = 0;
@@ -173,11 +194,13 @@ export function selectTierStackingCandidates(params: {
     if (item.result.verdict !== "SURVIVED" && params.baseContext.allowInGameUnverified !== true) {
       continue;
     }
-    if (
-      item.raw.kind === "tree" &&
-      item.raw.mutation?.kind === "tree_remove" &&
-      item.raw.mutation.nodeIds.some((nid) => filledJewelSocketIds.has(nid))
-    ) {
+    const removedNodes = item.raw.kind === "tree" ? extractRemovedNodeIds(item.raw) : [];
+    if (removedNodes.some((nid) => filledJewelSocketIds.has(nid))) {
+      continue;
+    }
+    const jewelSockId =
+      item.raw.kind === "jewel" ? extractJewelSocketIdFromSlot(item.raw.slot) : null;
+    if (jewelSockId !== null && removedTreeNodeIds.has(jewelSockId)) {
       continue;
     }
     const slotKey =
@@ -225,11 +248,11 @@ export function selectTierStackingCandidates(params: {
     }
 
     selected.push(item);
-    if (item.raw.kind === "jewel" && item.raw.slot !== undefined) {
-      const sockMatch = /^jewel\s+(\d+)$/i.exec(item.raw.slot.trim());
-      if (sockMatch?.[1] !== undefined) {
-        filledJewelSocketIds.add(Number.parseInt(sockMatch[1], 10));
-      }
+    if (jewelSockId !== null) {
+      filledJewelSocketIds.add(jewelSockId);
+    }
+    for (const nid of removedNodes) {
+      removedTreeNodeIds.add(nid);
     }
     if (slotKey !== null && item.raw.kind !== "tree") {
       selectedSlots.add(slotKey);

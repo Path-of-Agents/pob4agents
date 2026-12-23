@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { ExtremeOutputSchema } from "@pob4agents/schema";
 import {
   buildPoe2ProxyJewelTemplate,
   inferPoe2BuildProfile,
@@ -14,7 +15,7 @@ import {
   evaluateCandidateSevenGates,
 } from "../src/extreme/p4_veto.js";
 import { selectTierStackingCandidates } from "../src/extreme/p5_stacking.js";
-import { evaluateTriggerModel } from "../src/extreme/trigger_model.js";
+import { evaluateCandidateTrueDps, evaluateTriggerModel } from "../src/extreme/trigger_model.js";
 
 function makeVetoContext(overrides: Partial<ExtremeVetoContext> = {}): ExtremeVetoContext {
   return {
@@ -437,5 +438,186 @@ describe("triggerModel computed CDR/duration propagation and Emerald non-crit tr
       balancedSel.selected.map((s) => s.raw.id),
       ["jewel:socket_36130"],
     );
+
+    // Reverse priority: when tree_remove outranks jewel fill (including removesTreeNodeIds),
+    // the socket jewel fill must be rejected so both are never co-selected.
+    const highScorePrune: ExtremeCandidateInput = {
+      id: "tree_prune:rm:36130_high",
+      label: "Safe Prune (1 pts): Empty Jewel Socket (#36130)",
+      kind: "tree",
+      tierHint: "budget",
+      deltaDpsPct: 5,
+      deltaEhpPct: 0,
+      removesTreeNodeIds: [36130],
+    };
+    const lowScoreFill: ExtremeCandidateInput = {
+      id: "jewel:socket_36130_low",
+      label: "Fill Empty Jewel Socket #36130",
+      kind: "jewel",
+      tierHint: "balanced",
+      slot: "Jewel 36130",
+      deltaDpsPct: 1,
+      deltaEhpPct: 0,
+    };
+    const reverseSel = selectTierStackingCandidates({
+      tier: "balanced",
+      candidates: [highScorePrune, lowScoreFill],
+      baseContext: ctx,
+    });
+    assert.deepEqual(
+      reverseSel.selected.map((s) => s.raw.id),
+      ["tree_prune:rm:36130_high"],
+    );
+  });
+
+  it("enforces per-element negative resist matching and allows multi-mod spell notables with secondary attack riders", () => {
+    const lightningOnlyCtx = makeVetoContext({
+      isSpellBuild: true,
+      hasNegativeEnemyResist: true,
+      negativeEnemyEleResists: { fire: false, cold: false, lightning: true },
+    });
+    const firePen: ExtremeCandidateInput = {
+      id: "instill:fire_pen",
+      label: "Instill Amulet: Fire Penetration",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 8,
+      deltaEhpPct: 0,
+      modLines: ["Damage Penetrates 15% Fire Resistance"],
+    };
+    const lightningPen: ExtremeCandidateInput = {
+      id: "instill:lightning_pen",
+      label: "Instill Amulet: Lightning Penetration",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 8,
+      deltaEhpPct: 0,
+      modLines: ["Damage Penetrates 15% Lightning Resistance"],
+    };
+    const multiModSpellWithRider: ExtremeCandidateInput = {
+      id: "instill:ele_plus_attack_aoe",
+      label: "Instill Amulet: Elemental Mastery",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 9,
+      deltaEhpPct: 0,
+      modLines: ["24% increased Elemental Damage", "8% increased Area of Effect for Attacks"],
+    };
+    const nullifiedPenPlusAttackRider: ExtremeCandidateInput = {
+      id: "instill:primal_sundering_full",
+      label: "Instill Amulet: Primal Sundering",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 24,
+      deltaEhpPct: 0,
+      shadowSubzeroDpsPct: 0,
+      modLines: [
+        "Damage Penetrates 12% Elemental Resistances",
+        "8% increased Area of Effect for Attacks",
+      ],
+    };
+
+    assert.equal(evaluateCandidateSevenGates(firePen, lightningOnlyCtx).verdict, "SURVIVED");
+    assert.equal(evaluateCandidateSevenGates(lightningPen, lightningOnlyCtx).verdict, "VETOED");
+    assert.equal(
+      evaluateCandidateSevenGates(multiModSpellWithRider, lightningOnlyCtx).verdict,
+      "SURVIVED",
+    );
+    const primalEv = evaluateCandidateSevenGates(
+      nullifiedPenPlusAttackRider,
+      makeVetoContext({ isSpellBuild: true, hasNegativeEnemyResist: false }),
+    );
+    assert.equal(primalEv.verdict, "VETOED");
+    assert.ok(primalEv.ledgerEntries.some((e) => e.gateId === "G1_ILLUSION"));
+    assert.ok(primalEv.ledgerEntries.some((e) => e.gateId === "G2_TAG_LOCK"));
+  });
+
+  it("blocks Controlled Destruction when hasCritTriggerOrDependency is true even if hasExistingControlledDestruction is set", () => {
+    const cdCand: ExtremeCandidateInput = {
+      id: "support:controlled_destruction",
+      label: "Support: Controlled Destruction",
+      kind: "support",
+      tierHint: "budget",
+      slot: "SkillGroup#1",
+      gemName: "Controlled Destruction",
+      disablesCrit: true,
+      deltaDpsPct: 20,
+      deltaEhpPct: 0,
+    };
+    const ev = evaluateCandidateSevenGates(
+      cdCand,
+      makeVetoContext({
+        isCritBuild: false,
+        hasCritTriggerOrDependency: true,
+        hasExistingControlledDestruction: true,
+      }),
+    );
+    assert.equal(ev.verdict, "VETOED");
+    assert.ok(ev.ledgerEntries.some((e) => e.gateId === "G2_TAG_LOCK"));
+  });
+
+  it("sanitizes 0/NaN/Infinity inputs in evaluateTriggerModel and guards division by zero in evaluateCandidateTrueDps", () => {
+    const triggerModelSchema = ExtremeOutputSchema.shape.triggerModel;
+    const badInterval = evaluateTriggerModel({
+      skillName: "Storm Caster",
+      avgHit: Number.NaN,
+      rawPanelDps: Number.POSITIVE_INFINITY,
+      durationSec: Number.NaN,
+      spawnIntervalSec: 0,
+      activeLimit: Number.POSITIVE_INFINITY,
+      cdrPct: 1e9,
+    });
+    const parsedInterval = triggerModelSchema.parse(badInterval);
+    assert.equal(parsedInterval.kind, "interval_duration_cap");
+    assert.ok((parsedInterval.spawnIntervalSec ?? 0) >= 1e-3);
+    assert.ok(Number.isFinite(parsedInterval.modeledRealDps));
+
+    const badTrigger = evaluateTriggerModel({
+      skillName: "Thunderous Impact",
+      triggerSkillName: "Leap Slam",
+      avgHit: Number.POSITIVE_INFINITY,
+      rawPanelDps: Number.NaN,
+      triggerAps: Number.NaN,
+      durationSec: Number.POSITIVE_INFINITY,
+      cdrPct: 0,
+    });
+    const parsedTrigger = triggerModelSchema.parse(badTrigger);
+    assert.equal(parsedTrigger.kind, "trigger");
+    assert.equal(parsedTrigger.cdrPct, undefined);
+
+    const stdZeroCdr = evaluateTriggerModel({
+      skillName: "Arc",
+      avgHit: 1000,
+      rawPanelDps: 5000,
+      cdrPct: 0,
+    });
+    const parsedStd = triggerModelSchema.parse(stdZeroCdr);
+    assert.equal(parsedStd.cdrPct, undefined);
+
+    const divZeroAudit = evaluateCandidateTrueDps(
+      {
+        kind: "interval_duration_cap",
+        skillName: "Storm Caster",
+        avgHit: 1000,
+        rawPanelDps: 5000,
+        modeledRealDps: 5000,
+        durationSec: 6,
+        spawnIntervalSec: 0,
+        activeLimit: 2,
+        avgActiveCount: 2,
+        cappedByMinUseTime: false,
+        notes: [],
+      },
+      {
+        label: "Support: Wildsurge",
+        gemName: "Wildsurge",
+        deltaDpsPct: 35,
+      },
+    );
+    assert.ok(Number.isFinite(divZeroAudit.trueDpsDeltaPct));
   });
 });

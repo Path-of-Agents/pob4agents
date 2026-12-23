@@ -16,6 +16,19 @@ export interface ResolvedEquippedSlotItem {
 }
 
 /**
+ * Single source of truth for classifying whether a `list_skills` gem entry is a support gem.
+ */
+export function isSupportGemRecord(gem: Readonly<Record<string, unknown>>): boolean {
+  const skillId = readStringOr(gem, "skillId").trim().toLowerCase();
+  const gemId = readStringOr(gem, "gemId").trim().toLowerCase();
+  return (
+    readBooleanOr(gem, "support", false) ||
+    skillId.startsWith("support") ||
+    gemId.includes("supportgem")
+  );
+}
+
+/**
  * Join `itemsRes.slots` (`selItemId`/`selectedId`/`itemId`) with `itemsRes.items` (`id`),
  * falling back to direct `item.slot` entries used by lightweight mock tests.
  */
@@ -245,10 +258,7 @@ export function detectEngineMissingGemsFull(
         continue;
       }
       seen.add(nameLow);
-      const isSupport =
-        readBooleanOr(gem, "support", false) ||
-        skillId.toLowerCase().startsWith("support") ||
-        gemId.toLowerCase().includes("supportgem");
+      const isSupport = isSupportGemRecord(gem);
       missing.push({
         gemName: name,
         groupIndex: i + 1,
@@ -309,7 +319,7 @@ function readMatchingIntervalStatMs(block: string): number | null {
   return bestAttackMs ?? bestAnyMs;
 }
 
-function readBaseCooldownSecFromBlock(block: string): number | null {
+export function readBaseCooldownSecFromBlock(block: string): number | null {
   const ms = readConstantStatFromBlock(block, "base_skill_cooldown_ms");
   if (ms !== null && ms > 0) {
     return roundTo(ms / 1000, 3);

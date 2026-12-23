@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, readBooleanOr, readStringOr } from "@pob4agents/core";
+import { AppError, EXIT_CODES, readStringOr } from "@pob4agents/core";
 import { PriceBook } from "@pob4agents/craft";
 import { detectImmutableItemFlag } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
@@ -22,7 +22,7 @@ import {
   roundTo,
 } from "../worker_adapter.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
-import { resolveEquippedSlotItems } from "./p1_skill_probe.js";
+import { isSupportGemRecord, resolveEquippedSlotItems } from "./p1_skill_probe.js";
 
 export interface SupportMiningTimeBudget {
   readonly engineDir?: string | undefined;
@@ -102,13 +102,7 @@ function collectEnabledSupportsInGroup(
       continue;
     }
     const name = (readStringOr(gem, "name") || readStringOr(gem, "nameSpec")).trim();
-    const skillId = readStringOr(gem, "skillId").trim().toLowerCase();
-    const gemId = readStringOr(gem, "gemId").trim().toLowerCase();
-    const isSupport =
-      readBooleanOr(gem, "support", false) ||
-      skillId.startsWith("support") ||
-      gemId.includes("supportgem");
-    if (isSupport && name.length > 0) {
+    if (isSupportGemRecord(gem) && name.length > 0) {
       supports.push({ gemIndex: i + 1, name });
     }
   }
@@ -392,7 +386,7 @@ export async function mineSupportCandidatesWithCap(
  */
 export async function mineInstillCandidatesLive(
   worker: AnalyzerWorker,
-  p1: ExtremeP1Result,
+  p1: Pick<ExtremeP1Result, "items">,
   shadows: readonly ExtremeShadowConfigSpec[],
   options: SupportMiningTimeBudget,
   appliedShadowNames: Set<string>,

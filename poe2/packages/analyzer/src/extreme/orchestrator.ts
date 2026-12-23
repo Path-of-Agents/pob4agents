@@ -151,6 +151,7 @@ async function runPhasesInsideShadowCow(params: {
       budgetDivCap: options.budgetDiv,
       hasRakiataInversion: p1.hasRakiataInversion,
       hasNegativeEnemyResist: p1.hasNegativeEnemyResist,
+      negativeEnemyEleResists: p1.negativeEnemyEleResists,
       hasLuckyAlready: p1.hasLuckyAlready,
       hasRunicWard: p0.parsed.hasRunicWard,
       hasUhtredsChalice: p0.parsed.hasUhtredsChalice,

@@ -185,30 +185,49 @@ function isExactWildsurgeSupportName(label: string, gemName?: string): boolean {
   return check(label) || (gemName !== undefined && check(gemName));
 }
 
+function finiteNonNeg(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) ? Math.max(0, value) : fallback;
+}
+
+function finitePositiveOrUndefined(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function finiteNonNegOrUndefined(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isFinite(value) ? Math.max(0, value) : undefined;
+}
+
+const MIN_EFFECTIVE_INTERVAL_SEC = 1e-3;
+
 /**
  * Evaluate PoE2 universal trigger (`minUseTime` capped) or interval/duration/cap frequency model.
  */
 export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerModel {
   const notes: string[] = [];
-  const avgHit = Math.max(0, input.avgHit);
-  const rawPanelDps = Math.max(0, input.rawPanelDps);
+  const avgHit = finiteNonNeg(input.avgHit, 0);
+  const rawPanelDps = finiteNonNeg(input.rawPanelDps, 0);
+  const inputTriggerAps = finitePositiveOrUndefined(input.triggerAps);
+  const inputDurationSec = finitePositiveOrUndefined(input.durationSec);
+  const inputSpawnIntervalSec = finitePositiveOrUndefined(input.spawnIntervalSec);
+  const inputActiveLimit = finitePositiveOrUndefined(input.activeLimit);
+  const inputCdrPct = finiteNonNegOrUndefined(input.cdrPct);
+  const effectiveSkillLevel = finiteNonNegOrUndefined(input.effectiveSkillLevel);
+  const skillLevelCap = finitePositiveOrUndefined(input.skillLevelCap);
 
   // 1. Trigger-driven build model (e.g. Leap Slam 0.65s floor, Mjölner + Thunderstep)
   const triggerSkill = input.triggerSkillName?.trim() ?? "";
   const knownTrigger = resolveKnownMinUseTime(triggerSkill || input.skillName);
-  const minUseTimeSec = input.minUseTimeSec ?? knownTrigger.minUseTimeSec;
-  if (
-    triggerSkill.length > 0 ||
-    (input.triggerAps !== undefined && input.triggerAps > 0 && minUseTimeSec !== undefined)
-  ) {
-    const triggerAps = Math.max(0, input.triggerAps ?? 1);
+  const minUseTimeSec =
+    finitePositiveOrUndefined(input.minUseTimeSec) ?? knownTrigger.minUseTimeSec;
+  if (triggerSkill.length > 0 || (inputTriggerAps !== undefined && minUseTimeSec !== undefined)) {
+    const triggerAps = finiteNonNeg(input.triggerAps, 1);
     const maxRate =
       minUseTimeSec !== undefined && minUseTimeSec > 0
         ? 1 / minUseTimeSec
         : Number.POSITIVE_INFINITY;
     const effectiveTriggerRate = Math.min(triggerAps, maxRate);
     const cappedByMinUseTime = triggerAps > maxRate + 1e-6;
-    const hitsPerTrigger = Math.max(1, input.hitsPerTrigger ?? 1);
+    const hitsPerTrigger = Math.max(1, finiteNonNeg(input.hitsPerTrigger, 1));
     const modeledRealDps = roundDecimals(avgHit * effectiveTriggerRate * hitsPerTrigger, 2);
 
     if (knownTrigger.note !== undefined) {
@@ -220,12 +239,12 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
       );
     }
     if (
-      input.effectiveSkillLevel !== undefined &&
-      input.skillLevelCap !== undefined &&
-      input.effectiveSkillLevel >= input.skillLevelCap
+      effectiveSkillLevel !== undefined &&
+      skillLevelCap !== undefined &&
+      effectiveSkillLevel >= skillLevelCap
     ) {
       notes.push(
-        `Skill level ${input.effectiveSkillLevel} reached cap L${input.skillLevelCap}; additional +level mods yield 0 level scaling.`,
+        `Skill level ${effectiveSkillLevel} reached cap L${skillLevelCap}; additional +level mods yield 0 level scaling.`,
       );
     }
 
@@ -240,18 +259,16 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
       ...(minUseTimeSec !== undefined ? { minUseTimeSec } : {}),
       effectiveTriggerRate: roundDecimals(effectiveTriggerRate, 3),
       hitsPerTrigger: roundDecimals(hitsPerTrigger, 2),
-      ...(input.effectiveSkillLevel !== undefined
-        ? { effectiveSkillLevel: input.effectiveSkillLevel }
-        : {}),
-      ...(input.skillLevelCap !== undefined ? { skillLevelCap: input.skillLevelCap } : {}),
+      ...(effectiveSkillLevel !== undefined ? { effectiveSkillLevel } : {}),
+      ...(skillLevelCap !== undefined ? { skillLevelCap } : {}),
       ...(input.skillLevelBreakdown !== undefined && input.skillLevelBreakdown.length > 0
         ? { skillLevelBreakdown: input.skillLevelBreakdown }
         : {}),
-      ...(input.durationSec !== undefined && input.durationSec > 0
-        ? { durationSec: roundDecimals(input.durationSec, 3) }
+      ...(inputDurationSec !== undefined
+        ? { durationSec: roundDecimals(inputDurationSec, 3) }
         : {}),
-      ...(input.cdrPct !== undefined
-        ? { cdrPct: roundDecimals(Math.max(0, input.cdrPct), 2) }
+      ...(inputCdrPct !== undefined && inputCdrPct > 0
+        ? { cdrPct: roundDecimals(inputCdrPct, 2) }
         : {}),
       cappedByMinUseTime,
       notes,
@@ -262,20 +279,23 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
   const knownInterval = KNOWN_INTERVAL_DURATION_SKILLS.find((s) => s.pattern.test(input.skillName));
   if (
     knownInterval !== undefined ||
-    (input.durationSec !== undefined &&
-      input.spawnIntervalSec !== undefined &&
-      input.activeLimit !== undefined)
+    (inputDurationSec !== undefined &&
+      inputSpawnIntervalSec !== undefined &&
+      inputActiveLimit !== undefined)
   ) {
-    const durationSec = Math.max(0.05, input.durationSec ?? knownInterval?.defaultDurationSec ?? 4);
+    const durationSec = Math.max(0.05, inputDurationSec ?? knownInterval?.defaultDurationSec ?? 4);
     const baseInterval = Math.max(
       0.05,
-      input.spawnIntervalSec ?? knownInterval?.defaultSpawnIntervalSec ?? 0.5,
+      inputSpawnIntervalSec ?? knownInterval?.defaultSpawnIntervalSec ?? 0.5,
     );
-    const activeLimit = Math.max(1, input.activeLimit ?? knownInterval?.defaultLimit ?? 4);
-    const cdrPct = Math.max(0, input.cdrPct ?? 0);
+    const activeLimit = Math.max(1, inputActiveLimit ?? knownInterval?.defaultLimit ?? 4);
+    const cdrPct = inputCdrPct ?? 0;
     const isFixedCd = input.isFixedCooldownSkill ?? knownInterval?.isFixedCooldown ?? false;
     const hasTemporalis = input.hasTemporalis === true;
-    const effectiveInterval = baseInterval / (1 + cdrPct / 100);
+    const effectiveInterval = Math.max(
+      MIN_EFFECTIVE_INTERVAL_SEC,
+      baseInterval / (1 + cdrPct / 100),
+    );
     const avgActiveCount = Math.min(activeLimit, durationSec / effectiveInterval);
     const procRatePerSec = 1 / effectiveInterval;
     const modeledRealDps = roundDecimals(avgHit * avgActiveCount * procRatePerSec, 2);
@@ -313,18 +333,14 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
     avgHit: roundDecimals(avgHit, 2),
     rawPanelDps: roundDecimals(rawPanelDps, 2),
     modeledRealDps: roundDecimals(rawPanelDps, 2),
-    ...(input.effectiveSkillLevel !== undefined
-      ? { effectiveSkillLevel: input.effectiveSkillLevel }
-      : {}),
-    ...(input.skillLevelCap !== undefined ? { skillLevelCap: input.skillLevelCap } : {}),
+    ...(effectiveSkillLevel !== undefined ? { effectiveSkillLevel } : {}),
+    ...(skillLevelCap !== undefined ? { skillLevelCap } : {}),
     ...(input.skillLevelBreakdown !== undefined && input.skillLevelBreakdown.length > 0
       ? { skillLevelBreakdown: input.skillLevelBreakdown }
       : {}),
-    ...(input.durationSec !== undefined && input.durationSec > 0
-      ? { durationSec: roundDecimals(input.durationSec, 3) }
-      : {}),
-    ...(input.cdrPct !== undefined && input.cdrPct > 0
-      ? { cdrPct: roundDecimals(input.cdrPct, 2) }
+    ...(inputDurationSec !== undefined ? { durationSec: roundDecimals(inputDurationSec, 3) } : {}),
+    ...(inputCdrPct !== undefined && inputCdrPct > 0
+      ? { cdrPct: roundDecimals(inputCdrPct, 2) }
       : {}),
     cappedByMinUseTime: false,
     notes,
@@ -390,21 +406,25 @@ export function evaluateCandidateTrueDps(
   }
 
   // 3. Interval/duration/cap less-duration trap (e.g. Wildsurge -75% less Duration)
+  const deltaDpsPct = Number.isFinite(candidate.deltaDpsPct) ? candidate.deltaDpsPct : 0;
   if (model.kind === "interval_duration_cap") {
     let lessDurPct = Math.max(
-      candidate.lessDurationPct ?? 0,
+      finiteNonNeg(candidate.lessDurationPct, 0),
       extractLessDurationPctLinear(combined),
     );
     if (lessDurPct === 0 && isExactWildsurgeSupportName(candidate.label, candidate.gemName)) {
       lessDurPct = 75;
     }
-    if (lessDurPct > 0 && model.durationSec !== undefined && model.spawnIntervalSec !== undefined) {
-      const baseAvg = model.avgActiveCount ?? 1;
-      const newDur = model.durationSec * Math.max(0.05, 1 - lessDurPct / 100);
-      const limit = model.activeLimit ?? 4;
-      const newAvg = Math.min(limit, newDur / model.spawnIntervalSec);
+    const modelDuration = finitePositiveOrUndefined(model.durationSec);
+    const modelInterval = finitePositiveOrUndefined(model.spawnIntervalSec);
+    if (lessDurPct > 0 && modelDuration !== undefined && modelInterval !== undefined) {
+      const safeInterval = Math.max(MIN_EFFECTIVE_INTERVAL_SEC, modelInterval);
+      const baseAvg = finitePositiveOrUndefined(model.avgActiveCount) ?? 1;
+      const newDur = modelDuration * Math.max(0.05, 1 - lessDurPct / 100);
+      const limit = finitePositiveOrUndefined(model.activeLimit) ?? 4;
+      const newAvg = Math.min(limit, newDur / safeInterval);
       const ratio = baseAvg > 0 ? newAvg / baseAvg : 1;
-      const panelFactor = 1 + candidate.deltaDpsPct / 100;
+      const panelFactor = 1 + deltaDpsPct / 100;
       const trueDpsDeltaPct = roundDecimals((panelFactor * ratio - 1) * 100, 2);
       if (trueDpsDeltaPct <= 0) {
         return {
@@ -419,7 +439,7 @@ export function evaluateCandidateTrueDps(
 
   return {
     blocked: false,
-    trueDpsDeltaPct: roundDecimals(candidate.deltaDpsPct, 2),
+    trueDpsDeltaPct: roundDecimals(deltaDpsPct, 2),
     reason: null,
   };
 }

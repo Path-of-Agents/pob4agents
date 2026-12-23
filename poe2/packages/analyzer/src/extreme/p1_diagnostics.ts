@@ -1,22 +1,78 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readBooleanOr, readOptionalNumber, readStringOr } from "@pob4agents/core";
+import { readOptionalNumber, readStringOr } from "@pob4agents/core";
 import type {
   EnemyEleResistsContext,
   ExtremeBaselineSnapshot,
   ExtremeInGameCheck,
 } from "@pob4agents/schema";
-import type { Poe2BuildProfile, StatSnapshot, TreeGraph } from "@pob4agents/solvers";
+import type {
+  NegativeEnemyEleResists,
+  Poe2BuildProfile,
+  StatSnapshot,
+  TreeGraph,
+} from "@pob4agents/solvers";
 import type { EquippedItemsResult } from "../inspect.js";
 import type { SkillGroupsResult } from "../inspect_tree_skills.js";
 import { readFiniteNumber, readRecordArray, roundTo } from "../worker_adapter.js";
 import type { MainSkillCalibrationResult } from "./p1_skill_calibrate.js";
-import { type EngineSkillIntervalMetadata, resolveEquippedSlotItems } from "./p1_skill_probe.js";
+import {
+  type EngineSkillIntervalMetadata,
+  isSupportGemRecord,
+  resolveEquippedSlotItems,
+} from "./p1_skill_probe.js";
 
 const XML_INPUT_TAG_RE = /<Input\b[^>]*>/gi;
-const ENEMY_ELE_RES_NAME_RE = /\bname="(?:enemyFireResist|enemyColdResist|enemyLightningResist)"/i;
+const ENEMY_ELE_RES_ELEMENT_RE = /\bname="enemy(Fire|Cold|Lightning)Resist"/i;
 const NEG_NUMBER_ATTR_RE = /\bnumber="(-\d+(?:\.\d+)?)"/i;
 const CRIT_RECENTLY_NAME_RE = /\bname="conditionCritRecently"/i;
 const BOOLEAN_TRUE_ATTR_RE = /\bboolean="true"/i;
+const ITEM_SOURCE_ID_RE = /^item:(\d+)(?::|$)/i;
+
+/**
+ * Detect per-element negative enemy resistance flags (Fire / Cold / Lightning)
+ * from `deep_audit_probe`'s `enemyEleResists` and explicit `<Input>` config overrides.
+ */
+export function detectNegativeEnemyEleResists(
+  enemyEleResists: EnemyEleResistsContext | null,
+  shadowXml: string,
+): NegativeEnemyEleResists {
+  let fire = false;
+  let cold = false;
+  let lightning = false;
+
+  if (enemyEleResists !== null) {
+    const checkEl = (el: "Fire" | "Cold" | "Lightning"): boolean => {
+      const detail = enemyEleResists.elements[el];
+      if (detail.ignoresResistance === true) {
+        return false;
+      }
+      return detail.effectiveResist < 0 || detail.preInversionResist < 0;
+    };
+    fire = checkEl("Fire");
+    cold = checkEl("Cold");
+    lightning = checkEl("Lightning");
+  }
+
+  for (const match of shadowXml.matchAll(XML_INPUT_TAG_RE)) {
+    const tag = match[0];
+    const elMatch = ENEMY_ELE_RES_ELEMENT_RE.exec(tag);
+    if (elMatch?.[1] === undefined) {
+      continue;
+    }
+    const negCfg = NEG_NUMBER_ATTR_RE.exec(tag);
+    if (negCfg?.[1] !== undefined) {
+      const val = Number.parseFloat(negCfg[1]);
+      if (Number.isFinite(val) && val < 0) {
+        const elLow = elMatch[1].toLowerCase();
+        if (elLow === "fire") fire = true;
+        else if (elLow === "cold") cold = true;
+        else if (elLow === "lightning") lightning = true;
+      }
+    }
+  }
+
+  return { fire, cold, lightning };
+}
 
 /**
  * Detect whether the current build drives any elemental enemy resistance below 0%
@@ -26,31 +82,8 @@ export function hasNegativeEnemyEleResist(
   enemyEleResists: EnemyEleResistsContext | null,
   shadowXml: string,
 ): boolean {
-  if (enemyEleResists !== null) {
-    for (const el of ["Fire", "Cold", "Lightning"] as const) {
-      const detail = enemyEleResists.elements[el];
-      if (detail.ignoresResistance === true) {
-        continue;
-      }
-      if (detail.effectiveResist < 0 || detail.preInversionResist < 0) {
-        return true;
-      }
-    }
-  }
-  for (const match of shadowXml.matchAll(XML_INPUT_TAG_RE)) {
-    const tag = match[0];
-    if (!ENEMY_ELE_RES_NAME_RE.test(tag)) {
-      continue;
-    }
-    const negCfg = NEG_NUMBER_ATTR_RE.exec(tag);
-    if (negCfg?.[1] !== undefined) {
-      const val = Number.parseFloat(negCfg[1]);
-      if (Number.isFinite(val) && val < 0) {
-        return true;
-      }
-    }
-  }
-  return false;
+  const res = detectNegativeEnemyEleResists(enemyEleResists, shadowXml);
+  return res.fire || res.cold || res.lightning;
 }
 
 /**
@@ -148,14 +181,6 @@ function sumCdrPctFromModLines(
   return total;
 }
 
-function readOptionalFinite(
-  statsMap: Readonly<Record<string, unknown>>,
-  key: string,
-): number | undefined {
-  const v = readOptionalNumber(statsMap, key);
-  return v !== undefined && Number.isFinite(v) ? v : undefined;
-}
-
 /**
  * Extract real computed `durationSec` and `cdrPct` for `triggerModel` from live PoB2 `get_stats`
  * outputs (`Duration`, `SkillDuration`, `DurationMod`, `CooldownRecoveryRate`, `CooldownRecoveryPct`,
@@ -178,8 +203,8 @@ export function extractComputedTriggerStats(params: {
 
   // 1. Real computed Duration (seconds), preferring engine output over static base duration.
   const directDuration =
-    readOptionalFinite(statsMap, "Duration") ?? readOptionalFinite(statsMap, "SkillDuration");
-  const durationMod = readOptionalFinite(statsMap, "DurationMod");
+    readOptionalNumber(statsMap, "Duration") ?? readOptionalNumber(statsMap, "SkillDuration");
+  const durationMod = readOptionalNumber(statsMap, "DurationMod");
   let durationSec: number | undefined;
   if (directDuration !== undefined && directDuration > 0) {
     durationSec = roundTo(directDuration, 3);
@@ -197,22 +222,19 @@ export function extractComputedTriggerStats(params: {
   // 2. Real computed Cooldown Recovery Rate (%) from engine stats, then active gear + tree.
   let cdrPct: number | undefined;
   const directRate =
-    readOptionalFinite(statsMap, "CooldownRecoveryRate") ??
-    readOptionalFinite(statsMap, "CooldownRecoveryPct");
-  const directMod = readOptionalFinite(statsMap, "CooldownRecoveryMod");
-  const directRec = readOptionalFinite(statsMap, "CooldownRecovery");
-  const effectiveCooldown = readOptionalFinite(statsMap, "Cooldown");
-  const baseCooldown = readOptionalFinite(statsMap, "BaseCooldown") ?? intervalMeta.cooldownSec;
+    readOptionalNumber(statsMap, "CooldownRecoveryRate") ??
+    readOptionalNumber(statsMap, "CooldownRecoveryPct");
+  const directMod = readOptionalNumber(statsMap, "CooldownRecoveryMod");
+  const directRec = readOptionalNumber(statsMap, "CooldownRecovery");
+  const effectiveCooldown = readOptionalNumber(statsMap, "Cooldown");
+  const baseCooldown = readOptionalNumber(statsMap, "BaseCooldown") ?? intervalMeta.cooldownSec;
 
   if (directRate !== undefined) {
     cdrPct = roundTo(Math.max(0, directRate), 2);
   } else if (directMod !== undefined && directMod > 0) {
     cdrPct = roundTo(Math.max(0, (directMod - 1) * 100), 2);
   } else if (directRec !== undefined) {
-    const normalized =
-      directRec > 0 && directRec <= 4 && !Number.isInteger(directRec)
-        ? (directRec - 1) * 100
-        : directRec;
+    const normalized = directRec >= 1 && directRec <= 4 ? (directRec - 1) * 100 : directRec;
     cdrPct = roundTo(Math.max(0, normalized), 2);
   } else if (
     effectiveCooldown !== undefined &&
@@ -267,16 +289,6 @@ function normalizeSkillToken(raw: string): string {
     .replace(/[^a-z0-9]+/g, "");
 }
 
-function isSupportGemRecord(gem: Readonly<Record<string, unknown>>): boolean {
-  const skillId = readStringOr(gem, "skillId").trim().toLowerCase();
-  const gemId = readStringOr(gem, "gemId").trim().toLowerCase();
-  return (
-    readBooleanOr(gem, "support", false) ||
-    skillId.startsWith("support") ||
-    gemId.includes("supportgem")
-  );
-}
-
 /**
  * Emit structured advisories for skill variant mismatches (e.g. `nameSpec` vs resolved `name` or
  * `variantId` divergence, out-of-range `skillPart`, or duplicate conflicting variants across
@@ -291,12 +303,21 @@ export function detectSkillSetupAdvisories(params: {
 } {
   const checks: ExtremeInGameCheck[] = [];
   const warnings: string[] = [];
-  const equippedSlotSet = new Set(
-    resolveEquippedSlotItems(params.items).map((e) => e.slot.trim().toLowerCase()),
-  );
+  const resolvedItems = resolveEquippedSlotItems(params.items);
+  const equippedSlotSet = new Set(resolvedItems.map((e) => e.slot.trim().toLowerCase()));
+  const equippedItemIds = new Set<number>();
+  for (const eq of resolvedItems) {
+    const id = readOptionalNumber(eq.item, "id");
+    if (id !== undefined && id > 0) {
+      equippedItemIds.add(Math.trunc(id));
+    }
+  }
   const activeSkillSlots = new Set<string>();
   for (const grp of params.skills.groups) {
     if (grp === undefined || grp.enabled === false) {
+      continue;
+    }
+    if (readStringOr(grp, "source").trim().length > 0) {
       continue;
     }
     const slotLow = readStringOr(grp, "slot").trim().toLowerCase();
@@ -401,13 +422,18 @@ export function detectSkillSetupAdvisories(params: {
     }
 
     // 2. Orphan support group: enabled group with >=1 support and 0 active gems.
-    // A bare companion slot binding (equipped slot with no explicit `source` and no active skill group
-    // already on that slot) is allowed; groups with explicit `source` or detached from an existing
-    // active skill on the same slot do nothing in PoB2 and are flagged as orphan support groups.
+    // Valid companion bindings: (a) equipped slot with no explicit source and no non-source active
+    // group already owning that slot, or (b) `source="Item:<id>:..."` whose item ID is currently
+    // equipped. Unequipped Item:<id> sources and unbound/conflicting support-only groups are flagged.
     const slotLow = slot.toLowerCase();
     const hasEquippedSlot = slotLow.length > 0 && equippedSlotSet.has(slotLow);
+    const itemSourceMatch = ITEM_SOURCE_ID_RE.exec(source);
+    const hasEquippedItemSource =
+      itemSourceMatch?.[1] !== undefined &&
+      equippedItemIds.has(Number.parseInt(itemSourceMatch[1], 10));
     const hasValidCompanionBinding =
-      hasEquippedSlot && source.length === 0 && !activeSkillSlots.has(slotLow);
+      hasEquippedItemSource ||
+      (hasEquippedSlot && source.length === 0 && !activeSkillSlots.has(slotLow));
     if (activeCount === 0 && supportNames.length > 0 && !hasValidCompanionBinding) {
       const slotHint =
         source.length > 0
