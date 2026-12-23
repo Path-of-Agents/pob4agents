@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, readOptionalNumber, readStringOr } from "@pob4agents/core";
+import { AppError, EXIT_CODES, readStringOr } from "@pob4agents/core";
+import type { ParsedGemLuaEntry, ParsedSkillQualityEntry } from "@pob4agents/game-data";
+import { getGameDataStore } from "@pob4agents/game-store";
 import type { ActiveSkillDetail } from "@pob4agents/schema";
 import type { SkillGroupsResult } from "../inspect_tree_skills.js";
 import {
@@ -23,8 +25,12 @@ export interface MainSkillCalibrationResult {
   readonly warning: string | null;
 }
 
-interface PrimaryGemInfo {
-  readonly gem: Readonly<Record<string, unknown>> | undefined;
+export interface SkillCalibrationCatalogSource {
+  readonly gems: readonly ParsedGemLuaEntry[];
+  readonly skills: readonly ParsedSkillQualityEntry[];
+}
+
+interface ActiveGemRef {
   readonly name: string;
   readonly skillId: string;
   readonly gemId: string;
@@ -35,52 +41,61 @@ interface SkillGroupClassification {
   readonly isUtility: boolean;
 }
 
-function readGroupPrimaryGem(grp: Readonly<Record<string, unknown>>): PrimaryGemInfo {
+interface SkillCatalogIndex {
+  readonly bySkillId: ReadonlyMap<string, ParsedSkillQualityEntry>;
+  readonly byGemId: ReadonlyMap<string, ParsedGemLuaEntry>;
+  readonly byGemName: ReadonlyMap<string, ParsedGemLuaEntry>;
+  readonly bySkillName: ReadonlyMap<string, ParsedSkillQualityEntry>;
+}
+
+function normalizeLookupKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function readGroupActiveGems(grp: Readonly<Record<string, unknown>>): readonly ActiveGemRef[] {
   const gems =
     readRecordArray(grp, "gems").length > 0
       ? readRecordArray(grp, "gems")
       : readRecordArray(grp, "gemList");
-  const activeGem =
-    gems.find((g) => g.enabled !== false && !isSupportGemRecord(g)) ??
-    gems.find((g) => g.enabled !== false && g.support !== true) ??
-    gems[0];
-  if (activeGem !== undefined) {
-    const nm = (readStringOr(activeGem, "name") || readStringOr(activeGem, "nameSpec")).trim();
-    const skillId = readStringOr(activeGem, "skillId").trim();
-    const gemId = readStringOr(activeGem, "gemId").trim();
-    return {
-      gem: activeGem,
-      name: nm.length > 0 ? nm : readStringOr(grp, "label").trim(),
-      skillId,
-      gemId,
-    };
-  }
-  return {
-    gem: undefined,
-    name: readStringOr(grp, "label").trim(),
-    skillId: "",
-    gemId: "",
-  };
-}
-
-function readStringListField(
-  rec: Readonly<Record<string, unknown>>,
-  key: string,
-): readonly string[] {
-  const raw = Object.hasOwn(rec, key) ? rec[key] : undefined;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  const out: string[] = [];
-  for (const item of raw) {
-    if (typeof item === "string") {
-      const trimmed = item.trim();
-      if (trimmed.length > 0) {
-        out.push(trimmed);
-      }
+  const active: ActiveGemRef[] = [];
+  for (const gem of gems) {
+    if (gem.enabled === false || isSupportGemRecord(gem) || gem.support === true) {
+      continue;
+    }
+    const name = (readStringOr(gem, "name") || readStringOr(gem, "nameSpec")).trim();
+    const skillId = readStringOr(gem, "skillId").trim();
+    const gemId = readStringOr(gem, "gemId").trim();
+    if (name.length > 0 || skillId.length > 0 || gemId.length > 0) {
+      active.push({ name, skillId, gemId });
     }
   }
-  return out;
+  return active;
+}
+
+function readGroupPrimaryGem(grp: Readonly<Record<string, unknown>>): ActiveGemRef {
+  const active = readGroupActiveGems(grp);
+  const firstActive = active[0];
+  if (firstActive !== undefined) {
+    return {
+      name: firstActive.name.length > 0 ? firstActive.name : readStringOr(grp, "label").trim(),
+      skillId: firstActive.skillId,
+      gemId: firstActive.gemId,
+    };
+  }
+  const gems =
+    readRecordArray(grp, "gems").length > 0
+      ? readRecordArray(grp, "gems")
+      : readRecordArray(grp, "gemList");
+  const fallback = gems[0];
+  if (fallback !== undefined) {
+    const nm = (readStringOr(fallback, "name") || readStringOr(fallback, "nameSpec")).trim();
+    return {
+      name: nm.length > 0 ? nm : readStringOr(grp, "label").trim(),
+      skillId: readStringOr(fallback, "skillId").trim(),
+      gemId: readStringOr(fallback, "gemId").trim(),
+    };
+  }
+  return { name: readStringOr(grp, "label").trim(), skillId: "", gemId: "" };
 }
 
 function isFallbackUtilitySkillName(name: string): boolean {
@@ -169,10 +184,126 @@ export function isUtilitySkillMetadata(
   return false;
 }
 
+function buildSkillCatalogIndex(source: SkillCalibrationCatalogSource): SkillCatalogIndex {
+  const bySkillId = new Map<string, ParsedSkillQualityEntry>();
+  const bySkillName = new Map<string, ParsedSkillQualityEntry>();
+  for (const sk of source.skills) {
+    bySkillId.set(sk.skillId.toLowerCase(), sk);
+    if (!sk.support && !sk.hidden) {
+      const nk = normalizeLookupKey(sk.name);
+      if (nk.length > 0 && !bySkillName.has(nk)) bySkillName.set(nk, sk);
+      if (sk.baseTypeName !== undefined) {
+        const bk = normalizeLookupKey(sk.baseTypeName);
+        if (bk.length > 0 && !bySkillName.has(bk)) bySkillName.set(bk, sk);
+      }
+    }
+  }
+  const byGemId = new Map<string, ParsedGemLuaEntry>();
+  const byGemName = new Map<string, ParsedGemLuaEntry>();
+  for (const g of source.gems) {
+    if (g.isSupport) continue;
+    byGemId.set(g.gemId.toLowerCase(), g);
+    const nk = normalizeLookupKey(g.name);
+    if (nk.length > 0 && !byGemName.has(nk)) byGemName.set(nk, g);
+  }
+  return { bySkillId, byGemId, byGemName, bySkillName };
+}
+
+function createLazyCatalogResolver(
+  engineDir: string | undefined,
+  catalogSource: SkillCalibrationCatalogSource | undefined,
+): () => SkillCatalogIndex | null {
+  let loaded = false;
+  let cached: SkillCatalogIndex | null = null;
+  return () => {
+    if (loaded) return cached;
+    loaded = true;
+    let src = catalogSource;
+    if (src === undefined) {
+      const trimmedEngineDir = engineDir?.trim() ?? "";
+      if (trimmedEngineDir.length === 0) return null;
+      try {
+        src = getGameDataStore({ engineDir: trimmedEngineDir }).getGemLuaSource();
+      } catch {
+        return null;
+      }
+    }
+    if (src.skills.length === 0 && src.gems.length === 0) return null;
+    cached = buildSkillCatalogIndex(src);
+    return cached;
+  };
+}
+
+function matchActiveSkillDetail(
+  gem: ActiveGemRef,
+  details: readonly ActiveSkillDetail[] | undefined,
+): ActiveSkillDetail | undefined {
+  if (details === undefined || details.length === 0) return undefined;
+  const sidLow = gem.skillId.toLowerCase();
+  const gidLow = gem.gemId.toLowerCase();
+  const nameKey = normalizeLookupKey(gem.name);
+  for (const detail of details) {
+    if (sidLow.length > 0 && detail.skillId?.toLowerCase() === sidLow) return detail;
+    if (gidLow.length > 0 && detail.gemId?.toLowerCase() === gidLow) return detail;
+    if (nameKey.length > 0 && normalizeLookupKey(detail.name) === nameKey) return detail;
+  }
+  return undefined;
+}
+
+function lookupCatalogSkillEntry(
+  gem: ActiveGemRef,
+  catalog: SkillCatalogIndex,
+): ParsedSkillQualityEntry | undefined {
+  const sidLow = gem.skillId.toLowerCase();
+  if (sidLow.length > 0) {
+    const direct = catalog.bySkillId.get(sidLow);
+    if (direct !== undefined) return direct;
+  }
+  const gidLow = gem.gemId.toLowerCase();
+  const matchedGem =
+    (gidLow.length > 0 ? catalog.byGemId.get(gidLow) : undefined) ??
+    (gem.name.length > 0 ? catalog.byGemName.get(normalizeLookupKey(gem.name)) : undefined);
+  if (matchedGem !== undefined) {
+    const byGranted = catalog.bySkillId.get(matchedGem.grantedEffectId.toLowerCase());
+    if (byGranted !== undefined) return byGranted;
+  }
+  if (gem.name.length > 0) {
+    return catalog.bySkillName.get(normalizeLookupKey(gem.name));
+  }
+  return undefined;
+}
+
+function isSingleActiveGemUtility(
+  gem: ActiveGemRef,
+  groupDetails: readonly ActiveSkillDetail[] | undefined,
+  resolveCatalog: () => SkillCatalogIndex | null,
+): boolean {
+  const detail = matchActiveSkillDetail(gem, groupDetails);
+  if (detail !== undefined) {
+    return (
+      isUtilitySkillMetadata(detail.skillTypes ?? [], detail.spiritReservation) ||
+      isFallbackUtilitySkillName(detail.name)
+    );
+  }
+  const catalog = resolveCatalog();
+  if (catalog !== null) {
+    const entry = lookupCatalogSkillEntry(gem, catalog);
+    if (entry !== undefined) {
+      const spiritReservation = entry.spiritReservation ?? entry.levels?.[1]?.spiritReservation;
+      return (
+        isUtilitySkillMetadata(entry.skillTypes ?? [], spiritReservation) ||
+        isFallbackUtilitySkillName(gem.name || entry.name)
+      );
+    }
+  }
+  return isFallbackUtilitySkillName(gem.name);
+}
+
 function classifySkillGroup(
   grp: Readonly<Record<string, unknown>>,
   groupIndex: number,
   activeDetailsByGroup: ReadonlyMap<number, readonly ActiveSkillDetail[]>,
+  resolveCatalog: () => SkillCatalogIndex | null,
 ): SkillGroupClassification {
   const srcLow = readStringOr(grp, "source").trim().toLowerCase();
   const primary = readGroupPrimaryGem(grp);
@@ -187,27 +318,22 @@ function classifySkillGroup(
     return { isDefault: false, isUtility: true };
   }
 
-  const details = activeDetailsByGroup.get(groupIndex);
-  if (details !== undefined && details.length > 0) {
-    const allUtility = details.every(
+  const groupDetails = activeDetailsByGroup.get(groupIndex);
+  const activeGems = readGroupActiveGems(grp);
+  if (activeGems.length > 0) {
+    const allUtility = activeGems.every((gem) =>
+      isSingleActiveGemUtility(gem, groupDetails, resolveCatalog),
+    );
+    return { isDefault: false, isUtility: allUtility };
+  }
+
+  if (groupDetails !== undefined && groupDetails.length > 0) {
+    const allUtility = groupDetails.every(
       (detail) =>
         isUtilitySkillMetadata(detail.skillTypes ?? [], detail.spiritReservation) ||
         isFallbackUtilitySkillName(detail.name),
     );
     return { isDefault: false, isUtility: allUtility };
-  }
-
-  if (primary.gem !== undefined) {
-    const gemTypes = [
-      ...readStringListField(primary.gem, "skillTypes"),
-      ...readStringListField(primary.gem, "tags"),
-    ];
-    const gemReservation =
-      readOptionalNumber(primary.gem, "spiritReservation") ??
-      readOptionalNumber(primary.gem, "reservation");
-    if (isUtilitySkillMetadata(gemTypes, gemReservation)) {
-      return { isDefault: false, isUtility: true };
-    }
   }
 
   return {
@@ -268,6 +394,8 @@ export async function calibrateMainSocketGroupInShadow(params: {
   readonly skills: SkillGroupsResult;
   readonly currentStatsMap: Readonly<Record<string, unknown>>;
   readonly explicitMainGroup?: number | undefined;
+  readonly engineDir?: string | undefined;
+  readonly skillCatalogSource?: SkillCalibrationCatalogSource | undefined;
 }): Promise<MainSkillCalibrationResult> {
   const { worker, skills, currentStatsMap, explicitMainGroup } = params;
   const originalGroup = Math.max(1, skills.mainSocketGroup);
@@ -317,9 +445,13 @@ export async function calibrateMainSocketGroupInShadow(params: {
   }
 
   const activeDetailsByGroup = indexActiveSkillDetailsByGroup(skills.activeSkillDetails);
+  const resolveCatalog = createLazyCatalogResolver(
+    params.engineDir ?? worker.engineDir,
+    params.skillCatalogSource,
+  );
   const origClassification: SkillGroupClassification =
     origGrpRec !== undefined
-      ? classifySkillGroup(origGrpRec, originalGroup, activeDetailsByGroup)
+      ? classifySkillGroup(origGrpRec, originalGroup, activeDetailsByGroup, resolveCatalog)
       : { isDefault: false, isUtility: false };
 
   let bestActiveGroup = originalGroup;
@@ -345,7 +477,7 @@ export async function calibrateMainSocketGroupInShadow(params: {
       const primary = readGroupPrimaryGem(grp);
       const grpName = primary.name;
       if (grpName.length === 0) continue;
-      const grpClass = classifySkillGroup(grp, gi, activeDetailsByGroup);
+      const grpClass = classifySkillGroup(grp, gi, activeDetailsByGroup, resolveCatalog);
       try {
         // Mark worker state unconfirmed BEFORE sending the mutating RPC so a timeout/reject after
         // the worker applied the switch never lets `finally` skip restoration.

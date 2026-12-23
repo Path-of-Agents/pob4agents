@@ -251,8 +251,144 @@ describe("extreme data-driven skill calibration classification", () => {
     assert.equal(res.selectedDps, 5199.92);
   });
 
-  it("calibrates away from arbitrary Guard or persistent reservation buffs using metadata without name hardcoding", async () => {
+  it("calibrates away from Guard or persistent buffs on real slimSkillGroup payloads via skill catalog lookup without name hardcoding", async () => {
     const skills = attachVersionStamp(
+      {
+        ok: true as const,
+        game: "poe2" as const,
+        mainSocketGroup: 1,
+        groups: [
+          {
+            enabled: true,
+            source: false,
+            gems: [
+              {
+                name: "Encase in Jade",
+                nameSpec: "Encase in Jade",
+                skillId: "EncaseInJadePlayer",
+                gemId: "Metadata/Items/Gems/SkillGemEncaseInJade",
+                level: 20,
+                quality: 0,
+                enabled: true,
+                support: false,
+                tags: { buff: true, guard: true },
+              },
+            ],
+          },
+          {
+            enabled: true,
+            source: false,
+            gems: [
+              {
+                name: "Spark",
+                nameSpec: "Spark",
+                skillId: "SparkPlayer",
+                gemId: "Metadata/Items/Gems/SkillGemSpark",
+                level: 20,
+                quality: 20,
+                enabled: true,
+                support: false,
+                tags: { spell: true, lightning: true },
+              },
+            ],
+          },
+        ],
+        skillWeaponSets: [],
+        activeSkillSetId: 1,
+        skillSets: [],
+        activeSkillDetails: [],
+      },
+      { pob2Version: "0.27.0", treeVersion: "1_0" },
+    );
+
+    const skillCatalogSource = {
+      gems: [
+        {
+          gemId: "Metadata/Items/Gems/SkillGemEncaseInJade",
+          name: "Encase in Jade",
+          grantedEffectId: "EncaseInJadePlayer",
+          isSupport: false,
+          isLineage: false,
+          gemType: "Skill",
+          naturalMaxLevel: 20,
+        },
+        {
+          gemId: "Metadata/Items/Gems/SkillGemSpark",
+          name: "Spark",
+          grantedEffectId: "SparkPlayer",
+          isSupport: false,
+          isLineage: false,
+          gemType: "Skill",
+          naturalMaxLevel: 20,
+        },
+      ],
+      skills: [
+        {
+          skillId: "EncaseInJadePlayer",
+          name: "Encase in Jade",
+          support: false,
+          hidden: false,
+          qualityStats: [],
+          altQualityStats: [],
+          skillTypes: ["Buff", "Duration", "Guard", "Physical", "Spell"],
+        },
+        {
+          skillId: "SparkPlayer",
+          name: "Spark",
+          support: false,
+          hidden: false,
+          qualityStats: [],
+          altQualityStats: [],
+          skillTypes: ["Spell", "Projectile", "Hit", "Lightning"],
+        },
+      ],
+    };
+
+    const worker = makeMockWorker(
+      new Map<number, number>([
+        [1, 2500],
+        [2, 6200],
+      ]),
+    );
+    const res = await calibrateMainSocketGroupInShadow({
+      worker,
+      skills,
+      currentStatsMap: { CombinedDPS: 2500 },
+      skillCatalogSource,
+    });
+    assert.equal(res.calibrated, true);
+    assert.equal(res.selectedGroup, 2);
+    assert.equal(res.selectedSkillName, "Spark");
+  });
+
+  it("handles partially populated activeSkillDetails by resolving missing group and multi-gem entries via skill catalog", async () => {
+    const skillCatalogSource = {
+      gems: [],
+      skills: [
+        {
+          skillId: "EncaseInJadePlayer",
+          name: "Encase in Jade",
+          support: false,
+          hidden: false,
+          qualityStats: [],
+          altQualityStats: [],
+          skillTypes: ["Buff", "Duration", "Guard", "Physical", "Spell"],
+        },
+        {
+          skillId: "ArcPlayer",
+          name: "Arc",
+          support: false,
+          hidden: false,
+          qualityStats: [],
+          altQualityStats: [],
+          skillTypes: ["Spell", "Projectile", "Hit", "Lightning"],
+        },
+      ],
+    };
+
+    // Case 1: Group #1 missing from activeSkillDetails (resolved via catalog -> Guard utility),
+    // Group #2 present in activeSkillDetails (Spark -> active) => calibrates to Group #2.
+    const partialGroupSkills = attachVersionStamp(
       {
         ok: true as const,
         game: "poe2" as const,
@@ -266,45 +402,106 @@ describe("extreme data-driven skill calibration classification", () => {
                 skillId: "EncaseInJadePlayer",
                 enabled: true,
                 support: false,
-                skillTypes: ["Buff", "Duration", "Guard", "Physical", "Spell"],
               },
             ],
           },
           {
             enabled: true,
-            gems: [
-              {
-                name: "Spark",
-                skillId: "SparkPlayer",
-                enabled: true,
-                support: false,
-                skillTypes: ["Spell", "Projectile", "Hit", "Lightning"],
-              },
-            ],
+            gems: [{ name: "Spark", skillId: "SparkPlayer", enabled: true, support: false }],
           },
         ],
         skillWeaponSets: [],
         activeSkillSetId: 1,
         skillSets: [],
-        activeSkillDetails: [],
+        activeSkillDetails: [
+          makeDetail(2, "Spark", {
+            skillId: "SparkPlayer",
+            skillTypes: ["Spell", "Projectile", "Hit", "Lightning"],
+            spiritReservation: 0,
+          }),
+        ],
       },
       { pob2Version: "0.27.0", treeVersion: "1_0" },
     );
 
-    const worker = makeMockWorker(
-      new Map<number, number>([
-        [1, 2500],
-        [2, 6200],
-      ]),
-    );
-    const res = await calibrateMainSocketGroupInShadow({
-      worker,
-      skills,
-      currentStatsMap: { CombinedDPS: 2500 },
+    const cal1 = await calibrateMainSocketGroupInShadow({
+      worker: makeMockWorker(
+        new Map<number, number>([
+          [1, 1800],
+          [2, 4200],
+        ]),
+      ),
+      skills: partialGroupSkills,
+      currentStatsMap: { CombinedDPS: 1800 },
+      skillCatalogSource,
     });
-    assert.equal(res.calibrated, true);
-    assert.equal(res.selectedGroup, 2);
-    assert.equal(res.selectedSkillName, "Spark");
+    assert.equal(cal1.calibrated, true);
+    assert.equal(cal1.selectedGroup, 2);
+    assert.equal(cal1.selectedSkillName, "Spark");
+
+    // Case 2: Group #1 has 2 active gems where only the utility gem is in activeSkillDetails and
+    // the socketed offensive gem (`Arc`) is resolved via catalog => group is NOT utility, stays on #1.
+    const mixedGroupSkills = attachVersionStamp(
+      {
+        ok: true as const,
+        game: "poe2" as const,
+        mainSocketGroup: 1,
+        groups: [
+          {
+            enabled: true,
+            gems: [
+              {
+                name: "Arctic Armour",
+                skillId: "ArcticArmourPlayer",
+                enabled: true,
+                support: false,
+              },
+              {
+                name: "Arc",
+                skillId: "ArcPlayer",
+                enabled: true,
+                support: false,
+              },
+            ],
+          },
+          {
+            enabled: true,
+            gems: [{ name: "Spark", skillId: "SparkPlayer", enabled: true, support: false }],
+          },
+        ],
+        skillWeaponSets: [],
+        activeSkillSetId: 1,
+        skillSets: [],
+        activeSkillDetails: [
+          makeDetail(1, "Arctic Armour", {
+            skillId: "ArcticArmourPlayer",
+            skillTypes: ["Spell", "Buff", "HasReservation", "OngoingSkill", "Persistent"],
+            spiritReservation: 30,
+            isMainGroup: true,
+          }),
+          makeDetail(2, "Spark", {
+            skillId: "SparkPlayer",
+            skillTypes: ["Spell", "Projectile", "Hit", "Lightning"],
+            spiritReservation: 0,
+          }),
+        ],
+      },
+      { pob2Version: "0.27.0", treeVersion: "1_0" },
+    );
+
+    const cal2 = await calibrateMainSocketGroupInShadow({
+      worker: makeMockWorker(
+        new Map<number, number>([
+          [1, 10_000],
+          [2, 20_000],
+        ]),
+      ),
+      skills: mixedGroupSkills,
+      currentStatsMap: { CombinedDPS: 10_000 },
+      skillCatalogSource,
+    });
+    assert.equal(cal2.calibrated, false);
+    assert.equal(cal2.selectedGroup, 1);
   });
 
   it("does not misclassify real active skills, minions, or meta triggers as utility and refuses to switch onto a utility group", async () => {
@@ -525,6 +722,118 @@ Implicits: 0
     assert.notEqual(
       sha256Hex(canonicalizePob2XmlForHash(skillOrderA)),
       sha256Hex(canonicalizePob2XmlForHash(skillOrderB)),
+    );
+  });
+
+  it("stays strictly linear on 20k malformed unclosed tags and nested quotes without stalling", () => {
+    const malformedCases = [
+      `<a x="${"<b x=".repeat(20_000)}`,
+      `<a x="${"<b x=".repeat(20_000)}>`,
+      `<a x="<b y='<c `.repeat(5_000),
+      `${"<a x=\"<b y='<c ".repeat(5_000)}>`,
+    ];
+    for (const sample of malformedCases) {
+      const t0 = performance.now();
+      const canonical = canonicalizePob2XmlForHash(sample);
+      const elapsedMs = performance.now() - t0;
+      assert.ok(canonical.length > 0);
+      assert.ok(
+        elapsedMs < 250,
+        `Expected malformed input (len=${sample.length}) to finish in linear time, took ${elapsedMs.toFixed(1)}ms`,
+      );
+    }
+  });
+
+  it("serializes 5,000-level deeply nested XML iteratively without stack overflow", () => {
+    const depth = 5_000;
+    const deepXml = `${"<a>".repeat(depth)}x${"</a>".repeat(depth)}`;
+    const deepXmlVariant = `${"<a >".repeat(depth)}\n  x\n${"</a>".repeat(depth)}`;
+    const deepXmlMutated = `${"<a>".repeat(depth)}y${"</a>".repeat(depth)}`;
+    const canonical = canonicalizePob2XmlForHash(deepXml);
+    assert.equal(canonical, deepXml);
+    assert.equal(sha256Hex(canonical), sha256Hex(canonicalizePob2XmlForHash(deepXmlVariant)));
+    assert.notEqual(sha256Hex(canonical), sha256Hex(canonicalizePob2XmlForHash(deepXmlMutated)));
+  });
+
+  it("preserves trailing content after unclosed processing instructions or closing tags so tail mutations still change SHA-256", () => {
+    const unclosedPiA =
+      '<PathOfBuilding2><?xml version="1.0"<Item id="1">+50 Life</Item></PathOfBuilding2>';
+    const unclosedPiB =
+      '<PathOfBuilding2><?xml version="1.0"<Item id="1">+51 Life</Item></PathOfBuilding2>';
+    assert.notEqual(
+      sha256Hex(canonicalizePob2XmlForHash(unclosedPiA)),
+      sha256Hex(canonicalizePob2XmlForHash(unclosedPiB)),
+    );
+
+    const unclosedCloseA =
+      '<PathOfBuilding2></Broken<Item id="1">+50 Life</Item></PathOfBuilding2>';
+    const unclosedCloseB =
+      '<PathOfBuilding2></Broken<Item id="1">+51 Life</Item></PathOfBuilding2>';
+    assert.notEqual(
+      sha256Hex(canonicalizePob2XmlForHash(unclosedCloseA)),
+      sha256Hex(canonicalizePob2XmlForHash(unclosedCloseB)),
+    );
+
+    const eofUnclosedPiA = "<Root><?unclosed tailA";
+    const eofUnclosedPiB = "<Root><?unclosed tailB";
+    assert.notEqual(
+      sha256Hex(canonicalizePob2XmlForHash(eofUnclosedPiA)),
+      sha256Hex(canonicalizePob2XmlForHash(eofUnclosedPiB)),
+    );
+
+    const eofUnclosedCloseA = "<Root></unclosed tailA";
+    const eofUnclosedCloseB = "<Root></unclosed tailB";
+    assert.notEqual(
+      sha256Hex(canonicalizePob2XmlForHash(eofUnclosedCloseA)),
+      sha256Hex(canonicalizePob2XmlForHash(eofUnclosedCloseB)),
+    );
+  });
+
+  it("rejects extra, mismatched, and missing closing tags so corrupted XML never hashes equal to valid XML", () => {
+    // Extra closing tag (and stack underflow)
+    const validBuild = "<Build><Skills/></Build>";
+    const extraClose = "<Build><Skills/></Gem></Build>";
+    const underflowClose = "</Gem><Build><Skills/></Build>";
+    assert.notEqual(
+      sha256Hex(canonicalizePob2XmlForHash(extraClose)),
+      sha256Hex(canonicalizePob2XmlForHash(validBuild)),
+    );
+    assert.notEqual(
+      sha256Hex(canonicalizePob2XmlForHash(underflowClose)),
+      sha256Hex(canonicalizePob2XmlForHash(validBuild)),
+    );
+
+    // Mismatched closing tag
+    const validNested = "<A><B/></A>";
+    const mismatchedClose = "<A><B></A>";
+    assert.notEqual(
+      sha256Hex(canonicalizePob2XmlForHash(mismatchedClose)),
+      sha256Hex(canonicalizePob2XmlForHash(validNested)),
+    );
+
+    // Missing closing tag at EOF
+    const missingOuterClose = "<A><B></B>";
+    assert.notEqual(
+      sha256Hex(canonicalizePob2XmlForHash(missingOuterClose)),
+      sha256Hex(canonicalizePob2XmlForHash(validNested)),
+    );
+  });
+
+  it("decodes valid XML entities immediately following a bare ampersand within 12 chars", () => {
+    const rawAttrA = '<Notes text="a & b &lt; c"/>';
+    const rawAttrB = '<Notes text="a &amp; b &lt; c"></Notes>';
+    assert.equal(canonicalizePob2XmlForHash(rawAttrA), '<Notes text="a &amp; b &lt; c"/>');
+    assert.equal(
+      sha256Hex(canonicalizePob2XmlForHash(rawAttrA)),
+      sha256Hex(canonicalizePob2XmlForHash(rawAttrB)),
+    );
+
+    const rawTextA = "<Notes>a & b &lt; c</Notes>";
+    const rawTextB = "<Notes>a &amp; b &lt; c</Notes>";
+    assert.equal(canonicalizePob2XmlForHash(rawTextA), "<Notes>a &amp; b &lt; c</Notes>");
+    assert.equal(
+      sha256Hex(canonicalizePob2XmlForHash(rawTextA)),
+      sha256Hex(canonicalizePob2XmlForHash(rawTextB)),
     );
   });
 });
