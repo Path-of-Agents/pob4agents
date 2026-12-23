@@ -5,10 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import {
-  type KnownFolderExecRunner,
-  WINDOWS_FOLDERID_DOCUMENTS_GUID,
-} from "@pob4agents/build-import";
+import type { KnownFolderExecRunner } from "@pob4agents/build-import";
 import { isRecord, TOKEN_HEADER, xmlToShareCode } from "@pob4agents/core";
 import { CLI_VERSION, writeDaemonState } from "@pob4agents/pob2-cli";
 import { CliErrorEnvelopeSchema, DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
@@ -262,7 +259,7 @@ describe("pob2 export --format build CLI command", () => {
       );
       assert.equal(writeJson.code, 0, writeJson.stderr);
       assert.ok(capturedScript.includes("SHGetKnownFolderPath"));
-      assert.ok(capturedScript.includes(WINDOWS_FOLDERID_DOCUMENTS_GUID));
+      assert.ok(capturedScript.includes("FDD39AD0-238F-46AF-ADB4-6C85480369C7"));
 
       const envObj = parseJsonObj(writeJson.stdout);
       assert.equal(envObj.ok, true);

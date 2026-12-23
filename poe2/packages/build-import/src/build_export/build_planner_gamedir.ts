@@ -3,7 +3,13 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  stripUtf8Bom,
+  trimOuterChars,
+  trimTrailingChars,
+} from "@pob4agents/core";
 import { atomicWriteFile } from "@pob4agents/platform";
 import type {
   KnownFolderExecResult,
@@ -17,7 +23,7 @@ import type {
 /** Windows `FOLDERID_Documents` GUID (`SHGetKnownFolderPath`), OneDrive-safe. */
 export const WINDOWS_FOLDERID_DOCUMENTS_GUID = "FDD39AD0-238F-46AF-ADB4-6C85480369C7" as const;
 
-const POE2_STEAM_APP_ID = "2315204395" as const;
+const POE2_STEAM_APP_IDS = ["2694490", "2315204395"] as const;
 const DEFAULT_KNOWN_FOLDER_TIMEOUT_MS = 8_000;
 const MAX_FILENAME_STEM_CODEPOINTS = 80;
 const DEFAULT_BUILD_FILENAME_STEM = "poe2_build" as const;
@@ -102,8 +108,7 @@ function cleanResolvedDirString(raw: string | null | undefined): string | null {
   if (raw === undefined || raw === null) {
     return null;
   }
-  const cleaned = raw
-    .replace(/^\ufeff/, "")
+  const cleaned = stripUtf8Bom(raw)
     .replace(/[\r\n]+/g, "")
     .trim();
   if (cleaned.length === 0 || cleaned.includes("\0")) {
@@ -125,7 +130,7 @@ function joinPlatformSegments(baseDir: string, ...segments: readonly string[]): 
  * and Windows reserved device names (`CON`, `NUL`, `COM1`, `LPT1`, ...).
  */
 export function sanitizeBuildPlannerFilename(rawName: string): string {
-  let stem = rawName.replace(/^\ufeff/, "").trim();
+  let stem = stripUtf8Bom(rawName).trim();
   // Strip any directory components if a path-like string was supplied.
   stem = stem.replace(/[\\/]+/g, "_");
   while (stem.toLowerCase().endsWith(".build")) {
@@ -155,20 +160,18 @@ export function sanitizeBuildPlannerFilename(rawName: string): string {
     }
   }
 
-  sanitized = sanitized
-    .replace(/[\s.]+$/, "")
+  sanitized = trimTrailingChars(sanitized.replace(/\s+/g, " "), " .")
     .replace(/\.{2,}/g, "_")
-    .replace(/\s+/g, " ")
     .replace(/_{2,}/g, "_")
-    .replace(/^[\s._-]+/, "")
-    .replace(/[\s._]+$/, "");
+    .replace(/^[ ._-]+/, "");
+  sanitized = trimOuterChars(sanitized, " ._");
 
   const codePoints = Array.from(sanitized);
   if (codePoints.length > MAX_FILENAME_STEM_CODEPOINTS) {
-    sanitized = codePoints
-      .slice(0, MAX_FILENAME_STEM_CODEPOINTS)
-      .join("")
-      .replace(/[\s._]+$/, "");
+    sanitized = trimTrailingChars(
+      codePoints.slice(0, MAX_FILENAME_STEM_CODEPOINTS).join(""),
+      " ._",
+    );
   }
 
   if (sanitized.length === 0) {
@@ -187,7 +190,7 @@ export function sanitizeBuildPlannerFilename(rawName: string): string {
  * Invariant (6): resolve the Path of Exile 2 in-game `BuildPlanner` directory:
  * - Windows: Win32 `SHGetKnownFolderPath(FOLDERID_Documents)` (OneDrive-safe) via injectable
  *   Win32/PowerShell seam -> `<Documents>\My Games\Path of Exile 2\BuildPlanner`.
- * - Linux / SteamOS: Steam Proton prefix `.../compatdata/2315204395/pfx/drive_c/users/steamuser/Documents/My Games/Path of Exile 2/BuildPlanner`.
+ * - Linux / SteamOS: Steam Proton prefix `.../compatdata/{2694490,2315204395}/pfx/drive_c/users/steamuser/Documents/My Games/Path of Exile 2/BuildPlanner`.
  * - macOS: `~/Library/Application Support/Path of Exile 2/BuildPlanner` (or `~/Documents/My Games/Path of Exile 2/BuildPlanner` if present).
  */
 export function resolvePoe2GameBuildsDir(
@@ -283,40 +286,30 @@ export function resolvePoe2GameBuildsDir(
     return { dir: appSupportCandidate, method: "darwin_app_support", warnings };
   }
 
-  // Linux / SteamOS Proton default path from GGG Build Planner docs.
+  // Linux / SteamOS Proton: check real PoE2 Steam AppID (2694490) and GGG doc AppID (2315204395).
   const xdgData = cleanResolvedDirString(env.XDG_DATA_HOME) ?? path.join(home, ".local", "share");
-  const primaryProton = path.join(
-    xdgData,
-    "Steam",
-    "steamapps",
-    "compatdata",
-    POE2_STEAM_APP_ID,
-    "pfx",
-    "drive_c",
-    "users",
-    "steamuser",
-    "Documents",
-    "My Games",
-    "Path of Exile 2",
-    "BuildPlanner",
-  );
-  const altSteam = path.join(
-    home,
-    ".steam",
-    "steam",
-    "steamapps",
-    "compatdata",
-    POE2_STEAM_APP_ID,
-    "pfx",
-    "drive_c",
-    "users",
-    "steamuser",
-    "Documents",
-    "My Games",
-    "Path of Exile 2",
-    "BuildPlanner",
-  );
-  const chosenDir = !existsFn(primaryProton) && existsFn(altSteam) ? altSteam : primaryProton;
+  const steamRoots = [path.join(xdgData, "Steam"), path.join(home, ".steam", "steam")];
+  const protonCandidates: { readonly compatPrefix: string; readonly buildPlannerDir: string }[] =
+    [];
+  for (const appId of POE2_STEAM_APP_IDS) {
+    for (const steamRoot of steamRoots) {
+      const compatPrefix = path.join(steamRoot, "steamapps", "compatdata", appId, "pfx");
+      const buildPlannerDir = path.join(
+        compatPrefix,
+        "drive_c",
+        "users",
+        "steamuser",
+        "Documents",
+        "My Games",
+        "Path of Exile 2",
+        "BuildPlanner",
+      );
+      protonCandidates.push({ compatPrefix, buildPlannerDir });
+    }
+  }
+  const existingBuildDir = protonCandidates.find((c) => existsFn(c.buildPlannerDir));
+  const existingPrefix = existingBuildDir ?? protonCandidates.find((c) => existsFn(c.compatPrefix));
+  const chosenDir = existingPrefix?.buildPlannerDir ?? protonCandidates[0]?.buildPlannerDir ?? "";
   return { dir: chosenDir, method: "linux_steam_proton", warnings };
 }
 

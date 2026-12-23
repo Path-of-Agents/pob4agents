@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan } from "@pob4agents/core";
+import { echoText, foldHan } from "@pob4agents/core";
 import type { CatalogGemEntry } from "@pob4agents/game-data";
 import type { StageIntervalPlan } from "./build_planner_tree.js";
 import type { BuildPlannerSkillObject, BuildPlannerSupportEntry } from "./build_planner_types.js";
@@ -166,7 +166,7 @@ function convertSkillGroups(
       if (resolved === null) {
         const label = gem.nameSpec || gem.skillId || gem.gemId;
         if (label.length > 0 && !group.source) {
-          warnings.add(`Skipped non-gem or unmapped skill '${label}' in .build export.`);
+          warnings.add(`Skipped non-gem or unmapped skill '${echoText(label)}' in .build export.`);
         }
         continue;
       }
@@ -177,7 +177,7 @@ function convertSkillGroups(
         }
       } else if (resolved.isMeta) {
         warnings.add(
-          `Skipped Meta gem '${resolved.displayName}' (${resolved.id}); PoE2 Build Planner does not currently support Meta gems.`,
+          `Skipped Meta gem '${echoText(resolved.displayName)}' (${echoText(resolved.id)}); PoE2 Build Planner does not currently support Meta gems.`,
         );
       } else {
         actives.push(resolved);

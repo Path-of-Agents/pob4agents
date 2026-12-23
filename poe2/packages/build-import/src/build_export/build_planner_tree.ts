@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, echoText } from "@pob4agents/core";
 import { extractLuaTableBody, splitTopLevelLuaEntries } from "@pob4agents/game-data";
 import { locatePoe2Assets, readTreeLuaNodes } from "@pob4agents/lua-bridge";
 import { CLASS_SPECS } from "../build_import/wegame/tables.js";
@@ -374,7 +374,20 @@ function resolveSpecAllocations(
   unknownNodeIds: Set<number>,
 ): SpecPassiveAllocation[] {
   if (spec.invalidWeaponSets.length > 0) {
-    assertValidWeaponSet(spec.invalidWeaponSets[0] ?? -1);
+    const shown = spec.invalidWeaponSets.slice(0, 5).map((s) => `<WeaponSet${echoArg(s)}>`);
+    const extra =
+      spec.invalidWeaponSets.length > shown.length
+        ? `, +${spec.invalidWeaponSets.length - shown.length} more`
+        : "";
+    throw new AppError(
+      "POE2-SCHEMA-RANGE",
+      "SchemaValidationError",
+      `Invalid XML weapon set tag(s) ${shown.join(", ")}${extra}; PoE2 1.0 Build Planner supports only <WeaponSet1>, <WeaponSet2>, and <WeaponSet3> (weapon_set 1..3; omit tag for shared/0).`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        details: { invalidWeaponSets: spec.invalidWeaponSets.slice(0, 10).map((s) => echoArg(s)) },
+      },
+    );
   }
   const orderedIds = collectOrderedSpecNodeIds(spec);
   const allocations: SpecPassiveAllocation[] = [];
@@ -489,7 +502,7 @@ export function buildPlannerPassivesFromSpecs(params: {
   for (const sp of chosenSpecs) {
     if (sp.treeVersion.length > 0 && sp.treeVersion !== "1_0") {
       warnings.push(
-        `Spec #${sp.index}${sp.title ? ` (${sp.title})` : ""} declares treeVersion='${sp.treeVersion}'; mapped against bundled PoE2 1.0 tree_1_0.lua.gz.`,
+        `Spec #${sp.index}${sp.title ? ` (${echoText(sp.title)})` : ""} declares treeVersion='${echoArg(sp.treeVersion)}'; mapped against bundled PoE2 1.0 tree_1_0.lua.gz.`,
       );
     }
   }

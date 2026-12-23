@@ -7,6 +7,7 @@ import {
   POB2_ENV_KEYS,
   parseChangelogLang,
   shareCodeToXml,
+  stripUtf8Bom,
 } from "@pob4agents/core";
 import { validateBuildXml } from "@pob4agents/game-data";
 import { getGameDataStore } from "@pob4agents/game-store";
@@ -62,7 +63,7 @@ function normalizeBuildPlannerLang(
 }
 
 function hasPoe2RootElement(cleanXml: string): boolean {
-  let cursor = cleanXml.replace(/^\ufeff/, "").trimStart();
+  let cursor = stripUtf8Bom(cleanXml).trimStart();
   if (cursor.startsWith("<?xml")) {
     const end = cursor.indexOf("?>", 5);
     if (end >= 0) {
@@ -101,7 +102,7 @@ function assertFinalBuildPlannerInvariants(doc: BuildPlannerDocument): void {
       throw new AppError(
         "POE2-SCHEMA-INVARIANT",
         "SchemaValidationError",
-        `Invalid emitted passive stringId '${id}' in .build export.`,
+        `Invalid emitted passive stringId '${echoArg(id)}' in .build export.`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
@@ -128,7 +129,7 @@ export function exportPob2XmlToBuildPlanner(
   options: ExportPoe2BuildOptions = {},
 ): ExportPoe2BuildResult {
   const env = options.env ?? process.env;
-  const trimmed = rawXml.replace(/^\ufeff/, "").trim();
+  const trimmed = stripUtf8Bom(rawXml).trim();
   if (trimmed.length === 0) {
     throw new AppError(
       "POE2-INVALID-ARGS",

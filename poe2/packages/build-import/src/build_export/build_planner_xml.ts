@@ -24,7 +24,7 @@ export interface ParsedXmlSpec {
   readonly ws1: ReadonlySet<number>;
   readonly ws2: ReadonlySet<number>;
   readonly ws3: ReadonlySet<number>;
-  readonly invalidWeaponSets: readonly number[];
+  readonly invalidWeaponSets: readonly string[];
   readonly strNodes: ReadonlySet<number>;
   readonly dexNodes: ReadonlySet<number>;
   readonly intNodes: ReadonlySet<number>;
@@ -299,18 +299,20 @@ export function parseBuildHeaderMeta(cleanXml: string): ParsedXmlBuildMeta {
   };
 }
 
-function collectInvalidWeaponSetIndices(specInner: string): number[] {
-  const found = new Set<number>();
-  const re = /<WeaponSet(\d+)\b/gi;
+const VALID_XML_WEAPON_SET_SUFFIXES: ReadonlySet<string> = new Set(["1", "2", "3"]);
+
+function collectInvalidWeaponSetIndices(specInner: string): string[] {
+  const found = new Set<string>();
+  const re = /<WeaponSet([^\s>/]+)(?=[\s>/]|$)/gi;
   let m = re.exec(specInner);
   while (m !== null) {
-    const num = Number.parseInt(m[1] ?? "", 10);
-    if (!Number.isInteger(num) || num < 1 || num > 3) {
-      found.add(num);
+    const suffix = m[1] ?? "";
+    if (suffix.length > 0 && !VALID_XML_WEAPON_SET_SUFFIXES.has(suffix)) {
+      found.add(suffix);
     }
     m = re.exec(specInner);
   }
-  return [...found].sort((a, b) => a - b);
+  return [...found].sort();
 }
 
 function parseWeaponSetNodeSet(specInner: string, wsNum: 1 | 2 | 3): Set<number> {

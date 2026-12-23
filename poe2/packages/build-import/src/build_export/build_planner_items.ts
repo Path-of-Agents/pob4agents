@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoText, normalizeLookupKey } from "@pob4agents/core";
 import type { StageIntervalPlan } from "./build_planner_tree.js";
 import type { BuildPlannerInventorySlot, BuildPlannerLang } from "./build_planner_types.js";
 import type { ParsedXmlItemSet, ParsedXmlItemsSection } from "./build_planner_xml.js";
@@ -94,10 +94,6 @@ const METADATA_LINE_PREFIXES = [
 ] as const;
 
 const MAX_HIGHLIGHT_MOD_LINES = 6;
-
-function normalizeSlotLookupKey(slotName: string): string {
-  return slotName.trim().toLowerCase().replace(/\s+/g, " ");
-}
 
 function isNonInventorySocketSlot(slotKey: string): boolean {
   return (
@@ -272,13 +268,15 @@ function convertItemSetSlots(
   let uniqueNamesOmittedForLocale = 0;
 
   for (const ref of itemSet.slots) {
-    const slotKey = normalizeSlotLookupKey(ref.slotName);
+    const slotKey = normalizeLookupKey(ref.slotName);
     if (isNonInventorySocketSlot(slotKey)) {
       continue;
     }
     const target = POB_SLOT_TO_INVENTORY.get(slotKey);
     if (target === undefined) {
-      warnings.add(`Skipped unsupported inventory slot '${ref.slotName}' in .build export.`);
+      warnings.add(
+        `Skipped unsupported inventory slot '${echoText(ref.slotName)}' in .build export.`,
+      );
       continue;
     }
     const rawText = itemsById.get(ref.itemId);

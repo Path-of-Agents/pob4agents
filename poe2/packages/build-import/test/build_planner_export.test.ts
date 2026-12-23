@@ -4,20 +4,26 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { AppError, xmlToShareCode } from "@pob4agents/core";
 import {
-  assertValidInventorySlot,
-  assertValidWeaponSet,
-  type BuildPlannerPassiveEntry,
   exportPob2CodeToBuildPlanner,
   exportPob2XmlToBuildPlanner,
-  type KnownFolderExecRunner,
-  loadBundledTree10Index,
+} from "../src/build_export/build_planner.js";
+import {
   resolvePoe2GameBuildsDir,
   sanitizeBuildPlannerFilename,
   WINDOWS_FOLDERID_DOCUMENTS_GUID,
   writeBuildPlannerFileToGameDir,
-} from "@pob4agents/build-import";
-import { AppError, xmlToShareCode } from "@pob4agents/core";
+} from "../src/build_export/build_planner_gamedir.js";
+import { assertValidInventorySlot } from "../src/build_export/build_planner_items.js";
+import {
+  assertValidWeaponSet,
+  loadBundledTree10Index,
+} from "../src/build_export/build_planner_tree.js";
+import type {
+  BuildPlannerPassiveEntry,
+  KnownFolderExecRunner,
+} from "../src/build_export/build_planner_types.js";
 
 function passiveId(entry: BuildPlannerPassiveEntry): string {
   return typeof entry === "string" ? entry : entry.id;
@@ -248,19 +254,31 @@ describe("PoE2 1.0 in-game .build JSON exporter (C6 Phase A)", () => {
     assert.throws(() => assertValidWeaponSet(4), AppError);
     assert.throws(() => assertValidWeaponSet(99), AppError);
 
-    const invalidWs4Xml = `<?xml version="1.0" encoding="UTF-8"?>
+    const invalidWeaponSetCases = [
+      { label: "WeaponSet4", tags: `<WeaponSet4 nodes="4" />` },
+      { label: "WeaponSet0", tags: `<WeaponSet0 nodes="4" />` },
+      { label: "WeaponSet-1", tags: `<WeaponSet-1 nodes="4" />` },
+      {
+        label: "WeaponSet0+WeaponSet4",
+        tags: `<WeaponSet0 nodes="4" />\n      <WeaponSet4 nodes="4" />`,
+      },
+    ];
+    for (const tc of invalidWeaponSetCases) {
+      const invalidWsXml = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
   <Build level="90" className="Duelist" ascendClassName="Master at Arms" />
   <Tree activeSpec="1">
     <Spec treeVersion="1_0" classId="3" ascendClassId="1" nodes="4">
-      <WeaponSet4 nodes="4" />
+      ${tc.tags}
     </Spec>
   </Tree>
 </PathOfBuilding2>`;
-    assert.throws(
-      () => exportPob2XmlToBuildPlanner(invalidWs4Xml, { lang: "en" }),
-      (err: unknown) => err instanceof AppError && err.code === "POE2-SCHEMA-RANGE",
-    );
+      assert.throws(
+        () => exportPob2XmlToBuildPlanner(invalidWsXml, { lang: "en" }),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-SCHEMA-RANGE",
+        `Expected POE2-SCHEMA-RANGE for ${tc.label}`,
+      );
+    }
   });
 
   it("Invariant (2): emits ALL flasks + up to 6 charms under Flask1 with slot_x 0..7 and NEVER Charm1/Trinket1", () => {
@@ -538,6 +556,134 @@ describe("PoE2 1.0 in-game .build JSON exporter (C6 Phase A)", () => {
     assert.throws(
       () => exportPob2XmlToBuildPlanner(poe1Xml, { lang: "en" }),
       (err: unknown) => err instanceof AppError && err.code === "POE2-CROSS-GAME-BLOCK",
+    );
+  });
+
+  it("probes Steam Proton AppID 2694490 alongside 2315204395 on Linux via existsSync", () => {
+    const home = "/tmp/poe2-proton-home";
+    const xdgData = "/tmp/poe2-proton-home/.local/share";
+    const dir2694490 = path.join(
+      xdgData,
+      "Steam",
+      "steamapps",
+      "compatdata",
+      "2694490",
+      "pfx",
+      "drive_c",
+      "users",
+      "steamuser",
+      "Documents",
+      "My Games",
+      "Path of Exile 2",
+      "BuildPlanner",
+    );
+    const pfx2694490 = path.join(xdgData, "Steam", "steamapps", "compatdata", "2694490", "pfx");
+    const dir2315204395Alt = path.join(
+      home,
+      ".steam",
+      "steam",
+      "steamapps",
+      "compatdata",
+      "2315204395",
+      "pfx",
+      "drive_c",
+      "users",
+      "steamuser",
+      "Documents",
+      "My Games",
+      "Path of Exile 2",
+      "BuildPlanner",
+    );
+
+    const hit2694490 = resolvePoe2GameBuildsDir({
+      platform: "linux",
+      homeDir: home,
+      env: { XDG_DATA_HOME: xdgData },
+      existsSync: (p) => p === dir2694490,
+    });
+    assert.equal(hit2694490.method, "linux_steam_proton");
+    assert.equal(hit2694490.dir, dir2694490);
+
+    const hitPrefixOnly = resolvePoe2GameBuildsDir({
+      platform: "linux",
+      homeDir: home,
+      env: { XDG_DATA_HOME: xdgData },
+      existsSync: (p) => p === pfx2694490,
+    });
+    assert.equal(hitPrefixOnly.dir, dir2694490);
+
+    const hit2315204395 = resolvePoe2GameBuildsDir({
+      platform: "linux",
+      homeDir: home,
+      env: { XDG_DATA_HOME: xdgData },
+      existsSync: (p) => p === dir2315204395Alt,
+    });
+    assert.equal(hit2315204395.method, "linux_steam_proton");
+    assert.equal(hit2315204395.dir, dir2315204395Alt);
+
+    const fallback = resolvePoe2GameBuildsDir({
+      platform: "linux",
+      homeDir: home,
+      env: { XDG_DATA_HOME: xdgData },
+      existsSync: () => false,
+    });
+    assert.equal(fallback.dir, dir2694490);
+  });
+
+  it("bounds echoed XML strings in warnings and sanitizes adversarial filenames in linear time", () => {
+    const longSlot = `Slot_${"X".repeat(160)}`;
+    const longSkill = `Skill_${"Y".repeat(160)}`;
+    const longTitle = `Spec_${"Z".repeat(160)}`;
+    const longVer = `0_${"9".repeat(60)}`;
+    const boundedXml = `\ufeff<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Witch" ascendClassName="Infernalist" />
+  <Tree activeSpec="1">
+    <Spec title="${longTitle}" treeVersion="${longVer}" classId="1" ascendClassId="1" nodes="4" />
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true">
+        <Gem enabled="true" nameSpec="${longSkill}" />
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+Test Item
+Expert Belt
+    </Item>
+    <ItemSet id="1">
+      <Slot name="${longSlot}" itemId="1" />
+    </ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+
+    const res = exportPob2XmlToBuildPlanner(boundedXml, { lang: "en" });
+    for (const w of res.warnings) {
+      assert.ok(!w.includes(longSlot), "Long slot name must be bounded by echoText");
+      assert.ok(!w.includes(longSkill), "Long unmapped skill must be bounded by echoText");
+      assert.ok(!w.includes(longTitle), "Long spec title must be bounded by echoText");
+      assert.ok(!w.includes(longVer), "Long treeVersion must be bounded by echoArg");
+    }
+    assert.ok(res.warnings.some((w) => w.includes("char argument") && w.includes("treeVersion")));
+    assert.ok(
+      res.warnings.some((w) => w.includes("char argument") && w.includes("unmapped skill")),
+    );
+    assert.ok(
+      res.warnings.some((w) => w.includes("char argument") && w.includes("unsupported inventory")),
+    );
+
+    const adversarial = `\ufeff---__..a${" ".repeat(20_000)}${".".repeat(20_000)}!`;
+    const started = performance.now();
+    const clean = sanitizeBuildPlannerFilename(adversarial);
+    const elapsedMs = performance.now() - started;
+    assert.equal(clean, "a _!.build");
+    assert.ok(elapsedMs < 500, `Expected linear-time sanitization, took ${elapsedMs}ms`);
+    assert.equal(
+      sanitizeBuildPlannerFilename(`\ufeffa${" ".repeat(5_000)}${".".repeat(5_000)}`),
+      "a.build",
     );
   });
 });
