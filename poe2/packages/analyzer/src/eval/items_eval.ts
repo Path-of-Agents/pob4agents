@@ -457,10 +457,12 @@ export async function ablateItemAffixes(
   const baselineLife = typeof baseDigest.life === "number" ? baseDigest.life : 0;
   const baselineSpirit = typeof baseDigest.spirit === "number" ? baseDigest.spirit : 0;
   const baselineMana = readFiniteNumber(baseDigest.stats, "Mana", 0);
+  const baselineEs = readFiniteNumber(baseDigest.stats, "EnergyShield", 0);
   const baselineManaRegen = readFiniteNumber(baseDigest.stats, "ManaRegenRecovery", 0);
   const baselineMomPct = readFiniteNumber(baseDigest.stats, "sharedMindOverMatter", 0);
   const isMomOrManaPrimary =
-    baselineMomPct > 0 || (baselineMana >= 1500 && baselineMana >= baselineLife * 1.5);
+    baselineMomPct > 0 ||
+    (baselineMana >= 1500 && baselineMana >= Math.max(baselineLife, baselineEs) * 1.5);
   const baseCtx: AblationBaselineContext = {
     baselineDps,
     baselineEhp,

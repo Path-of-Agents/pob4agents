@@ -207,6 +207,7 @@ export function selectTierStackingCandidates(params: {
   let cumulativeEhpPct = 0;
   let cumulativeManaUnresPct = 0;
   let cumulativeManaRegenPct = 0;
+  let cumulativeManaRecoupPts = 0;
   const isMomStack = tierCtx.isMomBuild === true || (tierCtx.baselineMindOverMatterPct ?? 0) > 0;
 
   for (const item of evaluatedPool) {
@@ -273,6 +274,7 @@ export function selectTierStackingCandidates(params: {
     const itemMom = isMomStack ? resolveCandidateMomDeltas(item.raw, tierCtx) : null;
     const nextCumManaUnres = cumulativeManaUnresPct + (itemMom?.deltaManaUnreservedPct ?? 0);
     const nextCumManaRegen = cumulativeManaRegenPct + (itemMom?.deltaManaRegenPct ?? 0);
+    const nextCumManaRecoup = cumulativeManaRecoupPts + (itemMom?.deltaManaRecoup ?? 0);
     if (isMomStack && nextCumManaUnres <= -10) {
       remediationNotes.push(
         `Backtracked '${item.raw.label}': cumulative MoM ManaUnreserved (${roundDecimals(nextCumManaUnres, 1)}%) would cross -10% cliff.`,
@@ -282,6 +284,12 @@ export function selectTierStackingCandidates(params: {
     if (isMomStack && nextCumManaRegen <= -12) {
       remediationNotes.push(
         `Backtracked '${item.raw.label}': cumulative MoM ManaRegen (${roundDecimals(nextCumManaRegen, 1)}%) would cross -12% cliff.`,
+      );
+      continue;
+    }
+    if (isMomStack && (tierCtx.baselineManaRecoup ?? 0) >= 8 && nextCumManaRecoup <= -8) {
+      remediationNotes.push(
+        `Backtracked '${item.raw.label}': cumulative MoM ManaRecoup (${roundDecimals(nextCumManaRecoup, 1)}%) would cross -8% cliff.`,
       );
       continue;
     }
@@ -307,6 +315,7 @@ export function selectTierStackingCandidates(params: {
     if (isMomStack) {
       cumulativeManaUnresPct = roundDecimals(nextCumManaUnres, 2);
       cumulativeManaRegenPct = roundDecimals(nextCumManaRegen, 2);
+      cumulativeManaRecoupPts = roundDecimals(nextCumManaRecoup, 2);
     }
   }
 

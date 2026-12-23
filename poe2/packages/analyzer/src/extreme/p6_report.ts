@@ -162,7 +162,8 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
       ? ` (unres \`${bl.manaUnreserved}\`)`
       : "";
   const isMomOrMana =
-    (bl.mindOverMatterPct ?? 0) > 0 || (bl.mana >= 1500 && bl.mana >= bl.life * 1.5);
+    (bl.mindOverMatterPct ?? 0) > 0 ||
+    (bl.mana >= 1500 && bl.mana >= Math.max(bl.life, bl.energyShield) * 1.5);
   const momParts: string[] = [];
   if (bl.mindOverMatterPct !== undefined && bl.mindOverMatterPct > 0) {
     momParts.push(`MoM \`${bl.mindOverMatterPct}%\``);

@@ -150,8 +150,8 @@
     },
     {
       "file": "lua/red_text_probe.lua",
-      "bytes": 20891,
-      "sha256": "4e3e8877e4a246b5a4dabaac5a1da5e35abf5d1e5828f04fb281ca72fc953b83"
+      "bytes": 20902,
+      "sha256": "7f5ac7a169ee6516e9d6656ddffdd710b51558d84c85c1b215d908def522a1eb"
     },
     {
       "file": "lua/squire_items_probe.lua",
@@ -190,8 +190,8 @@
     },
     {
       "file": "lua/unsimulated_skill_probe.lua",
-      "bytes": 22772,
-      "sha256": "7b1f8afe655a923edaaecae6a0ab7057202b942a321a8835c4865e1ca25f4f1e"
+      "bytes": 21988,
+      "sha256": "611ddcdcc02ae04b5c86073f20815bb0f2efa39a807fb8e0c23d2331768e8830"
     },
     {
       "file": "lua/weapon_set_abi.lua",

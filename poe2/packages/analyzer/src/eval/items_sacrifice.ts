@@ -138,7 +138,7 @@ function computeSacrificeScore(row: SacrificeRowInput, ctx: SacrificeScoringCont
   const lifeAbs = Math.abs(row.marginalLife);
   const lifeCost = lifeAbs >= 40 ? lifeAbs * 0.05 : 0;
   const manaAbs = Math.abs(row.marginalMana ?? 0);
-  const manaWeight = ctx.isMomOrManaPrimary === true ? 0.05 : 0.015;
+  const manaWeight = ctx.isMomOrManaPrimary === true ? 0.05 : 0;
   const manaCost = manaAbs >= 40 ? manaAbs * manaWeight : 0;
   const manaRegenAbs = Math.abs(row.marginalManaRegen ?? 0);
   const manaRegenCost =

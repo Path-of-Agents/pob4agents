@@ -318,4 +318,38 @@ describe("Extreme G4_CLIFF and tier stacking MoM survival guards (M-06)", () => 
       stackingOnlyBleeds.remediationNotes.some((n) => n.includes("cumulative MoM ManaUnreserved")),
     );
   });
+
+  it("backtracks cumulative MoM ManaRecoup drops across multiple steps (-4 pts + -4 pts <= -8 pts)", () => {
+    const baseContext = makeMomVetoContext({ baselineManaRecoup: 24 });
+    const recoupBleeds: readonly ExtremeCandidateInput[] = [
+      {
+        id: "recoup_bleed_a",
+        label: "Ring swap A (-4% ManaRecoup)",
+        kind: "item",
+        tierHint: "balanced",
+        slot: "Ring 1",
+        deltaDpsPct: 4.5,
+        deltaEhpPct: 0,
+        deltaManaRecoup: -4,
+      },
+      {
+        id: "recoup_bleed_b",
+        label: "Ring swap B (-4% ManaRecoup)",
+        kind: "item",
+        tierHint: "balanced",
+        slot: "Ring 2",
+        deltaDpsPct: 4.0,
+        deltaEhpPct: 0,
+        deltaManaRecoup: -4,
+      },
+    ];
+    const res = selectTierStackingCandidates({
+      tier: "balanced",
+      candidates: recoupBleeds,
+      baseContext,
+    });
+    assert.equal(res.selected.length, 1);
+    assert.equal(res.selected[0]?.raw.id, "recoup_bleed_a");
+    assert.ok(res.remediationNotes.some((n) => n.includes("cumulative MoM ManaRecoup")));
+  });
 });

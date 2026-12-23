@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { xmlToShareCode } from "@pob4agents/core";
+import { type BridgeTransport, ok, xmlToShareCode } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type { DiagnoseFinding, ExtremeOutput } from "@pob4agents/schema";
 import { evaluatePoe2PruneGuardrails } from "@pob4agents/solvers";
@@ -112,6 +112,58 @@ function makeSyntheticMomAndDefenseRedCardXml(): string {
     '      <Slot name="Ring 1" itemId="2"/>',
     '      <Slot name="Ring 2" itemId="3"/>',
     '      <Slot name="Amulet" itemId="4"/>',
+    "    </ItemSet>",
+    "  </Items>",
+    '  <Config activeConfigSet="1">',
+    '    <ConfigSet id="1" title="Default"/>',
+    "  </Config>",
+    "</PathOfBuilding2>",
+  ].join("\n");
+}
+
+function makeTimingAndInactiveWsXml(): string {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    "<PathOfBuilding2>",
+    '  <Build level="90" targetVersion="0_1" mainSocketGroup="1" className="Witch" ascendClassName="Infernalist" characterLevelAutoMode="false"/>',
+    '  <Tree activeSpec="1">',
+    '    <Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="44495" masteryEffects=""/>',
+    "  </Tree>",
+    '  <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">',
+    '    <SkillSet id="1">',
+    '      <Skill enabled="true" mainActiveSkill="1" label="Active Timing">',
+    '        <Gem count="1" enabled="true" gemId="Metadata/Items/Gems/SkillGemSpark" level="20" nameSpec="Spark" quality="0" skillId="SparkPlayer"/>',
+    '        <Gem count="1" enabled="true" gemId="Metadata/Items/Gems/SkillGemArbitersReachSupport" level="1" nameSpec="Arbiter&apos;s Reach" quality="0" skillId="ArbitersReachWardPlayer"/>',
+    "      </Skill>",
+    '      <Skill enabled="true" mainActiveSkill="1" label="Active Warmth">',
+    '        <Gem count="1" enabled="true" gemId="Metadata/Items/Gems/SkillGemWarmth" level="20" nameSpec="Warmth" quality="0" skillId="WarmthPlayer"/>',
+    "      </Skill>",
+    '      <Skill enabled="true" set1="false" set2="true" mainActiveSkill="1" label="Inactive WS2 Warcry">',
+    '        <Gem count="1" enabled="true" gemId="Metadata/Items/Gems/SkillGemFortifyingCry" level="20" nameSpec="Fortifying Cry" quality="0" skillId="FortifyingCryPlayer"/>',
+    "      </Skill>",
+    '      <Skill enabled="true" slot="Weapon 1 Swap" mainActiveSkill="1" label="Inactive Swap Guard and Remnants">',
+    '        <Gem count="1" enabled="true" gemId="Metadata/Items/Gem/SkillGemWindDancer" level="20" nameSpec="Wind Dancer" quality="20" skillId="WindDancerPlayer"/>',
+    '        <Gem count="1" enabled="true" gemId="Metadata/Items/Gem/SupportGemMorrigansInsight" level="1" nameSpec="Morrigan&apos;s Insight" quality="0" skillId="SupportMorrigansInsight"/>',
+    '        <Gem count="1" enabled="true" gemId="Metadata/Items/Gem/SkillGemManaRemnants" level="18" nameSpec="Mana Remnants" quality="18" skillId="ManaRemnantsPlayer"/>',
+    "      </Skill>",
+    "    </SkillSet>",
+    "  </Skills>",
+    '  <Items activeItemSet="1" useSecondWeaponSet="false">',
+    '    <Item id="1">',
+    "Rarity: NORMAL",
+    "Withered Wand",
+    "Item Level: 70",
+    "Implicits: 0",
+    "    </Item>",
+    '    <Item id="2">',
+    "Rarity: NORMAL",
+    "Splintered Tower Shield",
+    "Item Level: 70",
+    "Implicits: 0",
+    "    </Item>",
+    '    <ItemSet id="1" useSecondWeaponSet="false">',
+    '      <Slot name="Weapon 1" itemId="1"/>',
+    '      <Slot name="Weapon 2 Swap" itemId="2"/>',
     "    </ItemSet>",
     "  </Items>",
     '  <Config activeConfigSet="1">',
@@ -270,6 +322,267 @@ describe("@pob4agents/analyzer — MoM chaos_2x_es exemption, blindspot notice, 
     );
   });
 
+  it("keeps non-MoM sacrificeRank and recommendations unchanged when an affix adds marginalMana", () => {
+    const rawRing = [
+      "Rarity: RARE",
+      "Tempest Loop",
+      "Sapphire Ring",
+      "Implicits: 0",
+      "{prefix}+100 to maximum Mana",
+      "{suffix}+22% to Fire Resistance",
+    ].join("\n");
+    const makeRows = (manaDelta: number) => [
+      {
+        lineIndex: 4,
+        section: "explicit" as const,
+        affixLine: "{prefix}+100 to maximum Mana",
+        marginalDps: 0,
+        marginalDpsPct: 1.0,
+        marginalEhp: 100,
+        marginalEhpPct: 0.5,
+        marginalLife: 0,
+        marginalSpirit: 0,
+        marginalMana: manaDelta,
+        marginalManaRegen: 0,
+        isLoadBearing: false,
+      },
+      {
+        lineIndex: 5,
+        section: "explicit" as const,
+        affixLine: "{suffix}+22% to Fire Resistance",
+        marginalDps: 0,
+        marginalDpsPct: 1.2,
+        marginalEhp: 200,
+        marginalEhpPct: 0.8,
+        marginalLife: 0,
+        marginalSpirit: 0,
+        marginalMana: 0,
+        marginalManaRegen: 0,
+        isLoadBearing: false,
+      },
+    ];
+    const nonMomZero = enrichItemAblationSacrifice(rawRing, makeRows(0), {
+      isMomOrManaPrimary: false,
+      baselineMana: 600,
+      baselineManaRegen: 35,
+    });
+    const nonMomWithMana = enrichItemAblationSacrifice(rawRing, makeRows(100), {
+      isMomOrManaPrimary: false,
+      baselineMana: 600,
+      baselineManaRegen: 35,
+    });
+    assert.deepEqual(
+      nonMomWithMana.rows.map((r) => r.sacrificeRank),
+      nonMomZero.rows.map((r) => r.sacrificeRank),
+    );
+    assert.equal(
+      nonMomWithMana.analysis.sideRisk.recommendedLockOmen,
+      nonMomZero.analysis.sideRisk.recommendedLockOmen,
+    );
+    assert.equal(
+      nonMomWithMana.analysis.sideRisk.forgemarkCandidate,
+      nonMomZero.analysis.sideRisk.forgemarkCandidate,
+    );
+
+    const momControl = enrichItemAblationSacrifice(rawRing, makeRows(100), {
+      isMomOrManaPrimary: true,
+      baselineMana: 4_800,
+      baselineManaRegen: 300,
+    });
+    const momManaRow = momControl.rows.find((r) => r.affixLine.includes("maximum Mana"));
+    const momFireRow = momControl.rows.find((r) => r.affixLine.includes("Fire Resistance"));
+    assert.ok(momManaRow !== undefined && momFireRow !== undefined);
+    assert.ok((momManaRow.sacrificeRank ?? 0) > (momFireRow.sacrificeRank ?? 0));
+  });
+
+  it("does not classify non-MoM Chaos Inoculation builds (Life=1, ES=8000, Mana=1600) as mana-primary", async () => {
+    const ciReport: ExtremeOutput = {
+      ok: true,
+      game: "poe2",
+      schemaVersion: "1.0",
+      mode: "extreme",
+      experimental: true,
+      experimentalWarning: "Beta warning",
+      experimentalWarningZh: "公测提示",
+      targetSlot: "main",
+      profile: "balanced",
+      gate: { required: false, coreCount: 0, gateKey: null },
+      hygiene: {
+        sourceSlot: "main",
+        sourceSha256Before: "abcdef1234567890",
+        sourceSha256After: "abcdef1234567890",
+        sourceUnmodified: true,
+        cloneGroupsDetected: 0,
+        cloneGroupsRemoved: 0,
+        cloneRemovalDeltas: [],
+        customModifierBlocks: [],
+        missingUniqueMetadata: [],
+        injectedAllocates: [],
+        preservedRawTags: [],
+        ascendancyLocks: [],
+        poolExclusions: [],
+        warnings: [],
+      },
+      triggerModel: {
+        kind: "standard",
+        skillName: "Spark",
+        avgHit: 10_000,
+        rawPanelDps: 50_000,
+        modeledRealDps: 50_000,
+        cappedByMinUseTime: false,
+        notes: [],
+      },
+      engineMissingGems: [],
+      shadowConfigs: [],
+      baseline: {
+        dps: 50_000,
+        ehp: 35_000,
+        life: 1,
+        lifeUnreserved: 1,
+        energyShield: 8_000,
+        mana: 1_600,
+        manaUnreserved: 1_600,
+        manaRegenRecovery: 90,
+        mindOverMatterPct: 0,
+        spiritUnreserved: 10,
+        hardFloorsMet: true,
+        className: "Witch",
+        ascendClassName: "Stormweaver",
+        level: 95,
+        maxWeaponSets: 2,
+        lockedBridgeNodeIds: [],
+        buildProfileTags: ["ES", "ChaosInoculation"],
+        verisiumAnvilAlerts: [],
+      },
+      tiers: [],
+      vetoLedger: [],
+      nonLinearOverlays: [],
+      exportPlaceholders: [],
+      inGameChecks: [],
+      convergence: {
+        roundsExecuted: 1,
+        maxRounds: 3,
+        elapsedSeconds: 1,
+        maxSeconds: 60,
+        stoppedReason: "converged",
+        finalMarginalGainPct: 0,
+      },
+      priceSnapshot: {
+        enabled: false,
+        statusOption: "securable",
+        priceSnapshotAt: "2026-12-23T00:00:00.000Z",
+      },
+      warnings: [],
+    };
+    const md = formatExtremeMarkdownReport(ciReport);
+    assert.equal(md.includes("ManaRegen"), false);
+    assert.equal(md.includes("MoM `"), false);
+
+    const ciRingRaw = [
+      "Rarity: RARE",
+      "Astral Loop",
+      "Sapphire Ring",
+      "Implicits: 0",
+      "+150 to maximum Mana",
+      "+40 to maximum Energy Shield",
+    ].join("\n");
+    const ciWorker: BridgeTransport = {
+      async start() {
+        return ok(undefined);
+      },
+      async health() {
+        return ok({ ready: true, backend: "mock", pid: 1 });
+      },
+      async close() {},
+      async request(req) {
+        const method = req.method;
+        if (method === "list_items" || method === "get_items" || method === "inspect_items") {
+          return ok({
+            id: req.id,
+            durationMs: 0,
+            result: {
+              slots: [{ name: "Ring 1", selItemId: 1 }],
+              items: [
+                {
+                  id: 1,
+                  slot: "Ring 1",
+                  name: "Astral Loop",
+                  baseName: "Sapphire Ring",
+                  type: "Ring",
+                  rarity: "RARE",
+                  raw: ciRingRaw,
+                  rawText: ciRingRaw,
+                },
+              ],
+            },
+          });
+        }
+        if (method === "get_stats") {
+          return ok({
+            id: req.id,
+            durationMs: 0,
+            result: {
+              stats: {
+                CombinedDPS: 50_000,
+                TotalEHP: 35_000,
+                Life: 1,
+                EnergyShield: 8_000,
+                Mana: 1_600,
+                ManaUnreserved: 1_600,
+                ManaRegenRecovery: 90,
+                sharedMindOverMatter: 0,
+                Spirit: 100,
+              },
+            },
+          });
+        }
+        if (method === "trade_eval_items") {
+          return ok({
+            id: req.id,
+            durationMs: 0,
+            result: {
+              results: [
+                {
+                  valid: true,
+                  dpsDelta: 0,
+                  dpsPct: 0,
+                  ehpDelta: 0,
+                  ehpPct: 0,
+                  lifeDelta: 0,
+                  spiritDelta: 0,
+                  manaDelta: -150,
+                  manaRegenDelta: -8,
+                },
+                {
+                  valid: true,
+                  dpsDelta: 0,
+                  dpsPct: 0,
+                  ehpDelta: -4_000,
+                  ehpPct: -11.4,
+                  lifeDelta: 0,
+                  spiritDelta: 0,
+                  manaDelta: 0,
+                  manaRegenDelta: 0,
+                },
+              ],
+            },
+          });
+        }
+        return ok({ id: req.id, durationMs: 0, result: {} });
+      },
+    };
+    const ablate = await ablateItemAffixes(ciWorker, { slot: "Ring 1" });
+    const manaRow = ablate.ablations.find((a) => a.affixLine.includes("maximum Mana"));
+    const esRow = ablate.ablations.find((a) => a.affixLine.includes("maximum Energy Shield"));
+    assert.ok(manaRow !== undefined && esRow !== undefined);
+    assert.equal(
+      manaRow.isLoadBearing,
+      false,
+      "Pure Mana affix on non-MoM CI build (ES=8000, Mana=1600) must not be flagged load-bearing",
+    );
+    assert.equal(esRow.isLoadBearing, true);
+  });
+
   it("renders MoM survival dimensions on Extreme Markdown Baseline (M-01)", () => {
     const sample: ExtremeOutput = {
       ok: true,
@@ -407,6 +720,11 @@ describe("@pob4agents/analyzer — MoM chaos_2x_es exemption, blindspot notice, 
         manaRemnantsHit !== undefined,
         `Expected unmapped_defensive_stat for Mana Remnants, got: ${allRed.map((e) => e.line).join(" | ")}`,
       );
+      assert.equal(
+        manaRemnantsHit.line.includes("every_X_ms"),
+        false,
+        `Timing stat every_X_ms must be filtered from Mana Remnants red card: ${manaRemnantsHit.line}`,
+      );
       // Self-retiring check: normal mapped active skill Spark must NOT be flagged as unmapped_defensive_stat.
       assert.equal(
         allRed.some((e) => e.sourceName === "Spark" && e.line.includes("unmapped_defensive_stat")),
@@ -416,6 +734,27 @@ describe("@pob4agents/analyzer — MoM chaos_2x_es exemption, blindspot notice, 
         diag.findings.some((f) => f.category === "mom_static_ehp_blindspot"),
         "Expected mom_static_ehp_blindspot warning on MoM build",
       );
+
+      // 1b. Timing-only supports/skills (Arbiter's Reach + Warmth) and inactive WS2 defensive skills emit 0 red cards & gate.required === false.
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(makeTimingAndInactiveWsXml()), mode: "replace" },
+        30_000,
+      );
+      const cleanDiag = await diagnoseBuild(worker, { engineDir: liveEngineDir, allRed: true });
+      const cleanDefRed = [
+        ...cleanDiag.audit.unsupportedMods.coreSuspects,
+        ...cleanDiag.audit.unsupportedMods.impactful,
+      ].filter((e) => e.line.includes("unmapped_defensive_stat"));
+      assert.equal(
+        cleanDefRed.length,
+        0,
+        `Expected 0 unmapped_defensive_stat red cards for timing-only skills & inactive WS2, got: ${cleanDefRed.map((e) => e.line).join(" | ")}`,
+      );
+      assert.equal(cleanDiag.audit.redTextGate.required, false);
+
+      // Reload main synthetic MoM build for prune & ablation assertions below.
+      await client.call("import_code", { code: xmlToShareCode(xml), mode: "replace" }, 30_000);
 
       // 2. eval_node_paths + evaluatePoe2PruneGuardrails protects ManaRecoup (#4295) & ES wipeout (#44299).
       const evalRes = await worker.call(

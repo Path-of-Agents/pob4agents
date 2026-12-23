@@ -162,14 +162,15 @@ export function detectLiveStackingMomCliff(
   if (!isMom) {
     return null;
   }
-  const baseManaUnres = p1.baseline.manaUnreserved ?? p1.baseline.mana;
+  const baseManaUnres =
+    p1.baseline.manaUnreserved ?? p1.statSnapshot.manaUnreserved ?? p1.baseline.mana;
   if (baseManaUnres > 0 && nextSnap.manaUnreserved !== undefined) {
     const manaPct = pctDelta(nextSnap.manaUnreserved, baseManaUnres);
     if (manaPct <= -10) {
       return `MoM ManaUnreserved ${manaPct}% <= -10%`;
     }
   }
-  const baseRegen = p1.baseline.manaRegenRecovery;
+  const baseRegen = p1.baseline.manaRegenRecovery ?? p1.statSnapshot.manaRegenRecovery;
   if (baseRegen !== undefined && nextSnap.manaRegenRecovery !== undefined) {
     if (baseRegen >= 0 && nextSnap.manaRegenRecovery < 0) {
       return `MoM ManaRegen ${roundTo(nextSnap.manaRegenRecovery, 1)}/s < 0`;
@@ -180,6 +181,57 @@ export function detectLiveStackingMomCliff(
         return `MoM ManaRegen ${regenPct}% <= -12%`;
       }
     }
+  }
+  const baseRecoup = p1.baseline.manaRecoup ?? p1.statSnapshot.manaRecoup;
+  if (baseRecoup !== undefined && baseRecoup >= 8 && nextSnap.manaRecoup !== undefined) {
+    const recoupDelta = roundTo(nextSnap.manaRecoup - baseRecoup, 2);
+    if (recoupDelta <= -8) {
+      return `MoM ManaRecoup ${recoupDelta}% <= -8% (${roundTo(baseRecoup, 1)}% -> ${roundTo(nextSnap.manaRecoup, 1)}%)`;
+    }
+  }
+  return null;
+}
+
+export function evaluateRemediationRejectionReason(params: {
+  readonly p1: ExtremeP1Result;
+  readonly before: MeasuredBuildState;
+  readonly after: MeasuredBuildState;
+  readonly baseEhp: number;
+  readonly deficitBefore: number;
+  readonly deficitAfter: number;
+  readonly currentHardMet: boolean;
+  readonly nextHardMet: boolean;
+}): { readonly reason: string; readonly excludeSocket: boolean } | null {
+  const nextEhpPct = pctDelta(params.after.ehp, params.baseEhp);
+  const hardRegression = detectRemediationHardRegression(params.before.snap, params.after.snap);
+  const momCliff = detectLiveStackingMomCliff(params.p1, params.after.snap);
+  const improved =
+    params.deficitAfter < params.deficitBefore || (!params.currentHardMet && params.nextHardMet);
+  const unmetEhpDrop = improved
+    ? detectRemediationUnmetEhpDrop(params.before.ehp, params.after.ehp, params.nextHardMet)
+    : null;
+  if (
+    !improved ||
+    hardRegression !== null ||
+    momCliff !== null ||
+    unmetEhpDrop !== null ||
+    nextEhpPct <= -15
+  ) {
+    const reason =
+      hardRegression !== null
+        ? `introduced/worsened hard deficit (${hardRegression})`
+        : momCliff !== null
+          ? momCliff
+          : !improved
+            ? "did not reduce target deficit"
+            : unmetEhpDrop !== null
+              ? unmetEhpDrop
+              : `EHP ${nextEhpPct}% <= -15%`;
+    return {
+      reason,
+      excludeSocket:
+        hardRegression !== null || momCliff !== null || unmetEhpDrop !== null || nextEhpPct <= -15,
+    };
   }
   return null;
 }

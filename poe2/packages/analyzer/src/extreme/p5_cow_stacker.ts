@@ -24,8 +24,7 @@ import {
   applyMutationToWorker,
   buildIncrementalRemediationCandidate,
   detectLiveStackingMomCliff,
-  detectRemediationHardRegression,
-  detectRemediationUnmetEhpDrop,
+  evaluateRemediationRejectionReason,
   extractSocketIndexFromLabel,
   findOverwrittenPrimaryRuneCostDiv,
   type MeasuredBuildState,
@@ -114,39 +113,6 @@ async function selectNextRemediationProposal(params: {
     assetsDir: params.input.assetsDir,
   });
   return { proposal: fallback, reclaimedPrimarySocket: fallback !== null };
-}
-
-function evaluateRemediationRejectionReason(params: {
-  readonly before: MeasuredBuildState;
-  readonly after: MeasuredBuildState;
-  readonly baseEhp: number;
-  readonly deficitBefore: number;
-  readonly deficitAfter: number;
-  readonly currentHardMet: boolean;
-  readonly nextHardMet: boolean;
-}): { readonly reason: string; readonly excludeSocket: boolean } | null {
-  const nextEhpPct = pctDelta(params.after.ehp, params.baseEhp);
-  const hardRegression = detectRemediationHardRegression(params.before.snap, params.after.snap);
-  const improved =
-    params.deficitAfter < params.deficitBefore || (!params.currentHardMet && params.nextHardMet);
-  const unmetEhpDrop = improved
-    ? detectRemediationUnmetEhpDrop(params.before.ehp, params.after.ehp, params.nextHardMet)
-    : null;
-  if (!improved || hardRegression !== null || unmetEhpDrop !== null || nextEhpPct <= -15) {
-    const reason =
-      hardRegression !== null
-        ? `introduced/worsened hard deficit (${hardRegression})`
-        : !improved
-          ? "did not reduce target deficit"
-          : unmetEhpDrop !== null
-            ? unmetEhpDrop
-            : `EHP ${nextEhpPct}% <= -15%`;
-    return {
-      reason,
-      excludeSocket: hardRegression !== null || unmetEhpDrop !== null || nextEhpPct <= -15,
-    };
-  }
-  return null;
 }
 
 async function runRemediationRound(params: {
@@ -274,6 +240,7 @@ async function runRemediationRound(params: {
       params.input.baseContext.overcapTarget,
     );
     const rejection = evaluateRemediationRejectionReason({
+      p1: params.input.p1,
       before: lastStats,
       after: nextStats,
       baseEhp: params.baseEhp,
