@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, readBooleanOr, readStringOr } from "@pob4agents/core";
+import { AppError, EXIT_CODES, readStringOr } from "@pob4agents/core";
 import { PriceBook } from "@pob4agents/craft";
 import { detectImmutableItemFlag } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
@@ -9,9 +9,11 @@ import {
   type ExtremeCandidateInput,
   MAX_SUPPORTS_PER_ACTIVE_GROUP,
 } from "@pob4agents/solvers";
+import { evalItemRawDeltasLive, readMetricValue } from "../eval/live_eval.js";
 import { evaluateInstillsLive } from "../eval/live_instill_eval.js";
 import { loadRuneInstillCatalogFromDir } from "../ssot_loaders.js";
 import { rankBuildSupports } from "../supports/rank_supports.js";
+import { withShadowConfigOverrides } from "../what_if/config_overrides.js";
 import {
   type AnalyzerWorker,
   readFiniteNumber,
@@ -20,7 +22,7 @@ import {
   roundTo,
 } from "../worker_adapter.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
-import { resolveEquippedSlotItems } from "./p1_skill_probe.js";
+import { isSupportGemRecord, resolveEquippedSlotItems } from "./p1_skill_probe.js";
 
 export interface SupportMiningTimeBudget {
   readonly engineDir?: string | undefined;
@@ -100,13 +102,7 @@ function collectEnabledSupportsInGroup(
       continue;
     }
     const name = (readStringOr(gem, "name") || readStringOr(gem, "nameSpec")).trim();
-    const skillId = readStringOr(gem, "skillId").trim().toLowerCase();
-    const gemId = readStringOr(gem, "gemId").trim().toLowerCase();
-    const isSupport =
-      readBooleanOr(gem, "support", false) ||
-      skillId.startsWith("support") ||
-      gemId.includes("supportgem");
-    if (isSupport && name.length > 0) {
+    if (isSupportGemRecord(gem) && name.length > 0) {
       supports.push({ gemIndex: i + 1, name });
     }
   }
@@ -384,14 +380,60 @@ export async function mineSupportCandidatesWithCap(
   return out;
 }
 
+export interface InstillSubzeroShadowResult {
+  readonly baseDps: number;
+  readonly deltas: readonly number[];
+}
+
+export function collectVerifiedInstillSubzeroDeltas(
+  shadowEval:
+    | {
+        readonly result: InstillSubzeroShadowResult | null;
+        readonly shadowVerified?: boolean | undefined;
+        readonly shadowRestoreFallback?: string | undefined;
+      }
+    | null
+    | undefined,
+  appliedShadowNames: Set<string>,
+  warnings: string[],
+): ReadonlyMap<number, number> {
+  const out = new Map<number, number>();
+  if (shadowEval === null || shadowEval === undefined) {
+    return out;
+  }
+  if (shadowEval.shadowVerified !== true) {
+    const fallbackNote =
+      shadowEval.shadowRestoreFallback !== undefined
+        ? ` (${shadowEval.shadowRestoreFallback})`
+        : "";
+    warnings.push(
+      `SHADOW_SUBZERO_RES instill pass restore verification failed${fallbackNote}; skipped shadowSubzeroDpsPct.`,
+    );
+    return out;
+  }
+  if (shadowEval.result === null || shadowEval.result.baseDps <= 0) {
+    return out;
+  }
+  appliedShadowNames.add("SHADOW_SUBZERO_RES");
+  for (let i = 0; i < shadowEval.result.deltas.length; i += 1) {
+    const d = shadowEval.result.deltas[i];
+    if (d !== undefined && Number.isFinite(d)) {
+      out.set(i, roundTo((d / shadowEval.result.baseDps) * 100, 2));
+    }
+  }
+  return out;
+}
+
 /**
  * Mine live amulet instillation candidates when the equipped Amulet is mutable (uncorrupted,
  * unmirrored), giving non-support upgrade diversity across tiers.
  */
 export async function mineInstillCandidatesLive(
   worker: AnalyzerWorker,
-  p1: ExtremeP1Result,
+  p1: Pick<ExtremeP1Result, "items">,
+  shadows: readonly ExtremeShadowConfigSpec[],
   options: SupportMiningTimeBudget,
+  appliedShadowNames: Set<string>,
   warnings: string[],
 ): Promise<readonly ExtremeCandidateInput[]> {
   if (!hasRemainingTime(options, 5)) {
@@ -417,6 +459,7 @@ export async function mineInstillCandidatesLive(
 
   const out: ExtremeCandidateInput[] = [];
   const divineRateEx = PriceBook.build().divineRateEx;
+  const subzeroSpec = shadows.find((s) => s.name === "SHADOW_SUBZERO_RES");
   try {
     const rep = await evaluateInstillsLive(worker, {
       catalog,
@@ -429,6 +472,16 @@ export async function mineInstillCandidatesLive(
       return [];
     }
     const seenNames = new Set<string>();
+    const pending: Array<{
+      readonly id: string;
+      readonly label: string;
+      readonly tierHint: "budget" | "balanced" | "endgame";
+      readonly deltaDpsPct: number;
+      readonly deltaEhpPct: number;
+      readonly estimatedCostDiv?: number | undefined;
+      readonly modLines?: readonly string[] | undefined;
+      readonly rawItemText: string;
+    }> = [];
     for (const cand of rep.topCandidates.slice(0, 3)) {
       const nameLow = cand.name.trim().toLowerCase();
       if (
@@ -452,17 +505,68 @@ export async function mineInstillCandidatesLive(
       seenNames.add(nameLow);
       const estimatedCostDiv =
         divineRateEx > 0 && cand.costEx > 0 ? roundTo(cand.costEx / divineRateEx, 3) : undefined;
-      out.push({
+      const rawStats = cand.details.stats;
+      const modLines = Array.isArray(rawStats)
+        ? rawStats.filter((m): m is string => typeof m === "string" && m.trim().length > 0)
+        : undefined;
+      pending.push({
         id: `instill:${nameLow.replace(/[^a-z0-9]+/g, "_")}`,
         label: `Instill Amulet: ${cand.name}`,
-        kind: "instill",
         tierHint: cand.costEx > 150 ? "endgame" : cand.costEx > 30 ? "balanced" : "budget",
-        slot: "Amulet",
-        baseName: amulet.baseName,
         deltaDpsPct: roundTo(cand.gainPct, 2),
         deltaEhpPct: roundTo(cand.deltaEhpPct ?? 0, 2),
         ...(estimatedCostDiv !== undefined ? { estimatedCostDiv } : {}),
-        mutation: { kind: "equip_item", slot: "Amulet", rawItemText: applied.value },
+        ...(modLines !== undefined && modLines.length > 0 ? { modLines } : {}),
+        rawItemText: applied.value,
+      });
+    }
+
+    let subzeroPcts: ReadonlyMap<number, number> = new Map<number, number>();
+    if (pending.length > 0 && subzeroSpec !== undefined && hasRemainingTime(options, 3)) {
+      const shadowEval = await withShadowConfigOverrides(
+        worker,
+        subzeroSpec.configOverrides,
+        async (w) => {
+          const baseDps = await readMetricValue(w, "CombinedDPS");
+          if (baseDps <= 0) {
+            return null;
+          }
+          const deltas = await evalItemRawDeltasLive(
+            w,
+            "Amulet",
+            pending.map((p) => p.rawItemText),
+            "CombinedDPS",
+            baseDps,
+          );
+          return { baseDps, deltas };
+        },
+      ).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        warnings.push(`SHADOW_SUBZERO_RES instill pass failed (${msg.slice(0, 120)}).`);
+        return null;
+      });
+      subzeroPcts = collectVerifiedInstillSubzeroDeltas(shadowEval, appliedShadowNames, warnings);
+    }
+
+    for (let i = 0; i < pending.length; i += 1) {
+      const item = pending[i];
+      if (item === undefined) {
+        continue;
+      }
+      const shadowSubzero = subzeroPcts.get(i);
+      out.push({
+        id: item.id,
+        label: item.label,
+        kind: "instill",
+        tierHint: item.tierHint,
+        slot: "Amulet",
+        baseName: amulet.baseName,
+        deltaDpsPct: item.deltaDpsPct,
+        deltaEhpPct: item.deltaEhpPct,
+        ...(item.estimatedCostDiv !== undefined ? { estimatedCostDiv: item.estimatedCostDiv } : {}),
+        ...(item.modLines !== undefined ? { modLines: item.modLines } : {}),
+        ...(shadowSubzero !== undefined ? { shadowSubzeroDpsPct: shadowSubzero } : {}),
+        mutation: { kind: "equip_item", slot: "Amulet", rawItemText: item.rawItemText },
       });
     }
   } catch {

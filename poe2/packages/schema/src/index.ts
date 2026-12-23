@@ -285,6 +285,7 @@ export {
   type ExtremeConvergence,
   type ExtremeEngineMissingGem,
   type ExtremeExportPlaceholder,
+  type ExtremeFeelTradeoffAdvisory,
   type ExtremeHygieneReport,
   type ExtremeInGameCheck,
   type ExtremeInjectAllocateSpec,

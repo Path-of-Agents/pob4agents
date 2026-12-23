@@ -24,6 +24,13 @@ import {
   extractBlueflameConversionPctLinear,
 } from "./rules.js";
 import { evaluateCandidateTrueDps } from "./trigger_model.js";
+import {
+  detectAttackOnlyRiderOnSpell,
+  detectNegativeResistAntiSynergyMod,
+  type NegativeEnemyEleResists,
+} from "./veto_checks.js";
+
+export type { NegativeEnemyEleResists };
 
 export type ExtremeCandidateMutation =
   | {
@@ -115,12 +122,16 @@ export interface ExtremeVetoContext {
   readonly budgetDivCap?: number | undefined;
   readonly targetTier?: ExtremeTierName | undefined;
   readonly hasRakiataInversion: boolean;
+  readonly hasNegativeEnemyResist?: boolean | undefined;
+  readonly negativeEnemyEleResists?: NegativeEnemyEleResists | undefined;
   readonly hasLuckyAlready: boolean;
   readonly hasRunicWard: boolean;
   readonly hasUhtredsChalice?: boolean | undefined;
   readonly hasKalandrasTouch: boolean;
+  readonly isSpellBuild?: boolean | undefined;
   readonly isCritBuild?: boolean | undefined;
   readonly hasCritTriggerOrDependency?: boolean | undefined;
+  readonly hasExistingControlledDestruction?: boolean | undefined;
   readonly currentWeaponHandedness?: "1h" | "2h" | undefined;
   readonly affinityAudit?: AffinityAuditResult | null | undefined;
   readonly userOverrides?: ExtremeUserOverrides | undefined;
@@ -225,11 +236,27 @@ function checkGate1Illusion(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
   ) {
     return "Resistance-inversion anti-synergy: lowering enemy resistance (e.g. Dimensional Weakspot / Exposure) reverses into a net DPS loss under HitsInvertEleResChance > 0.5.";
   }
+  const negRes = ctx.negativeEnemyEleResists;
+  const anyNegRes =
+    ctx.hasNegativeEnemyResist === true ||
+    (negRes !== undefined && (negRes.fire || negRes.cold || negRes.lightning));
+  if (anyNegRes) {
+    const negResVeto = detectNegativeResistAntiSynergyMod(cand, {
+      preInversionNegative: !ctx.hasRakiataInversion,
+      ...(negRes !== undefined ? { negativeElements: negRes } : {}),
+    });
+    if (negResVeto !== null) {
+      return negResVeto;
+    }
+  }
   if (
     cand.deltaDpsPct > 1.5 &&
     cand.shadowSubzeroDpsPct !== undefined &&
     cand.shadowSubzeroDpsPct <= 0.5
   ) {
+    if (cand.shadowSubzeroDpsPct < 0) {
+      return `Shadow inversion/anti-synergy illusion: raw +${roundDecimals(cand.deltaDpsPct, 1)}% DPS reverses to ${roundDecimals(cand.shadowSubzeroDpsPct, 1)}% under SHADOW_SUBZERO_RES (negative enemy resistance).`;
+    }
     return `Shadow illusion: raw +${roundDecimals(cand.deltaDpsPct, 1)}% DPS collapses to ${roundDecimals(cand.shadowSubzeroDpsPct, 1)}% under SHADOW_SUBZERO_RES (PoE2 0% penetration floor).`;
   }
   return null;
@@ -252,10 +279,30 @@ function looksLikeCritDisabler(cand: ExtremeCandidateInput): boolean {
 
 function checkGate2TagLock(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext): string | null {
   if (
-    (ctx.isCritBuild === true || ctx.hasCritTriggerOrDependency === true) &&
+    ((ctx.isCritBuild === true && ctx.hasExistingControlledDestruction !== true) ||
+      ctx.hasCritTriggerOrDependency === true) &&
     looksLikeCritDisabler(cand)
   ) {
     return `Crit-build compatibility lock: '${cand.gemName ?? cand.label}' disables Critical Strikes (CritChance -> 0%), breaking Crit scaling / crit-triggered mechanics.`;
+  }
+  if (ctx.isSpellBuild === true) {
+    const subzeroCollapsed =
+      cand.deltaDpsPct > 1.5 &&
+      cand.shadowSubzeroDpsPct !== undefined &&
+      cand.shadowSubzeroDpsPct <= 0.5;
+    const negRes = ctx.negativeEnemyEleResists;
+    const anyNegRes =
+      ctx.hasNegativeEnemyResist === true ||
+      (negRes !== undefined && (negRes.fire || negRes.cold || negRes.lightning));
+    const attackRiderVeto = detectAttackOnlyRiderOnSpell(cand, {
+      subzeroCollapsed,
+      ...(anyNegRes
+        ? { negativeElements: negRes ?? { fire: true, cold: true, lightning: true } }
+        : {}),
+    });
+    if (attackRiderVeto !== null) {
+      return attackRiderVeto;
+    }
   }
   if (cand.targetItemImmutableFlag !== undefined && cand.targetItemImmutableFlag.length > 0) {
     return `Target slot '${cand.slot ?? "unknown"}' is ${cand.targetItemImmutableFlag} and cannot be modified.`;

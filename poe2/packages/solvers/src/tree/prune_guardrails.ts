@@ -435,6 +435,7 @@ export function rankEvaluatedPruneBranches(input: RankEvaluatedPruneInput): {
       br,
       evaluatePoe2PruneGuardrails(input.baseStats, out, pts, th),
       input,
+      { dpsPct, ehpPct },
     );
     let priorityTier: PrunePriorityTier;
     if (!guardrails.safe) {

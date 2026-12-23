@@ -16,6 +16,19 @@ export interface ResolvedEquippedSlotItem {
 }
 
 /**
+ * Single source of truth for classifying whether a `list_skills` gem entry is a support gem.
+ */
+export function isSupportGemRecord(gem: Readonly<Record<string, unknown>>): boolean {
+  const skillId = readStringOr(gem, "skillId").trim().toLowerCase();
+  const gemId = readStringOr(gem, "gemId").trim().toLowerCase();
+  return (
+    readBooleanOr(gem, "support", false) ||
+    skillId.startsWith("support") ||
+    gemId.includes("supportgem")
+  );
+}
+
+/**
  * Join `itemsRes.slots` (`selItemId`/`selectedId`/`itemId`) with `itemsRes.items` (`id`),
  * falling back to direct `item.slot` entries used by lightweight mock tests.
  */
@@ -245,10 +258,7 @@ export function detectEngineMissingGemsFull(
         continue;
       }
       seen.add(nameLow);
-      const isSupport =
-        readBooleanOr(gem, "support", false) ||
-        skillId.toLowerCase().startsWith("support") ||
-        gemId.toLowerCase().includes("supportgem");
+      const isSupport = isSupportGemRecord(gem);
       missing.push({
         gemName: name,
         groupIndex: i + 1,
@@ -265,6 +275,7 @@ export interface EngineSkillIntervalMetadata {
   readonly durationSec?: number | undefined;
   readonly spawnIntervalSec?: number | undefined;
   readonly activeLimit?: number | undefined;
+  readonly cooldownSec?: number | undefined;
 }
 
 function extractSkillLuaBlock(content: string, skillId: string): string | null {
@@ -308,8 +319,23 @@ function readMatchingIntervalStatMs(block: string): number | null {
   return bestAttackMs ?? bestAnyMs;
 }
 
+export function readBaseCooldownSecFromBlock(block: string): number | null {
+  const ms = readConstantStatFromBlock(block, "base_skill_cooldown_ms");
+  if (ms !== null && ms > 0) {
+    return roundTo(ms / 1000, 3);
+  }
+  const m = /\bcooldown\s*=\s*(\d+(?:\.\d+)?)/i.exec(block);
+  if (m?.[1] !== undefined) {
+    const sec = Number.parseFloat(m[1]);
+    if (Number.isFinite(sec) && sec > 0) {
+      return roundTo(sec, 3);
+    }
+  }
+  return null;
+}
+
 /**
- * Extract real duration, interval, and active-limit parameters from the local PoB2 engine's
+ * Extract real duration, interval, cooldown, and active-limit parameters from the local PoB2 engine's
  * `Data/Skills/*.lua` (e.g., `ByrnabasTornadoLightningPlayer`: `base_skill_effect_duration=6000`
  * -> 6s, `archon_of_chayula_tornado_attack_interval_ms=200` -> 0.2s) plus item `+N to Limit` mods.
  */
@@ -373,6 +399,7 @@ export function extractSkillIntervalMetadataFromEngine(params: {
   let durationMs: number | null = null;
   let intervalMs: number | null = null;
   let baseLimit: number | null = null;
+  let cooldownSec: number | null = null;
 
   for (const blk of allBlocks) {
     if (durationMs === null) {
@@ -386,6 +413,9 @@ export function extractSkillIntervalMetadataFromEngine(params: {
         readConstantStatFromBlock(blk, "skill_desired_amount_override") ??
         readConstantStatFromBlock(blk, "active_skill_base_limit") ??
         readConstantStatFromBlock(blk, "base_number_of_storms_allowed");
+    }
+    if (cooldownSec === null) {
+      cooldownSec = readBaseCooldownSecFromBlock(blk);
     }
   }
 
@@ -419,6 +449,7 @@ export function extractSkillIntervalMetadataFromEngine(params: {
     ...(durationSec !== undefined ? { durationSec } : {}),
     ...(spawnIntervalSec !== undefined ? { spawnIntervalSec } : {}),
     ...(activeLimit !== undefined ? { activeLimit } : {}),
+    ...(cooldownSec !== null ? { cooldownSec } : {}),
   };
 }
 

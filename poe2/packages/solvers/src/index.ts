@@ -14,6 +14,7 @@ export {
   insertSupportGemIntoSkillGroupXml,
   inspectXmlHygiene,
   MAX_SUPPORTS_PER_ACTIVE_GROUP,
+  type NegativeEnemyEleResists,
   type ParsedXmlHygieneSummary,
   POE2_ASCENDANCY_LOCK_RULES,
   POE2_POOL_EXCLUSION_RULES,
