@@ -146,6 +146,14 @@ export interface FromNothingOverlayInput {
   readonly color?: string | undefined;
 }
 
+export interface EntwinedRealitiesOverlayInput {
+  readonly kind: "entwined_realities";
+  readonly keystoneNodeId: number;
+  readonly tier?: string | undefined;
+  readonly label?: string | undefined;
+  readonly color?: string | undefined;
+}
+
 export interface IsolatedStarOverlayInput {
   readonly kind: "megalomaniac" | "anoint";
   readonly targetNodeIds: readonly number[];
@@ -165,6 +173,7 @@ export type TreeJewelOverlayInput =
   | ControlledMetamorphosisOverlayInput
   | RadiusCircleJewelOverlayInput
   | FromNothingOverlayInput
+  | EntwinedRealitiesOverlayInput
   | IsolatedStarOverlayInput
   | UndyingHateOverlayInput;
 
@@ -208,6 +217,19 @@ export interface FromNothingOverlay {
   readonly color: string;
 }
 
+export interface EntwinedRealitiesOverlay {
+  readonly kind: "entwined_realities";
+  readonly keystoneNodeId: number;
+  readonly keystoneName: string;
+  readonly centerX: number;
+  readonly centerY: number;
+  readonly tier: string;
+  readonly radius: number;
+  readonly hitNodeIds: readonly number[];
+  readonly label: string;
+  readonly color: string;
+}
+
 export interface IsolatedStarOverlay {
   readonly kind: "megalomaniac" | "anoint";
   readonly targetNodeIds: readonly number[];
@@ -232,6 +254,7 @@ export type TreeJewelOverlay =
   | ControlledMetamorphosisOverlay
   | RadiusCircleJewelOverlay
   | FromNothingOverlay
+  | EntwinedRealitiesOverlay
   | IsolatedStarOverlay
   | UndyingHateOverlay;
 
@@ -401,6 +424,7 @@ export type Poe2DbVisualFeature =
   | "jewel_dual_rings"
   | "jewel_circles"
   | "from_nothing_halo"
+  | "entwined_realities_halo"
   | "anoint_markers"
   | "undying_hate_r01_badge"
   | "callouts"

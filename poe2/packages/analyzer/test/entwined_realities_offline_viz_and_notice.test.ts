@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  type AnalyzerWorker,
+  buildSummary,
+  buildTreeScene,
+  inspectAllocatedTree,
+  loadOfflineRoutingTree,
+  loadTreeVizBaseMap,
+  preparePruneBranchInventory,
+  renderTreeSceneHtml,
+  renderTreeSceneSvg,
+  resolveOfflineGraphForClass,
+} from "@pob4agents/analyzer";
+import { type BridgeTransport, ok } from "@pob4agents/core";
+import {
+  ENTWINED_REALITIES_NODE_ID,
+  ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
+  ENTWINED_REALITIES_VIZ_LABEL,
+} from "@pob4agents/game-data";
+import { solveTreeRoute, steinerShortestPath, validateTreeRoute } from "@pob4agents/solvers";
+import { ensureAnalyzerWorker } from "../src/worker_adapter.js";
+
+// Real PoE2 1.0 tree paths around Mind Over Matter (#45918) for Druid / Oracle:
+const DRUID_START = 61525;
+const ORACLE_START = 42761;
+const DRUID_TO_MOM_PATH = [
+  61525, 13855, 64370, 53396, 10156, 59795, 3041, 19240, 46358, 30979, 44733, 1433, 31238, 45918,
+] as const;
+const ORACLE_ENTWINED_PATH = [42761, 11335, 5571, 47190, ENTWINED_REALITIES_NODE_ID] as const;
+const MOM_KEYSTONE_ID = 45918;
+// d = 1243.41 in (966, 1260] -> reachable under 1.0.1 Very Large (1260), missed by 1.0.0 Medium (966)
+const NODE_IN_VERY_LARGE_REGEN = 34248;
+// d = 1108.32 in (966, 1260] -> notable inside 1.0.1 Very Large (1260), missed by 1.0.0 Medium (966)
+const NODE_IN_VERY_LARGE_EDGE = 31925;
+// d = 1306.27 in (1260, 1380] -> pre-1.0 Medium (1380) would hit, 1.0.1 Very Large (1260) MUST reject
+const NODE_OUTSIDE_VERY_LARGE_PRE_1_0 = 38596;
+
+function makeMockWorker(opts: {
+  readonly allocatedNodes: readonly number[];
+  readonly overrideActive: boolean;
+  readonly allocatedInBuild: boolean;
+  readonly lang?: string | undefined;
+}): AnalyzerWorker {
+  const erDiag = {
+    installed: true,
+    overrideActive: opts.overrideActive,
+    entwined_realities_override_active: opts.overrideActive,
+    retired: !opts.overrideActive,
+    upstreamRadiusIndex: opts.overrideActive ? 2 : 4,
+    effectiveRadiusIndex: 4,
+    allocatedInBuild: opts.allocatedInBuild,
+    reason: opts.overrideActive ? "active_1_0_1_very_large" : "upstream_very_large",
+  };
+  const transport: BridgeTransport = {
+    async start() {
+      return ok(undefined);
+    },
+    async health() {
+      return ok({ ready: true, backend: "mock" });
+    },
+    request: async (req) => {
+      const wrap = (result: Record<string, unknown>) => ok({ id: req.id, result, durationMs: 0 });
+      const method = req.method;
+      if (method === "get_build_info") {
+        return wrap({
+          level: 90,
+          classId: 11,
+          className: "Druid",
+          ascendClassName: "Oracle",
+          treeVersion: "1_0",
+          points: { used: opts.allocatedNodes.length, total: 113, ascUsed: 4, ascMax: 8 },
+        });
+      }
+      if (method === "get_stats") {
+        return wrap({
+          stats: { CombinedDPS: 50_000, TotalEHP: 20_000, Life: 2500, Spirit: 100 },
+        });
+      }
+      if (method === "get_weapon_set_state") {
+        return wrap({ activeWeaponSet: 1, useSecondWeaponSet: false });
+      }
+      if (method === "get_tree_state") {
+        return wrap({
+          allocatedNodes: [...opts.allocatedNodes],
+          overrides: {},
+          ...(opts.overrideActive && opts.allocatedInBuild
+            ? { entwinedRealitiesOverrideActive: true }
+            : {}),
+        });
+      }
+      if (method === "list_specs") {
+        return wrap({ activeSpec: 1, specs: [{ id: 1, title: "Default", active: true }] });
+      }
+      if (method === "get_engine_diagnostics") {
+        return wrap({
+          ok: true,
+          game: "poe2",
+          entwinedRealitiesShield: erDiag,
+          engineWarnings: [],
+        });
+      }
+      return wrap({});
+    },
+    close: async () => {},
+  };
+  return {
+    ...ensureAnalyzerWorker(transport, { pobVersion: "0.27.0" }),
+    getLocale: () => opts.lang ?? "zh",
+    getEngineDiagnostics: async () => ({
+      ok: true,
+      game: "poe2",
+      entwinedRealitiesShield: erDiag,
+      engineWarnings: [],
+    }),
+  };
+}
+
+describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, and notice", () => {
+  it("aligns validateTreeRoute, solveTreeRoute, steinerShortestPath, and prune inventory on real PoE2 1.0 tree", () => {
+    const routingTree = loadOfflineRoutingTree({ preferBundled: true });
+    const graph = resolveOfflineGraphForClass(routingTree, {
+      className: "Druid",
+      ascendClassName: "Oracle",
+    });
+
+    const baseShared = [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH];
+
+    // 1. Validate bilateral boundary: (966, 1260] valid, (1260, 1380] disconnected
+    const okVal = validateTreeRoute({
+      graph,
+      rootIds: [DRUID_START],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ORACLE_START],
+      shared: [...baseShared, NODE_IN_VERY_LARGE_REGEN, NODE_IN_VERY_LARGE_EDGE],
+      wsCap: 24,
+    });
+    assert.equal(okVal.valid, true);
+    assert.deepEqual(okVal.disconnectedShared, []);
+
+    const outsideVal = validateTreeRoute({
+      graph,
+      rootIds: [DRUID_START],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ORACLE_START],
+      shared: [...baseShared, NODE_OUTSIDE_VERY_LARGE_PRE_1_0],
+      wsCap: 24,
+    });
+    assert.equal(outsideVal.valid, false);
+    assert.deepEqual(outsideVal.disconnectedShared, [NODE_OUTSIDE_VERY_LARGE_PRE_1_0]);
+
+    // 2. Without Entwined Realities (#32905) OR without allocated Keystone (#45918): rejected
+    const noErVal = validateTreeRoute({
+      graph,
+      rootIds: [DRUID_START],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ORACLE_START],
+      shared: [...DRUID_TO_MOM_PATH, 42761, 11335, 5571, 47190, NODE_IN_VERY_LARGE_REGEN],
+      wsCap: 24,
+    });
+    assert.equal(noErVal.valid, false);
+    assert.deepEqual(noErVal.disconnectedShared, [NODE_IN_VERY_LARGE_REGEN]);
+
+    const noKsVal = validateTreeRoute({
+      graph,
+      rootIds: [DRUID_START],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ORACLE_START],
+      shared: [DRUID_START, ...ORACLE_ENTWINED_PATH, NODE_IN_VERY_LARGE_REGEN],
+      wsCap: 24,
+    });
+    assert.equal(noKsVal.valid, false);
+    assert.deepEqual(noKsVal.disconnectedShared, [NODE_IN_VERY_LARGE_REGEN]);
+
+    // 3. Steiner & route allocate a Very Large jump target in 1 point (zero travel path)
+    const steiner = steinerShortestPath(graph, baseShared, [NODE_IN_VERY_LARGE_REGEN]);
+    assert.deepEqual(steiner.addedNodeIds, [NODE_IN_VERY_LARGE_REGEN]);
+    assert.equal(steiner.totalPoints, 1);
+
+    const routed = solveTreeRoute({
+      graph,
+      rootIds: [DRUID_START],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ORACLE_START],
+      sharedTargets: [ENTWINED_REALITIES_NODE_ID, MOM_KEYSTONE_ID, NODE_IN_VERY_LARGE_REGEN],
+      wsCap: 24,
+    });
+    assert.equal(routed.ok, true);
+    assert.equal(routed.shared.includes(NODE_IN_VERY_LARGE_REGEN), true);
+    // Point count must equal Druid->MoM (13 paid) + 1 jump node (14 shared paid) + 4 ascendancy paid
+    assert.equal(routed.points.sharedPoints, DRUID_TO_MOM_PATH.length - 1 + 1);
+    assert.equal(routed.points.ascendancyPoints, 4);
+
+    // 4. Prune inventory recognizes jump-allocated node as an independent 1pt prunable branch
+    const inv = preparePruneBranchInventory({
+      graph,
+      treeState: { allocatedNodes: [...baseShared, NODE_IN_VERY_LARGE_REGEN] },
+      characterLevel: 90,
+      socketOcc: {
+        occupiedSocketIds: new Set(),
+        occupiedUniqueSocketIds: new Set(),
+        splitPersonalitySocketIds: new Set(),
+        occupiedSocketNames: new Map(),
+        emptySocketIds: new Set(),
+        allocatedTotal: 0,
+        allocatedOccupied: 0,
+        allocatedEmptyIds: [],
+      },
+      maxClusterSize: 14,
+    });
+    assert.equal(
+      inv.prunableAll.some((b) => b.key === `rm:${NODE_IN_VERY_LARGE_REGEN}`),
+      true,
+      "jump-allocated node inside Very Large radius must appear as a 1pt prunable branch",
+    );
+  });
+
+  it("renders Entwined Realities (1.0.1 Very Large) 1260 ring in tree_viz ONLY when #32905 is allocated", () => {
+    const baseMap = loadTreeVizBaseMap({
+      preferBundled: true,
+      className: "Druid",
+      ascendClassName: "Oracle",
+    });
+
+    // With #32905 + allocated Keystone #45918 -> automatic Very Large (1260) ring + label
+    const sceneWithEr = buildTreeScene(baseMap, {
+      title: "Oracle Entwined Test",
+      className: "Druid",
+      ascendClassName: "Oracle",
+      allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH, NODE_IN_VERY_LARGE_REGEN],
+    });
+    const erOverlays = sceneWithEr.jewels.filter((j) => j.kind === "entwined_realities");
+    assert.equal(erOverlays.length, 1);
+    const ring = erOverlays[0];
+    assert.ok(ring !== undefined && ring.kind === "entwined_realities");
+    assert.equal(ring.keystoneNodeId, MOM_KEYSTONE_ID);
+    assert.equal(ring.tier, "very_large");
+    assert.equal(ring.radius, ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS);
+    assert.ok(ring.label.includes(ENTWINED_REALITIES_VIZ_LABEL));
+    assert.equal(ring.hitNodeIds.includes(NODE_IN_VERY_LARGE_REGEN), true);
+    assert.equal(ring.hitNodeIds.includes(NODE_IN_VERY_LARGE_EDGE), true);
+    assert.equal(ring.hitNodeIds.includes(NODE_OUTSIDE_VERY_LARGE_PRE_1_0), false);
+
+    const svgRes = renderTreeSceneSvg(baseMap, sceneWithEr);
+    assert.ok(svgRes.svg.includes(ENTWINED_REALITIES_VIZ_LABEL));
+    const htmlRes = renderTreeSceneHtml(baseMap, sceneWithEr);
+    assert.ok(htmlRes.html.includes("entwined_realities"));
+    assert.ok(htmlRes.html.includes(ENTWINED_REALITIES_VIZ_LABEL));
+
+    // Explicit legacy medium tier input upgrades cleanly to Very Large (1260)
+    const sceneUpgraded = buildTreeScene(baseMap, {
+      title: "Upgrade Medium Ring",
+      allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+      jewels: [{ kind: "entwined_realities", keystoneNodeId: MOM_KEYSTONE_ID, tier: "medium" }],
+    });
+    const upg = sceneUpgraded.jewels.filter((j) => j.kind === "entwined_realities");
+    assert.equal(upg.length, 1);
+    assert.equal(upg[0]?.kind === "entwined_realities" ? upg[0].radius : 0, 1260);
+
+    // Without #32905 allocated -> ZERO Entwined Realities rings, ZERO legend text
+    const sceneNoEr = buildTreeScene(baseMap, {
+      title: "Non-Entwined Build",
+      className: "Druid",
+      ascendClassName: "Oracle",
+      allocated: [...DRUID_TO_MOM_PATH],
+    });
+    assert.equal(sceneNoEr.jewels.length, 0);
+    const svgNoEr = renderTreeSceneSvg(baseMap, sceneNoEr);
+    assert.equal(svgNoEr.svg.includes("Entwined Realities"), false);
+    const htmlNoEr = renderTreeSceneHtml(baseMap, sceneNoEr);
+    assert.equal(htmlNoEr.html.includes("Entwined Realities"), false);
+  });
+
+  it("emits targeted 1-line notice on summary/tree ONLY when #32905 is allocated AND override is active", async () => {
+    const activeWorker = makeMockWorker({
+      allocatedNodes: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+      overrideActive: true,
+      allocatedInBuild: true,
+      lang: "zh",
+    });
+    const activeSummary = await buildSummary(activeWorker);
+    assert.equal(activeSummary.entwinedRealitiesOverrideActive, true);
+    assert.ok(
+      typeof activeSummary.entwinedRealitiesNotice === "string" &&
+        activeSummary.entwinedRealitiesNotice.includes("1.0.1") &&
+        activeSummary.entwinedRealitiesNotice.includes("Very Large"),
+    );
+    const activeTree = await inspectAllocatedTree(activeWorker, { includeHealthHints: false });
+    assert.equal(activeTree.entwinedRealitiesOverrideActive, true);
+    assert.ok(
+      typeof activeTree.entwinedRealitiesNotice === "string" &&
+        activeTree.entwinedRealitiesNotice.includes("Very Large"),
+    );
+
+    // Non-Entwined build: ZERO notice, ZERO extra flag
+    const nonErWorker = makeMockWorker({
+      allocatedNodes: [...DRUID_TO_MOM_PATH],
+      overrideActive: true,
+      allocatedInBuild: false,
+      lang: "zh",
+    });
+    const nonErSummary = await buildSummary(nonErWorker);
+    assert.equal(nonErSummary.entwinedRealitiesOverrideActive, undefined);
+    assert.equal(nonErSummary.entwinedRealitiesNotice, undefined);
+    const nonErTree = await inspectAllocatedTree(nonErWorker, { includeHealthHints: false });
+    assert.equal(nonErTree.entwinedRealitiesOverrideActive, undefined);
+    assert.equal(nonErTree.entwinedRealitiesNotice, undefined);
+
+    // Auto-retired shield (upstream already Very Large): ZERO notice even when #32905 is allocated
+    const retiredWorker = makeMockWorker({
+      allocatedNodes: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+      overrideActive: false,
+      allocatedInBuild: true,
+      lang: "en",
+    });
+    const retiredSummary = await buildSummary(retiredWorker);
+    assert.equal(retiredSummary.entwinedRealitiesOverrideActive, undefined);
+    assert.equal(retiredSummary.entwinedRealitiesNotice, undefined);
+    const retiredTree = await inspectAllocatedTree(retiredWorker, { includeHealthHints: false });
+    assert.equal(retiredTree.entwinedRealitiesOverrideActive, undefined);
+    assert.equal(retiredTree.entwinedRealitiesNotice, undefined);
+  });
+});

@@ -295,6 +295,23 @@ export {
 } from "./mechanics/support_matcher.js";
 export { isTwoHandBlockingOffhand } from "./mechanics/weapon_occupancy.js";
 export {
+  buildEntwinedRealitiesJumpMap,
+  collectEntwinedRealitiesJumpableIds,
+  ENTWINED_REALITIES_NAME,
+  ENTWINED_REALITIES_NODE_ID,
+  ENTWINED_REALITIES_RADIUS_TIER,
+  ENTWINED_REALITIES_STRING_ID,
+  ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
+  ENTWINED_REALITIES_VERY_LARGE_RADIUS_INDEX,
+  ENTWINED_REALITIES_VIZ_LABEL,
+  type EntwinedRealitiesGeometryNode,
+  type EntwinedRealitiesNodeIdentity,
+  formatEntwinedRealitiesOverrideNotice,
+  hasEntwinedRealitiesAllocated,
+  isEntwinedRealitiesNode,
+  isEntwinedRealitiesTargetEligible,
+} from "./tree/entwined_realities.js";
+export {
   evaluateSharedAllocationEligibility,
   evaluateWeaponSetEligibility,
   isStandaloneFreePassive,

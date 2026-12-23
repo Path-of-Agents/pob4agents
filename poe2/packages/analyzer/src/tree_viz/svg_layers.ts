@@ -99,6 +99,7 @@ export function buildSvgNodeSets(tab: TreeSceneTab): SvgNodeSets {
       case "time_lost":
       case "against_the_darkness":
       case "from_nothing":
+      case "entwined_realities":
       case "undying_hate":
         for (const id of j.hitNodeIds) ringHits.add(id);
         break;
@@ -272,6 +273,7 @@ export function renderSvgJewelsAndNodes(
       case "time_lost":
       case "against_the_darkness":
       case "from_nothing":
+      case "entwined_realities":
       case "undying_hate": {
         if (
           !Number.isFinite(j.centerX) ||
@@ -285,7 +287,10 @@ export function renderSvgJewelsAndNodes(
         const cy = vp.toSy(j.centerY);
         const r = j.radius * vp.scale;
         const col = escapeXml(sanitizeHexColor(j.color, "#38bdf8"));
-        const dash = j.kind === "undying_hate" ? ' stroke-dasharray="7 4"' : "";
+        const dash =
+          j.kind === "undying_hate" || j.kind === "entwined_realities"
+            ? ' stroke-dasharray="7 4"'
+            : "";
         parts.push(
           `<circle cx="${fmtSvgNum(cx)}" cy="${fmtSvgNum(cy)}" r="${fmtSvgNum(r)}" fill="${col}" fill-opacity="0.13" stroke="${col}" stroke-width="2"${dash}/>`,
         );
@@ -532,7 +537,7 @@ export function renderLegendColumn(
     rows.push(["#22c55e", `武器组 WS2 (${tab.weaponSets.ws2.length})`]);
   if (tab.weaponSets.ws3.length > 0)
     rows.push(["#818cf8", `武器组 WS3 (${tab.weaponSets.ws3.length})`]);
-  for (const j of tab.jewels) rows.push([j.color, sanitizeSingleLineText(j.label, 34)]);
+  for (const j of tab.jewels) rows.push([j.color, sanitizeSingleLineText(j.label, 48)]);
   for (const p of tab.paths) rows.push([p.color, sanitizeSingleLineText(p.label, 34)]);
 
   for (const [col, label] of rows.slice(0, 14)) {

@@ -133,11 +133,23 @@ export const MissingBaseDetectorDiagnosticSchema = z.looseObject({
   droppedItems: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 
+export const EntwinedRealitiesShieldDiagnosticSchema = z.looseObject({
+  installed: z.boolean().optional(),
+  overrideActive: z.boolean().optional(),
+  entwined_realities_override_active: z.boolean().optional(),
+  retired: z.boolean().optional(),
+  upstreamRadiusIndex: z.number().int().nullable().optional(),
+  effectiveRadiusIndex: z.number().int().nullable().optional(),
+  allocatedInBuild: z.boolean().optional(),
+  reason: z.string().optional(),
+});
+
 export const EngineDiagnosticsSchema = z.looseObject({
   ok: z.boolean().optional(),
   game: GameIdSchema.optional(),
   mainOutputShield: MainOutputShieldDiagnosticSchema.optional(),
   missingBaseDetector: MissingBaseDetectorDiagnosticSchema.optional(),
+  entwinedRealitiesShield: EntwinedRealitiesShieldDiagnosticSchema.exactOptional(),
   runicWardModel: RunicWardDiagnosticSchema.exactOptional(),
   engineWarnings: z.array(EngineWarningSchema).optional(),
 });

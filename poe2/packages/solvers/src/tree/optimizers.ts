@@ -21,6 +21,7 @@ export const ASCENDANCY_RESPEC_MULTIPLIER = 5;
 export function buildTreeGraph(
   nodes: readonly TreeNode[],
   goldRespecPrices: readonly number[] = [],
+  entwinedRealitiesRadius?: number | undefined,
 ): TreeGraph {
   const nodeMap = new Map<number, TreeNode>();
   const classStartIds = new Set<number>();
@@ -41,6 +42,7 @@ export function buildTreeGraph(
     classStartIds,
     ascendancyStartIds,
     goldRespecPrices,
+    ...(entwinedRealitiesRadius !== undefined ? { entwinedRealitiesRadius } : {}),
   };
 }
 

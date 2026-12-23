@@ -28,6 +28,8 @@ export interface TreeNode {
   readonly id: number;
   readonly name: string;
   readonly nameZh?: string | undefined;
+  readonly x?: number | undefined;
+  readonly y?: number | undefined;
   readonly kind: PassiveNodeKind;
   readonly isAscendancy: boolean;
   readonly ascendancyName?: string | undefined;
@@ -56,6 +58,7 @@ export interface TreeGraph {
   readonly classStartIds: ReadonlySet<number>;
   readonly ascendancyStartIds: ReadonlySet<number>;
   readonly goldRespecPrices: readonly number[];
+  readonly entwinedRealitiesRadius?: number | undefined;
 }
 
 export interface GoldRespecBreakdown {
@@ -161,6 +164,7 @@ export interface EvaluatedPruneBranch extends PrunableBranch {
 export interface SteinerPathExtraOptions {
   readonly forbidNodeIds?: ReadonlySet<number> | undefined;
   readonly weaponSetEligibleOnly?: boolean | undefined;
+  readonly entwinedJumpTargets?: ReadonlySet<number> | undefined;
 }
 
 export interface SteinerPathResult {

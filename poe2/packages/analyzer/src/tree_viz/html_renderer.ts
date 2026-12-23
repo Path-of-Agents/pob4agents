@@ -117,6 +117,7 @@ function serializeJewel(j: TreeJewelOverlay): SerializedJewelOverlay {
     case "time_lost":
     case "against_the_darkness":
     case "from_nothing":
+    case "entwined_realities":
       return {
         kind: j.kind,
         label: sanitizeSingleLineText(j.label, MAX_CALLOUT_TEXT_CHARS),

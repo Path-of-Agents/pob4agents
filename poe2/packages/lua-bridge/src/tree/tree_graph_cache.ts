@@ -15,7 +15,7 @@ import {
   type RuntimeClassEntry,
 } from "./runtime.js";
 
-const TREE_CACHE_SCHEMA_VERSION = 1 as const;
+const TREE_CACHE_SCHEMA_VERSION = 2 as const;
 const MAX_TREE_LUA_BYTES = 32 * 1024 * 1024;
 const MAX_MEMORY_ENTRIES = 4;
 const WIN32_RENAME_RETRY_CODES: ReadonlySet<string> = new Set(["EBUSY", "EPERM", "EACCES"]);
@@ -276,9 +276,14 @@ function parseTreeLuaIntoPayload(
   }
   const jewelSlots = parseJewelSlotsFromLua(luaText);
   const classSpecs = parseClassSpecsFromLua(luaText);
-  const graph = buildTreeGraphFromParsedParts(nodes, classSpecs);
   const groupCoords = extractGroupCoords(luaText);
   const { orbitRadii, skillsPerOrbit, constantsLuaSnippet } = extractOrbitAndConstants(luaText);
+  const graph = buildTreeGraphFromParsedParts(nodes, classSpecs, {
+    groupCoords,
+    orbitRadii,
+    skillsPerOrbit,
+    jewelSlotIds: new Set<number>(jewelSlots.values()),
+  });
   return {
     schemaVersion: TREE_CACHE_SCHEMA_VERSION,
     treeVersion,

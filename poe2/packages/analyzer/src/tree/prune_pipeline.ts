@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, readOptionalNumber, readStringOr } from "@pob4agents/core";
+import {
+  collectEntwinedRealitiesJumpableIds,
+  hasEntwinedRealitiesAllocated,
+} from "@pob4agents/game-data";
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
 import {
   DEFAULT_PRUNE_EVAL_CAP,
@@ -94,6 +98,35 @@ export function preparePruneBranchInventory(
     protectedNodeIds: opts.protectedNodeIds,
   });
 
+  let effectiveIndependentRootIds = opts.independentRootIds;
+  if (
+    hasEntwinedRealitiesAllocated(opts.treeState.allocatedNodes, (id) => opts.graph.nodes.get(id))
+  ) {
+    const allocKeystones = new Set<number>();
+    for (const id of opts.treeState.allocatedNodes) {
+      const nd = opts.graph.nodes.get(id);
+      if (nd !== undefined && nd.kind === "keystone" && !nd.isAscendancy) {
+        allocKeystones.add(id);
+      }
+    }
+    if (allocKeystones.size > 0) {
+      const jumpable = collectEntwinedRealitiesJumpableIds(
+        opts.graph.nodes.values(),
+        allocKeystones,
+        opts.graph.entwinedRealitiesRadius,
+      );
+      const merged = new Set<number>(opts.independentRootIds ?? []);
+      for (const id of opts.treeState.allocatedNodes) {
+        if (jumpable.has(id)) {
+          merged.add(id);
+        }
+      }
+      if (merged.size > 0) {
+        effectiveIndependentRootIds = merged;
+      }
+    }
+  }
+
   const prunableAll = enumeratePrunableBranches({
     graph: opts.graph,
     allocatedIds: opts.treeState.allocatedNodes,
@@ -102,7 +135,7 @@ export function preparePruneBranchInventory(
     splitPersonalitySocketIds: opts.socketOcc.splitPersonalitySocketIds,
     emptySocketIds: opts.socketOcc.emptySocketIds,
     protectedNodeIds: opts.protectedNodeIds,
-    independentRootIds: opts.independentRootIds,
+    independentRootIds: effectiveIndependentRootIds,
     ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
     maxClusterSize: opts.maxClusterSize,
     ...(opts.includeOccupiedSockets === true ? { includeOccupiedSockets: true } : {}),

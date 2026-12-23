@@ -127,6 +127,7 @@ function detectOmittedVisualFeatures(ctx: DegradationContext): {
         else if (j.kind === "time_lost" || j.kind === "against_the_darkness")
           omitted.add("jewel_circles");
         else if (j.kind === "from_nothing") omitted.add("from_nothing_halo");
+        else if (j.kind === "entwined_realities") omitted.add("entwined_realities_halo");
         else if (j.kind === "anoint" || j.kind === "megalomaniac") omitted.add("anoint_markers");
         else if (j.kind === "undying_hate") omitted.add("undying_hate_r01_badge");
       }
@@ -156,8 +157,12 @@ function detectOmittedVisualFeatures(ctx: DegradationContext): {
   if (omitted.has("jewel_dual_rings")) {
     notes.push("编年史不支持 1.0 受控的蜕变 8 档精准双环参数化展示，建议配发本地交互 HTML。");
   }
-  if (omitted.has("jewel_circles") || omitted.has("from_nothing_halo")) {
-    notes.push("编年史链接无法携带多圈珠宝重叠热点或无中生有 Keystone 半径圈。");
+  if (
+    omitted.has("jewel_circles") ||
+    omitted.has("from_nothing_halo") ||
+    omitted.has("entwined_realities_halo")
+  ) {
+    notes.push("编年史链接无法携带多圈珠宝重叠热点、无中生有或纠缠实相 Keystone 半径圈。");
   }
   if (omitted.has("undying_hate_r01_badge")) {
     notes.push("不朽之恨 R-01 影响圈警示在编年史链接中不可见。");
@@ -178,6 +183,7 @@ function detectOmittedVisualFeatures(ctx: DegradationContext): {
     omitted.has("jewel_dual_rings") ||
     omitted.has("jewel_circles") ||
     omitted.has("from_nothing_halo") ||
+    omitted.has("entwined_realities_halo") ||
     omitted.has("undying_hate_r01_badge") ||
     omitted.has("multi_tab");
 

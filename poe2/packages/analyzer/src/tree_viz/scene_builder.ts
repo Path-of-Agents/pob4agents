@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { ownValue } from "@pob4agents/core";
+import {
+  ENTWINED_REALITIES_RADIUS_TIER,
+  ENTWINED_REALITIES_VIZ_LABEL,
+  hasEntwinedRealitiesAllocated,
+  isEntwinedRealitiesTargetEligible,
+} from "@pob4agents/game-data";
 import { describeNodeAnchors } from "./anchors.js";
 import { findBaseMapNodesInRadius, resolveBaseMapJewelRadius } from "./geometry.js";
 import {
   type ControlledMetamorphosisOverlay,
+  type EntwinedRealitiesOverlay,
   type FromNothingOverlay,
   type IsolatedStarOverlay,
   MAX_CALLOUT_COUNT,
@@ -33,6 +40,7 @@ const DEFAULT_JEWEL_COLORS: Readonly<Record<TreeJewelOverlayInput["kind"], strin
   time_lost: "#38bdf8",
   against_the_darkness: "#a855f7",
   from_nothing: "#ec4899",
+  entwined_realities: "#14b8a6",
   megalomaniac: "#eab308",
   anoint: "#facc15",
   undying_hate: "#ef4444",
@@ -246,6 +254,33 @@ function resolveJewelOverlay(
       };
       return overlay;
     }
+    case "entwined_realities": {
+      const ks = baseMap.nodes.get(input.keystoneNodeId);
+      if (ks === undefined) return null;
+      const tier = ENTWINED_REALITIES_RADIUS_TIER;
+      const rad = resolveBaseMapJewelRadius(baseMap, tier, ENTWINED_REALITIES_RADIUS_TIER);
+      const hits = findBaseMapNodesInRadius(baseMap, ks.x, ks.y, rad.outer, 0).filter((n) =>
+        isEntwinedRealitiesTargetEligible(n),
+      );
+      const ksLabel = ks.nameZh ?? ks.name;
+      const defaultLabel =
+        ksLabel.length > 0
+          ? `${ENTWINED_REALITIES_VIZ_LABEL} · ${ksLabel}`
+          : ENTWINED_REALITIES_VIZ_LABEL;
+      const overlay: EntwinedRealitiesOverlay = {
+        kind: "entwined_realities",
+        keystoneNodeId: ks.nodeId,
+        keystoneName: ksLabel,
+        centerX: ks.x,
+        centerY: ks.y,
+        tier,
+        radius: rad.outer,
+        hitNodeIds: hits.map((n) => n.nodeId),
+        label: sanitizeSingleLineText(input.label ?? defaultLabel, MAX_CALLOUT_TEXT_CHARS),
+        color,
+      };
+      return overlay;
+    }
     case "megalomaniac":
     case "anoint": {
       const targets = dedupeValidIds(input.targetNodeIds, baseMap);
@@ -402,23 +437,52 @@ function normalizeCallouts(
 function resolveJewelsList(
   baseMap: TreeVizBaseMap,
   inputs: readonly TreeJewelOverlayInput[] | undefined,
+  allocatedIds: readonly number[],
 ): readonly TreeJewelOverlay[] {
-  if (inputs === undefined || inputs.length === 0) return [];
   const out: TreeJewelOverlay[] = [];
-  for (const item of inputs) {
-    const resolved = resolveJewelOverlay(baseMap, item);
-    if (resolved !== null) out.push(resolved);
+  const coveredEntwinedKeystones = new Set<number>();
+  if (inputs !== undefined && inputs.length > 0) {
+    for (const item of inputs) {
+      const resolved = resolveJewelOverlay(baseMap, item);
+      if (resolved !== null) {
+        out.push(resolved);
+        if (resolved.kind === "entwined_realities") {
+          coveredEntwinedKeystones.add(resolved.keystoneNodeId);
+        }
+      }
+    }
+  }
+  if (hasEntwinedRealitiesAllocated(allocatedIds, (id) => baseMap.nodes.get(id))) {
+    const ksIds = allocatedIds
+      .filter((id) => {
+        const nd = baseMap.nodes.get(id);
+        return nd !== undefined && nd.kind === "keystone" && !nd.isAscendancy;
+      })
+      .sort((a, b) => a - b);
+    for (const ksId of ksIds) {
+      if (coveredEntwinedKeystones.has(ksId)) continue;
+      const resolved = resolveJewelOverlay(baseMap, {
+        kind: "entwined_realities",
+        keystoneNodeId: ksId,
+        tier: ENTWINED_REALITIES_RADIUS_TIER,
+      });
+      if (resolved !== null) {
+        out.push(resolved);
+        coveredEntwinedKeystones.add(ksId);
+      }
+    }
   }
   return out;
 }
 
 function resolveTab(baseMap: TreeVizBaseMap, input: TreeSceneTabInput, idx: number): TreeSceneTab {
-  const jewels = resolveJewelsList(baseMap, input.jewels);
+  const allocated = dedupeValidIds(input.allocated, baseMap);
+  const jewels = resolveJewelsList(baseMap, input.jewels, allocated);
   const diff = normalizeDiff(input.diff, baseMap);
   return {
     id: sanitizeSingleLineText(input.id, 40) || `tab-${idx + 1}`,
     label: sanitizeSingleLineText(input.label, 48) || `视图 ${idx + 1}`,
-    allocated: dedupeValidIds(input.allocated, baseMap),
+    allocated,
     ...(diff !== undefined ? { diff } : {}),
     weaponSets: normalizeWeaponSets(input.weaponSets, baseMap),
     jewels,
@@ -449,7 +513,7 @@ export function buildTreeScene(baseMap: TreeVizBaseMap, input: TreeSceneInput): 
   const attrOverrides = normalizeAttrOverrides(input.attrOverrides, baseMap);
   const variantOverrides = normalizeVariantOverrides(input.variantOverrides, baseMap);
   const anoints = dedupeValidIds(input.anoints, baseMap);
-  const jewels = resolveJewelsList(baseMap, input.jewels);
+  const jewels = resolveJewelsList(baseMap, input.jewels, allocated);
   const overlapHotspots = computeCircleOverlapHotspots(baseMap, jewels);
   const paths = normalizePaths(input.paths, baseMap);
   const callouts = normalizeCallouts(input.callouts, baseMap);
@@ -472,6 +536,7 @@ export function buildTreeScene(baseMap: TreeVizBaseMap, input: TreeSceneInput): 
     for (const j of list) {
       switch (j.kind) {
         case "from_nothing":
+        case "entwined_realities":
           anchorTargetIds.add(j.keystoneNodeId);
           break;
         case "megalomaniac":

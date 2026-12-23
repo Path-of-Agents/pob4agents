@@ -79,6 +79,13 @@ const JewelOverlayInputSchema = z.discriminatedUnion("kind", [
     color: z.string().optional(),
   }),
   z.strictObject({
+    kind: z.literal("entwined_realities"),
+    keystoneNodeId: PositiveIntSchema,
+    tier: z.string().optional(),
+    label: z.string().optional(),
+    color: z.string().optional(),
+  }),
+  z.strictObject({
     kind: z.literal("megalomaniac"),
     targetNodeIds: PositiveIntListSchema,
     label: z.string().optional(),
