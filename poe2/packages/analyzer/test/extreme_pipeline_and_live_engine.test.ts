@@ -13,7 +13,7 @@ import {
 import { AppError, EXIT_CODES, shareCodeToXml, xmlToShareCode } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { EXTREME_EXPERIMENTAL_WARNING_EN, ExtremeOutputSchema } from "@pob4agents/schema";
-import { sha256Hex } from "../src/extreme/p0_hygiene.js";
+import { canonicalizePob2XmlForHash, sha256Hex } from "../src/extreme/p0_hygiene.js";
 
 const SAMPLE_BUILD_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
@@ -327,11 +327,18 @@ describe("extreme 7-phase analyzer pipeline invariants and shadowXml CoW fidelit
       assert.ok(candXmlText.includes('nameSpec="Concentrated Effect"'));
       assert.ok(candXmlText.includes("Allocates Heavy Buffer"));
 
-      // Invariant I1: source slot restored bit-for-bit
+      // Invariant I1: source slot restored bit-for-bit and canonical hash matches
       assert.equal(parsed.hygiene.sourceUnmodified, true);
-      assert.equal(parsed.hygiene.sourceSha256Before, sha256Hex(SAMPLE_BUILD_XML));
+      assert.equal(
+        parsed.hygiene.sourceSha256Before,
+        sha256Hex(canonicalizePob2XmlForHash(SAMPLE_BUILD_XML)),
+      );
       assert.equal(parsed.hygiene.sourceSha256After, parsed.hygiene.sourceSha256Before);
-      assert.equal(sha256Hex(mock.getCurrentXml()), parsed.hygiene.sourceSha256Before);
+      assert.equal(sha256Hex(mock.getCurrentXml()), sha256Hex(SAMPLE_BUILD_XML));
+      assert.equal(
+        sha256Hex(canonicalizePob2XmlForHash(mock.getCurrentXml())),
+        parsed.hygiene.sourceSha256Before,
+      );
 
       // Invariant I8: zero raw POB2_POESESSID or JSON-colon hideout_token across ALL outputs
       const md = formatExtremeMarkdownReport(parsed);

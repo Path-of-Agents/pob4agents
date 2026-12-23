@@ -460,6 +460,7 @@ export async function runExtremeP1Audit(
     skills: preSkills,
     currentStatsMap: preStatsMap,
     explicitMainGroup: options.mainGroup,
+    engineDir,
   });
   if (calibration.warning !== null) {
     warnings.push(calibration.warning);
