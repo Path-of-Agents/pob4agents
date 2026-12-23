@@ -30,6 +30,9 @@ export interface RankBuildSupportsOptions {
   readonly family?: string | undefined;
   readonly includeUnobtainable?: boolean | undefined;
   readonly includeRage?: boolean | undefined;
+  readonly zeroExtraSpiritOnly?: boolean | undefined;
+  readonly keepMainSocketGroup?: boolean | undefined;
+  readonly excludeSupportNames?: ReadonlySet<string> | undefined;
   readonly rank?: RankSupportsMetric | undefined;
   readonly top?: number | undefined;
   readonly maxCandidates?: number | undefined;

@@ -160,8 +160,8 @@
     },
     {
       "file": "lua/support_rank_kernel.lua",
-      "bytes": 21622,
-      "sha256": "4a214a388f0339941f0d15731c21a25a831b1bd3c2f32e80252569eb6633c5fa"
+      "bytes": 21791,
+      "sha256": "d545015ed5455e3edac3bd9e4e8b75ca4adebe6b2dbb3f7896f0599fe30e365e"
     },
     {
       "file": "lua/trade_kernel.lua",

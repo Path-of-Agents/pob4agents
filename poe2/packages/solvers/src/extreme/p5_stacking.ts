@@ -132,6 +132,14 @@ function extractRemovedNodeIds(cand: ExtremeCandidateInput): readonly number[] {
   return [...fromMutation, ...fromField];
 }
 
+function normalizeSupportNameKey(raw: string | undefined): string {
+  const low = (raw ?? "").trim().toLowerCase();
+  if (low.endsWith(" support")) {
+    return low.slice(0, -" support".length).trim();
+  }
+  return low;
+}
+
 export function selectTierStackingCandidates(params: {
   readonly tier: ExtremeTierName;
   readonly candidates: readonly ExtremeCandidateInput[];
@@ -184,6 +192,7 @@ export function selectTierStackingCandidates(params: {
   const selected: SelectedTierCandidate[] = [];
   const selectedSlots = new Set<string>();
   const selectedLineageNames = new Set<string>();
+  const selectedSupportNames = new Set<string>();
   const filledJewelSocketIds = new Set<number>();
   const removedTreeNodeIds = new Set<number>();
   const slotPrefixCounts = new Map<string, number>();
@@ -209,10 +218,15 @@ export function selectTierStackingCandidates(params: {
       continue;
     }
     if (item.raw.isLineage === true) {
-      const linKey = (item.raw.gemName ?? item.raw.label).trim().toLowerCase();
+      const linKey = normalizeSupportNameKey(item.raw.gemName ?? item.raw.label);
       if (selectedLineageNames.has(linKey)) {
         continue;
       }
+    }
+    const supportNameKey =
+      item.raw.kind === "support" ? normalizeSupportNameKey(item.raw.gemName) : "";
+    if (supportNameKey.length > 0 && selectedSupportNames.has(supportNameKey)) {
+      continue;
     }
     if (item.raw.slot !== undefined) {
       const slotLow = item.raw.slot.toLowerCase();
@@ -258,7 +272,10 @@ export function selectTierStackingCandidates(params: {
       selectedSlots.add(slotKey);
     }
     if (item.raw.isLineage === true) {
-      selectedLineageNames.add((item.raw.gemName ?? item.raw.label).trim().toLowerCase());
+      selectedLineageNames.add(normalizeSupportNameKey(item.raw.gemName ?? item.raw.label));
+    }
+    if (supportNameKey.length > 0) {
+      selectedSupportNames.add(supportNameKey);
     }
     totalSpentDiv += itemCost;
     cumulativeEhpPct = roundDecimals(cumulativeEhpPct + item.raw.deltaEhpPct, 2);
