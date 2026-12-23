@@ -478,20 +478,23 @@ describe("compare gap locator — config normalization, 5 slot red-team boundari
     );
     assert.deepEqual(valid, { level: 84, str: 95, dex: 115, int: 212 });
 
-    const startMs = performance.now();
     const evilParens = `Requires ${"0(".repeat(20_000)} Int`;
     const evilClosedParens = `Requires ${"0(".repeat(20_000)}) foo`;
+    const evilClosedWhitespace = `Requires ${"0(".repeat(20_000)})${" ".repeat(20_000)}foo`;
     const evilDigits = `Requires ${"0".repeat(50_000)} Str`;
+    const startMs = performance.now();
     const r1 = parseItemTextRequirements(evilParens);
     const rClosed = parseItemTextRequirements(evilClosedParens);
+    const rClosedWs = parseItemTextRequirements(evilClosedWhitespace);
     const r2 = parseItemTextRequirements(evilDigits);
     const elapsedMs = performance.now() - startMs;
     assert.deepEqual(r1, { level: 0, str: 0, dex: 0, int: 0 });
     assert.deepEqual(rClosed, { level: 0, str: 0, dex: 0, int: 0 });
+    assert.deepEqual(rClosedWs, { level: 0, str: 0, dex: 0, int: 0 });
     assert.equal(r2.str, 0);
     assert.ok(
-      elapsedMs < 500,
-      `Expected linear-time parsing (<500ms), took ${elapsedMs.toFixed(1)}ms`,
+      elapsedMs < 300,
+      `Expected strict O(n) linear-time parsing (<300ms vs >1000ms quadratic), took ${elapsedMs.toFixed(1)}ms`,
     );
 
     // Self-satisfying candidate (+50 Int on item requiring 212 Int) on a 168 Int character stays unmet
@@ -638,6 +641,26 @@ Implicits: 0
       ),
       "unknown",
     );
+
+    // Degraded empty baseHandKindMap: Bow+Quiver vs Wand+Focus (both unknown, both W1 & W2 changed)
+    // must conservatively merge into a single atomicWeaponPair instead of cross-mixing Bow+Focus / Wand+Quiver.
+    const bowQuiverXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE\nGale Arc\nShortbow\nImplicits: 0\n120% increased Physical Damage</Item>
+    <Item id="2">Rarity: RARE\nSharp Fletching\nVisceral Quiver\nImplicits: 0\n+40 to maximum Life</Item>
+    <ItemSet id="1" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+    const degradedPlan = buildCompareSlotPlan(bowQuiverXml, wandFocusXml, {
+      baseHandKindMap: new Map(),
+    });
+    assert.equal(degradedPlan.entries.length, 1);
+    assert.equal(degradedPlan.entries[0]?.atomicWeaponPair, true);
+    assert.equal(degradedPlan.entries[0]?.slot, "Weapon 1 + Weapon 2");
   });
 
   it('skips removed="true" historical skill groups and keeps SkillGemSupportingFire as an active skill', () => {

@@ -153,6 +153,7 @@ function scanRequiresTailLinear(
   const len = lower.length;
   let i = 0;
   let cachedCloseIdx = -2;
+  let cachedAfterCloseIdx = -1;
 
   while (i < len) {
     const ch = lower.charCodeAt(i);
@@ -183,10 +184,14 @@ function scanRequiresTailLinear(
       if (j < len && lower.charCodeAt(j) === 40 && cachedCloseIdx !== -1) {
         if (cachedCloseIdx <= j) {
           cachedCloseIdx = lower.indexOf(")", j + 1);
+          if (cachedCloseIdx >= 0) {
+            let after = cachedCloseIdx + 1;
+            while (after < len && isAsciiSpace(lower.charCodeAt(after))) after += 1;
+            cachedAfterCloseIdx = after;
+          }
         }
         if (cachedCloseIdx >= 0) {
-          j = cachedCloseIdx + 1;
-          while (j < len && isAsciiSpace(lower.charCodeAt(j))) j += 1;
+          j = cachedAfterCloseIdx;
         }
       }
       if (j + 3 <= len) {

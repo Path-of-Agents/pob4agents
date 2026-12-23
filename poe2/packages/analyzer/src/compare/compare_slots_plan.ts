@@ -186,6 +186,8 @@ function shouldPairWeaponSlots(
   mainW2: ParsedXmlEquippedItem | undefined,
   refW1: ParsedXmlEquippedItem | undefined,
   refW2: ParsedXmlEquippedItem | undefined,
+  w1Same: boolean,
+  w2Same: boolean,
 ): boolean {
   const mainKind: WeaponHandKind = mainW1?.handKind ?? "empty";
   const refKind: WeaponHandKind = refW1?.handKind ?? "empty";
@@ -199,7 +201,15 @@ function shouldPairWeaponSlots(
     refKind === "unknown";
   if (!involvesNon1hOrUnknown) return false;
   if (mainKind !== refKind) return true;
-  return w2PresenceDiffers;
+  if (w2PresenceDiffers) return true;
+  return (
+    mainKind === "unknown" &&
+    refKind === "unknown" &&
+    mainW2 !== undefined &&
+    refW2 !== undefined &&
+    !w1Same &&
+    !w2Same
+  );
 }
 
 export function buildCompareSlotPlan(
@@ -249,7 +259,7 @@ export function buildCompareSlotPlan(
     const w2Same = normalizeRawForCompare(mainW2?.raw) === normalizeRawForCompare(refW2?.raw);
     if (w1Same && w2Same) continue;
 
-    if (shouldPairWeaponSlots(mainW1, mainW2, refW1, refW2)) {
+    if (shouldPairWeaponSlots(mainW1, mainW2, refW1, refW2, w1Same, w2Same)) {
       const mainNames: string[] = [];
       if (mainW1 !== undefined) mainNames.push(mainW1.name);
       if (mainW2 !== undefined) mainNames.push(mainW2.name);
