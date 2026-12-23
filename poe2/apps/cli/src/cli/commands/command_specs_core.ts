@@ -141,9 +141,10 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
   {
     group: "build_io",
     name: "export",
-    summary: "Export the active PoE2 build slot as a PoB2 share code, XML, or PoE2DB share link.",
+    summary:
+      "Export the active PoE2 build slot as a PoB2 share code, XML, in-game .build JSON, or PoE2DB share link.",
     usage:
-      "[--format code|xml] [--xml] [--share poe2db] [--lang en|zh-CN|zh-TW] [--drop-weapon-set 1|2|3] [--target main|compare]",
+      "[--format code|xml|build] [--xml] [--merge-stages] [--write-game-dir] [--share poe2db] [--lang en|zh-CN|zh-TW] [--drop-weapon-set 1|2|3] [--target main|compare]",
   },
   {
     group: "build_io",

@@ -37,7 +37,7 @@ Commands:
   data supports          "<skill>" [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] | --by "<support>" [--skill "<skill>"]
   diagnose               [<source>] [--clipboard] [--target main|compare] [--overcap 15] [--chaos-floor 0] [--include items,skills,spirit] [--node-power] [--all-red] [--full]
   diff                   <other-source> [--target main|compare] [--clipboard]
-  export                 [--format code|xml] [--xml] [--share poe2db] [--lang en|zh-CN|zh-TW] [--drop-weapon-set 1|2|3] [--target main|compare]
+  export                 [--format code|xml|build] [--xml] [--merge-stages] [--write-game-dir] [--share poe2db] [--lang en|zh-CN|zh-TW] [--drop-weapon-set 1|2|3] [--target main|compare]
   extreme                [--target <slot>] [--autonomous] [--profile <budget|balanced|endgame|boss|all>] [--budget-div <n>] [--overcap <n>] [--chaos-floor <n>] [--max-rounds <n>] [--max-seconds <n>] [--inject-allocates <slot:n1,n2>]... [--override-json <file|json>] [--allow-in-game-unverified] [--out-dir <path>] [--json]
   fix-gaps               [--build <xml|json>] [--build-summary <path|json>] [--target <slot>] [--overcap 20] [--chaos-target 75] [--apply]
   ground                 [<query...>] [-q|--query <term>]... [--verbose] [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>]
