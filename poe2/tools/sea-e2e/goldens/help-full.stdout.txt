@@ -42,7 +42,7 @@ Build Inspection, Audit, Compare & What-If:
   what-if       Run CoW what-if mutations by domain (equip|tree|skill|config|set|apply) with strict #TG-TS3 POE2-NO-OP exit 1.
   verify        Assert a predicted change (--expect up|down|flat) on an item, tree node, gem or config, with rollback proof.
   ablate        Rank what the build loses without each passive node, gem, item or config switch (self vs path contribution is labelled).
-  extreme       [EXPERIMENTAL] Native 7-phase CoW Pareto optimizer & 7-gate veto auditor (EXPERIMENTAL: consumes extreme tokens/quota; recommended only before a quota reset.)
+  extreme       [Beta · xQc Mode] Native 7-phase CoW Pareto optimizer & 7-gate veto auditor (Beta (xQc Mode): single-daemon read-only local optimization (~1-2 min, ~4K-7K tokens, zero source mutation); multi-subagent clients may optionally fan out on top for cross-archetype deep research (outer loop drives token cost). Feedback welcome.)
 
 Items, Crafting, Runes, Instills & Rebalance:
   item          Inspect PoE2 items (--slot/--text/--file/--clipboard, #37 --ablate, auto tablet delegation) & unique ranking/catalog (item db).

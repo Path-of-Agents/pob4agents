@@ -11,6 +11,7 @@ import {
   xmlToShareCode,
 } from "@pob4agents/core";
 import { validateBuildXml } from "@pob4agents/game-data";
+import { migrateLegacyQuestRewardsXml } from "./legacy_quest_migrate.js";
 
 export interface LocalBuildEntry {
   readonly name: string;
@@ -50,6 +51,7 @@ export interface ImportedLocalBuild {
   readonly entry: LocalBuildEntry;
   readonly xml: string;
   readonly code: string;
+  readonly warnings: readonly string[];
 }
 
 const ROOT_TAG_RE = /<\s*(PathOfBuilding2?)\b/;
@@ -318,8 +320,10 @@ export function importLocalPob2Build(
     );
   }
 
-  const xml = fs.readFileSync(targetPath, "utf8");
-  validateBuildXml(xml, { expectedGame: "poe2", sourceHint: path.basename(targetPath) });
+  const rawXml = fs.readFileSync(targetPath, "utf8");
+  validateBuildXml(rawXml, { expectedGame: "poe2", sourceHint: path.basename(targetPath) });
+  const migrated = migrateLegacyQuestRewardsXml(rawXml);
+  const xml = migrated.xml;
 
   const meta = parseXmlHeaderMetadata(xml.slice(0, 8192));
   const entry: LocalBuildEntry = matchedEntry ?? {
@@ -336,5 +340,5 @@ export function importLocalPob2Build(
     mtimeMs: stat.mtimeMs,
   };
 
-  return { entry, xml, code: xmlToShareCode(xml) };
+  return { entry, xml, code: xmlToShareCode(xml), warnings: migrated.warnings };
 }

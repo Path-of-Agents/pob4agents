@@ -8,10 +8,13 @@ import {
   applyRunesToItemRaw,
   auditResistances,
   buildSingleSocketRunePlan,
+  checkSocketableLimitConflict,
   type ExtremeCandidateInput,
   type ExtremeCandidateMutation,
   effectiveAttrDeficits,
   insertSupportGemIntoSkillGroupXml,
+  isLimitOneSocketable,
+  remainingRunesOnTargetItem,
   replaceSupportGemInSkillGroupXml,
   resolveItemAugmentTypes,
   resolveRuneEffectsForItem,
@@ -359,6 +362,20 @@ export async function buildIncrementalRemediationCandidate(params: {
     includeRaw: true,
     full: false,
   });
+  const liveEquippedSlots = resolveEquippedSlotItems(liveEquipped);
+  const existingRunesBySlot = new Map<string, readonly string[]>();
+  for (const eq of liveEquippedSlots) {
+    if (eq.slot.length === 0 || eq.raw.length === 0) continue;
+    const eqParity = resolveItemAugmentTypes({
+      itemType: eq.itemType,
+      rawText: eq.raw,
+      baseName: eq.baseName,
+      socketBoundNames: catalog.socketBoundNames,
+    });
+    if (eqParity.existingRunes.length > 0) {
+      existingRunesBySlot.set(eq.slot.toLowerCase(), eqParity.existingRunes);
+    }
+  }
   const isShaman = params.p1.baseline.ascendClassName.trim().toLowerCase() === "shaman";
   const charLevel = params.p1.baseline.level || 90;
   const divineRateEx = PriceBook.build().divineRateEx;
@@ -377,7 +394,7 @@ export async function buildIncrementalRemediationCandidate(params: {
       continue;
     }
 
-    for (const eq of resolveEquippedSlotItems(liveEquipped)) {
+    for (const eq of liveEquippedSlots) {
       const { slot, raw: rawText, baseName, itemType } = eq;
       if (slot.length === 0 || rawText.length === 0) {
         continue;
@@ -401,10 +418,27 @@ export async function buildIncrementalRemediationCandidate(params: {
       });
       const protectedSet = params.protectedSocketsBySlot.get(slotLow);
       const tempExcludedSet = params.tempExcludedSocketsBySlot?.get(slotLow);
+      const limitOneIndices: number[] = [];
+      for (let i = 0; i < parity.existingRunes.length; i += 1) {
+        const existingRune = parity.existingRunes[i];
+        if (existingRune !== undefined && isLimitOneSocketable(catalog, existingRune)) {
+          limitOneIndices.push(i);
+        }
+      }
       const blockedSockets =
-        tempExcludedSet !== undefined && tempExcludedSet.size > 0
-          ? new Set<number>([...(protectedSet ?? []), ...tempExcludedSet])
+        (tempExcludedSet !== undefined && tempExcludedSet.size > 0) || limitOneIndices.length > 0
+          ? new Set<number>([
+              ...(protectedSet ?? []),
+              ...(tempExcludedSet ?? []),
+              ...limitOneIndices,
+            ])
           : protectedSet;
+      const equippedRunesElsewhere: string[] = [];
+      for (const [otherSlotKey, otherRunes] of existingRunesBySlot.entries()) {
+        if (otherSlotKey !== slotLow) {
+          equippedRunesElsewhere.push(...otherRunes);
+        }
+      }
       const rawImmutableFlag = detectImmutableItemFlag(rawText) ?? undefined;
       // In PoE2, Corrupted items can still swap non-bound socketed runes; only Mirrored blocks rune edits.
       const immutableFlag = rawImmutableFlag === "mirrored" ? rawImmutableFlag : undefined;
@@ -416,6 +450,14 @@ export async function buildIncrementalRemediationCandidate(params: {
         }
         const plan = buildSingleSocketRunePlan(parity, rune.name, blockedSockets);
         if (plan === null) {
+          continue;
+        }
+        if (
+          checkSocketableLimitConflict(catalog, rune, [
+            ...equippedRunesElsewhere,
+            ...remainingRunesOnTargetItem(parity, plan.targetSocketIndex),
+          ]) !== null
+        ) {
           continue;
         }
         const candId = `remediate:rune:${slotLow.replace(/[^a-z0-9]+/g, "_")}:s${plan.targetSocketIndex}:${deficit.element}:${rune.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;

@@ -43,7 +43,9 @@ import {
   type TreeNode,
 } from "@pob4agents/solvers";
 import {
+  detectMissingLogbookSpiritNodes,
   detectMissingTreeSpiritQuestNodes,
+  EXPEDITION_LOGBOOK_SPIRIT_NODES,
   MAX_CAMPAIGN_SPIRIT_REWARD_1_0,
   TREE_SPIRIT_QUEST_NODES,
 } from "../src/rebalance/spirit.js";
@@ -324,24 +326,27 @@ describe("Rebalance (fix-gaps & spirit), Rune/Instill, and Local Tree Solvers (#
     assert.ok(plan.azcapaHint.includes("Alpha's Howl"));
     assert.ok(plan.azcapaHint.includes("Nightguard"));
 
-    // Preserve 0.5.5 +100 campaign Spirit compatibility (Acts 1/3 + Interlude 3) AND 1.0 +110 tree quest Spirit (incl. #7753 Uhtred's Boon +10).
+    // Preserve 0.5.5 +100 campaign Spirit compatibility (Acts 1/3 + Interlude 3) AND 1.0 +100 campaign tree Spirit,
+    // while keeping Expedition Logbook #7753 Uhtred's Boon (+10) in optionalLogbookSpirit.
     assert.equal(CAMPAIGN_SPIRIT_QUESTS.length, 3);
     assert.equal(
       CAMPAIGN_SPIRIT_QUESTS.reduce((acc, [, , gain]) => acc + gain, 0),
       100,
     );
-    assert.equal(TREE_SPIRIT_QUEST_NODES.length, 4);
+    assert.equal(TREE_SPIRIT_QUEST_NODES.length, 3);
     assert.equal(
       TREE_SPIRIT_QUEST_NODES.reduce((acc, [, , , gain]) => acc + gain, 0),
       MAX_CAMPAIGN_SPIRIT_REWARD_1_0,
     );
-    assert.equal(MAX_CAMPAIGN_SPIRIT_REWARD_1_0, 110);
-    const missingTreeSpirit = detectMissingTreeSpiritQuestNodes([46213, 14354, 55625]);
-    assert.equal(missingTreeSpirit.length, 1);
-    assert.equal(missingTreeSpirit[0]?.spiritGain, 10);
-    assert.ok(missingTreeSpirit[0]?.quest.includes("7753"));
+    assert.equal(MAX_CAMPAIGN_SPIRIT_REWARD_1_0, 100);
+    assert.equal(EXPEDITION_LOGBOOK_SPIRIT_NODES.length, 1);
+    assert.deepEqual(detectMissingTreeSpiritQuestNodes([46213, 14354, 55625]), []);
+    const missingLogbookSpirit = detectMissingLogbookSpiritNodes([46213, 14354, 55625]);
+    assert.equal(missingLogbookSpirit.length, 1);
+    assert.equal(missingLogbookSpirit[0]?.spiritGain, 10);
+    assert.ok(missingLogbookSpirit[0]?.quest.includes("7753"));
 
-    // Explicit questAbi="tree_nodes" detects missing tree Spirit nodes even when unrelated configFlags are non-empty
+    // Explicit questAbi="tree_nodes" separates campaign Spirit from optional Expedition Logbook boons
     const treePlan = solveSpiritPlan({
       mode: "deficit",
       targetSpirit: 10,
@@ -350,8 +355,9 @@ describe("Rebalance (fix-gaps & spirit), Rune/Instill, and Local Tree Solvers (#
       configFlags: { enemyIsBoss: true },
       allocatedNodeIds: [46213, 14354, 55625],
     });
-    assert.equal(treePlan.missingCampaignSpirit.length, 1);
-    assert.equal(treePlan.missingCampaignSpirit[0]?.spiritGain, 10);
+    assert.deepEqual(treePlan.missingCampaignSpirit, []);
+    assert.equal(treePlan.optionalLogbookSpirit?.length, 1);
+    assert.equal(treePlan.optionalLogbookSpirit?.[0]?.spiritGain, 10);
 
     // Explicit legacy questAbi (or omitted) with empty configFlags must NOT misreport tree node #7753
     const legacyEmptyPlan = solveSpiritPlan({

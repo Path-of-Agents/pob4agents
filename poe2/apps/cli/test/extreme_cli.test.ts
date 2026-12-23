@@ -30,11 +30,16 @@ function captureCliRun(argv: readonly string[]): Promise<{
 }
 
 describe("pob2 extreme CLI contract and experimental warnings", () => {
-  it("prints prominent EN + ZH experimental token/quota warnings on `pob2 extreme --help`", async () => {
+  it("prints prominent EN + ZH xQc Mode (Beta) two-tier notices on `pob2 extreme --help`", async () => {
     const res = await captureCliRun(["extreme", "--help"]);
     assert.equal(res.code, 0);
     assert.ok(res.stdout.includes(EXTREME_EXPERIMENTAL_WARNING_EN));
     assert.ok(res.stdout.includes(EXTREME_EXPERIMENTAL_WARNING_ZH));
+    assert.ok(res.stdout.includes("Beta (xQc Mode)"));
+    assert.ok(res.stdout.includes("xQc 模式（公测中）"));
+    assert.ok(res.stdout.includes("4K-7K"));
+    assert.ok(!res.stdout.includes("狂爆消耗"));
+    assert.ok(!res.stdout.includes("高度实验性"));
     assert.ok(res.stdout.includes("--autonomous"));
     assert.ok(res.stdout.includes("--inject-allocates"));
     assert.ok(res.stdout.includes("--override-json"));

@@ -500,6 +500,9 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
       rawTopLimit !== undefined && Number.isInteger(rawTopLimit) && rawTopLimit > 0
         ? rawTopLimit
         : undefined;
+    const rawTopLimitId = luaString(e.limitId)?.trim();
+    let limitId =
+      rawTopLimitId !== undefined && rawTopLimitId.length > 0 ? rawTopLimitId : undefined;
     const slotsMap = new Map<string, string[]>();
     const bondedSlotsMap = new Map<string, string[]>();
 
@@ -517,6 +520,7 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
           slotName === "levelReq" ||
           slotName === "level" ||
           slotName === "limit" ||
+          slotName === "limitId" ||
           slotName === "isSocketBound" ||
           slotName === "socketBound")
       ) {
@@ -540,6 +544,10 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
           slotLimit > 0
         ) {
           limit = slotLimit;
+        }
+        const slotLimitId = luaString(slotVal.entries.limitId)?.trim();
+        if (limitId === undefined && slotLimitId !== undefined && slotLimitId.length > 0) {
+          limitId = slotLimitId;
         }
         if (!isSocketBound && luaBoolean(slotVal.entries.isSocketBound) === true) {
           isSocketBound = true;
@@ -585,6 +593,7 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
           reqLevel,
           isSocketBound,
           ...(limit !== undefined ? { limit } : {}),
+          ...(limitId !== undefined ? { limitId } : {}),
           slots,
           ...(Object.keys(bondedSlots).length > 0 ? { bondedSlots } : {}),
         },

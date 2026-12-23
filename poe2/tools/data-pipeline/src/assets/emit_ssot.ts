@@ -285,6 +285,7 @@ function buildRuneInstillCatalog(
       is_socket_bound: rune.isSocketBound,
       req_level: rune.reqLevel,
       ...(rune.limit !== undefined ? { limit: rune.limit } : {}),
+      ...(rune.limitId !== undefined ? { limit_id: rune.limitId } : {}),
       slots: slotsOut,
     };
   });

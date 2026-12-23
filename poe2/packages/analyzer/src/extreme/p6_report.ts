@@ -149,12 +149,12 @@ export function writeExtremeArtifacts(params: {
 }
 
 /**
- * Format bilingual Markdown Pareto report with prominent EXPERIMENTAL token/quota banner.
+ * Format bilingual Markdown Pareto report with the two-tier xQc Mode (Beta) banner.
  */
 export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
   const lines: string[] = [
-    `> **[EXPERIMENTAL]** ${output.experimentalWarning}`,
-    `> **【高度实验性功能】** ${output.experimentalWarningZh}`,
+    `> **[BETA · xQc Mode]** ${output.experimentalWarning}`,
+    `> **【xQc 模式 · 公测】** ${output.experimentalWarningZh}`,
     "",
     `# PoE2 Extreme Optimization Report (\`--target ${output.targetSlot}\`, profile=\`${output.profile}\`)`,
     "",

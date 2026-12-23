@@ -119,6 +119,8 @@ export const RuneCatalogEntrySchema = z.object({
   kind: RuneKindAssetSchema,
   is_socket_bound: z.boolean(),
   req_level: z.number().int().nonnegative(),
+  limit: z.number().int().positive().exactOptional(),
+  limit_id: z.string().min(1).exactOptional(),
   slots: z.record(z.string().min(1), RuneSlotEffectAssetSchema),
 });
 export type RuneCatalogEntry = z.infer<typeof RuneCatalogEntrySchema>;

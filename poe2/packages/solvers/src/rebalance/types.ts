@@ -186,6 +186,7 @@ export interface SpiritKnapsackPlan {
   readonly selected: readonly SpiritOption[];
   readonly allEvaluated: readonly SpiritOption[];
   readonly missingCampaignSpirit: readonly MissingSpiritQuest[];
+  readonly optionalLogbookSpirit?: readonly MissingSpiritQuest[] | undefined;
   readonly azcapaHint: string | null;
   readonly warnings: readonly string[];
 }

@@ -4,13 +4,16 @@ import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import {
   applyRunesToItemRaw,
   buildSingleSocketRunePlan,
+  checkSocketableLimitConflict,
   computeParetoFrontier,
   eligibleRunesForItem,
+  getSocketableLimitInfo,
   type ParetoRankingReport,
   type PriceLookup,
   type RankedCandidate,
   type RuneEntry,
   type RuneInstillCatalog,
+  remainingRunesOnTargetItem,
   resolveDefaultRuneMetric,
   resolveItemAugmentTypes,
   resolveRunePriceEx,
@@ -55,6 +58,7 @@ export interface EvaluateRunesLiveOptions {
   readonly limit?: number | undefined;
   readonly topLiveEval?: number | undefined;
   readonly includeSocketBound?: boolean | undefined;
+  readonly equippedRunesElsewhere?: readonly string[] | undefined;
   readonly priceBook?: PriceLookup | undefined;
 }
 
@@ -160,6 +164,7 @@ async function evaluateRuneShortlistLive(params: {
     const gain = deltas[i] ?? 0;
     const gainPct = baseline > 0 ? roundTo((gain / baseline) * 100, 3) : 0;
     const r = pair.entry.rune;
+    const limitInfo = getSocketableLimitInfo(params.options.catalog, r);
     candidates.push({
       name: r.name,
       zhCn: r.zhCn,
@@ -176,6 +181,8 @@ async function evaluateRuneShortlistLive(params: {
         kind: r.kind,
         reqLevel: r.reqLevel,
         isSocketBound: r.isSocketBound,
+        ...(limitInfo !== null ? { limit: limitInfo.limit } : {}),
+        ...(limitInfo?.limitId !== undefined ? { limitId: limitInfo.limitId } : {}),
         effectiveMods: pair.entry.mods,
         effectMultiplier: roundTo(pair.entry.mult, 3),
       },
@@ -261,6 +268,19 @@ export async function evaluateRunesLive(
   if (options.maxBudgetEx !== undefined) {
     const budget = options.maxBudgetEx;
     eligible = eligible.filter(([r]) => resolveRunePriceEx(r, options.priceBook)[0] <= budget);
+  }
+  const elsewhere = options.equippedRunesElsewhere ?? [];
+  const samplePlan = parity.runeSocketCount > 0 ? buildSingleSocketRunePlan(parity, "") : null;
+  const survivingOnTarget =
+    samplePlan !== null
+      ? remainingRunesOnTargetItem(parity, samplePlan.targetSocketIndex)
+      : parity.existingRunes;
+  const activeEquippedRunes =
+    elsewhere.length > 0 ? [...elsewhere, ...survivingOnTarget] : survivingOnTarget;
+  if (activeEquippedRunes.length > 0) {
+    eligible = eligible.filter(
+      ([r]) => checkSocketableLimitConflict(options.catalog, r, activeEquippedRunes) === null,
+    );
   }
 
   const topLive = Math.max(1, options.topLiveEval ?? 28);

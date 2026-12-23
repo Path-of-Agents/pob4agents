@@ -46,5 +46,5 @@ pob2 tablet <plan|inspect|regex> | pob2 relic plan | pob2 regex waystone --avoid
 - `item`/`craft`、1.0 做装合法性与定序：`references/craft-and-items.md`、`references/craft-playbook.md`
 - `trade`/`tablet`/`relic`、`regex waystone`：`references/trade-and-tablets.md`
 - `verify`/`ablate`/`knowledge`/Cookbook §5：`references/knowledge-and-verify.md`
-- **高度实验性** `pob2 extreme`（会狂爆消耗 Token/额度，仅建议额度重置前用）：`references/extreme-mode.md`
+- **xQc 模式（`pob2 extreme`，公测）**（「开 xqc 模式 / 极限模式 / 全面优化多档对比」直接触发；CLI 1–2 分钟只读打底仅 ~4K–7K Tokens，可选多子代理并发深挖）：`references/extreme-mode.md`
 - 6 章开荒/商人正则/`.build`：`references/campaign-leveling.md`
