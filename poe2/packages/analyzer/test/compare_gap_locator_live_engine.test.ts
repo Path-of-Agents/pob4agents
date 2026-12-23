@@ -348,4 +348,108 @@ describe("compare gap locator live PoB2 engine integration", {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("blocks candidate gear that tries to self-satisfy its own Int requirement in live PoB2 engine", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-compare-self-req-live-"));
+    const runtimeDir = path.join(tmpDir, "runtime");
+    fs.mkdirSync(runtimeDir, { recursive: true });
+
+    const assets = locatePoe2Assets({});
+    const client = new BridgeClient({
+      engineDir: LIVE_ENGINE_DIR,
+      runtimeDir,
+      assetsDir: assets.assetsRoot,
+      luaDir: assets.luaDir,
+      dataDir: assets.dataDir,
+    });
+
+    // Main is Lv 85 Sorceress with ~80 Int (base + 65 Int ring), < 121 Int required by Sacramental Robe.
+    // Ref Body Armour is Sacramental Robe (req Int=121) WITH +55 to Intelligence, so post-equip out.Int >= 135,
+    // which would falsely pass if candidate's own Int were counted toward its own requirement.
+    const selfReqMainXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" targetVersion="0_1" className="Sorceress" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="7" ascendClassId="1" nodes="54447"/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" label="Arc Setup">
+        <Gem nameSpec="Arc" level="16" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Simple Vest
+Hexer's Robe
+Quality: 20
+Implicits: 0
++40 to maximum Life
+</Item>
+    <Item id="2">Rarity: RARE
+Mind Band
+Iron Ring
+Implicits: 0
++65 to Intelligence
+</Item>
+    <ItemSet id="1" weaponSet="1">
+      <Slot name="Body Armour" itemId="1"/>
+      <Slot name="Ring 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>`;
+
+    const selfReqRefXml = selfReqMainXml.replace(
+      "Simple Vest\nHexer's Robe\nQuality: 20\nImplicits: 0\n+40 to maximum Life",
+      "Self-Padded Mantle\nSacramental Robe\nQuality: 20\nImplicits: 0\n+55 to Intelligence\n+250 to maximum Energy Shield\n+120 to maximum Life",
+    );
+
+    try {
+      const startRes = await client.start();
+      assert.equal(startRes.ok, true);
+
+      const code = xmlToShareCode(selfReqMainXml);
+      await client.call("import_code", { code, mode: "replace" }, 30_000);
+      const beforeStats = await client.call("get_stats", {}, 20_000);
+      const beforeXml = await client.call("save_xml", {}, 20_000);
+
+      const worker = createBridgeClientWorkerAdapter(client, { engineDir: LIVE_ENGINE_DIR });
+      worker.lastGoodCode = code;
+
+      const report = await compareBuilds(worker, {
+        refXml: selfReqRefXml,
+        includeSlotGaps: true,
+        engineDir: LIVE_ENGINE_DIR,
+      });
+
+      assert.ok(report.slotAttribution !== undefined);
+      const blockedBody = report.slotAttribution.blockedByRequirements.find(
+        (r) => r.slot === "Body Armour",
+      );
+      assert.ok(
+        blockedBody !== undefined,
+        `Expected self-satisfying Sacramental Robe (+55 Int, req 121 Int) to be blocked, got: ${JSON.stringify(report.slotAttribution.allSlots)}`,
+      );
+      assert.equal(blockedBody.equipable, false);
+      const intUnmet = blockedBody.unmetRequirements.find((u) => u.stat === "Int");
+      assert.ok(
+        intUnmet !== undefined && intUnmet.required >= 121 && intUnmet.current < intUnmet.required,
+        `Expected Int requirement deficit with stripped Int < 121, got: ${JSON.stringify(blockedBody.unmetRequirements)}`,
+      );
+      assert.equal(
+        report.slotAttribution.topGaps.some((r) => r.slot === "Body Armour"),
+        false,
+      );
+
+      const afterStats = await client.call("get_stats", {}, 20_000);
+      const afterXml = await client.call("save_xml", {}, 20_000);
+      assert.deepEqual(afterStats.stats, beforeStats.stats);
+      assert.equal(afterXml.xml, beforeXml.xml);
+    } finally {
+      await client.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

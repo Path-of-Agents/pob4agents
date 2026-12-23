@@ -177,6 +177,9 @@ function isLikelySupportGem(attrs: Readonly<Record<string, string>>, idxInGroup:
   ) {
     return true;
   }
+  if (gemId.includes("skillgem") || gemId.length > 0 || skillId.length > 0) {
+    return false;
+  }
   return idxInGroup > 0;
 }
 

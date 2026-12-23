@@ -153,22 +153,6 @@ export {
   diffBuildXmls,
   type ResolvedBuildSource,
 } from "./compare/compare.js";
-export {
-  computeConfigNormalization,
-  extractStrippedConfigDiffs,
-} from "./compare/compare_normalize.js";
-export { computeComparePrereqDiff } from "./compare/compare_prereqs.js";
-export {
-  evaluateCompareSlotGaps,
-  rankCompareSlotGaps,
-} from "./compare/compare_slots.js";
-export {
-  buildCompareSlotPlan,
-  classifyWeaponHandKind,
-  computeFallbackUnmetRequirements,
-  parseActiveItemSetSnapshot,
-  parseItemTextRequirements,
-} from "./compare/compare_slots_plan.js";
 export { computeTreeDiff } from "./compare/tree_diff.js";
 export {
   ablateItemAffixes,

@@ -103,11 +103,6 @@ const TWO_HAND_BASE_RE =
   /\b(?:crossbow|quarterstaff|staff|warstaff|talisman|greathammer|greatclub|greataxe|greatsword|greatblade|maul|sledgehammer|two hand|two-hand|fishing rod)\b/i;
 const BOW_BASE_RE = /\bbow\b/i;
 
-const LEVEL_REQ_LINE_RE = /^(?:LevelReq|Requires Level):\s*(\d+)/i;
-const REQUIRES_INLINE_RE = /\bRequires\b(.*)$/i;
-const ATTR_REQ_TOKEN_RE = /(\d+)\s*(?:\([^)]*\)\s*)?(Str|Dex|Int)\b/gi;
-const ATTR_REQ_COLON_RE = /^(Str|Dex|Int)(?:ength|terity|elligence)?:\s*(\d+)/i;
-
 function parsePositiveInt(raw: string | undefined): number {
   const trimmed = raw?.trim() ?? "";
   return /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : 0;
@@ -117,63 +112,161 @@ function normalizeRawForCompare(raw: string | undefined): string {
   return raw === undefined ? "" : raw.replace(/\r\n?/g, "\n").trim();
 }
 
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isAsciiAlphaNum(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  );
+}
+
+function isAsciiSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 13 || code === 10;
+}
+
+function parseLeadingUint(text: string): number {
+  let i = 0;
+  const len = text.length;
+  while (i < len && isAsciiSpace(text.charCodeAt(i))) i += 1;
+  const start = i;
+  while (i < len && isAsciiDigit(text.charCodeAt(i))) i += 1;
+  return i > start ? Number.parseInt(text.slice(start, i), 10) : 0;
+}
+
+function extractRequiresTail(line: string): string | null {
+  const lower = line.toLowerCase();
+  const len = lower.length;
+  let pos = 0;
+  while (pos < len) {
+    const idx = lower.indexOf("requires", pos);
+    if (idx < 0) return null;
+    const beforeOk = idx === 0 || !isAsciiAlphaNum(lower.charCodeAt(idx - 1));
+    const afterIdx = idx + 8;
+    const afterOk = afterIdx < len && !isAsciiAlphaNum(lower.charCodeAt(afterIdx));
+    if (beforeOk && afterOk) {
+      return line.slice(afterIdx);
+    }
+    pos = idx + 8;
+  }
+  return null;
+}
+
+function scanRequiresTailLinear(
+  rest: string,
+  acc: { level: number; str: number; dex: number; int: number },
+): void {
+  const lower = rest.toLowerCase();
+  const len = lower.length;
+  let i = 0;
+  let noMoreCloseParen = false;
+
+  while (i < len) {
+    const ch = lower.charCodeAt(i);
+    if (
+      ch === 108 &&
+      lower.startsWith("level", i) &&
+      (i === 0 || !isAsciiAlphaNum(lower.charCodeAt(i - 1))) &&
+      i + 5 < len &&
+      isAsciiSpace(lower.charCodeAt(i + 5))
+    ) {
+      let j = i + 5;
+      while (j < len && isAsciiSpace(lower.charCodeAt(j))) j += 1;
+      const dStart = j;
+      while (j < len && isAsciiDigit(lower.charCodeAt(j))) j += 1;
+      if (j > dStart) {
+        acc.level = Math.max(acc.level, Number.parseInt(lower.slice(dStart, j), 10));
+      }
+      i = j;
+      continue;
+    }
+
+    if (isAsciiDigit(ch)) {
+      const dStart = i;
+      while (i < len && isAsciiDigit(lower.charCodeAt(i))) i += 1;
+      const num = Number.parseInt(lower.slice(dStart, i), 10);
+      let j = i;
+      while (j < len && isAsciiSpace(lower.charCodeAt(j))) j += 1;
+      if (j < len && lower.charCodeAt(j) === 40 && !noMoreCloseParen) {
+        const closeIdx = lower.indexOf(")", j + 1);
+        if (closeIdx >= 0) {
+          j = closeIdx + 1;
+          while (j < len && isAsciiSpace(lower.charCodeAt(j))) j += 1;
+        } else {
+          noMoreCloseParen = true;
+        }
+      }
+      if (j + 3 <= len) {
+        const token = lower.slice(j, j + 3);
+        const boundaryOk = j + 3 === len || !isAsciiAlphaNum(lower.charCodeAt(j + 3));
+        if (boundaryOk && (token === "str" || token === "dex" || token === "int")) {
+          if (token === "str") acc.str = Math.max(acc.str, num);
+          else if (token === "dex") acc.dex = Math.max(acc.dex, num);
+          else acc.int = Math.max(acc.int, num);
+          i = j + 3;
+        }
+      }
+      continue;
+    }
+
+    i += 1;
+  }
+}
+
+function hasGrantsSkillInRaw(rawText: string): boolean {
+  for (const rawLine of rawText.split("\n")) {
+    const lower = rawLine.trim().toLowerCase();
+    if (lower.includes("grants skill:")) return true;
+    if (lower.startsWith("grants level ") && lower.includes(" skill:")) return true;
+  }
+  return false;
+}
+
 export function parseItemTextRequirements(rawText: string): ParsedItemRequirements {
-  let level = 0;
-  let str = 0;
-  let dex = 0;
-  let int = 0;
+  const acc = { level: 0, str: 0, dex: 0, int: 0 };
   let inReqBlock = false;
 
-  for (const rawLine of rawText.split(/\r?\n/)) {
+  for (const rawLine of rawText.split("\n")) {
     const line = rawLine.trim();
     if (line.length === 0 || line.startsWith("----")) {
       inReqBlock = false;
       continue;
     }
-    if (/^Requirements:$/i.test(line)) {
+    const lower = line.toLowerCase();
+    if (lower === "requirements:") {
       inReqBlock = true;
       continue;
     }
-    const lvMatch = LEVEL_REQ_LINE_RE.exec(line);
-    if (lvMatch?.[1] !== undefined) {
-      level = Math.max(level, Number.parseInt(lvMatch[1], 10));
+    if (lower.startsWith("levelreq:")) {
+      acc.level = Math.max(acc.level, parseLeadingUint(line.slice("levelreq:".length)));
+    } else if (lower.startsWith("requires level:")) {
+      acc.level = Math.max(acc.level, parseLeadingUint(line.slice("requires level:".length)));
     }
-    const reqInline = REQUIRES_INLINE_RE.exec(line);
-    if (reqInline?.[1] !== undefined) {
-      const rest = reqInline[1];
-      const lvInline = /\bLevel\s+(\d+)/i.exec(rest);
-      if (lvInline?.[1] !== undefined) {
-        level = Math.max(level, Number.parseInt(lvInline[1], 10));
-      }
-      ATTR_REQ_TOKEN_RE.lastIndex = 0;
-      let am = ATTR_REQ_TOKEN_RE.exec(rest);
-      while (am !== null) {
-        const num = Number.parseInt(am[1] ?? "0", 10);
-        const stat = (am[2] ?? "").toLowerCase();
-        if (stat === "str") str = Math.max(str, num);
-        else if (stat === "dex") dex = Math.max(dex, num);
-        else if (stat === "int") int = Math.max(int, num);
-        am = ATTR_REQ_TOKEN_RE.exec(rest);
-      }
+    const reqTail = extractRequiresTail(line);
+    if (reqTail !== null) {
+      scanRequiresTailLinear(reqTail, acc);
       continue;
     }
     if (inReqBlock) {
-      const lvSub = /^Level:\s*(\d+)/i.exec(line);
-      if (lvSub?.[1] !== undefined) {
-        level = Math.max(level, Number.parseInt(lvSub[1], 10));
-        continue;
-      }
-      const attrSub = ATTR_REQ_COLON_RE.exec(line);
-      if (attrSub?.[1] !== undefined && attrSub[2] !== undefined) {
-        const num = Number.parseInt(attrSub[2], 10);
-        const stat = attrSub[1].toLowerCase();
-        if (stat === "str") str = Math.max(str, num);
-        else if (stat === "dex") dex = Math.max(dex, num);
-        else if (stat === "int") int = Math.max(int, num);
+      if (lower.startsWith("level:")) {
+        acc.level = Math.max(acc.level, parseLeadingUint(line.slice("level:".length)));
+      } else if (lower.startsWith("str:") || lower.startsWith("strength:")) {
+        const colon = line.indexOf(":");
+        acc.str = Math.max(acc.str, parseLeadingUint(line.slice(colon + 1)));
+      } else if (lower.startsWith("dex:") || lower.startsWith("dexterity:")) {
+        const colon = line.indexOf(":");
+        acc.dex = Math.max(acc.dex, parseLeadingUint(line.slice(colon + 1)));
+      } else if (lower.startsWith("int:") || lower.startsWith("intelligence:")) {
+        const colon = line.indexOf(":");
+        acc.int = Math.max(acc.int, parseLeadingUint(line.slice(colon + 1)));
       }
     }
   }
-  return { level, str, dex, int };
+  return acc;
 }
 
 export function classifyWeaponHandKind(rawText: string, baseName: string): WeaponHandKind {
@@ -248,7 +341,7 @@ export function parseActiveItemSetSnapshot(xml: string): ActiveItemSetSnapshot {
       raw,
       name,
       baseName,
-      grantsSkill: /\bGrants (?:Skill|Level \d+ [^:\r\n]+ Skill):/i.test(raw),
+      grantsSkill: hasGrantsSkillInRaw(raw),
       handKind: classifyWeaponHandKind(raw, baseName),
       requirements: parseItemTextRequirements(raw),
     });

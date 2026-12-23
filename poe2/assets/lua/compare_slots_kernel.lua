@@ -88,13 +88,7 @@ local function apply_pinnacle_overlay(build)
 			sl.active = false
 		end
 	end
-	if build.configTab and type(build.configTab.BuildModList) == "function" then
-		build.configTab:BuildModList()
-	end
-	if build.calcsTab and type(build.calcsTab.BuildOutput) == "function" then
-		build.calcsTab:BuildOutput()
-	end
-	return function()
+	local function restore()
 		if type(cfg_in) == "table" then
 			for k in pairs(cfg_in) do cfg_in[k] = nil end
 			for k, v in pairs(saved_cfg) do cfg_in[k] = v end
@@ -104,15 +98,51 @@ local function apply_pinnacle_overlay(build)
 			if sl then sl.active = saved_charms[c.name] end
 		end
 		if build.configTab and type(build.configTab.BuildModList) == "function" then
+			pcall(build.configTab.BuildModList, build.configTab)
+		end
+		if build.calcsTab and type(build.calcsTab.BuildOutput) == "function" then
+			pcall(build.calcsTab.BuildOutput, build.calcsTab)
+		end
+	end
+	local ok_apply, err_apply = pcall(function()
+		if build.configTab and type(build.configTab.BuildModList) == "function" then
 			build.configTab:BuildModList()
 		end
 		if build.calcsTab and type(build.calcsTab.BuildOutput) == "function" then
 			build.calcsTab:BuildOutput()
 		end
+	end)
+	if not ok_apply then
+		restore()
+		error(err_apply, 0)
 	end
+	return restore
 end
 
-local function check_unmet_requirements(items, out, base_out, build, mod_db)
+local function has_attr_requirements(items)
+	for _, it in ipairs(items or {}) do
+		local r = type(it) == "table" and type(it.requirements) == "table" and it.requirements or nil
+		if r then
+			if (tonumber(r.strMod) or tonumber(r.str) or 0) > 0
+				or (tonumber(r.dexMod) or tonumber(r.dex) or 0) > 0
+				or (tonumber(r.intMod) or tonumber(r.int) or 0) > 0 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function effective_attr_for_req(stat_name, stripped_out, post_out, base_out)
+	local s = type(stripped_out) == "table" and tonumber(stripped_out[stat_name]) or nil
+	local p = type(post_out) == "table" and tonumber(post_out[stat_name]) or nil
+	if s ~= nil and p ~= nil then return math.min(s, p) end
+	if s ~= nil then return s end
+	if p ~= nil then return p end
+	return (type(base_out) == "table" and tonumber(base_out[stat_name])) or 0
+end
+
+local function check_unmet_requirements(items, out, stripped_out, base_out, build, mod_db)
 	local char_lvl = math.floor(tonumber(build and build.characterLevel) or 1)
 	local ignore_req = (
 		type(mod_db) == "table"
@@ -124,11 +154,14 @@ local function check_unmet_requirements(items, out, base_out, build, mod_db)
 		local ok_m, mv = pcall(calcLib.mod, mod_db, nil, "GlobalAttributeRequirements")
 		if ok_m and finite(mv) and mv >= 0 then req_mult = mv end
 	end
+	-- An item cannot self-satisfy its own Str/Dex/Int requirement; compare against the
+	-- minimum of stripped (target slot empty) and post-swap attributes so both self-padding
+	-- and negative-attribute / old-item-loss regressions are caught accurately.
 	local cur = {
 		Level = char_lvl,
-		Str = tonumber((out and out.Str) or (base_out and base_out.Str)) or 0,
-		Dex = tonumber((out and out.Dex) or (base_out and base_out.Dex)) or 0,
-		Int = tonumber((out and out.Int) or (base_out and base_out.Int)) or 0,
+		Str = effective_attr_for_req("Str", stripped_out, out, base_out),
+		Dex = effective_attr_for_req("Dex", stripped_out, out, base_out),
+		Int = effective_attr_for_req("Int", stripped_out, out, base_out),
 	}
 	local max_req = { Level = 0, Str = 0, Dex = 0, Int = 0 }
 	for _, it in ipairs(items) do
@@ -197,14 +230,14 @@ local function parse_replacements(raw_reps)
 	return parsed, items_only, nil
 end
 
-local function format_eval_row(entry, out, base_out, base_dps, base_ehp, base_life, base_spirit, dps_key, build, mod_db, items_only, eval_mode, carried, dropped)
+local function format_eval_row(entry, out, stripped_out, base_out, base_dps, base_ehp, base_life, base_spirit, dps_key, build, mod_db, items_only, eval_mode, carried, dropped)
 	local new_dps = read_dps_by_key(out, dps_key)
 	local new_ehp = finite(out.TotalEHP) and tonumber(out.TotalEHP) or 0
 	local new_life = finite(out.Life) and tonumber(out.Life) or base_life
 	local new_spirit = finite(out.Spirit) and tonumber(out.Spirit) or base_spirit
 	local d_dps = round_to(new_dps - base_dps, 2)
 	local d_ehp = round_to(new_ehp - base_ehp, 2)
-	local unmet = check_unmet_requirements(items_only, out, base_out, build, mod_db)
+	local unmet = check_unmet_requirements(items_only, out, stripped_out, base_out, build, mod_db)
 	local row = {
 		slot = tostring(entry.slot or ""),
 		valid = true,
@@ -245,6 +278,14 @@ local function eval_single_via_cow(build, items_tab, COW, ISC, cow_sid, entry, p
 		end
 		if type(items_tab.PopulateSlots) == "function" then items_tab:PopulateSlots() end
 
+		local stripped_out = nil
+		if has_attr_requirements(items_only) then
+			local ok_u, env_u = pcall(calcs.buildOutput, build, "MAIN")
+			if ok_u and type(env_u) == "table" and type(env_u.player) == "table" then
+				stripped_out = env_u.player.output
+			end
+		end
+
 		for _, rep in ipairs(parsed_reps) do
 			if rep.item ~= nil then
 				items_tab:AddItem(rep.item, true)
@@ -274,7 +315,7 @@ local function eval_single_via_cow(build, items_tab, COW, ISC, cow_sid, entry, p
 		local out = (type(env) == "table" and type(env.player) == "table" and env.player.output) or {}
 		local mod_db = type(env) == "table" and type(env.player) == "table" and env.player.modDB or nil
 		row = format_eval_row(
-			entry, out, base_out, base_dps, base_ehp, base_life, base_spirit,
+			entry, out, stripped_out, base_out, base_dps, base_ehp, base_life, base_spirit,
 			dps_key, build, mod_db, items_only, "lua_cow", carried, dropped
 		)
 	end)
@@ -317,6 +358,7 @@ local function run_eval_compare_slots(params, gc_tick)
 		base_life = finite(base_out.Life) and tonumber(base_out.Life) or 0
 		base_spirit = finite(base_out.Spirit) and tonumber(base_out.Spirit) or 0
 		local base_mod_db = build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.player and build.calcsTab.mainEnv.player.modDB or nil
+		local stripped_cache = {}
 
 		for idx, entry in ipairs(entries) do
 			local parsed_reps, items_only, parse_err = parse_replacements(type(entry) == "table" and entry.replacements or nil)
@@ -343,8 +385,19 @@ local function run_eval_compare_slots(params, gc_tick)
 						if not ok_c or type(out) ~= "table" then
 							results[idx] = { slot = tostring(entry.slot or ""), valid = false, reason = "calc_failed" }
 						else
+							local stripped_out = nil
+							if has_attr_requirements(items_only) then
+								stripped_out = stripped_cache[sl.slotName]
+								if stripped_out == nil then
+									local ok_u, u_out = pcall(calc_func, { repSlotName = sl.slotName, repItem = nil }, use_full_dps)
+									if ok_u and type(u_out) == "table" then
+										stripped_out = u_out
+										stripped_cache[sl.slotName] = u_out
+									end
+								end
+							end
 							results[idx] = format_eval_row(
-								entry, out, base_out, base_dps, base_ehp, base_life, base_spirit,
+								entry, out, stripped_out, base_out, base_dps, base_ehp, base_life, base_spirit,
 								dps_key, build, base_mod_db, items_only, "calc_func", nil, nil
 							)
 						end

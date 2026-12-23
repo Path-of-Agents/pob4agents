@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { compareBuilds, createTransportWorkerAdapter } from "@pob4agents/analyzer";
+import type { TreeNodeMeta } from "@pob4agents/lua-bridge";
+import {
+  computeConfigNormalization,
+  extractStrippedConfigDiffs,
+} from "../src/compare/compare_normalize.js";
+import { computeComparePrereqDiff } from "../src/compare/compare_prereqs.js";
+import { rankCompareSlotGaps } from "../src/compare/compare_slots.js";
 import {
   buildCompareSlotPlan,
   classifyWeaponHandKind,
-  compareBuilds,
-  computeComparePrereqDiff,
-  computeConfigNormalization,
   computeFallbackUnmetRequirements,
-  createTransportWorkerAdapter,
-  extractStrippedConfigDiffs,
   parseActiveItemSetSnapshot,
   parseItemTextRequirements,
-  rankCompareSlotGaps,
-} from "@pob4agents/analyzer";
-import type { TreeNodeMeta } from "@pob4agents/lua-bridge";
+} from "../src/compare/compare_slots_plan.js";
 import { createStatefulMockBridge } from "./mock_bridge.js";
 
 const CLEAN_MAIN_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -460,5 +461,107 @@ describe("compare gap locator — config normalization, 5 slot red-team boundari
       1,
       "Must evaluate all gear slots in a single eval_compare_slots call",
     );
+  });
+
+  it("parses item requirements in strict linear time on adversarial repetitive inputs without backtracking", () => {
+    const valid = parseItemTextRequirements(
+      [
+        "Rarity: RARE",
+        "Arcane Regalia",
+        "Sacramental Robe",
+        "Requires Level 84, 115 (unmet) Dex, 212 Int",
+        "Requirements:",
+        "Level: 84",
+        "Str: 95",
+        "Int: 212",
+      ].join("\n"),
+    );
+    assert.deepEqual(valid, { level: 84, str: 95, dex: 115, int: 212 });
+
+    const startMs = performance.now();
+    const evilParens = `Requires ${"0(".repeat(20_000)} Int`;
+    const evilDigits = `Requires ${"0".repeat(50_000)} Str`;
+    const r1 = parseItemTextRequirements(evilParens);
+    const r2 = parseItemTextRequirements(evilDigits);
+    const elapsedMs = performance.now() - startMs;
+    assert.deepEqual(r1, { level: 0, str: 0, dex: 0, int: 0 });
+    assert.equal(r2.str, 0);
+    assert.ok(
+      elapsedMs < 500,
+      `Expected linear-time parsing (<500ms), took ${elapsedMs.toFixed(1)}ms`,
+    );
+
+    // Self-satisfying candidate (+50 Int on item requiring 212 Int) on a 168 Int character stays unmet
+    const selfPadPlan = buildCompareSlotPlan(
+      CLEAN_MAIN_XML,
+      INFLATED_REF_XML.replace("+160 to maximum Life", "+50 to Intelligence\n+160 to maximum Life"),
+    );
+    const bodyEntry = selfPadPlan.entries.find((e) => e.slot === "Body Armour");
+    assert.ok(bodyEntry !== undefined);
+    const unmet = computeFallbackUnmetRequirements(bodyEntry, 92, { Str: 100, Dex: 100, Int: 168 });
+    assert.deepEqual(unmet, [{ stat: "Int", required: 212, current: 168 }]);
+  });
+
+  it("classifies multi-active skill groups (Blasphemy + Conductivity, Cast on Critical + Comet) without mislabeling the second active gem as a support", () => {
+    const mainXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Sorceress" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="7" ascendClassId="1" nodes="54447"/></Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Arc" gemId="Metadata/Items/Gems/SkillGemArc" skillId="ArcPlayer" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Controlled Destruction" gemId="Metadata/Items/Gems/SupportGemControlledDestruction" skillId="SupportControlledDestructionPlayer" level="20" quality="20" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1"><ItemSet id="1" weaponSet="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding2>`;
+
+    const refXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Sorceress" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="7" ascendClassId="1" nodes="54447"/></Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Arc" gemId="Metadata/Items/Gems/SkillGemArc" skillId="ArcPlayer" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Spark" gemId="Metadata/Items/Gems/SkillGemSpark" skillId="SparkPlayer" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Controlled Destruction" gemId="Metadata/Items/Gems/SupportGemControlledDestruction" skillId="SupportControlledDestructionPlayer" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" label="Curse Aura">
+        <Gem nameSpec="Blasphemy" gemId="Metadata/Items/Gems/SkillGemBlasphemy" skillId="BlasphemyPlayer" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Conductivity" gemId="Metadata/Items/Gems/SkillGemConductivity" skillId="ConductivityPlayer" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Magnified Effect" gemId="Metadata/Items/Gems/SupportGemMagnifiedEffect" skillId="SupportMagnifiedEffectPlayer" level="20" quality="0" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" label="Meta Trigger">
+        <Gem nameSpec="Cast on Critical" gemId="Metadata/Items/Gems/SkillGemCastOnCritical" skillId="CastOnCriticalPlayer" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Comet" gemId="Metadata/Items/Gems/SkillGemComet" skillId="CometPlayer" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Spell Echo" gemId="Metadata/Items/Gems/SupportGemSpellEcho" skillId="SupportSpellEchoPlayer" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1"><ItemSet id="1" weaponSet="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding2>`;
+
+    const prereq = computeComparePrereqDiff(mainXml, refXml);
+    // Second active gem Spark in main group must NOT pollute missingSupports or support counts
+    assert.equal(prereq.mainSkill.refSupportCount, 1);
+    assert.equal(prereq.mainSkill.missingSupports.length, 0);
+    assert.equal(prereq.mainSkill.commonSupports.length, 1);
+
+    // Both Conductivity (under Blasphemy) and Comet (under Cast on Critical) must be detected as missing active utility skills
+    const missingNames = new Set(prereq.missingUtilityGroups.map((g) => g.name));
+    assert.ok(missingNames.has("Blasphemy"), "Expected Blasphemy in missingUtilityGroups");
+    assert.ok(missingNames.has("Conductivity"), "Expected Conductivity in missingUtilityGroups");
+    assert.ok(
+      missingNames.has("Cast on Critical"),
+      "Expected Cast on Critical in missingUtilityGroups",
+    );
+    assert.ok(missingNames.has("Comet"), "Expected Comet in missingUtilityGroups");
+    assert.equal(missingNames.has("Magnified Effect"), false);
+    assert.equal(missingNames.has("Spell Echo"), false);
   });
 });

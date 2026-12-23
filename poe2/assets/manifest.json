@@ -40,8 +40,8 @@
     },
     {
       "file": "lua/compare_slots_kernel.lua",
-      "bytes": 14928,
-      "sha256": "350a91cac23abdcde055cdf8b5fd12afa9eae70823cde7ae1b155de3a81cc43e"
+      "bytes": 17009,
+      "sha256": "3237f0caf0ff220429e43cd054c150373958e6f7561df7408f987880de7f153e"
     },
     {
       "file": "lua/cow_derived_cache.lua",
