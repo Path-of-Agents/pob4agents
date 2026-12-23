@@ -10,7 +10,7 @@ export const PACKAGE_NAME = "pob4agents2" as const;
  * the MCP server info and the updater's User-Agent all read it, and `release-poe2.yml` accepts a
  * `poe2-v*` tag only when it matches this literal (it parses this line, so keep its shape).
  */
-export const PACKAGE_VERSION = "0.2.23";
+export const PACKAGE_VERSION = "0.2.24";
 export const LICENSE_SPDX = "GPL-3.0-only" as const;
 export const ENGINE_SUBDIR = "PoE2" as const;
 export const APP_DIR_NAME = "pob4agents2" as const;
@@ -89,6 +89,15 @@ export const POE2BRAIN_ATTRIBUTION =
   "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)" as const;
 
 /**
+ * True iff a PoB2 `TreeData/1_0/tree.lua` `isQuestReward` node `stringId` (or audit key)
+ * belongs to the endgame Expedition Logbook boons (`LogbookQuestRune*` — 10-Rune Verisium
+ * Remnant drops, not regular campaign quest rewards).
+ */
+export function isExpeditionLogbookQuestReward(stringIdOrKey: string): boolean {
+  return stringIdOrKey.toLowerCase().includes("logbookquestrune");
+}
+
+/**
  * Infer PoE2 1.0 campaign act number (1..5, or 6 for Expedition Logbook / endgame fallback)
  * and display label from a PoB2 `TreeData/1_0/tree.lua` `isQuestReward` node's `stringId`.
  */
@@ -97,7 +106,7 @@ export function inferQuestRewardActFromStringId(stringId: string): {
   readonly label: string;
 } {
   const sid = stringId.toLowerCase();
-  if (sid.includes("logbookquestrune")) {
+  if (isExpeditionLogbookQuestReward(sid)) {
     return { act: 6, label: "Expedition Logbook" };
   }
   if (

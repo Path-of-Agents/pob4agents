@@ -23,7 +23,8 @@ import type { ExtremeP1Result } from "./p1_audit.js";
 import {
   applyMutationToWorker,
   buildIncrementalRemediationCandidate,
-  detectRemediationHardRegression,
+  detectLiveStackingMomCliff,
+  evaluateRemediationRejectionReason,
   extractSocketIndexFromLabel,
   findOverwrittenPrimaryRuneCostDiv,
   type MeasuredBuildState,
@@ -238,27 +239,27 @@ async function runRemediationRound(params: {
       params.input.baseContext.chaosFloor,
       params.input.baseContext.overcapTarget,
     );
-    const nextEhpPct = pctDelta(nextStats.ehp, params.baseEhp);
-    const hardRegression = detectRemediationHardRegression(lastStats.snap, nextStats.snap);
-    const improved = deficitAfter < deficitBefore || (!currentHardMet && nextHardMet);
-    if (!improved || hardRegression !== null || nextEhpPct <= -15) {
+    const rejection = evaluateRemediationRejectionReason({
+      p1: params.input.p1,
+      before: lastStats,
+      after: nextStats,
+      baseEhp: params.baseEhp,
+      deficitBefore,
+      deficitAfter,
+      currentHardMet,
+      nextHardMet,
+    });
+    if (rejection !== null) {
       await params.w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
-      if (hardRegression !== null || nextEhpPct <= -15) {
-        // Temporarily skip this socket under the current state only; cleared after any committed change.
+      if (rejection.excludeSocket) {
         markProtectedSocket(
           params.tempExcludedSocketsBySlot,
           proposal.slotKey,
           proposal.targetSocketIndex,
         );
       }
-      const reason =
-        hardRegression !== null
-          ? `introduced/worsened hard deficit (${hardRegression})`
-          : !improved
-            ? "did not reduce target deficit"
-            : `EHP ${nextEhpPct}% <= -15%`;
       params.notes.push(
-        `Round ${params.round}: reverted remediation '${proposal.candidate.label}' (${reason}).`,
+        `Round ${params.round}: reverted remediation '${proposal.candidate.label}' (${rejection.reason}).`,
       );
       continue;
     }
@@ -369,11 +370,18 @@ async function executeSingleTierInCow(
       input.baseContext.overcapTarget,
     );
     const brokeHardFloor = input.p1.baseline.hardFloorsMet && !nextHardMet;
-    if (nextEhpPct <= -15 || brokeHardFloor) {
+    const brokeSpiritFloor =
+      nextStats.snap.spiritUnreserved < 0 &&
+      (lastStats.snap.spiritUnreserved >= 0 ||
+        nextStats.snap.spiritUnreserved < lastStats.snap.spiritUnreserved ||
+        item.raw.id.startsWith("buff_support:"));
+    const momCliff = detectLiveStackingMomCliff(input.p1, nextStats.snap, lastStats.snap);
+    if (nextEhpPct <= -15 || brokeHardFloor || brokeSpiritFloor || momCliff !== null) {
       await w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
-      notes.push(
-        `Reverted '${item.raw.label}' during live CoW stacking (${brokeHardFloor ? "violated hard floor" : `EHP ${nextEhpPct}% <= -15%`}).`,
-      );
+      const revertReason = brokeSpiritFloor
+        ? `SpiritUnreserved ${nextStats.snap.spiritUnreserved} < 0`
+        : (momCliff ?? (brokeHardFloor ? "violated hard floor" : `EHP ${nextEhpPct}% <= -15%`));
+      notes.push(`Reverted '${item.raw.label}' during live CoW stacking (${revertReason}).`);
       continue;
     }
     const stepDpsPct = pctDelta(nextStats.dps, lastStats.dps);

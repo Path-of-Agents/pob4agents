@@ -548,6 +548,16 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
             levelReq = 50,
           },
         },
+        ["Legacy of Alkem Eira"] = {
+          ["buckler"] = {
+            type = "Rune",
+            limit = 1,
+            limitId = "AldursLegacyLimit1",
+            "30% of damage Blocked is Recouped as Mana",
+            isSocketBound = true,
+            levelReq = 65,
+          },
+        },
         ["Iron Rune"] = {
           ["weapon"] = {
             type = "Rune",
@@ -563,15 +573,22 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
         },
       }
     `);
-    assert.equal(runes10.length, 2);
+    assert.equal(runes10.length, 3);
     const fox = runes10.find((r) => r.name === "Fox Idol");
     assert.ok(fox !== undefined);
     assert.equal(fox.kind, "Idol");
     assert.equal(fox.reqLevel, 50);
     assert.equal(fox.limit, 1);
+    assert.equal(fox.limitId, undefined);
     assert.deepEqual(fox.bondedSlots?.["body armour"], ["+5% to Quality of all Skills"]);
+    const alkem = runes10.find((r) => r.name === "Legacy of Alkem Eira");
+    assert.ok(alkem !== undefined);
+    assert.equal(alkem.limit, 1);
+    assert.equal(alkem.limitId, "AldursLegacyLimit1");
+    assert.equal(alkem.isSocketBound, true);
     const iron = runes10.find((r) => r.name === "Iron Rune");
     assert.equal(iron?.limit, undefined);
+    assert.equal(iron?.limitId, undefined);
     assert.equal(Object.hasOwn(iron?.slots ?? {}, "__proto__"), false);
     assert.equal(Object.hasOwn(iron?.slots ?? {}, "constructor"), false);
 

@@ -305,6 +305,48 @@ export const PartialCalcSummarySchema = z
   .strict();
 export type PartialCalcSummary = z.infer<typeof PartialCalcSummarySchema>;
 
+export const PermanentQuestCategorySchema = z.enum([
+  "spirit",
+  "resistance",
+  "skill_points",
+  "life",
+  "choice",
+]);
+export type PermanentQuestCategory = z.infer<typeof PermanentQuestCategorySchema>;
+
+export const MissedQuestRewardSchema = z
+  .object({
+    key: z.string().min(1),
+    act: z.string().min(1),
+    label: z.string().min(1),
+    kind: z.enum(["boolean", "option"]),
+    category: PermanentQuestCategorySchema,
+    spiritBonus: z.number().finite().exactOptional(),
+    skillPointsBonus: z.number().finite().exactOptional(),
+    resistBonus: z.record(z.string(), z.number().finite()).readonly().exactOptional(),
+  })
+  .strict();
+export type MissedQuestReward = z.infer<typeof MissedQuestRewardSchema>;
+
+export const CampaignQuestRewardsAuditSchema = z
+  .object({
+    source: z.enum(["QuestRewards.lua", "tree_nodes", "skipped"]),
+    skipped: z.boolean(),
+    skipReason: z.string().exactOptional(),
+    checkedCount: z.number().int().nonnegative(),
+    missedRewards: z.array(MissedQuestRewardSchema).readonly(),
+    missingSpiritTotal: z.number().finite().nonnegative(),
+    missingSkillPointsTotal: z.number().finite().nonnegative(),
+    missingResists: z.record(z.string(), z.number().finite()).readonly(),
+    missedLogbookBoons: z.array(MissedQuestRewardSchema).readonly().exactOptional(),
+    missingLogbookSpiritTotal: z.number().finite().nonnegative().exactOptional(),
+    missingLogbookResists: z.record(z.string(), z.number().finite()).readonly().exactOptional(),
+    expectedQuestPointsFromLua: z.number().finite().nonnegative().exactOptional(),
+    catalystJewelGuard: z.string().min(1),
+  })
+  .strict();
+export type CampaignQuestRewardsAudit = z.infer<typeof CampaignQuestRewardsAuditSchema>;
+
 export const CampaignResistCaveatSchema = z
   .object({
     triggered: z.literal(true),
@@ -327,6 +369,7 @@ export const DiagnoseOutputSchema = z.object({
     calcConfidence: CalcConfidenceLevelSchema.exactOptional(),
     partialCalc: PartialCalcSummarySchema.exactOptional(),
     campaignResistCaveat: CampaignResistCaveatSchema.exactOptional(),
+    questRewards: CampaignQuestRewardsAuditSchema.exactOptional(),
     unsupportedMods: UnsupportedModsAuditSchema.exactOptional(),
     darknessRageAudit: DarknessRageAuditResultSchema.exactOptional(),
     squire: SquireSummarySchema.exactOptional(),

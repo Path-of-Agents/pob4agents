@@ -4,10 +4,10 @@ export const SCHEMA_VERSION = "1.0.0" as const;
 export const GAME_ID = "poe2" as const;
 
 export const EXTREME_EXPERIMENTAL_WARNING_EN =
-  "EXPERIMENTAL: consumes extreme tokens/quota; recommended only before a quota reset." as const;
+  "Beta (xQc Mode): single-daemon read-only local optimization (~1-2 min, ~4K-7K tokens, zero source mutation); multi-subagent clients may optionally fan out on top for cross-archetype deep research (outer loop drives token cost). Feedback welcome." as const;
 
 export const EXTREME_EXPERIMENTAL_WARNING_ZH =
-  "高度实验性功能：会狂爆消耗 Token / 额度，建议仅在额度重置前使用。" as const;
+  "xQc 模式（公测中）：CLI 约 1-2 分钟只读光速打底（仅约 4K-7K Tokens，不改原档）；支持多子代理的客户端可在此之上并发多路深挖跨流派更优解（仅多路并发深研明显耗额度），欢迎试用并反馈误判。" as const;
 
 export const ERROR_CODES = [
   "POE2-INVALID-ARGS",

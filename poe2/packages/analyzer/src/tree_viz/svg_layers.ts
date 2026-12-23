@@ -2,6 +2,7 @@
 import { layoutCalloutBoxes } from "./callout_layout.js";
 import { sanitizeHexColor, sanitizeSingleLineText } from "./scene_builder.js";
 import {
+  MAIN_TREE_DEFAULT_BOUNDS,
   MAX_CALLOUT_COUNT,
   MAX_CALLOUT_TEXT_CHARS,
   MAX_SCENE_TITLE_CHARS,
@@ -154,7 +155,15 @@ export function renderSvgEdgesAndPaths(
     if (!vp.inFocus(a.x, a.y) && !vp.inFocus(b.x, b.y)) continue;
 
     let d: string;
-    if (edge.arc !== undefined) {
+    if (
+      edge.arc !== undefined &&
+      Number.isFinite(edge.arc.radius) &&
+      edge.arc.radius > 0 &&
+      Number.isFinite(edge.arc.startX) &&
+      Number.isFinite(edge.arc.startY) &&
+      Number.isFinite(edge.arc.endX) &&
+      Number.isFinite(edge.arc.endY)
+    ) {
       const r = edge.arc.radius * vp.scale;
       d = `M${fmtSvgNum(vp.toSx(edge.arc.startX))} ${fmtSvgNum(vp.toSy(edge.arc.startY))}A${fmtSvgNum(r)} ${fmtSvgNum(r)} 0 0 1 ${fmtSvgNum(vp.toSx(edge.arc.endX))} ${fmtSvgNum(vp.toSy(edge.arc.endY))}`;
     } else {
@@ -204,7 +213,9 @@ export function renderSvgEdgesAndPaths(
     const pts: string[] = [];
     for (const id of p.nodeIds) {
       const n = baseMap.nodes.get(id);
-      if (n !== undefined) pts.push(`${fmtSvgNum(vp.toSx(n.x))},${fmtSvgNum(vp.toSy(n.y))}`);
+      if (n !== undefined && Number.isFinite(n.x) && Number.isFinite(n.y)) {
+        pts.push(`${fmtSvgNum(vp.toSx(n.x))},${fmtSvgNum(vp.toSy(n.y))}`);
+      }
     }
     if (pts.length >= 2) {
       const dashAttr = p.dashed ? ' stroke-dasharray="6 4"' : "";
@@ -228,10 +239,19 @@ export function renderSvgJewelsAndNodes(
   for (const j of tab.jewels) {
     switch (j.kind) {
       case "controlled_metamorphosis": {
+        if (
+          !Number.isFinite(j.centerX) ||
+          !Number.isFinite(j.centerY) ||
+          !Number.isFinite(j.outerRadius) ||
+          !Number.isFinite(j.innerRadius) ||
+          j.outerRadius <= 0
+        ) {
+          break;
+        }
         const cx = vp.toSx(j.centerX);
         const cy = vp.toSy(j.centerY);
         const outR = j.outerRadius * vp.scale;
-        const inR = j.innerRadius * vp.scale;
+        const inR = Math.max(0, j.innerRadius) * vp.scale;
         const col = escapeXml(sanitizeHexColor(j.color, "#f59e0b"));
         const ringPath =
           `M${fmtSvgNum(cx - outR)} ${fmtSvgNum(cy)}a${fmtSvgNum(outR)} ${fmtSvgNum(outR)} 0 1 0 ${fmtSvgNum(outR * 2)} 0a${fmtSvgNum(outR)} ${fmtSvgNum(outR)} 0 1 0 ${fmtSvgNum(-outR * 2)} 0` +
@@ -253,6 +273,14 @@ export function renderSvgJewelsAndNodes(
       case "against_the_darkness":
       case "from_nothing":
       case "undying_hate": {
+        if (
+          !Number.isFinite(j.centerX) ||
+          !Number.isFinite(j.centerY) ||
+          !Number.isFinite(j.radius) ||
+          j.radius <= 0
+        ) {
+          break;
+        }
         const cx = vp.toSx(j.centerX);
         const cy = vp.toSy(j.centerY);
         const r = j.radius * vp.scale;
@@ -408,7 +436,16 @@ export function renderMinimapGroup(
   mapY: number,
   mapSize: number,
 ): string {
-  const mb = baseMap.mainBounds;
+  const rawMb = baseMap.mainBounds;
+  const mb =
+    Number.isFinite(rawMb.minX) &&
+    Number.isFinite(rawMb.maxX) &&
+    Number.isFinite(rawMb.minY) &&
+    Number.isFinite(rawMb.maxY) &&
+    rawMb.maxX > rawMb.minX &&
+    rawMb.maxY > rawMb.minY
+      ? rawMb
+      : MAIN_TREE_DEFAULT_BOUNDS;
   const spanX = Math.max(1, mb.maxX - mb.minX);
   const spanY = Math.max(1, mb.maxY - mb.minY);
   const scale = (mapSize - 16) / Math.max(spanX, spanY);
@@ -428,7 +465,9 @@ export function renderMinimapGroup(
   const dotCoords: string[] = [];
   for (const id of baseMap.mainNodeIds) {
     const n = baseMap.nodes.get(id);
-    if (n === undefined || n.kind === "small") continue;
+    if (n === undefined || n.kind === "small" || !Number.isFinite(n.x) || !Number.isFinite(n.y)) {
+      continue;
+    }
     dotCoords.push(`M${fmtSvgNum(toMx(n.x))} ${fmtSvgNum(toMy(n.y))}h0.1`);
   }
   if (dotCoords.length > 0) {

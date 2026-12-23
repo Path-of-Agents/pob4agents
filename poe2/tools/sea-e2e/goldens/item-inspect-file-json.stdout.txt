@@ -90,7 +90,7 @@
     "targets": [
       {
         "modId": "IncreasedLife6",
-        "statText": "+(70-84) to maximum Life",
+        "statText": "+(80-99) to maximum Life",
         "affixSide": "prefix",
         "displayTier": 5,
         "requiredLevel": 38,
@@ -101,6 +101,6 @@
     "collateralRisk": 0,
     "isTied": false,
     "collateralAlert": false,
-    "summary": "削切预兆锁定最低需求等级 req_lvl=38: +(70-84) to maximum Life [T5, req_lvl=38]"
+    "summary": "削切预兆锁定最低需求等级 req_lvl=38: +(80-99) to maximum Life [T5, req_lvl=38]"
   }
 }

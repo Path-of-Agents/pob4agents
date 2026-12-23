@@ -201,12 +201,27 @@ function parseRankNumericOptions(options: RankBuildSupportsOptions): {
   };
 }
 
+/**
+ * Data-driven zero-extra-spirit predicate backed by PoB2 `Data/Skills/sup_*.lua` fields:
+ * excludes any support adding flat Spirit reservation (`spiritReservationFlat > 0`) or a
+ * positive reservation multiplier (`reservationMultiplier > 0`, i.e., `> 1.0x`), while keeping
+ * neutral (`0` / omitted) and spirit-reducing (`reservationMultiplier < 0`) supports.
+ */
+export function isZeroExtraSpiritSupportCandidate(cand: {
+  readonly spiritReservation?: number | undefined;
+  readonly reservationMultiplier?: number | undefined;
+}): boolean {
+  return (cand.spiritReservation ?? 0) <= 0 && (cand.reservationMultiplier ?? 0) <= 0;
+}
+
 function buildEligibleSupportPool(
   offlineRes: ReturnType<typeof querySupportsForward>,
   equipped: ReturnType<typeof collectEquippedSupports>,
   spiritSupportNamesLow: ReadonlySet<string>,
   maxCandidates: number,
   filterDarknessRage: boolean,
+  zeroExtraSpiritOnly: boolean,
+  excludeSupportNames: ReadonlySet<string> | undefined,
 ): {
   readonly eligible: readonly OfflineSupportCandidate[];
   readonly evalPool: readonly OfflineSupportCandidate[];
@@ -218,6 +233,16 @@ function buildEligibleSupportPool(
   const skippedConflicts: SkippedSupportConflict[] = [];
   const excludedRageNames: string[] = [];
   const eligible = offlineRes.items.filter((cand) => {
+    if (zeroExtraSpiritOnly && !isZeroExtraSpiritSupportCandidate(cand)) {
+      return false;
+    }
+    if (excludeSupportNames !== undefined && excludeSupportNames.size > 0) {
+      const nameLow = cand.name.trim().toLowerCase();
+      const strippedLow = stripTrailingSupportSuffix(nameLow);
+      if (excludeSupportNames.has(nameLow) || excludeSupportNames.has(strippedLow)) {
+        return false;
+      }
+    }
     const conflict = checkCandidateConflict(
       cand,
       equipped.sameGroup,
@@ -270,6 +295,54 @@ function buildEligibleSupportPool(
     truncated: truncatedCandidates > 0,
     truncatedCandidates,
   };
+}
+
+async function runRankSupportsRpc(params: {
+  readonly worker: AnalyzerWorker;
+  readonly options: RankBuildSupportsOptions;
+  readonly groupIndex: number;
+  readonly rank: RankSupportsMetric;
+  readonly gemLevel: number | undefined;
+  readonly gemQuality: number | undefined;
+  readonly timeoutMs: number;
+  readonly evalPool: readonly OfflineSupportCandidate[];
+}): Promise<{
+  readonly shadowConfig: ReturnType<typeof validateConfigOverridesRecord>;
+  readonly luaRes: Readonly<Record<string, unknown>>;
+  readonly verified: boolean;
+  readonly drift: readonly string[];
+}> {
+  const shadowConfig = validateConfigOverridesRecord(params.options.configOverrides, "--config", {
+    allowCustomMods: false,
+  });
+  const shadowRun = await withShadowConfigOverrides(params.worker, shadowConfig, async (w) =>
+    w.call(
+      "rank_supports",
+      {
+        groupIndex: params.groupIndex,
+        ...(params.options.replace !== undefined
+          ? { replaceGemIndex: params.options.replace }
+          : {}),
+        ...(params.options.keepMainSocketGroup === true ? { keepMainSocketGroup: true } : {}),
+        metric: params.rank,
+        ...(params.gemLevel !== undefined ? { gemLevel: params.gemLevel } : {}),
+        ...(params.gemQuality !== undefined ? { gemQuality: params.gemQuality } : {}),
+        candidates: params.evalPool.map((c) => ({
+          name: c.name,
+          gemId: c.gemId,
+          grantedEffectId: c.skillId,
+        })),
+      },
+      params.timeoutMs,
+    ),
+  );
+  const luaRes = shadowRun.result;
+  const verified = readBooleanOr(luaRes, "verified", false) && shadowRun.shadowVerified;
+  const drift = [
+    ...readStringArray(luaRes, "drift"),
+    ...(shadowRun.shadowRestoreFallback !== undefined ? [shadowRun.shadowRestoreFallback] : []),
+  ];
+  return { shadowConfig, luaRes, verified, drift };
 }
 
 export async function rankBuildSupports(
@@ -360,40 +433,25 @@ export async function rankBuildSupports(
     spiritSupportNamesLow,
     maxCandidates,
     darknessActive && options.includeRage !== true,
+    options.zeroExtraSpiritOnly === true,
+    options.excludeSupportNames,
   );
   const candBySkillId = new Map(pool.evalPool.map((c) => [c.skillId.toLowerCase(), c]));
   const candByName = new Map(pool.evalPool.map((c) => [c.name.toLowerCase(), c]));
 
-  const shadowConfig = validateConfigOverridesRecord(options.configOverrides, "--config", {
-    allowCustomMods: false,
+  const { shadowConfig, luaRes, verified, drift } = await runRankSupportsRpc({
+    worker,
+    options,
+    groupIndex,
+    rank,
+    gemLevel,
+    gemQuality,
+    timeoutMs,
+    evalPool: pool.evalPool,
   });
-  const shadowRun = await withShadowConfigOverrides(worker, shadowConfig, async (w) =>
-    w.call(
-      "rank_supports",
-      {
-        groupIndex,
-        ...(options.replace !== undefined ? { replaceGemIndex: options.replace } : {}),
-        metric: rank,
-        ...(gemLevel !== undefined ? { gemLevel } : {}),
-        ...(gemQuality !== undefined ? { gemQuality } : {}),
-        candidates: pool.evalPool.map((c) => ({
-          name: c.name,
-          gemId: c.gemId,
-          grantedEffectId: c.skillId,
-        })),
-      },
-      timeoutMs,
-    ),
-  );
-  const luaRes = shadowRun.result;
 
   const baseline = readBaselineSnapshot(readRecord(luaRes, "baseline"));
   const postBaseline = readBaselineSnapshot(readRecord(luaRes, "postBaseline"));
-  const verified = readBooleanOr(luaRes, "verified", false) && shadowRun.shadowVerified;
-  const drift = [
-    ...readStringArray(luaRes, "drift"),
-    ...(shadowRun.shadowRestoreFallback !== undefined ? [shadowRun.shadowRestoreFallback] : []),
-  ];
   const defaultGemLevel = readInteger(luaRes, "defaultGemLevel", gemLevel ?? 20);
   const defaultGemQuality = readInteger(luaRes, "defaultGemQuality", gemQuality ?? 0);
   const elapsedMs = readInteger(luaRes, "elapsedMs", 0);

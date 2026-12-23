@@ -14,6 +14,7 @@ import {
   type ExtremeVetoContext,
   evaluateCandidateSevenGates,
 } from "./p4_veto.js";
+import { detectSupportFeelTradeoffAdvisory, resolveCandidateMomDeltas } from "./veto_checks.js";
 
 export interface StackingInput {
   readonly profile: ExtremeProfile;
@@ -68,7 +69,11 @@ function tierAllowsCandidate(tier: ExtremeTierName, cand: ExtremeCandidateInput)
 function toCandidateResult(
   cand: ExtremeCandidateInput,
   ev: ReturnType<typeof evaluateCandidateSevenGates>,
+  tier: ExtremeTierName,
 ): ExtremeCandidateResult {
+  const feelTradeoff = detectSupportFeelTradeoffAdvisory(cand, tier);
+  const notes =
+    feelTradeoff !== null ? [...ev.notes, `[feel-tradeoff] ${feelTradeoff.summary}`] : ev.notes;
   return {
     id: cand.id,
     label: cand.label,
@@ -98,7 +103,8 @@ function toCandidateResult(
           },
         }
       : {}),
-    ...(ev.notes.length > 0 ? { notes: ev.notes } : {}),
+    ...(feelTradeoff !== null ? { feelTradeoff } : {}),
+    ...(notes.length > 0 ? { notes } : {}),
   };
 }
 
@@ -106,6 +112,34 @@ function toCandidateResult(
  * Pure deterministic 7-Gate candidate selection for a single tier, enforcing slot exclusivity,
  * Lineage limit=1 uniqueness, true cumulative prefix budgets, and cumulative EHP cliff guards.
  */
+function extractJewelSocketIdFromSlot(slot: string | undefined): number | null {
+  if (slot === undefined) {
+    return null;
+  }
+  const m = /^jewel\s+(\d+)$/i.exec(slot.trim());
+  return m?.[1] !== undefined ? Number.parseInt(m[1], 10) : null;
+}
+
+function extractRemovedNodeIds(cand: ExtremeCandidateInput): readonly number[] {
+  const fromMutation = cand.mutation?.kind === "tree_remove" ? cand.mutation.nodeIds : [];
+  const fromField = cand.removesTreeNodeIds ?? [];
+  if (fromMutation.length === 0) {
+    return fromField;
+  }
+  if (fromField.length === 0) {
+    return fromMutation;
+  }
+  return [...fromMutation, ...fromField];
+}
+
+function normalizeSupportNameKey(raw: string | undefined): string {
+  const low = (raw ?? "").trim().toLowerCase();
+  if (low.endsWith(" support")) {
+    return low.slice(0, -" support".length).trim();
+  }
+  return low;
+}
+
 export function selectTierStackingCandidates(params: {
   readonly tier: ExtremeTierName;
   readonly candidates: readonly ExtremeCandidateInput[];
@@ -145,25 +179,48 @@ export function selectTierStackingCandidates(params: {
       params.tier === "boss" && cand.shadowBossDpsPct !== undefined
         ? Math.min(ev.trueDpsDeltaPct, cand.shadowBossDpsPct)
         : ev.trueDpsDeltaPct;
+    const isMom = tierCtx.isMomBuild === true || (tierCtx.baselineMindOverMatterPct ?? 0) > 0;
+    const momDeltas = isMom ? resolveCandidateMomDeltas(cand, tierCtx) : null;
+    const momBonus =
+      momDeltas !== null
+        ? (momDeltas.deltaManaUnreservedPct ?? 0) * (params.tier === "boss" ? 0.35 : 0.2) +
+          (momDeltas.deltaManaRegenPct ?? 0) * (params.tier === "boss" ? 0.25 : 0.15)
+        : 0;
     const score =
-      params.tier === "boss"
+      (params.tier === "boss"
         ? bossDps + cand.deltaEhpPct * 0.6
         : params.tier === "endgame"
           ? ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.25
-          : ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.35;
-    evaluatedPool.push({ raw: cand, result: toCandidateResult(cand, ev), score });
+          : ev.trueDpsDeltaPct + cand.deltaEhpPct * 0.35) + momBonus;
+    evaluatedPool.push({ raw: cand, result: toCandidateResult(cand, ev, params.tier), score });
   }
   evaluatedPool.sort((a, b) => b.score - a.score || a.raw.id.localeCompare(b.raw.id));
 
   const selected: SelectedTierCandidate[] = [];
   const selectedSlots = new Set<string>();
   const selectedLineageNames = new Set<string>();
+  const selectedSupportNames = new Set<string>();
+  const filledJewelSocketIds = new Set<number>();
+  const removedTreeNodeIds = new Set<number>();
   const slotPrefixCounts = new Map<string, number>();
   let totalSpentDiv = 0;
   let cumulativeEhpPct = 0;
+  let cumulativeManaUnresPct = 0;
+  let cumulativeManaRegenPct = 0;
+  let cumulativeManaRecoupPts = 0;
+  const isMomStack = tierCtx.isMomBuild === true || (tierCtx.baselineMindOverMatterPct ?? 0) > 0;
 
   for (const item of evaluatedPool) {
     if (item.result.verdict !== "SURVIVED" && params.baseContext.allowInGameUnverified !== true) {
+      continue;
+    }
+    const removedNodes = item.raw.kind === "tree" ? extractRemovedNodeIds(item.raw) : [];
+    if (removedNodes.some((nid) => filledJewelSocketIds.has(nid))) {
+      continue;
+    }
+    const jewelSockId =
+      item.raw.kind === "jewel" ? extractJewelSocketIdFromSlot(item.raw.slot) : null;
+    if (jewelSockId !== null && removedTreeNodeIds.has(jewelSockId)) {
       continue;
     }
     const slotKey =
@@ -172,10 +229,15 @@ export function selectTierStackingCandidates(params: {
       continue;
     }
     if (item.raw.isLineage === true) {
-      const linKey = (item.raw.gemName ?? item.raw.label).trim().toLowerCase();
+      const linKey = normalizeSupportNameKey(item.raw.gemName ?? item.raw.label);
       if (selectedLineageNames.has(linKey)) {
         continue;
       }
+    }
+    const supportNameKey =
+      item.raw.kind === "support" ? normalizeSupportNameKey(item.raw.gemName) : "";
+    if (supportNameKey.length > 0 && selectedSupportNames.has(supportNameKey)) {
+      continue;
     }
     if (item.raw.slot !== undefined) {
       const slotLow = item.raw.slot.toLowerCase();
@@ -209,16 +271,52 @@ export function selectTierStackingCandidates(params: {
       );
       continue;
     }
+    const itemMom = isMomStack ? resolveCandidateMomDeltas(item.raw, tierCtx) : null;
+    const nextCumManaUnres = cumulativeManaUnresPct + (itemMom?.deltaManaUnreservedPct ?? 0);
+    const nextCumManaRegen = cumulativeManaRegenPct + (itemMom?.deltaManaRegenPct ?? 0);
+    const nextCumManaRecoup = cumulativeManaRecoupPts + (itemMom?.deltaManaRecoup ?? 0);
+    if (isMomStack && nextCumManaUnres <= -10) {
+      remediationNotes.push(
+        `Backtracked '${item.raw.label}': cumulative MoM ManaUnreserved (${roundDecimals(nextCumManaUnres, 1)}%) would cross -10% cliff.`,
+      );
+      continue;
+    }
+    if (isMomStack && nextCumManaRegen <= -12) {
+      remediationNotes.push(
+        `Backtracked '${item.raw.label}': cumulative MoM ManaRegen (${roundDecimals(nextCumManaRegen, 1)}%) would cross -12% cliff.`,
+      );
+      continue;
+    }
+    if (isMomStack && (tierCtx.baselineManaRecoup ?? 0) >= 8 && nextCumManaRecoup <= -8) {
+      remediationNotes.push(
+        `Backtracked '${item.raw.label}': cumulative MoM ManaRecoup (${roundDecimals(nextCumManaRecoup, 1)}%) would cross -8% cliff.`,
+      );
+      continue;
+    }
 
     selected.push(item);
+    if (jewelSockId !== null) {
+      filledJewelSocketIds.add(jewelSockId);
+    }
+    for (const nid of removedNodes) {
+      removedTreeNodeIds.add(nid);
+    }
     if (slotKey !== null && item.raw.kind !== "tree") {
       selectedSlots.add(slotKey);
     }
     if (item.raw.isLineage === true) {
-      selectedLineageNames.add((item.raw.gemName ?? item.raw.label).trim().toLowerCase());
+      selectedLineageNames.add(normalizeSupportNameKey(item.raw.gemName ?? item.raw.label));
+    }
+    if (supportNameKey.length > 0) {
+      selectedSupportNames.add(supportNameKey);
     }
     totalSpentDiv += itemCost;
     cumulativeEhpPct = roundDecimals(cumulativeEhpPct + item.raw.deltaEhpPct, 2);
+    if (isMomStack) {
+      cumulativeManaUnresPct = roundDecimals(nextCumManaUnres, 2);
+      cumulativeManaRegenPct = roundDecimals(nextCumManaRegen, 2);
+      cumulativeManaRecoupPts = roundDecimals(nextCumManaRecoup, 2);
+    }
   }
 
   return {

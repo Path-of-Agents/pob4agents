@@ -54,6 +54,7 @@ export interface SupportRecord extends SupportMatcherSupportInput {
   readonly gemFamily?: string | undefined;
   readonly gemFamilies: readonly string[];
   readonly spiritReservation?: number | undefined;
+  readonly reservationMultiplier?: number | undefined;
   readonly description?: string | undefined;
   readonly obtainable: boolean;
   readonly unobtainableReasons: readonly SupportUnobtainableReason[];
@@ -244,6 +245,9 @@ export function prepareSupportsWorkspace(
         ignoreMinionTypes: sk.ignoreMinionTypes,
         fromItem: sk.fromItem,
         ...(sk.spiritReservation !== undefined ? { spiritReservation: sk.spiritReservation } : {}),
+        ...(sk.reservationMultiplier !== undefined
+          ? { reservationMultiplier: sk.reservationMultiplier }
+          : {}),
         ...(sk.description !== undefined ? { description: sk.description } : {}),
         obtainable: obtain.obtainable,
         unobtainableReasons: obtain.reasons,
@@ -512,6 +516,7 @@ export interface SupportMetaLookupEntry {
   readonly gemFamilies: readonly string[];
   readonly isLineage: boolean;
   readonly spiritReservation?: number | undefined;
+  readonly reservationMultiplier?: number | undefined;
 }
 
 /**
@@ -538,6 +543,9 @@ export function buildSupportMetaLookup(
       gemFamilies,
       isLineage: gem.isLineage || sk?.isLineage === true,
       ...(sk?.spiritReservation !== undefined ? { spiritReservation: sk.spiritReservation } : {}),
+      ...(sk?.reservationMultiplier !== undefined
+        ? { reservationMultiplier: sk.reservationMultiplier }
+        : {}),
     };
     byKey.set(gem.gemId.toLowerCase(), entry);
     byKey.set(entry.skillId.toLowerCase(), entry);

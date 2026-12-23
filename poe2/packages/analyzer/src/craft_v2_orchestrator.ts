@@ -209,6 +209,19 @@ function runOptionalV1Comparison(
       nSims: input.nSims ?? 600,
       seed: input.seed ?? 42,
     });
+    if (
+      v1Plan.recommendation === "unmeasured" ||
+      v1Plan.expectedCostEx === null ||
+      v1Plan.p50CostEx === null ||
+      v1Plan.p80CostEx === null ||
+      v1Plan.p95CostEx === null ||
+      v1Plan.restartRate === null
+    ) {
+      warnings.push(
+        "[compare-v1-skipped] Legacy v1 comparison unavailable: target spawn weight is unmeasured.",
+      );
+      return null;
+    }
     // Legacy v1 always adds baseCostEx once for NORMAL starts even when caller already owns the base;
     // align v1 benchmark cost, percentiles & buy verdict to v2's owned-start basis without modifying legacy mdp/*.
     const ownedNormalOffset =
@@ -221,7 +234,7 @@ function runOptionalV1Comparison(
     const v1P50 = Math.max(0, v1Plan.p50CostEx - ownedNormalOffset);
     const v1P80 = Math.max(0, v1Plan.p80CostEx - ownedNormalOffset);
     const v1P95 = Math.max(0, v1Plan.p95CostEx - ownedNormalOffset);
-    const v1Recommendation: "craft" | "buy" | "stop_loss_restart" =
+    const v1Recommendation: CraftPlan["recommendation"] =
       ownedNormalOffset > 0
         ? buyPriceEx !== null && buyPriceEx > 0 && buyPriceEx < v1Expected * 0.95
           ? "buy"

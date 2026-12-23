@@ -127,17 +127,25 @@ describe("live spirit handler dual-ABI quest detection", () => {
           configVar: typeof item.configVar === "string" ? item.configVar : "",
           spiritGain: typeof item.spiritGain === "number" ? item.spiritGain : 0,
         }));
-      assert.equal(missing.length, 3);
+      assert.equal(missing.length, 2);
       assert.equal(
         missing.reduce((acc, q) => acc + q.spiritGain, 0),
-        80,
+        70,
       );
-      assert.ok(
-        missing.some(
-          (q) =>
-            q.configVar === "QuestFlagRewardPassiveLogbookQuestRune3Used" && q.spiritGain === 10,
-        ),
+      assert.equal(
+        missing.some((q) => q.configVar === "QuestFlagRewardPassiveLogbookQuestRune3Used"),
+        false,
       );
+      assert.ok(Array.isArray(out.optionalLogbookSpirit));
+      const logbookMissing = out.optionalLogbookSpirit
+        .filter((item): item is Record<string, unknown> => isRecord(item))
+        .map((item) => ({
+          configVar: typeof item.configVar === "string" ? item.configVar : "",
+          spiritGain: typeof item.spiritGain === "number" ? item.spiritGain : 0,
+        }));
+      assert.equal(logbookMissing.length, 1);
+      assert.equal(logbookMissing[0]?.configVar, "QuestFlagRewardPassiveLogbookQuestRune3Used");
+      assert.equal(logbookMissing[0]?.spiritGain, 10);
     } finally {
       fs.rmSync(tmpEngine, { recursive: true, force: true });
     }
@@ -254,7 +262,9 @@ describe("live spirit handler dual-ABI quest detection", () => {
       assert.equal(calledMethods.includes("get_tree_state"), true);
       assert.equal(out.missingSpiritCommand, undefined);
       assert.ok(Array.isArray(out.missingCampaignSpirit));
-      assert.equal(out.missingCampaignSpirit.length, 3);
+      assert.equal(out.missingCampaignSpirit.length, 2);
+      assert.ok(Array.isArray(out.optionalLogbookSpirit));
+      assert.equal(out.optionalLogbookSpirit.length, 1);
 
       // 2. manifest.xml >= 0.27.0 + orphaned Data/QuestRewards.lua (without native tree.lua)
       const manifestAndOrphanDir = path.join(tmpRoot, "manifest-and-orphan");

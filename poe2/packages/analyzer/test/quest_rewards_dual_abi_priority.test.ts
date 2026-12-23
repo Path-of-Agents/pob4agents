@@ -6,6 +6,11 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { auditCampaignQuestRewards } from "@pob4agents/analyzer";
 import { clearGameDataStoreCache } from "@pob4agents/game-store";
+import { DiagnoseOutputSchema } from "@pob4agents/schema";
+import {
+  buildCampaignQuestRewardsFinding,
+  buildExpeditionLogbookBoonsFinding,
+} from "../src/audit/quest_rewards.js";
 
 const LEGACY_QUEST_REWARDS_LUA = [
   "return {",
@@ -96,7 +101,12 @@ describe("@pob4agents/analyzer campaign quest rewards dual-ABI priority", () => 
       assert.equal(audit.source, "tree_nodes");
       assert.equal(audit.skipped, false);
       assert.equal(audit.checkedCount, 19);
-      assert.equal(audit.missingSpiritTotal, 110);
+      assert.equal(audit.missingSpiritTotal, 100);
+      assert.equal(audit.missedRewards.length, 16);
+      assert.equal(audit.missedLogbookBoons?.length, 3);
+      assert.equal(audit.missingLogbookSpiritTotal, 10);
+      assert.deepEqual(audit.missingLogbookResists, { Fire: 5, Cold: 5, Lightning: 5 });
+      assert.doesNotThrow(() => DiagnoseOutputSchema.shape.audit.shape.questRewards.parse(audit));
     } finally {
       clearGameDataStoreCache();
       fs.rmSync(tmp, { recursive: true, force: true });
@@ -130,5 +140,132 @@ describe("@pob4agents/analyzer campaign quest rewards dual-ABI priority", () => 
       clearGameDataStoreCache();
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("separates Expedition Logbook boons from regular campaign quest warnings and preserves campaign Spirit warnings", () => {
+    const treeNodes = [
+      {
+        nodeId: 46213,
+        name: "Gembloom Skull",
+        stringId: "QuestFlagRewardPassiveSpiritDraught1Used",
+        isFreeAllocate: true,
+        isChoice: false,
+        stats: ["+30 to Spirit"],
+        options: [],
+        spiritBonus: 30,
+        resistBonus: {},
+      },
+      {
+        nodeId: 14354,
+        name: "Gemrot Skull",
+        stringId: "QuestFlagRewardPassiveSpiritDraught2Used",
+        isFreeAllocate: true,
+        isChoice: false,
+        stats: ["+30 to Spirit"],
+        options: [],
+        spiritBonus: 30,
+        resistBonus: {},
+      },
+      {
+        nodeId: 55625,
+        name: "Gemcrust Skull",
+        stringId: "QuestFlagRewardPassiveGemcrustSkullUsed",
+        isFreeAllocate: true,
+        isChoice: false,
+        stats: ["+40 to Spirit"],
+        options: [],
+        spiritBonus: 40,
+        resistBonus: {},
+      },
+      {
+        nodeId: 7753,
+        name: "Uhtred's Boon",
+        stringId: "QuestFlagRewardPassiveLogbookQuestRune3Used",
+        isFreeAllocate: true,
+        isChoice: false,
+        stats: ["+10 to Spirit"],
+        options: [],
+        spiritBonus: 10,
+        resistBonus: {},
+      },
+      {
+        nodeId: 44745,
+        name: "Vorana's Boon",
+        stringId: "QuestFlagRewardPassiveLogbookQuestRune2Used_",
+        isFreeAllocate: true,
+        isChoice: false,
+        stats: ["+5% to all Elemental Resistances"],
+        options: [],
+        spiritBonus: 0,
+        resistBonus: { Fire: 5, Cold: 5, Lightning: 5 },
+      },
+      {
+        nodeId: 57906,
+        name: "Medved's Boon",
+        stringId: "QuestFlagRewardPassiveLogbookQuestRune4Used__",
+        isFreeAllocate: true,
+        isChoice: false,
+        stats: ["5% increased maximum Life", "5% increased maximum Mana"],
+        options: [],
+        spiritBonus: 0,
+        resistBonus: {},
+      },
+      {
+        nodeId: 60001,
+        name: "Olroth's Boon",
+        stringId: "QuestFlagRewardPassiveLogbookQuestRune1Used",
+        isFreeAllocate: true,
+        isChoice: false,
+        stats: ["+1 to Weapon Set Skill Points"],
+        options: [],
+        spiritBonus: 0,
+        resistBonus: {},
+      },
+    ];
+
+    // All regular campaign Spirit (+100) allocated, all 4 Expedition Logbook boons unallocated
+    const onlyLogbookMissing = auditCampaignQuestRewards(
+      {},
+      {
+        treeQuestNodes: treeNodes,
+        allocatedNodeIds: [46213, 14354, 55625],
+      },
+    );
+    assert.equal(onlyLogbookMissing.missedRewards.length, 0);
+    assert.equal(onlyLogbookMissing.missingSpiritTotal, 0);
+    assert.deepEqual(onlyLogbookMissing.missingResists, {});
+    assert.equal(onlyLogbookMissing.missedLogbookBoons?.length, 4);
+    assert.equal(onlyLogbookMissing.missingLogbookSpiritTotal, 10);
+    assert.deepEqual(onlyLogbookMissing.missingLogbookResists, { Fire: 5, Cold: 5, Lightning: 5 });
+    assert.doesNotThrow(() =>
+      DiagnoseOutputSchema.shape.audit.shape.questRewards.parse(onlyLogbookMissing),
+    );
+
+    assert.equal(
+      buildCampaignQuestRewardsFinding(onlyLogbookMissing, { charLevel: 92 }),
+      null,
+      "Unallocated Logbook boons must not emit missing_campaign_quest_rewards warning",
+    );
+    const logbookFinding = buildExpeditionLogbookBoonsFinding(onlyLogbookMissing);
+    assert.ok(logbookFinding !== null);
+    assert.equal(logbookFinding.category, "expedition_logbook_boons");
+    assert.equal(logbookFinding.severity, "info");
+    assert.ok(logbookFinding.message.includes("Uhtred's Boon"));
+
+    // Missing Act 5 campaign Spirit (+40) still triggers campaign warning with missingSpiritTotal=40
+    const missingCampaignSpirit = auditCampaignQuestRewards(
+      {},
+      {
+        treeQuestNodes: treeNodes,
+        allocatedNodeIds: [46213, 14354],
+      },
+    );
+    assert.equal(missingCampaignSpirit.missedRewards.length, 1);
+    assert.equal(missingCampaignSpirit.missingSpiritTotal, 40);
+    const campFinding = buildCampaignQuestRewardsFinding(missingCampaignSpirit, { charLevel: 92 });
+    assert.ok(campFinding !== null);
+    assert.equal(campFinding.category, "missing_campaign_quest_rewards");
+    assert.equal(campFinding.severity, "warning");
+    assert.ok(campFinding.message.includes("+40 精魂"));
   });
 });

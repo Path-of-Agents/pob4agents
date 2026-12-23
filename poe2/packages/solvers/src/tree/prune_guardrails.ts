@@ -58,6 +58,75 @@ function readNetRegen(stats: Readonly<Record<string, number>>, res: string): num
   return readStat(stats, `Net${res}Regen`) ?? readStat(stats, `${res}RegenRecovery`);
 }
 
+function checkDefenseAndMomPoolGuardrails(
+  baseStats: Readonly<Record<string, number>>,
+  candStats: Readonly<Record<string, number>>,
+  violations: string[],
+  reasons: Set<PruneProtectionReason>,
+): void {
+  const baseLife = readStat(baseStats, "Life") ?? 0;
+  const nextLife = readStat(candStats, "Life") ?? baseLife;
+  const baseEs = readStat(baseStats, "EnergyShield") ?? 0;
+  const nextEs = readStat(candStats, "EnergyShield") ?? baseEs;
+  const baseDeflect = readStat(baseStats, "DeflectChance") ?? 0;
+  const nextDeflect = readStat(candStats, "DeflectChance") ?? baseDeflect;
+  const baseBlock = readStat(baseStats, "EffectiveBlockChance") ?? 0;
+  const nextBlock = readStat(candStats, "EffectiveBlockChance") ?? baseBlock;
+  if (baseEs >= 20 && nextEs <= 0) {
+    violations.push(
+      `EnergyShield eliminated (${Math.round(baseEs)} -> 0; breaks Full-ES conditional buffs)`,
+    );
+    reasons.add("defense");
+  } else if (
+    (baseLife > 200 && (baseLife - nextLife) / baseLife >= 0.04) ||
+    (baseEs > 200 && (baseEs - nextEs) / baseEs >= 0.05) ||
+    baseDeflect - nextDeflect >= 4 ||
+    baseBlock - nextBlock >= 4
+  ) {
+    if (!reasons.has("defense")) {
+      violations.push("Substantial Life/ES/Deflect/Block loss");
+      reasons.add("defense");
+    }
+  }
+
+  const baseMom = readStat(baseStats, "sharedMindOverMatter") ?? 0;
+  const baseMana = readStat(baseStats, "Mana") ?? 0;
+  const nextMana = readStat(candStats, "Mana") ?? baseMana;
+  const baseManaUnresVal = readStat(baseStats, "ManaUnreserved") ?? baseMana;
+  const nextManaUnresVal = readStat(candStats, "ManaUnreserved") ?? baseManaUnresVal;
+  const isMomOrManaSurvival =
+    baseMom > 0 || (baseMana >= 1500 && baseMana >= Math.max(baseLife, baseEs) * 1.5);
+  if (!isMomOrManaSurvival) {
+    return;
+  }
+  const manaDropPct = baseMana > 200 ? ((baseMana - nextMana) / baseMana) * 100 : 0;
+  const manaUnresDropPct =
+    baseManaUnresVal > 200 ? ((baseManaUnresVal - nextManaUnresVal) / baseManaUnresVal) * 100 : 0;
+  if (manaDropPct >= 4 || manaUnresDropPct >= 4) {
+    violations.push(
+      `MoM Mana pool drop -${roundDecimals(Math.max(manaDropPct, manaUnresDropPct), 1)}% (${Math.round(baseManaUnresVal)} -> ${Math.round(nextManaUnresVal)})`,
+    );
+    reasons.add("defense");
+  }
+  const baseManaRegen = readNetRegen(baseStats, "Mana") ?? 0;
+  const nextManaRegen = readNetRegen(candStats, "Mana") ?? baseManaRegen;
+  if (baseManaRegen >= 20 && (baseManaRegen - nextManaRegen) / baseManaRegen >= 0.05) {
+    const regenDropPct = roundDecimals(((nextManaRegen - baseManaRegen) / baseManaRegen) * 100, 1);
+    violations.push(
+      `MoM ManaRegen drop ${regenDropPct}% (${roundDecimals(baseManaRegen, 1)} -> ${roundDecimals(nextManaRegen, 1)}/s)`,
+    );
+    reasons.add("defense");
+  }
+  const baseManaRecoup = readStat(baseStats, "ManaRecoup") ?? 0;
+  const nextManaRecoup = readStat(candStats, "ManaRecoup") ?? baseManaRecoup;
+  if (baseManaRecoup > 0 && baseManaRecoup - nextManaRecoup >= 4) {
+    violations.push(
+      `MoM ManaRecoup drop (${roundDecimals(baseManaRecoup, 1)}% -> ${roundDecimals(nextManaRecoup, 1)}%)`,
+    );
+    reasons.add("defense");
+  }
+}
+
 export function evaluatePoe2PruneGuardrails(
   baseStats: Readonly<Record<string, number>>,
   candStats: Readonly<Record<string, number>>,
@@ -166,7 +235,7 @@ export function evaluatePoe2PruneGuardrails(
     reasons.add("reservation");
   }
 
-  for (const res of ["Life", "EnergyShield"] as const) {
+  for (const res of ["Life", "EnergyShield", "Mana"] as const) {
     const baseNet = readNetRegen(baseStats, res);
     const nextNet = readNetRegen(candStats, res);
     if (baseNet !== undefined && nextNet !== undefined && baseNet >= -0.5 && nextNet < -0.5) {
@@ -208,26 +277,7 @@ export function evaluatePoe2PruneGuardrails(
     reasons.add("defense");
   }
 
-  // Also guard significant Life / ES / Deflect / Block drop even if TotalEHP shifts modestly.
-  const baseLife = readStat(baseStats, "Life") ?? 0;
-  const nextLife = readStat(candStats, "Life") ?? baseLife;
-  const baseEs = readStat(baseStats, "EnergyShield") ?? 0;
-  const nextEs = readStat(candStats, "EnergyShield") ?? baseEs;
-  const baseDeflect = readStat(baseStats, "DeflectChance") ?? 0;
-  const nextDeflect = readStat(candStats, "DeflectChance") ?? baseDeflect;
-  const baseBlock = readStat(baseStats, "EffectiveBlockChance") ?? 0;
-  const nextBlock = readStat(candStats, "EffectiveBlockChance") ?? baseBlock;
-  if (
-    (baseLife > 200 && (baseLife - nextLife) / baseLife >= 0.04) ||
-    (baseEs > 200 && (baseEs - nextEs) / baseEs >= 0.05) ||
-    baseDeflect - nextDeflect >= 4 ||
-    baseBlock - nextBlock >= 4
-  ) {
-    if (!reasons.has("defense")) {
-      violations.push("Substantial Life/ES/Deflect/Block loss");
-      reasons.add("defense");
-    }
-  }
+  checkDefenseAndMomPoolGuardrails(baseStats, candStats, violations, reasons);
 
   const maxDpsLoss = thresholds.maxSafeDpsLossPct ?? DEFAULT_MAX_SAFE_DPS_LOSS_PCT;
   const maxDpsLossPerPt = thresholds.maxSafeDpsLossPctPerPt ?? DEFAULT_MAX_SAFE_DPS_LOSS_PER_PT;
@@ -435,6 +485,7 @@ export function rankEvaluatedPruneBranches(input: RankEvaluatedPruneInput): {
       br,
       evaluatePoe2PruneGuardrails(input.baseStats, out, pts, th),
       input,
+      { dpsPct, ehpPct },
     );
     let priorityTier: PrunePriorityTier;
     if (!guardrails.safe) {

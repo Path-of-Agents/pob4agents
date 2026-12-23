@@ -39,7 +39,16 @@ import {
   formatTreeJewelRadarMarkdown,
   formatTreeWeaponSetMarkdown,
 } from "./tree_radar_ws_format.js";
-import { handleTreeRoute, handleTreeSteiner } from "./tree_route.js";
+import { handleTreeRoute } from "./tree_route.js";
+import { handleTreeSteiner } from "./tree_steiner.js";
+import { handleTreeView } from "./tree_view.js";
+import {
+  buildSceneFromJewelRadar,
+  buildSceneFromTreePlan,
+  buildSceneFromTreePrune,
+  fetchLiveTreeContextBestEffort,
+} from "./tree_viz_scenes.js";
+import { finalizeTreeCommandViz, loadBaseMapForCli } from "./tree_viz_store.js";
 
 async function handleTreeInspect(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(args, { strings: ["--target", "--slot"] }, "tree inspect");
@@ -59,6 +68,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
   const parsed = parseSubFlags(
     args,
     {
+      booleans: ["--viz"],
       strings: [
         "--target",
         "--slot",
@@ -92,6 +102,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
     fallback: 14,
   });
   const protectedNodeIds = parseIntCsv(parsed.strings.get("--protect"), "--protect");
+  const emitViz = parsed.booleans.get("--viz") === true;
   const res = await callDaemon(
     "tree_optimize",
     {
@@ -107,7 +118,19 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
   );
-  return emitCommandOutput(ctx, res, formatTreePlanMarkdown(res, metric, resolveDisplayLang(ctx)));
+  const live = await fetchLiveTreeContextBestEffort(ctx, target);
+  const { sceneInput, anchorNodeIds } = buildSceneFromTreePlan(res, metric, live);
+  const vizOut = finalizeTreeCommandViz(ctx, {
+    sourceCommand: "tree plan",
+    targetSlot: target,
+    sceneInput,
+    anchorNodeIds,
+    emitViz,
+  });
+  const payload: Record<string, unknown> =
+    vizOut.viz !== undefined ? { ...res, viz: vizOut.viz } : res;
+  const md = `${formatTreePlanMarkdown(res, metric, resolveDisplayLang(ctx))}${vizOut.markdownSuffix}`;
+  return emitCommandOutput(ctx, payload, md);
 }
 
 async function handleTreeRankWheels(
@@ -194,7 +217,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--include-unsafe", "--include-occupied-sockets"],
+      booleans: ["--include-unsafe", "--include-occupied-sockets", "--viz"],
       strings: [
         "--target",
         "--slot",
@@ -226,6 +249,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
     fallback: 20,
   });
   const protectedNodeIds = parseIntCsv(parsed.strings.get("--protect"), "--protect");
+  const emitViz = parsed.booleans.get("--viz") === true;
   const graphFile = parsed.strings.get("--graph-file");
 
   if (graphFile !== undefined) {
@@ -251,7 +275,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
       maxClusterSize,
       limit,
     });
-    const payload = {
+    const basePayload: Record<string, unknown> = {
       ok: true,
       game: GAME_ID,
       mode: "prune",
@@ -261,10 +285,25 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
       candidates,
       ...(validatedProtect.warnings.length > 0 ? { warnings: [...validatedProtect.warnings] } : {}),
     };
+    const { sceneInput, anchorNodeIds } = buildSceneFromTreePrune(
+      basePayload,
+      metric,
+      null,
+      doc.allocatedIds,
+    );
+    const vizOut = finalizeTreeCommandViz(ctx, {
+      sourceCommand: "tree prune",
+      sceneInput,
+      anchorNodeIds,
+      emitViz,
+      skipBaseMapAnchors: true,
+    });
+    const payload: Record<string, unknown> =
+      vizOut.viz !== undefined ? { ...basePayload, viz: vizOut.viz } : basePayload;
     return emitCommandOutput(
       ctx,
       payload,
-      formatTreePruneMarkdown(payload, metric, resolveDisplayLang(ctx)),
+      `${formatTreePruneMarkdown(basePayload, metric, resolveDisplayLang(ctx))}${vizOut.markdownSuffix}`,
     );
   }
 
@@ -290,7 +329,22 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(ctx, res, formatTreePruneMarkdown(res, metric, resolveDisplayLang(ctx)));
+  const live = await fetchLiveTreeContextBestEffort(ctx, target);
+  const { sceneInput, anchorNodeIds } = buildSceneFromTreePrune(res, metric, live);
+  const vizOut = finalizeTreeCommandViz(ctx, {
+    sourceCommand: "tree prune",
+    targetSlot: target,
+    sceneInput,
+    anchorNodeIds,
+    emitViz,
+  });
+  const payload: Record<string, unknown> =
+    vizOut.viz !== undefined ? { ...res, viz: vizOut.viz } : res;
+  return emitCommandOutput(
+    ctx,
+    payload,
+    `${formatTreePruneMarkdown(res, metric, resolveDisplayLang(ctx))}${vizOut.markdownSuffix}`,
+  );
 }
 
 async function handleTreeWeaponSetClear(
@@ -417,7 +471,7 @@ async function handleTreeJewelRadar(
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--include-timeless", "--trade"],
+      booleans: ["--include-timeless", "--trade", "--viz"],
       strings: [
         "--target",
         "--slot",
@@ -445,6 +499,7 @@ async function handleTreeJewelRadar(
     max: 50,
     fallback: 12,
   });
+  const emitViz = parsed.booleans.get("--viz") === true;
 
   const res = await callDaemon(
     "tree_jewel_radar",
@@ -506,7 +561,28 @@ async function handleTreeJewelRadar(
     mdLines.push(...formatJewelRadarTradeMarkdown(tradeAtt));
   }
 
-  return emitCommandOutput(ctx, payload, mdLines.join("\n"));
+  const live = await fetchLiveTreeContextBestEffort(ctx, target);
+  let baseMapForKeystones = null;
+  try {
+    baseMapForKeystones = loadBaseMapForCli(ctx, {
+      className: live?.className,
+      ascendClassName: live?.ascendClassName,
+    });
+  } catch {
+    baseMapForKeystones = null;
+  }
+  const { sceneInput, anchorNodeIds } = buildSceneFromJewelRadar(res, live, baseMapForKeystones);
+  const vizOut = finalizeTreeCommandViz(ctx, {
+    sourceCommand: "tree jewel-radar",
+    targetSlot: target,
+    sceneInput,
+    anchorNodeIds,
+    emitViz,
+  });
+  if (vizOut.viz !== undefined) {
+    payload = { ...payload, viz: vizOut.viz };
+  }
+  return emitCommandOutput(ctx, payload, `${mdLines.join("\n")}${vizOut.markdownSuffix}`);
 }
 
 async function handleTreeGroup(ctx: CliCommandContext): Promise<number> {
@@ -532,11 +608,13 @@ async function handleTreeGroup(ctx: CliCommandContext): Promise<number> {
       return handleTreeWeaponSet(ctx, rest);
     case "jewel-radar":
       return handleTreeJewelRadar(ctx, rest);
+    case "view":
+      return handleTreeView(ctx, rest);
     default:
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        `Unknown tree subcommand '${echoArg(first)}'. Expected one of: inspect, plan, rank-wheels, prune, steiner, route, weapon-set, jewel-radar.`,
+        `Unknown tree subcommand '${echoArg(first)}'. Expected one of: inspect, plan, rank-wheels, prune, steiner, route, weapon-set, jewel-radar, view.`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
   }

@@ -2,7 +2,9 @@
 import {
   classifyD2CoreUrl,
   createD2CoreUnsupportedUrlError,
+  type ExportPoe2BuildResult,
   type Poe2DbShareResult,
+  type WriteGameBuildDirResult,
 } from "@pob4agents/build-import";
 import { AppError, EXIT_CODES, isRecord, readStringOr } from "@pob4agents/core";
 import { pickLocalizedClassField } from "../../display_lang.js";
@@ -148,6 +150,22 @@ export function formatExportShareMarkdown(
     lines.push(`Canonical URL: ${share.canonicalUrl}`);
   }
   lines.push(`Raw URL: ${share.rawUrl}`);
+  for (const w of warnings) {
+    lines.push(`- [warning] ${w}`);
+  }
+  return lines.join("\n");
+}
+
+export function formatExportBuildWriteMarkdown(
+  result: ExportPoe2BuildResult,
+  written: WriteGameBuildDirResult,
+  warnings: readonly string[] = [],
+): string {
+  const lines: string[] = [
+    `Wrote PoE2 .build file: ${written.filePath}`,
+    `- Name: ${result.build.name}${result.build.ascendancy ? ` (${result.build.ascendancy})` : ""}`,
+    `- Contents: ${result.stats.passiveCount} passives, ${result.stats.skillCount} skills, ${result.stats.inventorySlotCount} inventory slots (lang=${result.lang}${result.mergeStages ? `, stages=${result.stats.stageCount}` : ""})`,
+  ];
   for (const w of warnings) {
     lines.push(`- [warning] ${w}`);
   }

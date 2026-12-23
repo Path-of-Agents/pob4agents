@@ -515,6 +515,12 @@ local function eval_items(build, slot_name, params, gc_tick)
 				if finite(base_out.Spirit) and finite(out.Spirit) then
 					row.spiritDelta = tonumber(out.Spirit) - tonumber(base_out.Spirit)
 				end
+				if finite(base_out.Mana) and finite(out.Mana) then
+					row.manaDelta = tonumber(out.Mana) - tonumber(base_out.Mana)
+				end
+				if finite(base_out.ManaRegenRecovery) and finite(out.ManaRegenRecovery) then
+					row.manaRegenDelta = tonumber(out.ManaRegenRecovery) - tonumber(base_out.ManaRegenRecovery)
+				end
 			end
 		end
 		results[i] = row

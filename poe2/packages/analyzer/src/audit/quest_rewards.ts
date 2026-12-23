@@ -11,7 +11,12 @@ import {
   type QuestRewardKeys,
   type TreeQuestRewardNode,
 } from "@pob4agents/lua-bridge";
-import type { DiagnoseFinding } from "@pob4agents/schema";
+import type {
+  CampaignQuestRewardsAudit,
+  DiagnoseFinding,
+  MissedQuestReward,
+  PermanentQuestCategory,
+} from "@pob4agents/schema";
 import {
   appendCampaignSkillPointDeficit,
   auditTreeNodeQuestRewards,
@@ -20,7 +25,7 @@ import {
   runLayeredQuestStatAttribution,
 } from "./quest_rewards_tree.js";
 
-export type PermanentQuestCategory = "spirit" | "resistance" | "skill_points" | "life" | "choice";
+export type { CampaignQuestRewardsAudit, MissedQuestReward, PermanentQuestCategory };
 
 export interface StructuredQuestRewardMetadata extends Omit<QuestRewardSpecInput, "configKey"> {
   readonly key?: string | undefined;
@@ -47,30 +52,6 @@ export interface CampaignQuestRewardSpec {
   readonly skillPointsBonus?: number | undefined;
   readonly resistBonus?: Readonly<Record<string, number>> | undefined;
   readonly statHintPatterns: readonly RegExp[];
-}
-
-export interface MissedQuestReward {
-  readonly key: string;
-  readonly act: string;
-  readonly label: string;
-  readonly kind: "boolean" | "option";
-  readonly category: PermanentQuestCategory;
-  readonly spiritBonus?: number | undefined;
-  readonly skillPointsBonus?: number | undefined;
-  readonly resistBonus?: Readonly<Record<string, number>> | undefined;
-}
-
-export interface CampaignQuestRewardsAudit {
-  readonly source: "QuestRewards.lua" | "tree_nodes" | "skipped";
-  readonly skipped: boolean;
-  readonly skipReason?: string | undefined;
-  readonly checkedCount: number;
-  readonly missedRewards: readonly MissedQuestReward[];
-  readonly missingSpiritTotal: number;
-  readonly missingSkillPointsTotal: number;
-  readonly missingResists: Readonly<Record<string, number>>;
-  readonly expectedQuestPointsFromLua?: number | undefined;
-  readonly catalystJewelGuard: string;
 }
 
 export interface AuditQuestRewardsOptions {
@@ -599,6 +580,36 @@ export function buildCampaignQuestRewardsFinding(
         : {}),
       ...(context.isWeGameImport === true ? { isWeGameImport: true } : {}),
       ...(context.charLevel !== undefined ? { charLevel: context.charLevel } : {}),
+    },
+  };
+}
+
+/**
+ * Separate optional endgame advisory/info finding for unallocated Expedition Logbook boons
+ * (`LogbookQuestRune*`, 10-Rune Verisium Remnant drops) kept outside campaign warnings.
+ */
+export function buildExpeditionLogbookBoonsFinding(
+  questRewards: CampaignQuestRewardsAudit,
+): DiagnoseFinding | null {
+  const boons = questRewards.missedLogbookBoons;
+  if (boons === undefined || boons.length === 0) {
+    return null;
+  }
+  const labels = boons.map((b) => b.label).join("; ");
+  const logbookSpirit = questRewards.missingLogbookSpiritTotal ?? 0;
+  const logbookResists = questRewards.missingLogbookResists;
+  return {
+    category: "expedition_logbook_boons",
+    severity: "info",
+    code: "optional_logbook_boons",
+    message: `Optional endgame Expedition Logbook boon(s) not allocated (${boons.length}: ${labels}; 10-Rune Verisium Remnant drops — excluded from regular campaign warnings).`,
+    details: {
+      source: questRewards.source,
+      missedLogbookKeys: boons.map((b) => b.key),
+      ...(logbookSpirit > 0 ? { missingLogbookSpiritTotal: logbookSpirit } : {}),
+      ...(logbookResists !== undefined && Object.keys(logbookResists).length > 0
+        ? { missingLogbookResists: logbookResists }
+        : {}),
     },
   };
 }

@@ -250,7 +250,7 @@ function fuzzyMatchLadder(
     if (sample.includes(qLow) || tokOk || wordOk) {
       const hasRollableWeight = spool !== "normal" || list.some((x) => x.weight > 0);
       const poolBonus =
-        spool === "normal" ? (hasRollableWeight ? 100 : 10) : spool === "desecrated" ? 60 : 40;
+        spool === "normal" ? (hasRollableWeight ? 100 : 90) : spool === "desecrated" ? 60 : 40;
       const exactSub = list.some((x) => x.statText.toLowerCase().includes(qLow)) ? 50 : 0;
       let minLen = Infinity;
       for (const x of list) {

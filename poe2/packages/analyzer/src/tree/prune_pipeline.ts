@@ -224,6 +224,7 @@ export interface EvaluatePruneBranchesLiveOptions {
   readonly evalCap?: number | undefined;
   readonly activeRedTextLines?: readonly string[] | undefined;
   readonly redTextProtectedNodeIds?: ReadonlySet<number> | undefined;
+  readonly zeroDeltaProtectedMechanicTags?: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -318,6 +319,10 @@ export async function evaluatePruneBranchesLive(
     occupiedSocketNames: opts.socketOcc.occupiedSocketNames,
     activeRedTextTags: redTextCtx.activeRedTextTags,
     redTextProtectedNodeIds: redTextCtx.redTextProtectedNodeIds,
+    ...(opts.zeroDeltaProtectedMechanicTags !== undefined &&
+    opts.zeroDeltaProtectedMechanicTags.size > 0
+      ? { zeroDeltaProtectedMechanicTags: opts.zeroDeltaProtectedMechanicTags }
+      : {}),
     ...(activeWeaponSet !== undefined ? { activeWeaponSet } : {}),
     ...(inactiveWeaponSetNodeModes !== undefined ? { inactiveWeaponSetNodeModes } : {}),
     ...(weaponSetProtectionDegraded ? { weaponSetProtectionDegraded: true } : {}),

@@ -129,6 +129,8 @@ export interface AffixAblationRow {
   readonly marginalEhpPct: number;
   readonly marginalLife: number;
   readonly marginalSpirit: number;
+  readonly marginalMana: number;
+  readonly marginalManaRegen: number;
   readonly isLoadBearing: boolean;
   readonly affixSide?: AffixSacrificeSide | undefined;
   readonly lockStatus?: AffixLockStatus | undefined;
@@ -155,6 +157,8 @@ export interface AblateItemAffixesResult extends VersionStampMeta {
   readonly baselineEhp: number;
   readonly baselineLife: number;
   readonly baselineSpirit: number;
+  readonly baselineMana: number;
+  readonly baselineManaRegen: number;
   readonly affixCount: number;
   readonly ablations: readonly AffixAblationRow[];
   readonly sacrificeAnalysis?: ItemSacrificeAnalysis | undefined;
@@ -346,6 +350,94 @@ async function resolveTargetSlotItemRaw(
   return { itemName, ...(itemNameZh !== undefined ? { itemNameZh } : {}), rawText };
 }
 
+interface AblationBaselineContext {
+  readonly baselineDps: number;
+  readonly baselineEhp: number;
+  readonly baselineLife: number;
+  readonly baselineSpirit: number;
+  readonly baselineMana: number;
+  readonly baselineManaRegen: number;
+  readonly isMomOrManaPrimary: boolean;
+}
+
+function isAblationRowLoadBearing(
+  ctx: AblationBaselineContext,
+  mDpsPct: number,
+  mEhpPct: number,
+  mSpirit: number,
+  mMana: number,
+  mManaRegen: number,
+): boolean {
+  return (
+    Math.abs(mDpsPct) >= 5 ||
+    Math.abs(mEhpPct) >= 5 ||
+    Math.abs(mSpirit) >= 15 ||
+    (ctx.isMomOrManaPrimary &&
+      (Math.abs(mMana) >= Math.max(120, ctx.baselineMana * 0.05) ||
+        (ctx.baselineManaRegen >= 20 && Math.abs(mManaRegen) >= ctx.baselineManaRegen * 0.08)))
+  );
+}
+
+async function tryAblateViaTradeEvalBatch(
+  worker: AnalyzerWorker,
+  canonSlot: string,
+  variants: readonly AblationVariantSpec[],
+  ctx: AblationBaselineContext,
+): Promise<Array<Omit<AffixAblationRow, "rank">> | null> {
+  if (variants.length > 50) {
+    return null;
+  }
+  try {
+    const batchItems = variants.map((v, i) => ({ id: `ablate_${i}`, itemText: v.ablatedRaw }));
+    const batchRes = await worker.call("trade_eval_items", {
+      slotName: canonSlot,
+      items: batchItems,
+    });
+    const resRows = readRecordArray(batchRes, "results");
+    if (resRows.length !== variants.length || !resRows.every((r) => r.valid === true)) {
+      return null;
+    }
+    const rows: Array<Omit<AffixAblationRow, "rank">> = [];
+    for (let i = 0; i < variants.length; i += 1) {
+      const v = variants[i];
+      const r = resRows[i];
+      if (v === undefined || r === undefined) continue;
+      const marginalDpsPct = roundTo(-readFiniteNumber(r, "dpsPct", 0), 2);
+      const marginalEhpPct = roundTo(-readFiniteNumber(r, "ehpPct", 0), 2);
+      const marginalDps = roundTo((ctx.baselineDps * marginalDpsPct) / 100, 2);
+      const marginalEhp = roundTo((ctx.baselineEhp * marginalEhpPct) / 100, 2);
+      const marginalLife = roundTo(-readFiniteNumber(r, "lifeDelta", 0), 2);
+      const marginalSpirit = roundTo(-readFiniteNumber(r, "spiritDelta", 0), 2);
+      const marginalMana = roundTo(-readFiniteNumber(r, "manaDelta", 0), 2);
+      const marginalManaRegen = roundTo(-readFiniteNumber(r, "manaRegenDelta", 0), 2);
+      rows.push({
+        lineIndex: v.lineIndex,
+        section: v.section,
+        affixLine: v.lineText,
+        marginalDps,
+        marginalDpsPct,
+        marginalEhp,
+        marginalEhpPct,
+        marginalLife,
+        marginalSpirit,
+        marginalMana,
+        marginalManaRegen,
+        isLoadBearing: isAblationRowLoadBearing(
+          ctx,
+          marginalDpsPct,
+          marginalEhpPct,
+          marginalSpirit,
+          marginalMana,
+          marginalManaRegen,
+        ),
+      });
+    }
+    return rows;
+  } catch {
+    return null;
+  }
+}
+
 export async function ablateItemAffixes(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: AblateItemAffixesOptions,
@@ -364,6 +456,22 @@ export async function ablateItemAffixes(
   const baselineEhp = typeof baseDigest.totalEhp === "number" ? baseDigest.totalEhp : 0;
   const baselineLife = typeof baseDigest.life === "number" ? baseDigest.life : 0;
   const baselineSpirit = typeof baseDigest.spirit === "number" ? baseDigest.spirit : 0;
+  const baselineMana = readFiniteNumber(baseDigest.stats, "Mana", 0);
+  const baselineEs = readFiniteNumber(baseDigest.stats, "EnergyShield", 0);
+  const baselineManaRegen = readFiniteNumber(baseDigest.stats, "ManaRegenRecovery", 0);
+  const baselineMomPct = readFiniteNumber(baseDigest.stats, "sharedMindOverMatter", 0);
+  const isMomOrManaPrimary =
+    baselineMomPct > 0 ||
+    (baselineMana >= 1500 && baselineMana >= Math.max(baselineLife, baselineEs) * 1.5);
+  const baseCtx: AblationBaselineContext = {
+    baselineDps,
+    baselineEhp,
+    baselineLife,
+    baselineSpirit,
+    baselineMana,
+    baselineManaRegen,
+    isMomOrManaPrimary,
+  };
 
   if (variants.length === 0) {
     return attachVersionStamp(
@@ -378,6 +486,8 @@ export async function ablateItemAffixes(
         baselineEhp: roundTo(baselineEhp, 2),
         baselineLife: roundTo(baselineLife, 2),
         baselineSpirit: roundTo(baselineSpirit, 2),
+        baselineMana: roundTo(baselineMana, 2),
+        baselineManaRegen: roundTo(baselineManaRegen, 2),
         affixCount: 0,
         ablations: [],
       },
@@ -386,59 +496,12 @@ export async function ablateItemAffixes(
   }
 
   let evaluationMode: "trade_eval_batch" | "cow_single_batch" = "trade_eval_batch";
-  const rows: Array<Omit<AffixAblationRow, "rank">> = [];
-
-  // Attempt single-batch zero-mutation `trade_eval_items` first when supported.
-  let batchSucceeded = false;
-  if (variants.length <= 50) {
-    try {
-      const batchItems = variants.map((v, i) => ({ id: `ablate_${i}`, itemText: v.ablatedRaw }));
-      const batchRes = await worker.call("trade_eval_items", {
-        slotName: canonSlot,
-        items: batchItems,
-      });
-      const resRows = readRecordArray(batchRes, "results");
-      if (resRows.length === variants.length && resRows.every((r) => r.valid === true)) {
-        for (let i = 0; i < variants.length; i += 1) {
-          const v = variants[i];
-          const r = resRows[i];
-          if (v === undefined || r === undefined) continue;
-          const dpsDeltaWhenRemovedPct = readFiniteNumber(r, "dpsPct", 0);
-          const ehpDeltaWhenRemovedPct = readFiniteNumber(r, "ehpPct", 0);
-          const marginalDpsPct = roundTo(-dpsDeltaWhenRemovedPct, 2);
-          const marginalEhpPct = roundTo(-ehpDeltaWhenRemovedPct, 2);
-          const marginalDps = roundTo((baselineDps * marginalDpsPct) / 100, 2);
-          const marginalEhp = roundTo((baselineEhp * marginalEhpPct) / 100, 2);
-          const lifeDeltaWhenRemoved = readFiniteNumber(r, "lifeDelta", 0);
-          const spiritDeltaWhenRemoved = readFiniteNumber(r, "spiritDelta", 0);
-          const marginalLife = roundTo(-lifeDeltaWhenRemoved, 2);
-          const marginalSpirit = roundTo(-spiritDeltaWhenRemoved, 2);
-          rows.push({
-            lineIndex: v.lineIndex,
-            section: v.section,
-            affixLine: v.lineText,
-            marginalDps,
-            marginalDpsPct,
-            marginalEhp,
-            marginalEhpPct,
-            marginalLife,
-            marginalSpirit,
-            isLoadBearing:
-              Math.abs(marginalDpsPct) >= 5 ||
-              Math.abs(marginalEhpPct) >= 5 ||
-              Math.abs(marginalSpirit) >= 15,
-          });
-        }
-        batchSucceeded = true;
-      }
-    } catch {
-      batchSucceeded = false;
-    }
-  }
+  let rows = await tryAblateViaTradeEvalBatch(worker, canonSlot, variants, baseCtx);
 
   // Fallback: single outer CoW snapshot evaluating all ablated variants in 1 transaction.
-  if (!batchSucceeded) {
+  if (rows === null) {
     evaluationMode = "cow_single_batch";
+    rows = [];
     const tx = new BuildTransaction(worker, { scope: "ACTIVE_SETS", willCommit: false });
     await tx.begin(baseDigest);
     const snap = tx.base ?? (await takeSnapshot(worker, { baselineDigest: baseDigest }));
@@ -459,11 +522,15 @@ export async function ablateItemAffixes(
         const afterEhp = readFiniteNumber(st, "TotalEHP", 0);
         const afterLife = readFiniteNumber(st, "Life", 0);
         const afterSpirit = readFiniteNumber(st, "Spirit", 0);
+        const afterMana = readFiniteNumber(st, "Mana", 0);
+        const afterManaRegen = readFiniteNumber(st, "ManaRegenRecovery", 0);
 
         const marginalDps = roundTo(baselineDps - afterDps, 2);
         const marginalEhp = roundTo(baselineEhp - afterEhp, 2);
         const marginalLife = roundTo(baselineLife - afterLife, 2);
         const marginalSpirit = roundTo(baselineSpirit - afterSpirit, 2);
+        const marginalMana = roundTo(baselineMana - afterMana, 2);
+        const marginalManaRegen = roundTo(baselineManaRegen - afterManaRegen, 2);
         const marginalDpsPct = pctDelta(marginalDps, baselineDps, 2);
         const marginalEhpPct = pctDelta(marginalEhp, baselineEhp, 2);
 
@@ -477,10 +544,16 @@ export async function ablateItemAffixes(
           marginalEhpPct,
           marginalLife,
           marginalSpirit,
-          isLoadBearing:
-            Math.abs(marginalDpsPct) >= 5 ||
-            Math.abs(marginalEhpPct) >= 5 ||
-            Math.abs(marginalSpirit) >= 15,
+          marginalMana,
+          marginalManaRegen,
+          isLoadBearing: isAblationRowLoadBearing(
+            baseCtx,
+            marginalDpsPct,
+            marginalEhpPct,
+            marginalSpirit,
+            marginalMana,
+            marginalManaRegen,
+          ),
         });
       }
     } finally {
@@ -498,6 +571,9 @@ export async function ablateItemAffixes(
   const enriched = enrichItemAblationSacrifice(rawText, rankedRows, {
     craftEngine: options.craftEngine,
     affixHints: options.affixHints,
+    isMomOrManaPrimary,
+    baselineMana,
+    baselineManaRegen,
   });
   const ablations: readonly AffixAblationRow[] = enriched.rows;
   const warnings = [
@@ -516,6 +592,8 @@ export async function ablateItemAffixes(
       baselineEhp: roundTo(baselineEhp, 2),
       baselineLife: roundTo(baselineLife, 2),
       baselineSpirit: roundTo(baselineSpirit, 2),
+      baselineMana: roundTo(baselineMana, 2),
+      baselineManaRegen: roundTo(baselineManaRegen, 2),
       affixCount: ablations.length,
       ablations,
       sacrificeAnalysis: enriched.analysis,

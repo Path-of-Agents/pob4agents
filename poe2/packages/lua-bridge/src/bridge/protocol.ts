@@ -25,6 +25,7 @@ export const LONG_RPC_METHODS: ReadonlySet<string> = new Set([
   "import_code",
   "trade_generate_query",
   "trade_eval_items",
+  "eval_compare_slots",
 ]);
 
 export function resolveRpcTimeoutMs(

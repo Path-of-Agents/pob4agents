@@ -88,7 +88,7 @@ describe("Normative PRNG, Workload S1 Golden Parity & Production CraftMdpSolver"
 
     assert.ok(plan.mdpIterations > 1, `Expected mdpIterations > 1, got ${plan.mdpIterations}`);
     assert.ok(
-      plan.expectedCostEx > 0 && plan.expectedCostEx < 1e9,
+      plan.expectedCostEx !== null && plan.expectedCostEx > 0 && plan.expectedCostEx < 1e9,
       `Expected finite cost, got ${plan.expectedCostEx}`,
     );
     assert.ok(
@@ -98,7 +98,12 @@ describe("Normative PRNG, Workload S1 Golden Parity & Production CraftMdpSolver"
     assert.notEqual(plan.policySteps[0]?.action, "Restart (Fresh Base)");
     assert.notEqual(plan.policySteps[1]?.action, "Restart (Fresh Base)");
     assert.ok(
-      plan.p50CostEx > 0 && plan.p95CostEx >= plan.p80CostEx && plan.p80CostEx >= plan.p50CostEx,
+      plan.p50CostEx !== null &&
+        plan.p80CostEx !== null &&
+        plan.p95CostEx !== null &&
+        plan.p50CostEx > 0 &&
+        plan.p95CostEx >= plan.p80CostEx &&
+        plan.p80CostEx >= plan.p50CostEx,
     );
   });
 

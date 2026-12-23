@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { runGatesVerification } from "./gates/runner.js";
 import { runGtFixturesVerification } from "./gt_fixtures_runner.js";
 import {
@@ -30,6 +31,69 @@ function isParitySuiteName(value: string): value is ParitySuiteName {
 
 function readJson(filePath: string): unknown {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
+}
+
+function collectSlugModIdsFromWeights(weightsGzPath: string): Map<string, Set<string>> {
+  const raw: unknown = JSON.parse(gunzipSync(fs.readFileSync(weightsGzPath)).toString("utf8"));
+  const out = new Map<string, Set<string>>();
+  if (!isRecord(raw) || !isRecord(raw.classes)) {
+    return out;
+  }
+  for (const slug of Object.keys(raw.classes)) {
+    const cls = Object.hasOwn(raw.classes, slug) ? raw.classes[slug] : undefined;
+    if (!isRecord(cls) || !isRecord(cls.pools)) {
+      continue;
+    }
+    const ids = new Set<string>();
+    for (const poolName of Object.keys(cls.pools)) {
+      const entries = Object.hasOwn(cls.pools, poolName) ? cls.pools[poolName] : undefined;
+      if (!Array.isArray(entries)) {
+        continue;
+      }
+      for (const entry of entries) {
+        if (isRecord(entry) && typeof entry.mod_id === "string" && entry.mod_id.length > 0) {
+          ids.add(entry.mod_id);
+        }
+      }
+    }
+    out.set(slug, ids);
+  }
+  return out;
+}
+
+function findMissingCraftCaseModIds(
+  craftCases: readonly unknown[],
+  weightsGzPath: string,
+): string[] {
+  if (!fs.existsSync(weightsGzPath)) {
+    return ["<missing-modsview_weights.json.gz>"];
+  }
+  const modIdsBySlug = collectSlugModIdsFromWeights(weightsGzPath);
+  const missing: string[] = [];
+  for (const entry of craftCases) {
+    if (!isRecord(entry) || typeof entry.slug !== "string" || !Array.isArray(entry.targets)) {
+      missing.push("<malformed-craft-case>");
+      continue;
+    }
+    const caseId = typeof entry.caseId === "string" ? entry.caseId : entry.slug;
+    const poolIds = modIdsBySlug.get(entry.slug);
+    if (poolIds === undefined) {
+      missing.push(`${caseId}:unknown-slug(${entry.slug})`);
+      continue;
+    }
+    for (const tgt of entry.targets) {
+      if (!isRecord(tgt) || !Array.isArray(tgt.matchingModIds)) {
+        missing.push(`${caseId}:malformed-target`);
+        continue;
+      }
+      for (const rawId of tgt.matchingModIds) {
+        if (typeof rawId !== "string" || rawId.length === 0 || !poolIds.has(rawId)) {
+          missing.push(`${caseId}:${entry.slug}:${String(rawId)}`);
+        }
+      }
+    }
+  }
+  return missing;
 }
 
 export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
@@ -134,17 +198,22 @@ export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
       typeof c23Payload.inlineInput === "string" &&
       [...c23Payload.inlineInput].length > 4096;
 
+    const missingCraftModIds = findMissingCraftCaseModIds(craftCases, paths.weightsGzPath);
     const ok =
       craftCases.length === 3 &&
       relics.length === 45 &&
       badDyadic.length === 0 &&
       chaosCases.length >= 23 &&
-      tgCasesOk;
+      tgCasesOk &&
+      missingCraftModIds.length === 0;
     checks.push({
       name: "fixtures.workloads",
       passed: ok,
       skipped: false,
-      detail: `craftCases=${craftCases.length}, relics=${relics.length}, badDyadic=${badDyadic.length}, chaosCases=${chaosCases.length}, tgCasesOk=${tgCasesOk}`,
+      detail:
+        missingCraftModIds.length === 0
+          ? `craftCases=${craftCases.length}, relics=${relics.length}, badDyadic=${badDyadic.length}, chaosCases=${chaosCases.length}, tgCasesOk=${tgCasesOk}`
+          : `craftCases=${craftCases.length}, missingCraftModIds=${JSON.stringify(missingCraftModIds)}`,
     });
   } catch (err) {
     checks.push({

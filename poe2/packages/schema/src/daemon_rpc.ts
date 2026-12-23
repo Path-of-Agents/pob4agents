@@ -167,6 +167,8 @@ export const DAEMON_RPC_PARAMS = {
     ref_xml: str,
     ref_target: str,
     offline: bool,
+    normalize_config: bool,
+    slot_gaps: bool,
   }),
   diff: z.object({ ...target, source: str, xml: str, offline: bool }),
   items: z.object({ ...target, slot: str, include_raw: bool, full: bool, squire: bool }),

@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import path from "node:path";
 import {
-  loadOfflineRoutingTree,
   type OfflineRoutingTree,
   renderSpecXmlSnippet,
   resolveOfflineClassAndCap,
@@ -12,200 +10,32 @@ import {
   type TreeApplySpecEntry,
   TreeRouteSpecInputSchema,
   type TreeRouteStageInput,
-  TreeSteinerBatchSpecSchema,
   WEAPON_SET_POINTS_CEILING,
 } from "@pob4agents/schema";
-import { solveTreeRoute, steinerShortestPath, validateTreeRoute } from "@pob4agents/solvers";
+import { solveTreeRoute, validateTreeRoute } from "@pob4agents/solvers";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
-import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
-import { parseIntCsv, parseOfflineGraphDoc } from "./tree_offline.js";
+import { parseIntCsv } from "./tree_offline.js";
 import {
   formatTreeRouteMarkdown,
   formatTreeRouteValidationFailureMessage,
-  formatTreeSteinerBatchMarkdown,
-  formatTreeSteinerMarkdown,
 } from "./tree_route_format.js";
-
-function loadTreeForOfflineCmd(
-  ctx: CliCommandContext,
-  explicitEngineDir: string | undefined,
-): OfflineRoutingTree {
-  const effectiveAssetsDir = resolveEffectiveAssetsDir({
-    assetsDir: ctx.options.assetsDir,
-    cwd: ctx.cwd,
-    env: ctx.env,
-  });
-  return loadOfflineRoutingTree({
-    assetsDir: effectiveAssetsDir,
-    ...(explicitEngineDir !== undefined
-      ? { engineDir: path.resolve(ctx.cwd, explicitEngineDir), preferBundled: false }
-      : { preferBundled: true }),
-    runtimeDir: ctx.runtimeDir,
-    env: ctx.env,
-  });
-}
-
-function resolveSteinerFromNodes(
-  tree: OfflineRoutingTree,
-  rawFrom: string | number | readonly number[] | undefined,
-): number[] {
-  if (rawFrom === undefined) return [];
-  if (typeof rawFrom === "number") {
-    return resolveOfflineClassAndCap(tree, { classInput: rawFrom }).rootIds.slice();
-  }
-  if (typeof rawFrom !== "string") {
-    return rawFrom.filter((n): n is number => Number.isInteger(n) && n > 0);
-  }
-  const trimmed = rawFrom.trim();
-  if (trimmed.length === 0) return [];
-  if (/^\d+(?:\s*,\s*\d+)*$/.test(trimmed)) {
-    return parseIntCsv(trimmed, "--from");
-  }
-  return [...resolveOfflineClassAndCap(tree, { classInput: trimmed }).rootIds];
-}
-
-export async function handleTreeSteiner(
-  ctx: CliCommandContext,
-  args: readonly string[],
-): Promise<number> {
-  const parsed = parseSubFlags(
-    args,
-    {
-      positionals: 1,
-      booleans: ["--weapon-set-eligible"],
-      strings: [
-        "--target",
-        "--slot",
-        "--targets",
-        "--allocated",
-        "--from",
-        "--forbid",
-        "--spec",
-        "--graph-file",
-        "--engine-dir",
-      ],
-    },
-    "tree steiner",
-  );
-  const specRaw = parsed.strings.get("--spec");
-  const fromRaw = parsed.strings.get("--from");
-  const forbidNodeIds = parseIntCsv(parsed.strings.get("--forbid"), "--forbid");
-  const weaponSetEligibleOnly = parsed.booleans.get("--weapon-set-eligible") === true;
-  const graphFile = parsed.strings.get("--graph-file");
-  const explicitEngineDir = parsed.strings.get("--engine-dir");
-
-  if (specRaw !== undefined) {
-    const rawDoc = parseJsonOrFile(specRaw, ctx.cwd);
-    const checked = TreeSteinerBatchSpecSchema.safeParse(rawDoc);
-    if (!checked.success) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Invalid tree steiner --spec: ${checked.error.issues[0]?.message ?? "schema mismatch"}.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    const tree = loadTreeForOfflineCmd(ctx, explicitEngineDir);
-    const baseFrom = resolveSteinerFromNodes(tree, checked.data.from ?? fromRaw);
-    const baseForbid = [...(checked.data.forbid ?? []), ...forbidNodeIds];
-    const results = checked.data.queries.map((q) => {
-      const alloc = q.from !== undefined ? resolveSteinerFromNodes(tree, q.from) : baseFrom;
-      const forbid = new Set<number>([...baseForbid, ...(q.forbid ?? [])]);
-      const wsOnly = q.weaponSetEligible ?? checked.data.weaponSetEligible ?? weaponSetEligibleOnly;
-      const st = steinerShortestPath(tree.graph, alloc, q.targets, undefined, undefined, {
-        ...(forbid.size > 0 ? { forbidNodeIds: forbid } : {}),
-        ...(wsOnly ? { weaponSetEligibleOnly: true } : {}),
-      });
-      return {
-        ...(q.label !== undefined ? { label: q.label } : {}),
-        ...st,
-      };
-    });
-    const payload = {
-      ok: true,
-      game: GAME_ID,
-      mode: "steiner-batch",
-      treeVersion: tree.treeVersion,
-      topologySource: tree.source,
-      results,
-    };
-    return emitCommandOutput(ctx, payload, formatTreeSteinerBatchMarkdown(results));
-  }
-
-  const targetNodeIds = parseIntCsv(
-    parsed.strings.get("--targets") ?? parsed.positionals[0],
-    "--targets",
-  );
-  if (targetNodeIds.length === 0) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "tree steiner requires --targets <id1,id2,...> or --spec <json|@file>.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-
-  if (graphFile !== undefined) {
-    const doc = parseOfflineGraphDoc(parseJsonOrFile(graphFile, ctx.cwd));
-    const overrideAlloc = parseIntCsv(parsed.strings.get("--allocated"), "--allocated");
-    const alloc = overrideAlloc.length > 0 ? overrideAlloc : doc.allocatedIds;
-    const steiner = steinerShortestPath(doc.graph, alloc, targetNodeIds, undefined, undefined, {
-      ...(forbidNodeIds.length > 0 ? { forbidNodeIds: new Set<number>(forbidNodeIds) } : {}),
-      ...(weaponSetEligibleOnly ? { weaponSetEligibleOnly: true } : {}),
-    });
-    const payload = {
-      ...steiner,
-      game: GAME_ID,
-      mode: "steiner",
-      topologySource: "offline_graph_file",
-    };
-    return emitCommandOutput(ctx, payload, formatTreeSteinerMarkdown(payload));
-  }
-
-  if (fromRaw !== undefined) {
-    const tree = loadTreeForOfflineCmd(ctx, explicitEngineDir);
-    const alloc = resolveSteinerFromNodes(tree, fromRaw);
-    const steiner = steinerShortestPath(tree.graph, alloc, targetNodeIds, undefined, undefined, {
-      ...(forbidNodeIds.length > 0 ? { forbidNodeIds: new Set<number>(forbidNodeIds) } : {}),
-      ...(weaponSetEligibleOnly ? { weaponSetEligibleOnly: true } : {}),
-    });
-    const payload = {
-      ...steiner,
-      game: GAME_ID,
-      mode: "steiner",
-      treeVersion: tree.treeVersion,
-      topologySource: tree.source,
-    };
-    return emitCommandOutput(ctx, payload, formatTreeSteinerMarkdown(payload));
-  }
-
-  const target = resolveTargetSlot(
-    parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
-    ctx.env,
-  );
-  const res = await callDaemon(
-    "tree_optimize",
-    {
-      mode: "steiner",
-      target,
-      targetNodeIds,
-      ...(forbidNodeIds.length > 0 ? { forbidNodeIds } : {}),
-      ...(weaponSetEligibleOnly ? { weaponSetEligibleOnly: true } : {}),
-    },
-    { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
-  );
-  return emitCommandOutput(ctx, res, formatTreeSteinerMarkdown(res));
-}
+import { loadTreeForOfflineCmd } from "./tree_steiner.js";
+import { buildSceneFromTreeRoute, type RouteStageSceneSpec } from "./tree_viz_scenes.js";
+import { finalizeTreeCommandViz } from "./tree_viz_store.js";
 
 function executeSingleRouteStage(
   tree: OfflineRoutingTree,
   stage: TreeRouteStageInput,
   includeXmlSnippet: boolean,
-): { readonly payload: Record<string, unknown>; readonly applySpec: TreeApplySpecEntry } {
+): {
+  readonly payload: Record<string, unknown>;
+  readonly applySpec: TreeApplySpecEntry;
+  readonly sceneStage: RouteStageSceneSpec;
+} {
   const resolved = resolveOfflineClassAndCap(tree, {
     classInput: stage.class,
     ascendancyInput: stage.ascendancy,
@@ -227,6 +57,12 @@ function executeSingleRouteStage(
     className: resolved.className,
     ascendClassName: resolved.ascendancyName,
   });
+  const stageTargets = [
+    ...(stage.shared ?? []),
+    ...(stage.ws1 ?? []),
+    ...(stage.ws2 ?? []),
+    ...(stage.ws3 ?? []),
+  ];
   if (stage.validate === true) {
     const uniq = (ids?: readonly number[]): number[] =>
       [...new Set(ids ?? [])].sort((a, b) => a - b);
@@ -275,6 +111,20 @@ function executeSingleRouteStage(
     }
     return {
       applySpec,
+      sceneStage: {
+        ...(stage.title !== undefined ? { title: stage.title } : {}),
+        ...(resolved.className !== undefined ? { className: resolved.className } : {}),
+        ...(resolved.ascendancyName !== undefined
+          ? { ascendClassName: resolved.ascendancyName }
+          : {}),
+        ...(resolved.classId !== undefined ? { classId: resolved.classId } : {}),
+        ...(resolved.ascendClassId !== undefined ? { ascendClassId: resolved.ascendClassId } : {}),
+        shared: proposedShared,
+        ws1,
+        ws2,
+        ws3,
+        targetIds: stageTargets,
+      },
       payload: {
         ...(stage.title !== undefined ? { title: stage.title } : {}),
         ok: validation.valid,
@@ -332,6 +182,20 @@ function executeSingleRouteStage(
   };
   return {
     applySpec,
+    sceneStage: {
+      ...(stage.title !== undefined ? { title: stage.title } : {}),
+      ...(resolved.className !== undefined ? { className: resolved.className } : {}),
+      ...(resolved.ascendancyName !== undefined
+        ? { ascendClassName: resolved.ascendancyName }
+        : {}),
+      ...(resolved.classId !== undefined ? { classId: resolved.classId } : {}),
+      ...(resolved.ascendClassId !== undefined ? { ascendClassId: resolved.ascendClassId } : {}),
+      shared: solved.shared,
+      ws1: solved.ws1,
+      ws2: solved.ws2,
+      ws3: solved.ws3,
+      targetIds: stageTargets,
+    },
     payload: {
       ...(stage.title !== undefined ? { title: stage.title } : {}),
       ...solved,
@@ -487,6 +351,7 @@ export async function handleTreeRoute(
         "--commit",
         "--create-spec",
         "--force",
+        "--viz",
       ],
       strings: [
         "--class",
@@ -513,6 +378,7 @@ export async function handleTreeRoute(
   const explicitEngineDir = parsed.strings.get("--engine-dir");
   const tree = loadTreeForOfflineCmd(ctx, explicitEngineDir);
   const includeXml = parsed.booleans.get("--xml-snippet") === true;
+  const emitViz = parsed.booleans.get("--viz") === true;
   const doApply =
     parsed.booleans.get("--apply") === true || parsed.booleans.get("--commit") === true;
   const target = resolveTargetSlot(
@@ -642,5 +508,24 @@ export async function handleTreeRoute(
     );
   }
 
-  return emitCommandOutput(ctx, out, formatTreeRouteMarkdown(out));
+  const { sceneInput, anchorNodeIds } = buildSceneFromTreeRoute(
+    results.map((r) => r.sceneStage),
+    liveFrom,
+  );
+  const vizOut = finalizeTreeCommandViz(ctx, {
+    sourceCommand: "tree route",
+    targetSlot: parsed.booleans.get("--live") === true || doApply ? target : undefined,
+    sceneInput,
+    anchorNodeIds,
+    emitViz,
+    engineDir: explicitEngineDir,
+  });
+  const finalOut: Record<string, unknown> =
+    vizOut.viz !== undefined ? { ...out, viz: vizOut.viz } : out;
+
+  return emitCommandOutput(
+    ctx,
+    finalOut,
+    `${formatTreeRouteMarkdown(out)}${vizOut.markdownSuffix}`,
+  );
 }

@@ -7,7 +7,9 @@ import {
 import { compareAscii, roundDecimals } from "../shared/guards.js";
 import type { RuneInstillCatalog } from "./catalog.js";
 import { ARMOUR_TYPES } from "./item_types.js";
+import { checkSocketableLimitConflict, remainingRunesOnTargetItem } from "./limit_rules.js";
 import { type PriceLookup, priceInstillRecipe, resolveRunePriceEx } from "./pricing.js";
+import { buildSingleSocketRunePlan } from "./single_socket.js";
 import {
   eligibleRunesForItem,
   resolveItemAugmentTypes,
@@ -316,6 +318,7 @@ export interface RankRunesOptions {
   readonly maxBudgetEx?: number | undefined;
   readonly limit?: number | undefined;
   readonly includeSocketBound?: boolean | undefined;
+  readonly equippedRunesElsewhere?: readonly string[] | undefined;
   readonly priceBook?: PriceLookup | undefined;
 }
 
@@ -397,6 +400,19 @@ export function rankRunesOffline(opts: RankRunesOptions): ParetoRankingReport {
   if (opts.maxBudgetEx !== undefined) {
     const budget = opts.maxBudgetEx;
     eligible = eligible.filter(([r]) => resolveRunePriceEx(r, opts.priceBook)[0] <= budget);
+  }
+  const elsewhere = opts.equippedRunesElsewhere ?? [];
+  const samplePlan = parity.runeSocketCount > 0 ? buildSingleSocketRunePlan(parity, "") : null;
+  const survivingOnTarget =
+    samplePlan !== null
+      ? remainingRunesOnTargetItem(parity, samplePlan.targetSocketIndex)
+      : parity.existingRunes;
+  const activeEquippedRunes =
+    elsewhere.length > 0 ? [...elsewhere, ...survivingOnTarget] : survivingOnTarget;
+  if (activeEquippedRunes.length > 0) {
+    eligible = eligible.filter(
+      ([r]) => checkSocketableLimitConflict(opts.catalog, r, activeEquippedRunes) === null,
+    );
   }
 
   const candidates: RankedCandidate[] = [];

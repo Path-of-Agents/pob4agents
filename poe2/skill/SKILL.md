@@ -36,16 +36,17 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 ```powershell
 pob2 load <src> [--intake] [--target main|compare] | pob2 import <src> [--load] | pob2 compare [REF] | pob2 diff <src>
 pob2 diagnose [--include items,skills,spirit] [--all-red] [--node-power] | pob2 items [--squire] | pob2 skills [supports] | pob2 export [--share poe2db]
-pob2 tree <plan|prune|steiner|route|weapon-set|jewel-radar> | pob2 what-if <equip|tree|skill|config|set|apply> [--apply]
+pob2 tree <plan|prune|steiner|route|weapon-set|jewel-radar|view> [--viz] | pob2 what-if <equip|tree|skill|config|set|apply> [--apply]
 pob2 item <inspect|db> --slot S | pob2 instill <rank|lookup|bridge> | pob2 rune rank --slot S | pob2 rune inspect "<name>"
 pob2 fix-gaps [--apply] | pob2 spirit [--apply] | pob2 trade <link|recommend> --slot S | pob2 craft <plan-v2|next-v2> --want "<mod>"
 pob2 tablet <plan|inspect|regex> | pob2 relic plan | pob2 regex waystone --avoid "<词>" | pob2 cookbook draft --json @file
 ```
+- **天赋可视化**：`tree plan|prune|jewel-radar|route|steiner` 落盘 `last_tree_scene.json` 并附 Layer 0 地标（`--viz` 出图）；`pob2 tree view [--last] [--html --open|--svg|--poe2db]`（Diff/双环优先 `--html --open`）。
 
 ## 4. 按需参考
 - I/O、错误码、`tree route`/`what-if`、生命周期：`references/audit-and-whatif.md`
 - `item`/`craft`、1.0 做装合法性与定序：`references/craft-and-items.md`、`references/craft-playbook.md`
 - `trade`/`tablet`/`relic`、`regex waystone`：`references/trade-and-tablets.md`
 - `verify`/`ablate`/`knowledge`/Cookbook §5：`references/knowledge-and-verify.md`
-- **高度实验性** `pob2 extreme`（会狂爆消耗 Token/额度，仅建议额度重置前用）：`references/extreme-mode.md`
+- **xQc 模式（`pob2 extreme`，公测）**（「开 xqc 模式 / 极限模式 / 全面优化多档对比」直接触发；CLI 1–2 分钟只读打底仅 ~4K–7K Tokens，可选多子代理并发深挖）：`references/extreme-mode.md`
 - 6 章开荒/商人正则/`.build`：`references/campaign-leveling.md`

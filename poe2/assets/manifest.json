@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 39,
+    "lua": 40,
     "data": 27,
-    "total": 66
+    "total": 67
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -39,6 +39,11 @@
       "sha256": "b38696f3c1af91eb0da074e8d99cc4cf4b10facc00ebca7dd4a2a8974682b132"
     },
     {
+      "file": "lua/compare_slots_kernel.lua",
+      "bytes": 21595,
+      "sha256": "4ef3de36dbea5c8f05886a750e2fd60303436e48cf1bf773b7f4397e3b50c84d"
+    },
+    {
       "file": "lua/cow_derived_cache.lua",
       "bytes": 3873,
       "sha256": "138b2f4cf43707c0b8d9d5de0164951291b31118d31f24df64fb9bf72ddf1e15"
@@ -50,8 +55,8 @@
     },
     {
       "file": "lua/deep_audit_probe.lua",
-      "bytes": 23380,
-      "sha256": "684b3f82b6744bb40198590b253025c7174c7fad849ebfcecfdd9970a4f9437c"
+      "bytes": 23344,
+      "sha256": "99c15d930d403b2efde904a17dd0e4f8febe3daf06439cb2a1dae5388094445d"
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
@@ -75,8 +80,8 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 23323,
-      "sha256": "f6b1145ea3628d620c501a9e9363276f933a76ed7fe0899726a5ea3880212fa6"
+      "bytes": 22260,
+      "sha256": "5cc73f3c7e5fade0929a0a3c38411f89ac5bac337f22167f34130760a790602d"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -150,8 +155,8 @@
     },
     {
       "file": "lua/red_text_probe.lua",
-      "bytes": 20777,
-      "sha256": "356de2ff073b536b79df402827369a8f3fa634d9b40e77ca21001d643ca435a2"
+      "bytes": 20902,
+      "sha256": "7f5ac7a169ee6516e9d6656ddffdd710b51558d84c85c1b215d908def522a1eb"
     },
     {
       "file": "lua/squire_items_probe.lua",
@@ -160,18 +165,18 @@
     },
     {
       "file": "lua/support_rank_kernel.lua",
-      "bytes": 21622,
-      "sha256": "4a214a388f0339941f0d15731c21a25a831b1bd3c2f32e80252569eb6633c5fa"
+      "bytes": 21791,
+      "sha256": "d545015ed5455e3edac3bd9e4e8b75ca4adebe6b2dbb3f7896f0599fe30e365e"
     },
     {
       "file": "lua/trade_kernel.lua",
-      "bytes": 22051,
-      "sha256": "1f3ad085cd03cd2cfe1fc8b74686747848b91f2f1cb007b15841a70c4a83ad9c"
+      "bytes": 22366,
+      "sha256": "0ab652620b10bce25be7b00e687480cfc1d2b1369dc0741f1fc825596e91e662"
     },
     {
       "file": "lua/tree_eval_kernel.lua",
-      "bytes": 11250,
-      "sha256": "52384ba5979e9900d0eb4327038913b22a5803e7f178dc0ad4ef1c0fc2d0cdd8"
+      "bytes": 11290,
+      "sha256": "998d439b379d253432cb3fd5cd39907807f71eae9212aa3843282dec4d3725ca"
     },
     {
       "file": "lua/tree_topology_kernel.lua",
@@ -190,8 +195,8 @@
     },
     {
       "file": "lua/unsimulated_skill_probe.lua",
-      "bytes": 14449,
-      "sha256": "f91f383a8177a8ea2cbd1530068bd09874ff68a8a13220d4ebc606737dbd9c71"
+      "bytes": 21988,
+      "sha256": "611ddcdcc02ae04b5c86073f20815bb0f2efa39a807fb8e0c23d2331768e8830"
     },
     {
       "file": "lua/weapon_set_abi.lua",
@@ -230,13 +235,13 @@
     },
     {
       "file": "data/CHANGELOG.md",
-      "bytes": 140477,
-      "sha256": "6542ea88fcb83e98ae3f9fc0f43ba43ef162fe4e3e3cb71298337fef6dabb4f8"
+      "bytes": 148590,
+      "sha256": "3ca946f49d591cb20c68a2ae275ab44aec5dff55142ae8624d05fb4e9aaadbcd"
     },
     {
       "file": "data/craft_jackpot_whitelist.json",
-      "bytes": 4090,
-      "sha256": "b08de01cfb486d3d53234f872d75daefae822fe868e476bd4fec4957eae9dd10"
+      "bytes": 4423,
+      "sha256": "c614e0be0bc267ab72e3aac39f9ea82071edf355ac56db89ffc1dc184782645b"
     },
     {
       "file": "data/han_fold.json",
@@ -260,8 +265,8 @@
     },
     {
       "file": "data/modsview_weights.json.gz",
-      "bytes": 647881,
-      "sha256": "59617a687054bcde939ef4cdc6f7905059c9721c200078db5a9a03efd4be8b17"
+      "bytes": 638788,
+      "sha256": "71346b2ab8be6c0d2fc643bd5ca2d47f0dd19563fb01e53e7ce0a925ddd9eba7"
     },
     {
       "file": "data/patch_notes_1_0_0_facts.json",
@@ -285,8 +290,8 @@
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 74250,
-      "sha256": "31d9363643d8562649c8263a5ecbfd19adb46aa6a595ff2afa983d78d1f70a95"
+      "bytes": 74373,
+      "sha256": "22f1142d21c2c80887f0483ccc53275eaf52d23a79db9b9bba05a168eff66ece"
     },
     {
       "file": "data/trade2_meta/cn_items.json",

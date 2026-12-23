@@ -72,27 +72,23 @@
       "baseCostEx": 5.0,
       "targets": [
         {
-          "id": "spell_dmg",
-          "label": "T1-T3 Increased Spell Damage",
+          "id": "extra_lightning",
+          "label": "T1-T2 Gain Extra Lightning Damage",
           "side": "prefix",
-          "family": "WeaponCasterDamagePrefix",
+          "family": "LightningDamage",
           "matchingModIds": [
-            "SpellDamageOnWeapon6",
-            "SpellDamageOnWeapon7",
-            "SpellDamageOnWeapon8_"
+            "SpellDamageGainedAsLightning5",
+            "SpellDamageGainedAsLightning6"
           ]
         },
         {
-          "id": "spell_levels",
-          "label": "+3/+4 All Spell or +4/+5 Lightning Spell Skills",
+          "id": "spell_crit",
+          "label": "T1-T2 Critical Hit Chance for Spells",
           "side": "suffix",
-          "family": "IncreaseSocketedGemLevel",
+          "family": "SpellCriticalStrikeChanceIncrease",
           "matchingModIds": [
-            "GlobalSpellGemsLevelWeapon3",
-            "GlobalSpellGemsLevelWeapon4",
-            "GlobalLightningSpellGemsLevelWeapon4",
-            "GlobalLightningSpellGemsLevelWeapon5",
-            "EssenceSpellSkillLevel1H1"
+            "SpellCriticalStrikeChance5",
+            "SpellCriticalStrikeChance6_"
           ]
         },
         {
@@ -113,12 +109,12 @@
         "ilvl": 82,
         "targetsCount": 3,
         "stateCount": 684,
-        "policyIters": 11,
-        "expectedEx": 626.0281,
-        "p50Ex": 443.15,
-        "p80Ex": 960.02,
-        "p95Ex": 1751.49,
-        "restartRate": 0.9862
+        "policyIters": 8,
+        "expectedEx": 658.4047,
+        "p50Ex": 469.9,
+        "p80Ex": 1061.12,
+        "p95Ex": 1895.46,
+        "restartRate": 0.9872
       }
     },
     {
@@ -132,14 +128,13 @@
       "baseCostEx": 5.0,
       "targets": [
         {
-          "id": "spell_dmg",
-          "label": "T1-T3 Increased Spell Damage",
+          "id": "extra_fire",
+          "label": "T1-T2 Gain Extra Fire Damage",
           "side": "prefix",
-          "family": "WeaponCasterDamagePrefix",
+          "family": "FireDamage",
           "matchingModIds": [
-            "SpellDamageOnWeapon6",
-            "SpellDamageOnWeapon7",
-            "SpellDamageOnWeapon8_"
+            "SpellDamageGainedAsFire5",
+            "SpellDamageGainedAsFire6"
           ]
         },
         {
@@ -153,16 +148,13 @@
           ]
         },
         {
-          "id": "spell_levels",
-          "label": "+3/+4 All Spell or +4/+5 Lightning Spell Skills",
+          "id": "spell_crit",
+          "label": "T1-T2 Critical Hit Chance for Spells",
           "side": "suffix",
-          "family": "IncreaseSocketedGemLevel",
+          "family": "SpellCriticalStrikeChanceIncrease",
           "matchingModIds": [
-            "GlobalSpellGemsLevelWeapon3",
-            "GlobalSpellGemsLevelWeapon4",
-            "GlobalLightningSpellGemsLevelWeapon4",
-            "GlobalLightningSpellGemsLevelWeapon5",
-            "EssenceSpellSkillLevel1H1"
+            "SpellCriticalStrikeChance5",
+            "SpellCriticalStrikeChance6_"
           ]
         },
         {
@@ -183,12 +175,12 @@
         "ilvl": 82,
         "targetsCount": 4,
         "stateCount": 1168,
-        "policyIters": 13,
-        "expectedEx": 1500.9839,
-        "p50Ex": 1173.2,
-        "p80Ex": 2154.1,
-        "p95Ex": 3181.03,
-        "restartRate": 0.9892
+        "policyIters": 12,
+        "expectedEx": 1234.3882,
+        "p50Ex": 947.15,
+        "p80Ex": 1807.02,
+        "p95Ex": 3093.985,
+        "restartRate": 0.9862
       }
     },
     {

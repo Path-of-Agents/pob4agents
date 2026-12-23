@@ -28,18 +28,26 @@ export const CAMPAIGN_SPIRIT_QUESTS: ReadonlyArray<readonly [string, string, num
 ];
 
 /**
- * PoE2 1.0 (`v0.27.0+`) permanent +Spirit passive tree quest reward nodes (30 + 30 + 40 + 10 = +110 Spirit),
- * including Expedition Logbook Uhtred's Boon (`#7753`, +10 Spirit).
+ * PoE2 1.0 (`v0.27.0+`) permanent campaign +Spirit passive tree quest reward nodes (30 + 30 + 40 = +100 Spirit).
+ * Endgame Expedition Logbook boons (`LogbookQuestRune*`) are tracked separately as optional advisories.
  */
 export const TREE_SPIRIT_QUEST_NODES: ReadonlyArray<readonly [number, string, string, number]> = [
   [46213, "QuestFlagRewardPassiveSpiritDraught1Used", "Act 1 Freythorn: Gembloom Skull", 30],
   [14354, "QuestFlagRewardPassiveSpiritDraught2Used", "Act 3 Azak Bog: Gemrot Skull", 30],
   [55625, "QuestFlagRewardPassiveGemcrustSkullUsed", "Act 5: Gemcrust Skull", 40],
+];
+
+/**
+ * Optional endgame Expedition Logbook +Spirit boon (`10-Rune Verisium Remnant`, not a required campaign quest).
+ */
+export const EXPEDITION_LOGBOOK_SPIRIT_NODES: ReadonlyArray<
+  readonly [number, string, string, number]
+> = [
   [7753, "QuestFlagRewardPassiveLogbookQuestRune3Used", "Expedition Logbook: Uhtred's Boon", 10],
 ];
 
 export const MAX_CAMPAIGN_SPIRIT_REWARD_LEGACY = 100;
-export const MAX_CAMPAIGN_SPIRIT_REWARD_1_0 = 110;
+export const MAX_CAMPAIGN_SPIRIT_REWARD_1_0 = 100;
 
 // Heuristic offline Spirit pack fallback presets (pending 1.0 gem/Spirit data unpack).
 const OFFLINE_SPIRIT_BUFF_PRESETS: ReadonlyArray<
@@ -309,8 +317,8 @@ export function detectMissingCampaignSpiritQuests(
 }
 
 /**
- * Detect missing PoE2 1.0 (`v0.27.0+`) permanent +Spirit passive tree quest reward nodes
- * (up to +110 Spirit total: +30/+30/+40 skulls + +10 Expedition Logbook Uhtred's Boon `#7753`).
+ * Detect missing PoE2 1.0 (`v0.27.0+`) permanent campaign +Spirit passive tree quest reward nodes
+ * (+30/+30/+40 = +100 Spirit; excludes optional Expedition Logbook boons).
  */
 export function detectMissingTreeSpiritQuestNodes(
   allocatedNodeIds: ReadonlySet<number> | readonly number[],
@@ -319,6 +327,27 @@ export function detectMissingTreeSpiritQuestNodes(
     allocatedNodeIds instanceof Set ? allocatedNodeIds : new Set<number>(allocatedNodeIds);
   const out: MissingSpiritQuest[] = [];
   for (const [nodeId, stringId, label, spiritGain] of TREE_SPIRIT_QUEST_NODES) {
+    if (!allocated.has(nodeId)) {
+      out.push({
+        configVar: stringId,
+        quest: `${label} (#${nodeId})`,
+        spiritGain,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Detect unallocated optional endgame Expedition Logbook +Spirit boons (e.g. `#7753 Uhtred's Boon`).
+ */
+export function detectMissingLogbookSpiritNodes(
+  allocatedNodeIds: ReadonlySet<number> | readonly number[],
+): readonly MissingSpiritQuest[] {
+  const allocated =
+    allocatedNodeIds instanceof Set ? allocatedNodeIds : new Set<number>(allocatedNodeIds);
+  const out: MissingSpiritQuest[] = [];
+  for (const [nodeId, stringId, label, spiritGain] of EXPEDITION_LOGBOOK_SPIRIT_NODES) {
     if (!allocated.has(nodeId)) {
       out.push({
         configVar: stringId,
@@ -450,6 +479,11 @@ export function solveSpiritPlan(input: SolveSpiritPlanInput): SpiritKnapsackPlan
       : input.configFlags !== undefined
         ? detectMissingCampaignSpiritQuests(input.configFlags)
         : [];
+  const optionalLogbookSpirit =
+    input.questAbi === "tree_nodes" && input.allocatedNodeIds !== undefined
+      ? detectMissingLogbookSpiritNodes(input.allocatedNodeIds)
+      : [];
+  const logbookField = optionalLogbookSpirit.length > 0 ? { optionalLogbookSpirit } : {};
   if (input.mode === "rescue" || input.mode === "deficit") {
     const target = Math.max(0, Math.floor(input.targetSpirit));
     if (target <= 0) {
@@ -462,6 +496,7 @@ export function solveSpiritPlan(input: SolveSpiritPlanInput): SpiritKnapsackPlan
         selected: [],
         allEvaluated: [],
         missingCampaignSpirit: missing,
+        ...logbookField,
         azcapaHint: null,
         warnings: [],
       };
@@ -480,8 +515,9 @@ export function solveSpiritPlan(input: SolveSpiritPlanInput): SpiritKnapsackPlan
           b.spiritDelta - a.spiritDelta,
       ),
       missingCampaignSpirit: missing,
+      ...logbookField,
       azcapaHint:
-        "Check Soul Core of Azcapa (+15 Spirit on martial weapon/helmet socket where legal), permanent quest +110 Spirit rewards (1.0 Acts 1/3/5 skulls +100 & Expedition Logbook Uhtred's Boon #7753 +10; +100 on legacy 0.5.5/v0.26.0; Alpha's Howl +60 / Against the Darkness +6-8), and Embrace the Night (0 Spirit -> Nightguard) before cutting buffs.",
+        "Check Soul Core of Azcapa (+15 Spirit on martial weapon/helmet socket where legal), permanent campaign +100 Spirit rewards (Acts 1/3/5 skulls; plus optional endgame Expedition Logbook Uhtred's Boon #7753 +10; Alpha's Howl +60 / Against the Darkness +6-8), and Embrace the Night (0 Spirit -> Nightguard) before cutting buffs.",
       warnings: [],
     };
   }
@@ -501,6 +537,7 @@ export function solveSpiritPlan(input: SolveSpiritPlanInput): SpiritKnapsackPlan
         a.spiritDelta - b.spiritDelta,
     ),
     missingCampaignSpirit: missing,
+    ...logbookField,
     azcapaHint: null,
     warnings: [],
   };

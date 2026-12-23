@@ -64,6 +64,9 @@ export function parseRuneInstillJson(raw: unknown): RuneInstillData {
       const rawLimit = readOptionalNumber(item, "limit");
       const limit =
         rawLimit !== undefined && Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+      const rawLimitId =
+        readOptionalString(item, "limit_id")?.trim() || readOptionalString(item, "limitId")?.trim();
+      const limitId = rawLimitId !== undefined && rawLimitId.length > 0 ? rawLimitId : undefined;
       runes.push({
         name,
         zhCn: readOptionalString(item, "zh_cn") ?? "",
@@ -72,6 +75,7 @@ export function parseRuneInstillJson(raw: unknown): RuneInstillData {
         isSocketBound,
         reqLevel: readOptionalNumber(item, "req_level") ?? 0,
         ...(limit !== undefined ? { limit } : {}),
+        ...(limitId !== undefined ? { limitId } : {}),
         slots: parseRuneSlots(item.slots),
       });
     }

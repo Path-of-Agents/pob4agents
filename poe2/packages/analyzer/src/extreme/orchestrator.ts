@@ -150,13 +150,31 @@ async function runPhasesInsideShadowCow(params: {
       chaosFloor: params.chaosFloor,
       budgetDivCap: options.budgetDiv,
       hasRakiataInversion: p1.hasRakiataInversion,
+      hasNegativeEnemyResist: p1.hasNegativeEnemyResist,
+      negativeEnemyEleResists: p1.negativeEnemyEleResists,
       hasLuckyAlready: p1.hasLuckyAlready,
       hasRunicWard: p0.parsed.hasRunicWard,
       hasUhtredsChalice: p0.parsed.hasUhtredsChalice,
       hasKalandrasTouch: p0.parsed.hasKalandrasTouch,
+      isSpellBuild: p1.buildProfile.isSpell && !p1.buildProfile.isAttack,
       isCritBuild: p1.isCritBuild,
       hasCritTriggerOrDependency: p1.hasCritTriggerOrDependency,
+      hasExistingControlledDestruction: p1.hasExistingControlledDestruction,
       currentWeaponHandedness: p1.currentWeaponHandedness,
+      isMomBuild:
+        p1.buildProfile.hasMindOverMatter === true || (p1.baseline.mindOverMatterPct ?? 0) > 0,
+      ...(p1.baseline.mindOverMatterPct !== undefined
+        ? { baselineMindOverMatterPct: p1.baseline.mindOverMatterPct }
+        : {}),
+      ...(p1.baseline.manaUnreserved !== undefined
+        ? { baselineManaUnreserved: p1.baseline.manaUnreserved }
+        : {}),
+      ...(p1.baseline.manaRegenRecovery !== undefined
+        ? { baselineManaRegenRecovery: p1.baseline.manaRegenRecovery }
+        : {}),
+      ...(p1.baseline.manaRecoup !== undefined
+        ? { baselineManaRecoup: p1.baseline.manaRecoup }
+        : {}),
       affinityAudit: p1.affinityAudit,
       userOverrides: options.userOverrides,
       allowInGameUnverified: options.allowInGameUnverified,

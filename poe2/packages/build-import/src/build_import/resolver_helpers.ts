@@ -26,6 +26,7 @@ import {
   isBlockedFetchResponse,
 } from "@pob4agents/platform";
 import { decodeBuildPayloadPure, INLINE_SHARE_CODE_WRAPPER_KEYS } from "./classify.js";
+import { migrateLegacyQuestRewardsXml } from "./legacy_quest_migrate.js";
 import {
   isUnversionedPathofexileComUrl,
   type PassiveTreeClassSpec,
@@ -56,17 +57,20 @@ export function createMaxrollPlannerUnsupportedError(rawUrl: string): AppError {
 }
 
 export function appendStalePre10Warnings(resolved: ResolvedBuildSource): ResolvedBuildSource {
-  const stale = detectStalePre10BuildWarnings(resolved.xml);
-  if (stale.length === 0) {
+  const migrated = migrateLegacyQuestRewardsXml(resolved.xml);
+  const xml = migrated.changed ? migrated.xml : resolved.xml;
+  const code = migrated.changed ? xmlToShareCode(xml) : resolved.code;
+  const stale = detectStalePre10BuildWarnings(xml);
+  if (!migrated.changed && migrated.warnings.length === 0 && stale.length === 0) {
     return resolved;
   }
   const merged = [...resolved.warnings];
-  for (const w of stale) {
+  for (const w of [...migrated.warnings, ...stale]) {
     if (!merged.includes(w)) {
       merged.push(w);
     }
   }
-  return { ...resolved, warnings: merged };
+  return { ...resolved, xml, code, warnings: merged };
 }
 
 export function enforceStrictWeGameFidelity(

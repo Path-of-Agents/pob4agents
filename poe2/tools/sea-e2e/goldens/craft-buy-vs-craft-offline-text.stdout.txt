@@ -1,5 +1,5 @@
 ### PoE2 Buy-vs-Craft (#23) — Kamasan Tiara (ilvl 82) | Verdict: `craft_from_normal`
-- Targets: +(150-174) to maximum Life (<=T1) | authTier=`guest` | securableLocked=true
+- Targets: +(160-179) to maximum Life (<=T1) | authTier=`guest` | securableLocked=true
 - Normal craft expected: **36.9 Ex** (P50=25.0, P80=59.8)
 - Best acquisition: **36.9 Ex** | Savings vs 2nd best: 0.0 Ex
 - Market finished quote (securable): median=N/A Ex (samples=0)

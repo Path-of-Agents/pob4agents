@@ -2,92 +2,19 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import {
-  AppError,
-  EXIT_CODES,
-  isRecord,
-  isTruthyEnv,
-  readNumberOr,
-  readStringOr,
-  shareCodeToXml,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES, isTruthyEnv, shareCodeToXml } from "@pob4agents/core";
 import { normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcParams } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
-import {
-  isZhDisplayLang,
-  pickLocalizedClassField,
-  pickLocalizedField,
-  resolveDisplayLang,
-} from "../../display_lang.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { registerCommandFromSpec } from "../command_specs.js";
+import { formatCompareMarkdown, formatDiffMarkdown } from "./compare_format.js";
 
-export function formatCompareMarkdown(res: Readonly<Record<string, unknown>>, lang = "en"): string {
-  const main = isRecord(res.main) ? res.main : {};
-  const ref = isRecord(res.ref) ? res.ref : {};
-  const gap = isRecord(res.gap) ? res.gap : {};
-  const dims = Array.isArray(res.dimensions) ? res.dimensions : [];
-  const mainCls = pickLocalizedClassField(main, "classNameZh", "className", lang, "?");
-  const refCls = pickLocalizedClassField(ref, "classNameZh", "className", lang, "?");
-  const rawBottleneck = readStringOr(res, "topBottleneck", "none");
-  let bottleneckLabel = rawBottleneck;
-  if (isZhDisplayLang(lang)) {
-    const matched = dims.find(
-      (row): row is Readonly<Record<string, unknown>> =>
-        isRecord(row) && readStringOr(row, "dimension") === rawBottleneck,
-    );
-    if (matched !== undefined) {
-      bottleneckLabel = pickLocalizedField(
-        matched,
-        ["labelZh"],
-        ["label", "dimension"],
-        lang,
-        rawBottleneck,
-      );
-    }
-  }
-  const lines = [
-    `### PoE2 5-Dimension Compare Report (vs \`${readStringOr(res, "reference", "ref")}\`)`,
-    `- Main: ${mainCls} Lv${readNumberOr(main, "level", 1)} | DPS=${readNumberOr(main, "primaryDps", 0).toFixed(1)} | EHP=${readNumberOr(main, "totalEhp", 0).toFixed(1)}`,
-    `- Ref:  ${refCls} Lv${readNumberOr(ref, "level", 1)} | DPS=${readNumberOr(ref, "primaryDps", 0).toFixed(1)} | EHP=${readNumberOr(ref, "totalEhp", 0).toFixed(1)}`,
-    `- Gap:  dDPS ${readNumberOr(gap, "deltaDpsPct", 0) >= 0 ? "+" : ""}${readNumberOr(gap, "deltaDpsPct", 0).toFixed(1)}% | dEHP ${readNumberOr(gap, "deltaEhpPct", 0) >= 0 ? "+" : ""}${readNumberOr(gap, "deltaEhpPct", 0).toFixed(1)}% | Top bottleneck: \`${bottleneckLabel}\``,
-    "",
-    "| Rank | Dimension | dDPS % | dEHP % | Impact |",
-    "|---:|---|---:|---:|---:|",
-  ];
-  for (const row of dims) {
-    if (!isRecord(row)) continue;
-    const dimLabel = pickLocalizedField(row, ["labelZh"], ["label", "dimension"], lang, "");
-    lines.push(
-      `| ${readNumberOr(row, "rank", 0)} | ${dimLabel} | ${readNumberOr(row, "deltaDpsPct", 0).toFixed(1)}% | ${readNumberOr(row, "deltaEhpPct", 0).toFixed(1)}% | ${readNumberOr(row, "impactScore", 0).toFixed(1)} |`,
-    );
-  }
-  const treeDiff = isRecord(res.treeDiff) ? res.treeDiff : null;
-  if (treeDiff !== null) {
-    lines.push(
-      `\n- Tree diff: +${readNumberOr(treeDiff, "addedCount", 0)} / -${readNumberOr(treeDiff, "removedCount", 0)} nodes | Gold respec: ${readNumberOr(treeDiff, "goldRespecTotal", 0)}`,
-    );
-  }
-  return lines.join("\n");
-}
-
-export function formatDiffMarkdown(res: Readonly<Record<string, unknown>>, lang = "en"): string {
-  const before = isRecord(res.before) ? res.before : {};
-  const after = isRecord(res.after) ? res.after : {};
-  const treeDiff = isRecord(res.treeDiff) ? res.treeDiff : {};
-  const targetLabel = pickLocalizedField(res, ["targetSourceZh"], ["targetSource"], lang, "other");
-  const lines = [
-    `### PoE2 Build Diff (target=\`${targetLabel}\`)`,
-    `- Primary DPS (${readStringOr(before, "primaryDpsKey", "CombinedDPS")}): ${String(before.primaryDps ?? 0)} -> ${String(after.primaryDps ?? 0)}`,
-    `- TotalEHP: ${String(before.totalEhp ?? 0)} -> ${String(after.totalEhp ?? 0)} | Life: ${String(before.life ?? 0)} -> ${String(after.life ?? 0)} | Spirit: ${String(before.spirit ?? 0)} -> ${String(after.spirit ?? 0)}`,
-    `- Passive Tree: +${readNumberOr(treeDiff, "addedCount", 0)} / -${readNumberOr(treeDiff, "removedCount", 0)} nodes | Gold respec: ${readNumberOr(treeDiff, "goldRespecTotal", 0)}`,
-  ];
-  return lines.join("\n");
-}
+export { formatCompareMarkdown, formatDiffMarkdown };
 
 const COMPARE_SLOT_NAME_RE = /^[a-zA-Z0-9._-]{1,48}$/;
 const BUILD_FILE_EXT_RE = /\.(?:xml|json|build|txt|pob)$/i;
@@ -158,7 +85,7 @@ async function handleCompareCommand(ctx: CliCommandContext): Promise<number> {
     ctx.subArgs,
     {
       positionals: 2,
-      booleans: ["--clipboard"],
+      booleans: ["--clipboard", "--normalize-config", "--slot-gaps"],
       strings: ["--target", "--slot", "--ref-target", "--file"],
     },
     "compare",
@@ -172,6 +99,8 @@ async function handleCompareCommand(ctx: CliCommandContext): Promise<number> {
   const extraPos = parsed.positionals[1];
   const fileFlag = parsed.strings.get("--file");
   const useClipboard = parsed.booleans.get("--clipboard") === true;
+  const normalizeConfig = parsed.booleans.get("--normalize-config") === true;
+  const slotGaps = parsed.booleans.get("--slot-gaps") === true;
 
   if (extraPos !== undefined && refInline !== undefined) {
     if (targetFlag !== undefined || slotFlag !== undefined || refTargetRaw !== undefined) {
@@ -213,6 +142,8 @@ async function handleCompareCommand(ctx: CliCommandContext): Promise<number> {
   const rpcParams: DaemonRpcParams<"compare"> = {
     target: mainSlot,
     ...(isOffline ? { offline: true } : {}),
+    ...(normalizeConfig ? { normalize_config: true } : {}),
+    ...(slotGaps ? { slot_gaps: true } : {}),
   };
   if (refSource !== undefined) {
     rpcParams.ref_source = refSource;

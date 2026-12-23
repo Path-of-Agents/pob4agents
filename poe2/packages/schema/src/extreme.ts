@@ -173,6 +173,18 @@ export const ExtremeVetoEntrySchema = z
   .strict();
 export type ExtremeVetoEntry = z.infer<typeof ExtremeVetoEntrySchema>;
 
+export const ExtremeFeelTradeoffAdvisorySchema = z
+  .object({
+    dimension: z.enum(["aoe", "projectile_speed", "aoe_and_projectile_speed"]),
+    direction: z.enum(["loss", "gain"]),
+    recommendedProfile: z.enum(["boss", "balanced"]),
+    incomingSupport: z.string(),
+    replacedSupport: z.string().exactOptional(),
+    summary: z.string(),
+  })
+  .strict();
+export type ExtremeFeelTradeoffAdvisory = z.infer<typeof ExtremeFeelTradeoffAdvisorySchema>;
+
 export const ExtremeCandidateResultSchema = z
   .object({
     id: z.string(),
@@ -188,6 +200,7 @@ export const ExtremeCandidateResultSchema = z
     estimatedCostDiv: z.number().finite().nonnegative().exactOptional(),
     verdict: z.enum(["SURVIVED", "VETOED", "NEEDS_IN_GAME_CHECK"]),
     shadowDeltas: z.record(z.string(), z.number().finite()).exactOptional(),
+    feelTradeoff: ExtremeFeelTradeoffAdvisorySchema.exactOptional(),
     notes: z.array(z.string()).readonly().exactOptional(),
   })
   .strict();
@@ -240,6 +253,8 @@ export const ExtremeInGameCheckSchema = z
       "missing_metadata",
       "zone_swap_bug",
       "sustain_check",
+      "skill_variant_mismatch",
+      "orphan_support_group",
     ]),
     target: z.string(),
     reason: z.string(),
@@ -284,8 +299,13 @@ export const ExtremeBaselineSnapshotSchema = z
     dps: z.number().finite(),
     ehp: z.number().finite(),
     life: z.number().finite(),
+    lifeUnreserved: z.number().finite().exactOptional(),
     energyShield: z.number().finite(),
     mana: z.number().finite(),
+    manaUnreserved: z.number().finite().exactOptional(),
+    manaRegenRecovery: z.number().finite().exactOptional(),
+    manaRecoup: z.number().finite().exactOptional(),
+    mindOverMatterPct: z.number().finite().exactOptional(),
     spiritUnreserved: z.number().finite(),
     hardFloorsMet: z.boolean(),
     className: z.string(),

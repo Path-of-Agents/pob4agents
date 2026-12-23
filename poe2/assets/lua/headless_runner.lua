@@ -395,67 +395,37 @@ do
 		CAPS.mainOutputShield = true
 		CAPS.missingBaseDetector = true
 	end
-	local cow = load_ext("fast_calc_cow.lua")
-	if type(cow) == "table" and type(cow.rpc_handlers) == "table" then
-		register_handlers(cow.rpc_handlers)
+	local function mount_rpc(file, cap_key, req_fn, mod_name)
+		local m = load_ext(file)
+		if type(m) == "table" and type(m.rpc_handlers) == "table" then
+			if mod_name then package.loaded[mod_name] = m end
+			register_handlers(m.rpc_handlers)
+			if cap_key and (req_fn == nil or m.rpc_handlers[req_fn]) then CAPS[cap_key] = true end
+			return m
+		end
+		return nil
+	end
+	local cow = mount_rpc("fast_calc_cow.lua", nil, nil, "fast_calc_cow")
+	if cow then
 		if cow.rpc_handlers.cow_snapshot and cow.rpc_handlers.cow_restore then CAPS.cowSnapshot = true end
 		if cow.rpc_handlers.clear_derived_cache then CAPS.clearDerivedCache = true end
 	end
-	local dck = load_ext("direct_calc_kernel.lua")
-	if type(dck) == "table" and type(dck.rpc_handlers) == "table" then
-		register_handlers(dck.rpc_handlers)
-		if dck.rpc_handlers.direct_calc then CAPS.directCalc = true end
-	end
-	local ttk = load_ext("tree_topology_kernel.lua")
-	if type(ttk) == "table" and type(ttk.rpc_handlers) == "table" then
-		register_handlers(ttk.rpc_handlers)
-		if ttk.rpc_handlers.get_tree_topology then CAPS.treeTopology = true end
-	end
-	local npk = load_ext("node_power_kernel.lua")
-	if type(npk) == "table" and type(npk.rpc_handlers) == "table" then
-		register_handlers(npk.rpc_handlers)
-		CAPS.nodePowerKernel = true
-	end
-	local tek = load_ext("tree_eval_kernel.lua")
-	if type(tek) == "table" and type(tek.rpc_handlers) == "table" then
-		register_handlers(tek.rpc_handlers)
+	mount_rpc("direct_calc_kernel.lua", "directCalc", "direct_calc")
+	mount_rpc("tree_topology_kernel.lua", "treeTopology", "get_tree_topology")
+	mount_rpc("node_power_kernel.lua", "nodePowerKernel")
+	local tek = mount_rpc("tree_eval_kernel.lua")
+	if tek then
 		if tek.rpc_handlers.eval_node_paths then CAPS.evalNodePaths = true end
 		if tek.rpc_handlers.eval_unallocated_notables then CAPS.evalUnallocatedNotables = true end
 	end
-	local ap = load_ext("agent_probes.lua")
-	if type(ap) == "table" and type(ap.rpc_handlers) == "table" then
-		register_handlers(ap.rpc_handlers)
-		CAPS.agentProbes = true
-	end
-	local sqp = load_ext("squire_items_probe.lua")
-	if type(sqp) == "table" and type(sqp.rpc_handlers) == "table" then
-		register_handlers(sqp.rpc_handlers)
-	end
-	local dap = load_ext("deep_audit_probe.lua")
-	if type(dap) == "table" and type(dap.rpc_handlers) == "table" then
-		register_handlers(dap.rpc_handlers)
-		CAPS.deepAuditProbe = true
-	end
-	local urk = load_ext("unique_rank_kernel.lua")
-	if type(urk) == "table" and type(urk.rpc_handlers) == "table" then
-		register_handlers(urk.rpc_handlers)
-		CAPS.uniqueRankKernel = true
-	end
-	local trk = load_ext("trade_kernel.lua")
-	if type(trk) == "table" and type(trk.rpc_handlers) == "table" then
-		register_handlers(trk.rpc_handlers)
-		CAPS.tradeKernel = true
-	end
-	local srk = load_ext("support_rank_kernel.lua")
-	if type(srk) == "table" and type(srk.rpc_handlers) == "table" then
-		register_handlers(srk.rpc_handlers)
-		if srk.rpc_handlers.rank_supports then CAPS.supportRankKernel = true end
-	end
-	local isc = load_ext("poe2_item_skill_carry_shield.lua")
-	if type(isc) == "table" and type(isc.rpc_handlers) == "table" then
-		register_handlers(isc.rpc_handlers)
-		CAPS.itemSkillCarryShield = true
-	end
+	mount_rpc("agent_probes.lua", "agentProbes")
+	mount_rpc("squire_items_probe.lua")
+	mount_rpc("deep_audit_probe.lua", "deepAuditProbe")
+	mount_rpc("unique_rank_kernel.lua", "uniqueRankKernel")
+	mount_rpc("trade_kernel.lua", "tradeKernel")
+	mount_rpc("support_rank_kernel.lua", "supportRankKernel", "rank_supports")
+	mount_rpc("poe2_item_skill_carry_shield.lua", "itemSkillCarryShield", nil, "poe2_item_skill_carry_shield")
+	mount_rpc("compare_slots_kernel.lua", "compareSlotsKernel", "eval_compare_slots")
 	if type(shields_mod) == "table" and type(shields_mod.ensure_hooks) == "function" then
 		shields_mod.ensure_hooks()
 	end

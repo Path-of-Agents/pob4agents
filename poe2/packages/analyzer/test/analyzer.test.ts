@@ -531,7 +531,7 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
     }
   });
 
-  it("audits v0.27.0 tree isQuestReward nodes (19 nodes, 110 Spirit) when Data/QuestRewards.lua is absent", () => {
+  it("audits v0.27.0 tree isQuestReward nodes (16 campaign + 3 Logbook boons) when Data/QuestRewards.lua is absent", () => {
     const tmpEngine = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-v0270-quest-abi-"));
     try {
       fs.mkdirSync(path.join(tmpEngine, "PoE2", "Data"), { recursive: true });
@@ -543,22 +543,27 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
       assert.equal(missingAll.source, "tree_nodes");
       assert.equal(missingAll.skipped, false);
       assert.equal(missingAll.checkedCount, 19);
-      assert.equal(missingAll.missingSpiritTotal, 110);
-      assert.equal(missingAll.missingResists.Fire, 15);
-      assert.equal(missingAll.missingResists.Cold, 15);
-      assert.equal(missingAll.missingResists.Lightning, 15);
+      assert.equal(missingAll.missedRewards.length, 16);
+      assert.equal(missingAll.missingSpiritTotal, 100);
+      assert.equal(missingAll.missingResists.Fire, 10);
+      assert.equal(missingAll.missingResists.Cold, 10);
+      assert.equal(missingAll.missingResists.Lightning, 10);
+      assert.equal(missingAll.missedLogbookBoons?.length, 3);
+      assert.equal(missingAll.missingLogbookSpiritTotal, 10);
+      assert.deepEqual(missingAll.missingLogbookResists, { Fire: 5, Cold: 5, Lightning: 5 });
 
-      // All 4 Spirit nodes (46213 +30, 14354 +30, 55625 +40, 7753 Uhtred's Boon +10) & Res nodes allocated
+      // All campaign Spirit (+30/+30/+40) & Res (+10/+10/+10) nodes allocated (without Logbook boons)
       const withSpiritAndRes = auditCampaignQuestRewards(
         {},
         {
           engineDir: tmpEngine,
-          allocatedNodeIds: [46213, 14354, 55625, 7753, 34570, 49308, 49123, 44745],
+          allocatedNodeIds: [46213, 14354, 55625, 34570, 49308, 49123],
         },
       );
       assert.equal(withSpiritAndRes.source, "tree_nodes");
       assert.equal(withSpiritAndRes.missingSpiritTotal, 0);
       assert.deepEqual(withSpiritAndRes.missingResists, {});
+      assert.equal(withSpiritAndRes.missedLogbookBoons?.length, 3);
 
       // Missing allocatedNodeIds (e.g. get_tree_state failure) under tree_nodes ABI must skip cleanly instead of false-flagging 19 nodes
       const missingTreeState = auditCampaignQuestRewards({}, { engineDir: tmpEngine });
@@ -579,7 +584,8 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
       const offline10 = auditCampaignQuestRewards({}, { treeVersion: "1_0", allocatedNodeIds: [] });
       assert.equal(offline10.source, "tree_nodes");
       assert.equal(offline10.checkedCount, 19);
-      assert.equal(offline10.missingSpiritTotal, 110);
+      assert.equal(offline10.missingSpiritTotal, 100);
+      assert.equal(offline10.missingLogbookSpiritTotal, 10);
     } finally {
       fs.rmSync(tmpEngine, { recursive: true, force: true });
     }

@@ -22,6 +22,8 @@ export const MAX_HIT_TAKEN_KEYS = [
 export const DEFENCE_CHASSIS_KEYS = [
   "Life",
   "EnergyShield",
+  "Mana",
+  "ManaUnreserved",
   "Armour",
   "Evasion",
   "DeflectionRating",
@@ -97,13 +99,43 @@ export function computeMinMaxHitDeltaPct(
   return { beforeMinMaxHit, afterMinMaxHit, minMaxHitPct };
 }
 
+function isManaDefensiveChassis(
+  beforeStats: Readonly<Record<string, unknown>> | undefined,
+  afterStats: Readonly<Record<string, unknown>> | undefined,
+): boolean {
+  const bMom = readFiniteStat(beforeStats, "sharedMindOverMatter") ?? 0;
+  const aMom = readFiniteStat(afterStats, "sharedMindOverMatter") ?? 0;
+  if (bMom > 0 || aMom > 0) {
+    return true;
+  }
+  const bLife = readFiniteStat(beforeStats, "Life");
+  const aLife = readFiniteStat(afterStats, "Life");
+  const bEs = readFiniteStat(beforeStats, "EnergyShield");
+  const aEs = readFiniteStat(afterStats, "EnergyShield");
+  if (bLife === null && aLife === null && bEs === null && aEs === null) {
+    return true;
+  }
+  const maxMana = Math.max(
+    readFiniteStat(beforeStats, "Mana") ?? 0,
+    readFiniteStat(afterStats, "Mana") ?? 0,
+    readFiniteStat(beforeStats, "ManaUnreserved") ?? 0,
+    readFiniteStat(afterStats, "ManaUnreserved") ?? 0,
+  );
+  const maxLifeEs = Math.max(bLife ?? 0, aLife ?? 0, bEs ?? 0, aEs ?? 0);
+  return maxMana >= Math.max(800, maxLifeEs * 1.2);
+}
+
 function classifyChassisDirection(
   beforeStats: Readonly<Record<string, unknown>> | undefined,
   afterStats: Readonly<Record<string, unknown>> | undefined,
 ): DefenceChassisDirection {
+  const includeManaChassis = isManaDefensiveChassis(beforeStats, afterStats);
   let improved = false;
   let degraded = false;
   for (const key of DEFENCE_CHASSIS_KEYS) {
+    if ((key === "Mana" || key === "ManaUnreserved") && !includeManaChassis) {
+      continue;
+    }
     const b = readFiniteStat(beforeStats, key);
     const a = readFiniteStat(afterStats, key);
     if (b === null || a === null) continue;

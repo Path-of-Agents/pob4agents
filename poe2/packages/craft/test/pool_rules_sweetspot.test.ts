@@ -191,7 +191,7 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
   // =========================================================================
   it("computes exact single-step odds across 5 slots, Withered Wand element lock, and family exemption", () => {
     const slotCases: ReadonlyArray<readonly [string, string]> = [
-      ["Attuned Wand", "Spell Damage"],
+      ["Attuned Wand", "Cast Speed"],
       ["Solar Amulet", "Maximum Life"],
       ["Amethyst Ring", "Fire Resistance"],
       ["Vile Robe", "Energy Shield"],

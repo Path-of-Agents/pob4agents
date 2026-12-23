@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import type { KnownFolderExecRunner } from "@pob4agents/build-import";
 import type { HttpTransport } from "@pob4agents/platform";
 import type { HttpFetcher } from "@pob4agents/updater";
 
@@ -17,6 +18,23 @@ export interface ClipboardExecResult {
 
 export type ClipboardExecRunner = (command: string, args: readonly string[]) => ClipboardExecResult;
 
+export interface BrowserOpenRequest {
+  readonly target: string;
+  readonly kind: "file" | "url";
+  readonly platform: NodeJS.Platform;
+  readonly command: string;
+  readonly args: readonly string[];
+}
+
+export interface BrowserOpenResult {
+  readonly opened: boolean;
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly error?: string | undefined;
+}
+
+export type BrowserOpener = (request: BrowserOpenRequest) => BrowserOpenResult;
+
 export interface CliRunOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly cwd?: string | undefined;
@@ -28,6 +46,10 @@ export interface CliRunOptions {
   readonly bricksPath?: string | undefined;
   readonly platform?: NodeJS.Platform | undefined;
   readonly clipboardRunner?: ClipboardExecRunner | undefined;
+  /** Optional Windows SHGetKnownFolderPath PowerShell seam for cross-platform `export --format build --write-game-dir` tests. */
+  readonly knownFolderRunner?: KnownFolderExecRunner | undefined;
+  /** Optional argv-only browser opener override for deterministic `tree view --open` tests. */
+  readonly browserOpener?: BrowserOpener | undefined;
   readonly skillsSourceDir?: string | undefined;
   /** So `update --check --cli` and bootstrap/update can be exercised without network access. */
   readonly fetcher?: HttpFetcher | undefined;
