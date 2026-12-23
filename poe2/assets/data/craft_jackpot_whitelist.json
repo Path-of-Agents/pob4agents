@@ -10,7 +10,14 @@
       "baseSlugs": ["Wands", "Staves"],
       "label": "高阶全法术/异系技能等级副产物",
       "minRarity": "MAGIC",
-      "requiredFamilies": ["IncreaseSocketedGemLevel"],
+      "requiredFamilies": [
+        "GlobalIncreaseSpellSkillGemLevelWeapon",
+        "GlobalIncreaseChaosSpellSkillGemLevelWeapon",
+        "GlobalIncreaseColdSpellSkillGemLevelWeapon",
+        "GlobalIncreaseFireSpellSkillGemLevelWeapon",
+        "GlobalIncreaseLightningSpellSkillGemLevelWeapon",
+        "GlobalIncreasePhysicalSpellSkillGemLevelWeapon"
+      ],
       "matchMode": "any",
       "maxDisplayTier": 1
     },
@@ -19,7 +26,7 @@
       "baseSlugs": ["Wands", "Staves"],
       "label": "T1 法术伤害核心底胚副产物",
       "minRarity": "MAGIC",
-      "requiredFamilies": ["WeaponCasterDamagePrefix"],
+      "requiredFamilies": ["WandMoreSpellDamage", "StaffMoreSpellDamage"],
       "matchMode": "any",
       "maxDisplayTier": 1
     },
@@ -62,12 +69,12 @@
     {
       "id": "focus_t1_spell_crit_or_skills",
       "baseSlugs": ["Foci"],
-      "label": "法器 T1 法暴/爆伤/+2法术技能/混沌抗副产物",
+      "label": "法器 T1 法暴/爆伤/+1法术技能/混沌抗副产物",
       "minRarity": "MAGIC",
       "requiredFamilies": [
         "SpellCriticalStrikeChanceIncrease",
         "CriticalStrikeMultiplier",
-        "IncreaseSocketedGemLevel",
+        "GlobalIncreaseSpellSkillGemLevel",
         "ChaosResistance"
       ],
       "matchMode": "any",
@@ -80,7 +87,7 @@
       "minRarity": "MAGIC",
       "requiredFamilies": [
         "LocalPhysicalDamagePercent",
-        "CriticalStrikeChanceIncrease",
+        "LocalCriticalStrikeChance",
         "IncreaseSocketedGemLevel"
       ],
       "matchMode": "any",
@@ -114,12 +121,12 @@
     {
       "id": "gloves_t1_melee_or_crit_mult",
       "baseSlugs": ["Gloves_int"],
-      "label": "护盾手套 T1 近战技能/攻速/暴伤副产物",
+      "label": "护盾手套 T1 近战技能/攻速/暴击率副产物",
       "minRarity": "MAGIC",
       "requiredFamilies": [
         "IncreaseSocketedGemLevel",
         "IncreasedAttackSpeed",
-        "CriticalStrikeMultiplier"
+        "CriticalStrikeChance"
       ],
       "matchMode": "any",
       "maxDisplayTier": 1

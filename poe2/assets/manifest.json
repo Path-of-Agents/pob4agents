@@ -235,8 +235,8 @@
     },
     {
       "file": "data/craft_jackpot_whitelist.json",
-      "bytes": 4090,
-      "sha256": "b08de01cfb486d3d53234f872d75daefae822fe868e476bd4fec4957eae9dd10"
+      "bytes": 4423,
+      "sha256": "c614e0be0bc267ab72e3aac39f9ea82071edf355ac56db89ffc1dc184782645b"
     },
     {
       "file": "data/han_fold.json",
@@ -260,8 +260,8 @@
     },
     {
       "file": "data/modsview_weights.json.gz",
-      "bytes": 647881,
-      "sha256": "59617a687054bcde939ef4cdc6f7905059c9721c200078db5a9a03efd4be8b17"
+      "bytes": 638788,
+      "sha256": "71346b2ab8be6c0d2fc643bd5ca2d47f0dd19563fb01e53e7ce0a925ddd9eba7"
     },
     {
       "file": "data/patch_notes_1_0_0_facts.json",

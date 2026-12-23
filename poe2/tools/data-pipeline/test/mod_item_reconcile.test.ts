@@ -11,6 +11,7 @@ import {
 import {
   collectCraftableBaseTagSetsBySlug,
   evaluateModItemWeight,
+  hasAnyEligibleSlugBase,
   isModEligibleForSlugBases,
 } from "../src/lua/mod_item.js";
 
@@ -94,6 +95,194 @@ function makeBaseModsviewDoc(): ModsviewWeightsDoc {
   };
 }
 
+function makeMigrationFixtureDoc(): ModsviewWeightsDoc {
+  return {
+    patch: "1.0.0",
+    client_version: "1.0.0",
+    generated_at: "1970-01-01T00:00:00Z",
+    source: "test",
+    slug_count: 4,
+    measured_slug_count: 4,
+    classes: {
+      Wands: {
+        item_class_label: "Wands",
+        has_measured_normal_weights: true,
+        max_normal_drop_chance: 1000,
+        pools: {
+          normal: [
+            {
+              mod_id: "GlobalSpellGemsLevelWeapon4",
+              name: "of the Magus",
+              gen_type_id: 2,
+              level: 78,
+              stat_text: "+4 to Level of all Spell Skills",
+              families: ["IncreaseSocketedGemLevel"],
+              tags: ["caster", "gem"],
+              drop_chance: 250,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+            {
+              mod_id: "IncreasedCastSpeed7",
+              name: "of Finesse",
+              gen_type_id: 2,
+              level: 78,
+              stat_text: "(33-35)% increased Cast Speed",
+              families: ["IncreasedCastSpeed"],
+              tags: ["caster", "speed"],
+              drop_chance: 250,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+            {
+              mod_id: "SubBaseExclusiveMod1",
+              name: "Niche",
+              gen_type_id: 1,
+              level: 40,
+              stat_text: "+(10-15) to Spirit",
+              families: ["SubBaseSpirit"],
+              tags: [],
+              drop_chance: 500,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+            {
+              mod_id: "NonModItemSpecialEntry1",
+              name: "Special",
+              gen_type_id: 2,
+              level: 50,
+              stat_text: "+1 to Special Unlisted Stat",
+              families: ["SpecialUnlisted"],
+              tags: [],
+              drop_chance: 400,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+            {
+              mod_id: "SideFlippedSameId1",
+              name: "Flipped",
+              gen_type_id: 2,
+              level: 45,
+              stat_text: "+5% increased Chaos Damage",
+              families: ["ChaosDamage"],
+              tags: ["chaos"],
+              drop_chance: 500,
+              weight: 500,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+          ],
+          essence: [
+            {
+              mod_id: "GlobalSpellGemsLevelWeapon4",
+              name: "Essence of Sorcery",
+              gen_type_id: 2,
+              level: 72,
+              stat_text: "+4 to Level of all Spell Skills",
+              families: ["IncreaseSocketedGemLevel"],
+              tags: ["caster", "gem"],
+              drop_chance: 0,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+          ],
+          desecrated: [],
+          perfect_essence: [],
+          liquid: [],
+        },
+      },
+      Sceptres: {
+        item_class_label: "Sceptres",
+        has_measured_normal_weights: true,
+        max_normal_drop_chance: 1000,
+        pools: {
+          normal: [
+            {
+              mod_id: "GlobalMinionSpellSkillGemLevelWeapon1",
+              name: "of the Necromancer",
+              gen_type_id: 2,
+              level: 2,
+              stat_text: "+1 to Level of all Minion Skills",
+              families: ["IncreaseSocketedGemLevel"],
+              tags: ["minion", "gem"],
+              drop_chance: 1000,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+            // Legacy suffix with null mod_id must NOT block adding the new Prefix mod with same pattern
+            {
+              mod_id: null,
+              name: "Legacy Unlinked Suffix",
+              gen_type_id: 2,
+              level: 78,
+              stat_text: "+4 to Level of all Minion Skills",
+              families: ["IncreaseSocketedGemLevel"],
+              tags: ["minion", "gem"],
+              drop_chance: 200,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+          ],
+          essence: [],
+          desecrated: [],
+          perfect_essence: [],
+          liquid: [],
+        },
+      },
+      Gloves_str: {
+        item_class_label: "Gloves",
+        has_measured_normal_weights: true,
+        max_normal_drop_chance: 1000,
+        pools: {
+          normal: [
+            {
+              mod_id: "CriticalMultiplier5",
+              name: "of Ferocity",
+              gen_type_id: 2,
+              level: 59,
+              stat_text: "(30-34)% increased Critical Damage Bonus",
+              families: ["CriticalStrikeMultiplier"],
+              tags: ["critical"],
+              drop_chance: 250,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+          ],
+          essence: [],
+          desecrated: [],
+          perfect_essence: [],
+          liquid: [],
+        },
+      },
+      Boots_str: {
+        item_class_label: "Boots",
+        has_measured_normal_weights: true,
+        max_normal_drop_chance: 1000,
+        pools: {
+          normal: [
+            {
+              mod_id: null,
+              name: "Athlete's",
+              gen_type_id: 1,
+              level: 62,
+              stat_text: "+(120-149) to maximum Life",
+              families: ["IncreasedLife"],
+              tags: ["life"],
+              drop_chance: 1000,
+              internal_rank_asc: 1,
+              display_tier: 1,
+            },
+          ],
+          essence: [],
+          desecrated: [],
+          perfect_essence: [],
+          liquid: [],
+        },
+      },
+    },
+  };
+}
+
 describe("ModItem.lua parsing and ModsView reconciliation", () => {
   it("parses Prefix/Suffix mods, evaluates first-match weightKey tags, and reconciles idempotently under R-10", () => {
     const itemMods = parseModItemLua(SAMPLE_MOD_ITEM_LUA);
@@ -153,6 +342,149 @@ describe("ModItem.lua parsing and ModsView reconciliation", () => {
     // 2nd reconciliation pass is strictly 0-drift idempotent
     const rec2 = reconcileModsviewWithModItemLua(compiled, itemMods, SAMPLE_BASES);
     assert.equal(rec2.addedCount, 0);
+    assert.equal(rec2.removedCount, 0);
+    assert.equal(rec2.updatedCount, 0);
+  });
+
+  it("retires zero-weight mods, isolates Prefix vs Suffix pattern dedup, and refreshes active text/level while preserving sub-base and non-normal entries", () => {
+    const migrationLua = `return {
+  ["GlobalSpellGemsLevelWeapon4"] = { type = "Suffix", affix = "of the Magus", "+4 to Level of all Spell Skills", level = 78, group = "IncreaseSocketedGemLevel", weightKey = { "wand", "default" }, weightVal = { 0, 0 }, modTags = { "caster", "gem" } },
+  ["GlobalSpellGemsLevelWeaponPrefix3"] = { type = "Prefix", affix = "Sorceror's", "+3 to Level of all Spell Skills", level = 60, group = "GlobalIncreaseSpellSkillGemLevelWeapon", weightKey = { "wand", "default" }, weightVal = { 1, 0 }, modTags = { "caster", "gem" } },
+  ["GlobalMinionSpellSkillGemLevelWeapon1"] = { type = "Suffix", affix = "of the Necromancer", "+1 to Level of all Minion Skills", level = 2, group = "IncreaseSocketedGemLevel", weightKey = { "sceptre", "default" }, weightVal = { 0, 0 }, modTags = { "minion", "gem" } },
+  ["GlobalMinionSpellSkillGemLevelWeaponPrefix4"] = { type = "Prefix", affix = "Overlord's", "+4 to Level of all Minion Skills", level = 78, group = "GlobalIncreaseMinionSpellSkillGemLevelWeapon", weightKey = { "sceptre", "default" }, weightVal = { 1, 0 }, modTags = { "minion", "gem" } },
+  ["IncreasedCastSpeed7"] = { type = "Suffix", affix = "of Finesse", "(28-30)% increased Cast Speed", level = 80, group = "IncreasedCastSpeed", weightKey = { "wand", "default" }, weightVal = { 1, 0 }, modTags = { "caster", "speed" } },
+  ["IncreasedLife9"] = { type = "Prefix", affix = "Athlete's", "+(140-159) to maximum Life", level = 62, group = "IncreasedLife", weightKey = { "boots", "default" }, weightVal = { 1, 0 }, modTags = { "life" } },
+  ["CriticalMultiplier5"] = { type = "Suffix", affix = "of Ferocity", "(30-34)% increased Critical Damage Bonus", level = 59, group = "CriticalStrikeMultiplier", weightKey = { "amulet", "default" }, weightVal = { 1, 0 }, modTags = { "critical" } },
+  ["CriticalStrikeChance5"] = { type = "Suffix", affix = "of Ruin", "(30-34)% increased Critical Hit Chance", level = 58, group = "CriticalStrikeChance", weightKey = { "gloves", "default" }, weightVal = { 1, 0 }, modTags = { "critical" } },
+  ["SubBaseExclusiveMod1"] = { type = "Prefix", affix = "Niche", "+(10-15) to Spirit", level = 40, group = "SubBaseSpirit", weightKey = { "niche_wand", "default" }, weightVal = { 1, 0 }, modTags = { } },
+  ["SideFlippedSameId1"] = { type = "Prefix", affix = "Flipped", "+10% increased Chaos Damage", level = 50, group = "ChaosDamage", weightKey = { "wand", "default" }, weightVal = { 1, 0 }, modTags = { "chaos" } },
+}`;
+
+    const bases: readonly Pob2BaseItem[] = [
+      { name: "Bone Wand", type: "Wand", baseSlug: "Wands", tags: ["wand", "weapon", "default"] },
+      {
+        name: "Attuned Wand",
+        type: "Wand",
+        baseSlug: "Wands",
+        tags: ["wand", "weapon", "default"],
+      },
+      {
+        name: "Niche Wand",
+        type: "Wand",
+        baseSlug: "Wands",
+        tags: ["wand", "niche_wand", "weapon", "default"],
+      },
+      {
+        name: "Rattling Sceptre",
+        type: "Sceptre",
+        baseSlug: "Sceptres",
+        tags: ["sceptre", "weapon", "default"],
+      },
+      {
+        name: "Massive Mitts",
+        type: "Gloves",
+        baseSlug: "Gloves_str",
+        tags: ["gloves", "armour", "str_armour", "default"],
+      },
+      {
+        name: "Iron Greaves",
+        type: "Boots",
+        baseSlug: "Boots_str",
+        tags: ["boots", "armour", "str_armour", "default"],
+      },
+    ];
+
+    const mods = parseModItemLua(migrationLua);
+    const wandTagSets = collectCraftableBaseTagSetsBySlug(bases).get("Wands");
+    assert.ok(wandTagSets !== undefined && wandTagSets.length === 3);
+    const subBaseMod = mods.find((m) => m.id === "SubBaseExclusiveMod1");
+    assert.ok(subBaseMod !== undefined);
+    // Strict majority is false (1/3), but at least one craftable base allows it -> must NOT be retired
+    assert.equal(isModEligibleForSlugBases(subBaseMod, wandTagSets), false);
+    assert.equal(hasAnyEligibleSlugBase(subBaseMod, wandTagSets), true);
+
+    const legacyDoc = makeMigrationFixtureDoc();
+
+    const rec = reconcileModsviewWithModItemLua(legacyDoc, mods, bases);
+    assert.equal(rec.removedCount, 3);
+    assert.equal(rec.addedCount, 3);
+    assert.equal(rec.updatedCount, 3);
+
+    const compiled = compileModsviewWeights(
+      rec.doc,
+      undefined,
+      "1.0.0",
+      "1970-01-01T00:00:00Z",
+    ).doc;
+
+    // Wands: retired +4 Suffix removed; +3 Prefix added with honest drop_chance=0; Cast Speed refreshed preserving dc=250;
+    // sub-base, unlisted, and non-normal essence entries preserved; side-flipped same mod_id reset to dc=0 without stale weight.
+    const wandNormal = compiled.classes.Wands?.pools.normal ?? [];
+    assert.equal(
+      wandNormal.some((m) => m.mod_id === "GlobalSpellGemsLevelWeapon4"),
+      false,
+    );
+    const wandSpellPrefix = wandNormal.find(
+      (m) => m.mod_id === "GlobalSpellGemsLevelWeaponPrefix3",
+    );
+    assert.ok(wandSpellPrefix !== undefined);
+    assert.equal(wandSpellPrefix.gen_type_id, 1);
+    assert.equal(wandSpellPrefix.drop_chance, 0);
+    const wandCast = wandNormal.find((m) => m.mod_id === "IncreasedCastSpeed7");
+    assert.equal(wandCast?.stat_text, "(28-30)% increased Cast Speed");
+    assert.equal(wandCast?.level, 80);
+    assert.equal(wandCast?.drop_chance, 250);
+    assert.equal(
+      wandNormal.some((m) => m.mod_id === "SubBaseExclusiveMod1"),
+      true,
+    );
+    assert.equal(
+      wandNormal.some((m) => m.mod_id === "NonModItemSpecialEntry1"),
+      true,
+    );
+    assert.equal((compiled.classes.Wands?.pools.essence ?? []).length, 1);
+    const flipped = wandNormal.find((m) => m.mod_id === "SideFlippedSameId1");
+    assert.equal(flipped?.gen_type_id, 1);
+    assert.equal(flipped?.stat_text, "+10% increased Chaos Damage");
+    assert.equal(flipped?.level, 50);
+    assert.equal(flipped?.drop_chance, 0);
+    assert.equal(flipped?.weight, undefined);
+
+    // Sceptres: retired Suffix removed, new Prefix added even with same-pattern unlinked legacy Suffix
+    const sceptreNormal = compiled.classes.Sceptres?.pools.normal ?? [];
+    assert.equal(
+      sceptreNormal.some((m) => m.mod_id === "GlobalMinionSpellSkillGemLevelWeapon1"),
+      false,
+    );
+    const minionPrefix = sceptreNormal.find(
+      (m) => m.mod_id === "GlobalMinionSpellSkillGemLevelWeaponPrefix4",
+    );
+    assert.equal(minionPrefix?.gen_type_id, 1);
+    assert.equal(minionPrefix?.drop_chance, 0);
+
+    // Gloves_str: retired Crit Damage Bonus removed, Crit Hit Chance added with drop_chance=0
+    const glovesNormal = compiled.classes.Gloves_str?.pools.normal ?? [];
+    assert.equal(
+      glovesNormal.some((m) => m.mod_id === "CriticalMultiplier5"),
+      false,
+    );
+    const glovesCrit = glovesNormal.find((m) => m.mod_id === "CriticalStrikeChance5");
+    assert.equal(glovesCrit?.gen_type_id, 2);
+    assert.equal(glovesCrit?.drop_chance, 0);
+
+    // Boots_str: null mod_id matched uniquely -> text refreshed to 1.0 +(140-159) preserving measured drop_chance=1000
+    const bootsLife = (compiled.classes.Boots_str?.pools.normal ?? []).find(
+      (m) => m.mod_id === "IncreasedLife9",
+    );
+    assert.equal(bootsLife?.stat_text, "+(140-159) to maximum Life");
+    assert.equal(bootsLife?.drop_chance, 1000);
+
+    // Strict 0-drift idempotency on second pass
+    const recAgain = reconcileModsviewWithModItemLua(compiled, mods, bases);
+    assert.equal(recAgain.addedCount, 0);
+    assert.equal(recAgain.removedCount, 0);
+    assert.equal(recAgain.updatedCount, 0);
+    assert.deepEqual(recAgain.updatedSlugs, []);
   });
 
   it("evaluates per real base without synthetic majority tag merging, preventing cross-base leakage and handling Traps tags accurately", () => {

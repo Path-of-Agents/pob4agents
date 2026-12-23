@@ -9,7 +9,7 @@ All paths below are relative to the `poe2/` workspace root (`<repo>`).
 ## S1 · Real Production Craft MDP Solver (`CraftMdpBench`) {#s1-craft-mdp}
 
 ### S1.1 Inputs
-- Weights bundle (SSOT): `<repo>/assets/data/modsview_weights.json.gz` (5.71 MiB uncompressed, 81 item classes, 23,641 mods, patch `0.5.5`).
+- Weights bundle (SSOT): `<repo>/assets/data/modsview_weights.json.gz` (81 item classes, patch `1.0.0`, reconciled against PoB2 `Data/ModItem.lua`).
 - Benchmark cases & price table: `<repo>/tools/golden-parity/fixtures/workloads/craft_cases.json` (`wand_3t`, `wand_4t`, `ring_5t`).
 
 ### S1.2 Compact 8-Field `MdpState` Bit-Packing (`uint32`)
@@ -89,8 +89,8 @@ Schema: `{caseId, slug, ilvl, targetsCount, stateCount, policyIters, expectedEx,
 
 | `caseId` | `slug` | `targetsCount` | `stateCount` | `policyIters` | `expectedEx` | `p50Ex` | `p80Ex` | `p95Ex` | `restartRate` |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `wand_3t` | `Wands` | 3 | 684 | 11 | `626.0281` | `443.15` | `960.02` | `1751.49` | `0.9862` |
-| `wand_4t` | `Wands` | 4 | 1168 | 13 | `1500.9839` | `1173.20` | `2154.10` | `3181.03` | `0.9892` |
+| `wand_3t` | `Wands` | 3 | 684 | 10 | `793.6963` | `600.45` | `1232.06` | `2085.575` | `0.9826` |
+| `wand_4t` | `Wands` | 4 | 1168 | 12 | `1362.5385` | `1059.45` | `2011.64` | `3457.07` | `0.9834` |
 | `ring_5t` | `Rings` | 5 | 1940 | 10 | `1074.6077` | `857.55` | `1629.82` | `2622.51` | `0.9814` |
 
 ### S1.9 Warm & Parallel Execution Modes

@@ -86,19 +86,19 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
     assert.equal(rHigh.prefixes[0]?.displayTier, 1);
     assert.ok((rLow.prefixes[0]?.displayTier ?? 0) >= 6);
 
-    const cnWand = [
-      "物品类别: 法杖",
+    const cnAmulet = [
+      "物品类别: 护身符",
       "稀有度: 稀有",
-      "测试法杖",
-      "调谐法杖",
+      "测试项链",
+      "翠玉护身符",
       "--------",
       "物品等级: 82",
       "--------",
-      "法术伤害提高 85%",
-      "施法速度提高 22%",
+      "法术伤害提高 28%",
+      "施法速度提高 18%",
     ].join("\n");
-    const rw = inspectItemText(cnWand, engine);
-    assert.equal(rw.baseType, "Attuned Wand");
+    const rw = inspectItemText(cnAmulet, engine);
+    assert.equal(rw.baseType, "Jade Amulet");
     assert.equal(rw.prefixes[0]?.resolved, true);
     assert.equal(rw.suffixes[0]?.resolved, true);
     assert.ok((rw.prefixes[0]?.displayTier ?? 99) > 1);
@@ -367,8 +367,10 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
 
     const r1 = inspectItemText(chunks[0] ?? "", engine);
     assert.equal(r1.baseType, "Attuned Wand");
-    assert.equal(r1.suffixes.length, 1);
-    assert.equal(r1.suffixes[0]?.resolved, true);
+    // PoE2 1.0 moved +Level of all Spell Skills on Wands from Suffix to Prefix
+    assert.equal(r1.prefixes.length, 1);
+    assert.equal(r1.prefixes[0]?.resolved, true);
+    assert.equal(r1.suffixes.length, 0);
   });
 
   it("hard-blocks PoE1 bases, unblocks 1.0 Mageblood, flags PoE1 metacrafts & illegal double Crafted mods, and suggests valid bases", () => {

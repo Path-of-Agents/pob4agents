@@ -99,7 +99,7 @@ export async function runWorkloadS1Craft(
       "--ilvl",
       "82",
       "--want",
-      "T2 Spell Damage",
+      "T2 Gain Extra Lightning Damage",
       "--sims",
       "100",
       "--seed",
