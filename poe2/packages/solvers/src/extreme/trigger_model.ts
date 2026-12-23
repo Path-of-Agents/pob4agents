@@ -292,10 +292,9 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
     const cdrPct = inputCdrPct ?? 0;
     const isFixedCd = input.isFixedCooldownSkill ?? knownInterval?.isFixedCooldown ?? false;
     const hasTemporalis = input.hasTemporalis === true;
-    const effectiveInterval = Math.max(
-      MIN_EFFECTIVE_INTERVAL_SEC,
-      baseInterval / (1 + cdrPct / 100),
-    );
+    // Fixed internal attack/spawn intervals (e.g. archon_of_chayula_tornado_attack_interval_ms)
+    // are not scaled by CooldownRecovery in PoB2 CalcOffence.lua; keep cdrPct diagnostic-only.
+    const effectiveInterval = Math.max(MIN_EFFECTIVE_INTERVAL_SEC, baseInterval);
     const avgActiveCount = Math.min(activeLimit, durationSec / effectiveInterval);
     const procRatePerSec = 1 / effectiveInterval;
     const modeledRealDps = roundDecimals(avgHit * avgActiveCount * procRatePerSec, 2);

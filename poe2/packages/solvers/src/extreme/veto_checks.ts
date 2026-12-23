@@ -32,12 +32,12 @@ const ELE_PENETRATION_NAME_RE =
   /\b(?:elemental|fire|cold|lightning)\s+penetration\b|\bpenetration\s+(?:support|rune)\b/i;
 
 const ATTACK_ONLY_LINE_RE =
-  /\b(?:attack\s+damage|for\s+attacks|with\s+attacks|with\s+attack\s+skills|attack\s+hits?|melee\s+damage|for\s+melee|with\s+melee|area\s+of\s+effect\s+for\s+attacks|critical\s+damage\s+bonus\s+for\s+attack|critical\s+hit\s+chance\s+for\s+attacks|attack\s+critical|damage\s+with\s+(?:bows?|crossbows?|spears?|maces?|axes?|swords?|quarterstaves?|flails?|weapons?))\b/i;
+  /\b(?:attack\s+damage|attack\s+speed|for\s+attacks|with\s+attacks|with\s+attack\s+skills|attack\s+hits?|melee\s+damage|for\s+melee|with\s+melee|area\s+of\s+effect\s+for\s+attacks|critical\s+damage\s+bonus\s+for\s+attack|critical\s+hit\s+chance\s+for\s+attacks|attack\s+critical|damage\s+with\s+(?:bows?|crossbows?|spears?|maces?|axes?|swords?|quarterstaves?|flails?|weapons?))\b/i;
 
 const HYBRID_SPELL_OR_CAST_RE = /\b(?:spell|spells|cast|casting)\b/i;
 
 const SPELL_OR_GENERIC_OFFENSIVE_RE =
-  /\b(?:spell\s+damage|cast\s+speed|(?:elemental|fire|cold|lightning|chaos|physical|projectile|area|hit|ailment|ignite|shock|chill|freeze|bleed|poison)\s+damage|damage\s+with\s+hits|damage\s+over\s+time|critical\s+(?:hit\s+chance|damage\s+bonus)|gain\s+\d+(?:\.\d+)?%\s+of\s+(?:damage|physical|elemental|fire|cold|lightning|chaos)\s+(?:damage\s+)?as\s+extra|level\s+of\s+all|cooldown\s+recovery|skill\s+effect\s+duration)\b/i;
+  /\b(?:spell\s+damage|cast\s+speed|(?:elemental|fire|cold|lightning|chaos|physical|projectile|area|hit|ailment|ignite|shock|chill|freeze|bleed|poison)\s+damage|damage\s+with\s+hits|damage\s+over\s+time|critical\s+(?:hit\s+chance|damage\s+bonus)|gain\s+\d+(?:\.\d+)?%\s+of\s+(?:damage|physical|elemental|fire|cold|lightning|chaos)\s+(?:damage\s+)?as\s+extra|level\s+of\s+all)\b/i;
 
 const AOE_PENALTY_SUPPORT_RE =
   /\b(?:concentrated\s+effect|concentrated\s+area|less\s+area\s+of\s+effect|reduced\s+area\s+of\s+effect)\b/i;

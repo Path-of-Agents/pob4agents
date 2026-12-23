@@ -5,21 +5,12 @@ import type {
   ExtremeBaselineSnapshot,
   ExtremeInGameCheck,
 } from "@pob4agents/schema";
-import type {
-  NegativeEnemyEleResists,
-  Poe2BuildProfile,
-  StatSnapshot,
-  TreeGraph,
-} from "@pob4agents/solvers";
+import type { NegativeEnemyEleResists, Poe2BuildProfile, StatSnapshot } from "@pob4agents/solvers";
 import type { EquippedItemsResult } from "../inspect.js";
 import type { SkillGroupsResult } from "../inspect_tree_skills.js";
 import { readFiniteNumber, readRecordArray, roundTo } from "../worker_adapter.js";
 import type { MainSkillCalibrationResult } from "./p1_skill_calibrate.js";
-import {
-  type EngineSkillIntervalMetadata,
-  isSupportGemRecord,
-  resolveEquippedSlotItems,
-} from "./p1_skill_probe.js";
+import { isSupportGemRecord, resolveEquippedSlotItems } from "./p1_skill_probe.js";
 
 const XML_INPUT_TAG_RE = /<Input\b[^>]*>/gi;
 const ENEMY_ELE_RES_ELEMENT_RE = /\bname="enemy(Fire|Cold|Lightning)Resist"/i;
@@ -75,18 +66,6 @@ export function detectNegativeEnemyEleResists(
 }
 
 /**
- * Detect whether the current build drives any elemental enemy resistance below 0%
- * (either via `deep_audit_probe`'s `enemyEleResists` or explicit negative enemy-res config).
- */
-export function hasNegativeEnemyEleResist(
-  enemyEleResists: EnemyEleResistsContext | null,
-  shadowXml: string,
-): boolean {
-  const res = detectNegativeEnemyEleResists(enemyEleResists, shadowXml);
-  return res.fire || res.cold || res.lightning;
-}
-
-/**
  * Return true if `<Config>` explicitly sets `conditionCritRecently` to `boolean="true"`.
  */
 export function hasActiveConditionCritRecentlyInput(shadowXml: string): boolean {
@@ -135,151 +114,6 @@ export function hasExistingControlledDestructionInGroup(
  */
 export function hasAnyEnabledControlledDestruction(skills: SkillGroupsResult): boolean {
   return skills.groups.some((grp) => groupHasEnabledControlledDestruction(grp));
-}
-
-const RESTRICTED_CDR_SCOPE_RE =
-  /\b(?:warcry|warcries|travel|guard|blink|charm|flask|mark|curse|minion|totem|brand|dodge|parry|banner|offering)\b/i;
-const CDR_INC_RE = /(\d+(?:\.\d+)?)%\s+increased\s+cooldown\s+recovery\s+rate/i;
-const CDR_RED_RE = /(\d+(?:\.\d+)?)%\s+reduced\s+cooldown\s+recovery\s+rate/i;
-
-function sumCdrPctFromModLines(
-  lines: readonly string[],
-  opts: { readonly isSpell: boolean; readonly isTriggered: boolean },
-): number {
-  let total = 0;
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (line.length === 0 || RESTRICTED_CDR_SCOPE_RE.test(line)) {
-      continue;
-    }
-    const low = line.toLowerCase();
-    if (low.includes("spells have") && !opts.isSpell) {
-      continue;
-    }
-    if (low.includes("triggered") && !opts.isTriggered) {
-      continue;
-    }
-    if (low.includes("while ") || low.includes("if you ")) {
-      continue;
-    }
-    const inc = CDR_INC_RE.exec(line);
-    if (inc?.[1] !== undefined) {
-      const val = Number.parseFloat(inc[1]);
-      if (Number.isFinite(val)) {
-        total += val;
-      }
-      continue;
-    }
-    const red = CDR_RED_RE.exec(line);
-    if (red?.[1] !== undefined) {
-      const val = Number.parseFloat(red[1]);
-      if (Number.isFinite(val)) {
-        total -= val;
-      }
-    }
-  }
-  return total;
-}
-
-/**
- * Extract real computed `durationSec` and `cdrPct` for `triggerModel` from live PoB2 `get_stats`
- * outputs (`Duration`, `SkillDuration`, `DurationMod`, `CooldownRecoveryRate`, `CooldownRecoveryPct`,
- * `CooldownRecoveryMod`, `CooldownRecovery`, `Cooldown` / `BaseCooldown`), falling back to
- * active equipped item + allocated tree CDR lines only when PoB2 omits cooldown output stats.
- */
-export function extractComputedTriggerStats(params: {
-  readonly statsMap: Readonly<Record<string, unknown>>;
-  readonly intervalMeta: EngineSkillIntervalMetadata;
-  readonly items: EquippedItemsResult;
-  readonly treeGraph: TreeGraph | null;
-  readonly allocatedNodes: readonly number[];
-  readonly isSpell: boolean;
-  readonly isTriggered: boolean;
-}): {
-  readonly durationSec?: number | undefined;
-  readonly cdrPct?: number | undefined;
-} {
-  const { statsMap, intervalMeta } = params;
-
-  // 1. Real computed Duration (seconds), preferring engine output over static base duration.
-  const directDuration =
-    readOptionalNumber(statsMap, "Duration") ?? readOptionalNumber(statsMap, "SkillDuration");
-  const durationMod = readOptionalNumber(statsMap, "DurationMod");
-  let durationSec: number | undefined;
-  if (directDuration !== undefined && directDuration > 0) {
-    durationSec = roundTo(directDuration, 3);
-  } else if (
-    durationMod !== undefined &&
-    durationMod > 0 &&
-    intervalMeta.durationSec !== undefined &&
-    intervalMeta.durationSec > 0
-  ) {
-    durationSec = roundTo(intervalMeta.durationSec * durationMod, 3);
-  } else if (intervalMeta.durationSec !== undefined && intervalMeta.durationSec > 0) {
-    durationSec = roundTo(intervalMeta.durationSec, 3);
-  }
-
-  // 2. Real computed Cooldown Recovery Rate (%) from engine stats, then active gear + tree.
-  let cdrPct: number | undefined;
-  const directRate =
-    readOptionalNumber(statsMap, "CooldownRecoveryRate") ??
-    readOptionalNumber(statsMap, "CooldownRecoveryPct");
-  const directMod = readOptionalNumber(statsMap, "CooldownRecoveryMod");
-  const directRec = readOptionalNumber(statsMap, "CooldownRecovery");
-  const effectiveCooldown = readOptionalNumber(statsMap, "Cooldown");
-  const baseCooldown = readOptionalNumber(statsMap, "BaseCooldown") ?? intervalMeta.cooldownSec;
-
-  if (directRate !== undefined) {
-    cdrPct = roundTo(Math.max(0, directRate), 2);
-  } else if (directMod !== undefined && directMod > 0) {
-    cdrPct = roundTo(Math.max(0, (directMod - 1) * 100), 2);
-  } else if (directRec !== undefined) {
-    const normalized = directRec >= 1 && directRec <= 4 ? (directRec - 1) * 100 : directRec;
-    cdrPct = roundTo(Math.max(0, normalized), 2);
-  } else if (
-    effectiveCooldown !== undefined &&
-    effectiveCooldown > 0 &&
-    baseCooldown !== undefined &&
-    baseCooldown > 0
-  ) {
-    cdrPct = roundTo(Math.max(0, (baseCooldown / effectiveCooldown - 1) * 100), 2);
-  } else {
-    let summedCdr = 0;
-    for (const eq of resolveEquippedSlotItems(params.items)) {
-      const slotLow = eq.slot.toLowerCase();
-      if (
-        slotLow.includes("swap") ||
-        slotLow.includes("set 3") ||
-        slotLow.includes("flask") ||
-        slotLow.includes("charm")
-      ) {
-        continue;
-      }
-      summedCdr += sumCdrPctFromModLines(eq.raw.split(/\r?\n/), {
-        isSpell: params.isSpell,
-        isTriggered: params.isTriggered,
-      });
-    }
-    if (params.treeGraph !== null) {
-      for (const nid of params.allocatedNodes) {
-        const nd = params.treeGraph.nodes.get(nid);
-        if (nd !== undefined) {
-          summedCdr += sumCdrPctFromModLines(nd.stats, {
-            isSpell: params.isSpell,
-            isTriggered: params.isTriggered,
-          });
-        }
-      }
-    }
-    if (summedCdr > 0) {
-      cdrPct = roundTo(summedCdr, 2);
-    }
-  }
-
-  return {
-    ...(durationSec !== undefined ? { durationSec } : {}),
-    ...(cdrPct !== undefined ? { cdrPct } : {}),
-  };
 }
 
 function normalizeSkillToken(raw: string): string {

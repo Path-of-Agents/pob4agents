@@ -322,10 +322,84 @@ describe("zero-delta mechanic passive protection for projectile, trigger, CDR, d
       assert.ok(protectedIds.has(id), `Expected mechanic passive #${id} to be protected`);
     }
   });
+
+  it("protects Totem/Minion/Banner/Offering/Charge and mixed duration passives across red-text and zero-delta paths while keeping pure Charm/Flask duration prunable", () => {
+    const mkNode = (id: number, name: string, stats: readonly string[]): TreeNode => ({
+      id,
+      name,
+      kind: id === 1 ? "start" : "notable",
+      isAscendancy: false,
+      isClassStart: id === 1,
+      isAscendancyStart: false,
+      isJewelSocket: false,
+      groupId: id,
+      stats,
+      neighbors: id === 1 ? [20, 21, 22, 23, 24, 25, 26, 27] : [1],
+    });
+    const nodes = new Map<number, TreeNode>([
+      [1, mkNode(1, "Start", [])],
+      [20, mkNode(20, "Ancestral Persistence", ["25% increased Totem Duration"])],
+      [21, mkNode(21, "Undying Cohort", ["20% increased Minion Duration"])],
+      [22, mkNode(22, "War Banner", ["15% increased Banner Duration"])],
+      [23, mkNode(23, "Ritual Focus", ["15% increased Offering Duration"])],
+      [24, mkNode(24, "Charged Core", ["15% increased Charge Duration"])],
+      [25, mkNode(25, "Pure Charm Node", ["20% increased Charm Effect Duration"])],
+      [26, mkNode(26, "Pure Flask Node", ["15% increased Flask Duration"])],
+      [
+        27,
+        mkNode(27, "Hybrid Utility", [
+          "15% increased Charm Effect Duration",
+          "12% increased Skill Effect Duration",
+        ]),
+      ],
+    ]);
+    const graph: TreeGraph = {
+      nodes,
+      classStartIds: new Set([1]),
+      ascendancyStartIds: new Set(),
+      goldRespecPrices: [100],
+    };
+    const baseStats = { CombinedDPS: 100_000, TotalEHP: 40_000 };
+    const branchIds = [20, 21, 22, 23, 24, 25, 26, 27];
+    const branches = branchIds.map((id) => ({
+      key: `leaf:${id}`,
+      anchorNodeId: id,
+      nodeIds: [id],
+      pointsFreed: 1,
+      kind: "leaf" as const,
+      label: nodes.get(id)?.name ?? `#${id}`,
+      notableNames: [nodes.get(id)?.name ?? `#${id}`],
+      includesEmptySocketIds: [],
+      includesOccupiedSocketIds: [],
+      goldRespecCost: 100,
+    }));
+    const evalResultsByKey = new Map(branches.map((b) => [b.key, { outputStats: baseStats }]));
+
+    for (const ctxMode of [
+      { activeRedTextTags: new Set(["duration"]) },
+      { zeroDeltaProtectedMechanicTags: new Set(["duration"]) },
+    ]) {
+      const ranked = rankEvaluatedPruneBranches({
+        branches,
+        baseStats,
+        evalResultsByKey,
+        graph,
+        ...ctxMode,
+      });
+      assert.deepEqual(
+        ranked.safe.map((b) => b.anchorNodeId).sort((a, b) => a - b),
+        [25, 26],
+      );
+      const protectedIds = new Set(ranked.protected.map((b) => b.anchorNodeId));
+      for (const id of [20, 21, 22, 23, 24, 27]) {
+        assert.ok(protectedIds.has(id), `Expected duration passive #${id} to be protected`);
+      }
+    }
+  });
 });
 
 describe("triggerModel computed CDR/duration propagation and Emerald non-crit trigger proxy jewel", () => {
-  it("propagates real computed cdrPct and durationSec into interval_duration_cap and trigger models", () => {
+  it("propagates real computed cdrPct and durationSec without scaling fixed internal attack intervals by CDR", () => {
     const intervalModel = evaluateTriggerModel({
       skillName: "Storm Caster",
       avgHit: 10_000,
@@ -338,8 +412,36 @@ describe("triggerModel computed CDR/duration propagation and Emerald non-crit tr
     assert.equal(intervalModel.kind, "interval_duration_cap");
     assert.equal(intervalModel.durationSec, 9.6);
     assert.equal(intervalModel.cdrPct, 40);
-    assert.equal(intervalModel.spawnIntervalSec, 0.143);
+    assert.equal(intervalModel.spawnIntervalSec, 0.2);
     assert.ok(intervalModel.notes.some((n) => n.includes("CDR=40%")));
+
+    const cdrModels = [0, 40, 80].map((cdrPct) =>
+      evaluateTriggerModel({
+        skillName: "Storm Caster",
+        avgHit: 10_000,
+        rawPanelDps: 50_000,
+        durationSec: 1.0,
+        spawnIntervalSec: 0.2,
+        activeLimit: 2,
+        cdrPct,
+      }),
+    );
+    for (const m of cdrModels) {
+      assert.equal(m.spawnIntervalSec, 0.2);
+      assert.equal(m.modeledRealDps, cdrModels[0]?.modeledRealDps);
+      const g7 = evaluateCandidateTrueDps(m, {
+        label: "Support: Wildsurge",
+        gemName: "Wildsurge",
+        deltaDpsPct: 30,
+      });
+      const g7Ref = evaluateCandidateTrueDps(cdrModels[0] ?? m, {
+        label: "Support: Wildsurge",
+        gemName: "Wildsurge",
+        deltaDpsPct: 30,
+      });
+      assert.equal(g7.blocked, g7Ref.blocked);
+      assert.equal(g7.trueDpsDeltaPct, g7Ref.trueDpsDeltaPct);
+    }
 
     const triggerModel = evaluateTriggerModel({
       skillName: "Thunderous Impact",
@@ -619,5 +721,77 @@ describe("triggerModel computed CDR/duration propagation and Emerald non-crit tr
       },
     );
     assert.ok(Number.isFinite(divZeroAudit.trueDpsDeltaPct));
+  });
+
+  it("vetoes Attack Speed and Attack+CDR/Duration riders on pure spells while keeping hybrid Attack+Cast and Elemental+Attack-AoE", () => {
+    const spellCtx = makeVetoContext({ isSpellBuild: true, hasNegativeEnemyResist: false });
+    const attackSpeedOnly: ExtremeCandidateInput = {
+      id: "instill:attack_speed_only",
+      label: "Instill Amulet: Rapid Strikes",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 4,
+      deltaEhpPct: 0,
+      modLines: ["5% increased Attack Speed"],
+    };
+    const meleeAttackSpeed: ExtremeCandidateInput = {
+      id: "instill:melee_attack_speed",
+      label: "Instill Amulet: Swift Blade",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 4,
+      deltaEhpPct: 0,
+      modLines: ["8% increased Melee Attack Speed"],
+    };
+    const attackPlusCdr: ExtremeCandidateInput = {
+      id: "instill:attack_plus_cdr",
+      label: "Instill Amulet: Tactician",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 5,
+      deltaEhpPct: 0,
+      modLines: ["15% increased Attack Damage", "12% increased Cooldown Recovery Rate"],
+    };
+    const attackPlusDuration: ExtremeCandidateInput = {
+      id: "instill:attack_plus_duration",
+      label: "Instill Amulet: Lingering Strike",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 5,
+      deltaEhpPct: 0,
+      modLines: ["15% increased Attack Damage", "12% increased Skill Effect Duration"],
+    };
+    const hybridSpeed: ExtremeCandidateInput = {
+      id: "instill:hybrid_speed",
+      label: "Instill Amulet: Nimble Hands",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 5,
+      deltaEhpPct: 0,
+      modLines: ["5% increased Attack and Cast Speed"],
+    };
+    const elePlusAttackAoe: ExtremeCandidateInput = {
+      id: "instill:ele_plus_attack_aoe_ctrl",
+      label: "Instill Amulet: Elemental Surge",
+      kind: "instill",
+      tierHint: "budget",
+      slot: "Amulet",
+      deltaDpsPct: 8,
+      deltaEhpPct: 0,
+      modLines: ["24% increased Elemental Damage", "8% increased Area of Effect for Attacks"],
+    };
+
+    for (const bad of [attackSpeedOnly, meleeAttackSpeed, attackPlusCdr, attackPlusDuration]) {
+      const res = evaluateCandidateSevenGates(bad, spellCtx);
+      assert.equal(res.verdict, "VETOED", `Expected ${bad.id} to be vetoed on pure spell build`);
+      assert.ok(res.ledgerEntries.some((e) => e.gateId === "G2_TAG_LOCK"));
+    }
+    assert.equal(evaluateCandidateSevenGates(hybridSpeed, spellCtx).verdict, "SURVIVED");
+    assert.equal(evaluateCandidateSevenGates(elePlusAttackAoe, spellCtx).verdict, "SURVIVED");
   });
 });

@@ -63,7 +63,6 @@ function hasRealCritInvestment(stats: Readonly<Record<string, number>>): boolean
     return false;
   }
   const critMult = readNum(stats, "CritMultiplier");
-  const critChanceInc = readNum(stats, "CritChanceInc");
   // PoE2 base spell/weapon crit is typically 5-15% with 2.0x base CritMultiplier.
   // Require meaningful crit investment rather than bare non-zero base crit.
   if (critChance >= 25) {
@@ -72,10 +71,7 @@ function hasRealCritInvestment(stats: Readonly<Record<string, number>>): boolean
   if (critMult >= 2.35 && critChance >= 15) {
     return true;
   }
-  if (critChance >= 20 && critMult >= 2.15) {
-    return true;
-  }
-  return critChanceInc >= 80 && critChance >= 15;
+  return critChance >= 20 && critMult >= 2.15;
 }
 
 export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildProfile {

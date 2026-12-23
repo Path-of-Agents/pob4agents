@@ -151,8 +151,7 @@ const RED_TEXT_MECHANIC_TAG_RULES: readonly RedTextMechanicTagRule[] = [
   {
     tag: "duration",
     redTextRe: /\b(?:duration|expir(?:e|ing|ation)|linger|remnant)\b/i,
-    nodeRe:
-      /\b(?:skill\s+effect\s+duration|buff\s+duration|ailment\s+duration|ignite\s+duration|shock\s+duration|poison\s+duration|bleed(?:ing)?\s+duration|freeze\s+duration|curse\s+duration|hazard\s+duration|effect\s+duration)\b/i,
+    nodeRe: /\bduration\b/i,
   },
   {
     tag: "trigger",

@@ -380,6 +380,50 @@ export async function mineSupportCandidatesWithCap(
   return out;
 }
 
+export interface InstillSubzeroShadowResult {
+  readonly baseDps: number;
+  readonly deltas: readonly number[];
+}
+
+export function collectVerifiedInstillSubzeroDeltas(
+  shadowEval:
+    | {
+        readonly result: InstillSubzeroShadowResult | null;
+        readonly shadowVerified?: boolean | undefined;
+        readonly shadowRestoreFallback?: string | undefined;
+      }
+    | null
+    | undefined,
+  appliedShadowNames: Set<string>,
+  warnings: string[],
+): ReadonlyMap<number, number> {
+  const out = new Map<number, number>();
+  if (shadowEval === null || shadowEval === undefined) {
+    return out;
+  }
+  if (shadowEval.shadowVerified !== true) {
+    const fallbackNote =
+      shadowEval.shadowRestoreFallback !== undefined
+        ? ` (${shadowEval.shadowRestoreFallback})`
+        : "";
+    warnings.push(
+      `SHADOW_SUBZERO_RES instill pass restore verification failed${fallbackNote}; skipped shadowSubzeroDpsPct.`,
+    );
+    return out;
+  }
+  if (shadowEval.result === null || shadowEval.result.baseDps <= 0) {
+    return out;
+  }
+  appliedShadowNames.add("SHADOW_SUBZERO_RES");
+  for (let i = 0; i < shadowEval.result.deltas.length; i += 1) {
+    const d = shadowEval.result.deltas[i];
+    if (d !== undefined && Number.isFinite(d)) {
+      out.set(i, roundTo((d / shadowEval.result.baseDps) * 100, 2));
+    }
+  }
+  return out;
+}
+
 /**
  * Mine live amulet instillation candidates when the equipped Amulet is mutable (uncorrupted,
  * unmirrored), giving non-support upgrade diversity across tiers.
@@ -477,7 +521,7 @@ export async function mineInstillCandidatesLive(
       });
     }
 
-    const subzeroPcts = new Map<number, number>();
+    let subzeroPcts: ReadonlyMap<number, number> = new Map<number, number>();
     if (pending.length > 0 && subzeroSpec !== undefined && hasRemainingTime(options, 3)) {
       const shadowEval = await withShadowConfigOverrides(
         worker,
@@ -501,15 +545,7 @@ export async function mineInstillCandidatesLive(
         warnings.push(`SHADOW_SUBZERO_RES instill pass failed (${msg.slice(0, 120)}).`);
         return null;
       });
-      if (shadowEval?.result !== null && shadowEval !== null) {
-        appliedShadowNames.add("SHADOW_SUBZERO_RES");
-        for (let i = 0; i < shadowEval.result.deltas.length; i += 1) {
-          const d = shadowEval.result.deltas[i];
-          if (d !== undefined && Number.isFinite(d)) {
-            subzeroPcts.set(i, roundTo((d / shadowEval.result.baseDps) * 100, 2));
-          }
-        }
-      }
+      subzeroPcts = collectVerifiedInstillSubzeroDeltas(shadowEval, appliedShadowNames, warnings);
     }
 
     for (let i = 0; i < pending.length; i += 1) {

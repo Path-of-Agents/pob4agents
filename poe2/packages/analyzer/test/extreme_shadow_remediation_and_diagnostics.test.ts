@@ -16,10 +16,10 @@ import {
 } from "@pob4agents/solvers";
 import {
   detectSkillSetupAdvisories,
-  extractComputedTriggerStats,
   hasActiveConditionCritRecentlyInput,
   hasAnyEnabledControlledDestruction,
 } from "../src/extreme/p1_diagnostics.js";
+import { extractComputedTriggerStats } from "../src/extreme/p1_trigger_stats.js";
 import {
   detectRemediationUnmetEhpDrop,
   isProtectedExistingSocketable,
@@ -248,6 +248,7 @@ describe("tri-elemental subzero shadow, negative-resist vetoes, real crit taggin
       "Sockets: S S",
       "Implicits: 0",
       "+120 to maximum Energy Shield",
+      "40% increased Cooldown Recovery Rate",
     ].join("\n");
     const skillsXml = `      <Skill enabled="true" label="Storm Caster">
         <Gem nameSpec="Storm Caster" skillId="StormCasterPlayer" enabled="true" level="20" quality="20"/>
@@ -262,7 +263,6 @@ describe("tri-elemental subzero shadow, negative-resist vetoes, real crit taggin
         AverageDamage: 24_000,
         Speed: 2.5,
         Duration: 9.6,
-        CooldownRecoveryRate: 40,
         CritChance: 10,
         CritMultiplier: 2.0,
         TotalEHP: 60_000,

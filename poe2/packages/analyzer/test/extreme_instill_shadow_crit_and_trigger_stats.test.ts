@@ -9,10 +9,13 @@ import type { ExtremeP1Result } from "../src/extreme/p1_audit.js";
 import {
   detectNegativeEnemyEleResists,
   detectSkillSetupAdvisories,
-  extractComputedTriggerStats,
 } from "../src/extreme/p1_diagnostics.js";
 import { readBaseCooldownSecFromBlock } from "../src/extreme/p1_skill_probe.js";
-import { mineInstillCandidatesLive } from "../src/extreme/p3_mining_helpers.js";
+import { extractComputedTriggerStats } from "../src/extreme/p1_trigger_stats.js";
+import {
+  collectVerifiedInstillSubzeroDeltas,
+  mineInstillCandidatesLive,
+} from "../src/extreme/p3_mining_helpers.js";
 import type { EquippedItemsResult } from "../src/inspect.js";
 import type { SkillGroupsResult } from "../src/inspect_tree_skills.js";
 import { inferSkillProfileHints } from "../src/tree/plan_helpers.js";
@@ -73,6 +76,85 @@ describe("integer CooldownRecovery normalization, cooldown block parsing, and pe
       extractComputedTriggerStats({ ...baseParams, statsMap: { Cooldown: 2.5 } }).cdrPct,
       60,
     );
+  });
+
+  it("excludes non-spell scoped CDR mods and inactive weapon-set items from fallback CDR extraction", () => {
+    const items: EquippedItemsResult = {
+      ...makeEmptyItems(),
+      activeItemSetId: 1,
+      slots: [
+        { name: "Belt", selItemId: 1 },
+        { name: "Weapon 1", selItemId: 2 },
+        { name: "Weapon 1 Swap", selItemId: 3 },
+        { name: "Ring 1", selItemId: 4, active: false },
+      ],
+      items: [
+        {
+          id: 1,
+          slot: "Belt",
+          baseName: "Heavy Belt",
+          type: "Belt",
+          raw: [
+            "Rarity: RARE",
+            "Scoped Belt",
+            "Heavy Belt",
+            "Implicits: 0",
+            "14% increased Cooldown Recovery Rate",
+            "20% increased Cooldown Recovery Rate for Bow Skills",
+            "18% increased Cooldown Recovery Rate for Attack Skills",
+            "15% increased Cooldown Recovery Rate for Trap Skills",
+            "12% increased Warcry Cooldown Recovery Rate",
+          ].join("\n"),
+        },
+        {
+          id: 2,
+          slot: "Weapon 1",
+          baseName: "Attuned Wand",
+          type: "Wand",
+          raw: "Rarity: RARE\nWS1 Wand\nAttuned Wand\nImplicits: 0\n25% increased Cooldown Recovery Rate",
+        },
+        {
+          id: 3,
+          slot: "Weapon 1 Swap",
+          baseName: "Frigid Wand",
+          type: "Wand",
+          raw: "Rarity: RARE\nWS2 Wand\nFrigid Wand\nImplicits: 0\n10% increased Cooldown Recovery Rate",
+        },
+        {
+          id: 4,
+          slot: "Ring 1",
+          baseName: "Topaz Ring",
+          type: "Ring",
+          raw: "Rarity: RARE\nInactive Ring\nTopaz Ring\nImplicits: 0\n30% increased Cooldown Recovery Rate",
+        },
+      ],
+    };
+
+    const ws1Res = extractComputedTriggerStats({
+      statsMap: { DurationMod: 1.2 },
+      intervalMeta: { durationSec: 5.0 },
+      items,
+      treeGraph: null,
+      allocatedNodes: [],
+      isSpell: true,
+      isTriggered: true,
+      shadowXml: '<Items activeItemSet="1"><ItemSet id="1" weaponSet="1"/></Items>',
+    });
+    assert.equal(ws1Res.durationSec, 6);
+    assert.equal(ws1Res.cdrPct, 39);
+
+    const ws2Res = extractComputedTriggerStats({
+      statsMap: { Duration: 8.5 },
+      intervalMeta: { durationSec: 5.0 },
+      items,
+      treeGraph: null,
+      allocatedNodes: [],
+      isSpell: true,
+      isTriggered: true,
+      shadowXml: '<Items activeItemSet="1"><ItemSet id="1" weaponSet="2"/></Items>',
+    });
+    assert.equal(ws2Res.durationSec, 8.5);
+    assert.equal(ws2Res.cdrPct, 24);
   });
 
   it("parses base_skill_cooldown_ms and cooldown fields in readBaseCooldownSecFromBlock", () => {
@@ -588,5 +670,56 @@ describe("secondary-group Controlled Destruction isolation and live instill SHAD
     for (const c of cands) {
       assert.equal(c.shadowSubzeroDpsPct, -5);
     }
+  });
+
+  it("gates instill SHADOW_SUBZERO_RES registration on shadowVerified === true and non-null result", () => {
+    const okApplied = new Set<string>();
+    const okWarnings: string[] = [];
+    const okMap = collectVerifiedInstillSubzeroDeltas(
+      { result: { baseDps: 100_000, deltas: [-5000, 0] }, shadowVerified: true },
+      okApplied,
+      okWarnings,
+    );
+    assert.equal(okApplied.has("SHADOW_SUBZERO_RES"), true);
+    assert.equal(okMap.get(0), -5);
+    assert.equal(okMap.get(1), 0);
+    assert.equal(okWarnings.length, 0);
+
+    const falseApplied = new Set<string>();
+    const falseWarnings: string[] = [];
+    const falseMap = collectVerifiedInstillSubzeroDeltas(
+      {
+        result: { baseDps: 100_000, deltas: [-5000] },
+        shadowVerified: false,
+        shadowRestoreFallback: "import_code_fallback",
+      },
+      falseApplied,
+      falseWarnings,
+    );
+    assert.equal(falseApplied.has("SHADOW_SUBZERO_RES"), false);
+    assert.equal(falseMap.size, 0);
+    assert.ok(falseWarnings.some((w) => w.includes("restore verification failed")));
+
+    const undefApplied = new Set<string>();
+    const undefWarnings: string[] = [];
+    const undefMap = collectVerifiedInstillSubzeroDeltas(
+      { result: { baseDps: 100_000, deltas: [-5000] }, shadowVerified: undefined },
+      undefApplied,
+      undefWarnings,
+    );
+    assert.equal(undefApplied.has("SHADOW_SUBZERO_RES"), false);
+    assert.equal(undefMap.size, 0);
+    assert.ok(undefWarnings.some((w) => w.includes("restore verification failed")));
+
+    const emptyApplied = new Set<string>();
+    const emptyWarnings: string[] = [];
+    const emptyMap = collectVerifiedInstillSubzeroDeltas(
+      { result: null, shadowVerified: true },
+      emptyApplied,
+      emptyWarnings,
+    );
+    assert.equal(emptyApplied.has("SHADOW_SUBZERO_RES"), false);
+    assert.equal(emptyMap.size, 0);
+    assert.equal(emptyWarnings.length, 0);
   });
 });

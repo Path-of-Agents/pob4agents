@@ -47,7 +47,6 @@ import {
   detectNegativeEnemyEleResists,
   detectSkillSetupAdvisories,
   detectWeaponHandedness,
-  extractComputedTriggerStats,
   hasActiveConditionCritRecentlyInput,
   hasAnyEnabledControlledDestruction,
   hasExistingControlledDestructionInGroup,
@@ -59,6 +58,7 @@ import {
   resolveEquippedSlotItems,
   resolvePrimarySkillMeta,
 } from "./p1_skill_probe.js";
+import { extractComputedTriggerStats } from "./p1_trigger_stats.js";
 
 export interface ExtremeP1Result {
   readonly diagnose: DiagnoseResult;
@@ -344,6 +344,7 @@ function buildTriggerModelForP1(params: {
     allocatedNodes: params.allocatedNodes,
     isSpell: params.isSpell,
     isTriggered: params.isTriggeredHint || associatedTriggerSkill !== undefined,
+    shadowXml: params.effectiveShadowXml,
   });
   return evaluateTriggerModel({
     skillName: params.primarySkillName || "Primary Skill",
