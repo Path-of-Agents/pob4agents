@@ -3,6 +3,7 @@ import { AppError, err, ok, type Result } from "@pob4agents/core";
 import { reconstructRelicPlacements, solveRelicPool } from "./relic/exact_cover.js";
 import type { RelicPackRequest, RelicPlacement, RelicSolver } from "./types.js";
 
+export { type BlueflameEvent, type BlueflameRules, replayBlueflame } from "./blueflame.js";
 export {
   applyInjectAllocatesToXml,
   detectKnownTriggerSkillFromText,
