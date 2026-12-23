@@ -19,7 +19,12 @@ export interface XmlTextEdit {
   readonly replacement: string;
 }
 
-function asciiLowerSegment(text: string): string {
+/**
+ * Equal-length ASCII-only lowercase (`A-Z` -> `a-z`), preserving every UTF-16 offset 1:1.
+ * Unlike `String.prototype.toLowerCase()`, Unicode characters such as `İ` (U+0130 -> `i\u0307`)
+ * never expand and shift subsequent indices.
+ */
+export function asciiLowerSegment(text: string): string {
   return text.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
 }
 

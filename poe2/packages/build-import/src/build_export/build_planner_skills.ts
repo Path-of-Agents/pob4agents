@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { echoText, foldHan } from "@pob4agents/core";
+import { echoArg, echoText, foldHan } from "@pob4agents/core";
 import type { CatalogGemEntry } from "@pob4agents/game-data";
 import type { StageIntervalPlan } from "./build_planner_tree.js";
 import type { BuildPlannerSkillObject, BuildPlannerSupportEntry } from "./build_planner_types.js";
@@ -322,7 +322,7 @@ export function buildPlannerSkillsFromXml(params: {
       skillsSection.skillSets.length !== stagePlans.length
     ) {
       warnings.add(
-        `SkillSet count (${skillsSection.skillSets.length}) does not match Spec stage count (${stagePlans.length}); exported active SkillSet #${skillsSection.activeSkillSetId}.`,
+        `SkillSet count (${skillsSection.skillSets.length}) does not match Spec stage count (${stagePlans.length}); exported active SkillSet #${echoArg(skillsSection.activeSkillSetId)}.`,
       );
     }
     const activeSet =

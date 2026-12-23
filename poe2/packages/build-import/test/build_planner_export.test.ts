@@ -686,4 +686,145 @@ Expert Belt
       "a.build",
     );
   });
+
+  it("avoids UTF-16 index drift when <Notes> contains expanding Unicode (U+0130) before <Tree>/<Skills>/<Items>", () => {
+    const asciiControlXml = FULL_DUELIST_WS3_XML.replace(
+      "  <Tree ",
+      "  <Notes>I</Notes>\n  <Tree ",
+    );
+    const unicodeNotesXml = FULL_DUELIST_WS3_XML.replace(
+      "  <Tree ",
+      "  <Notes>\u0130</Notes>\n  <Tree ",
+    );
+
+    const asciiRes = exportPob2XmlToBuildPlanner(asciiControlXml, { lang: "en" });
+    const unicodeRes = exportPob2XmlToBuildPlanner(unicodeNotesXml, { lang: "en" });
+
+    assert.ok((unicodeRes.build.passives ?? []).length >= 9);
+    assert.equal((unicodeRes.build.skills ?? []).length, 2);
+    assert.ok((unicodeRes.build.inventory_slots ?? []).length >= 10);
+    assert.deepEqual(unicodeRes, asciiRes);
+
+    // Also verify multiple expanding U+0130 characters before <Build>/<Tree>/<Skills>/<Items>
+    const asciiBeforeBuild = FULL_DUELIST_WS3_XML.replace(
+      "  <Build ",
+      "  <Notes>III</Notes>\n  <Build ",
+    );
+    const unicodeBeforeBuild = FULL_DUELIST_WS3_XML.replace(
+      "  <Build ",
+      "  <Notes>\u0130\u0130\u0130</Notes>\n  <Build ",
+    );
+    assert.deepEqual(
+      exportPob2XmlToBuildPlanner(unicodeBeforeBuild, { lang: "en" }),
+      exportPob2XmlToBuildPlanner(asciiBeforeBuild, { lang: "en" }),
+    );
+  });
+
+  it("warns and bounds activeSkillSet/activeItemSet with echoArg on --merge-stages count mismatch", () => {
+    const buildMismatchXml = (activeSkillSetAttr: string, activeItemSetAttr: string): string =>
+      `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="92" className="Warrior" ascendClassName="Titan" mainSocketGroup="1" />
+  <Tree activeSpec="3">
+    <Spec title="Act 1-2 (Lv 1-25)" treeVersion="1_0" classId="6" ascendClassId="0" nodes="4,52" />
+    <Spec title="Act 3-6 (Lv 26-65)" treeVersion="1_0" classId="6" ascendClassId="1" nodes="4,52,60" />
+    <Spec title="Endgame (Lv 66-100)" treeVersion="1_0" classId="6" ascendClassId="1" nodes="4,55,60" />
+  </Tree>
+  <Skills activeSkillSet="${activeSkillSetAttr}">
+    <SkillSet id="1" title="Early">
+      <Skill enabled="true">
+        <Gem enabled="true" nameSpec="Earthquake" gemId="Metadata/Items/Gems/SkillGemEarthquake" />
+      </Skill>
+    </SkillSet>
+    <SkillSet id="2" title="Endgame">
+      <Skill enabled="true">
+        <Gem enabled="true" nameSpec="Boneshatter" gemId="Metadata/Items/Gems/SkillGemBoneshatter" />
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="${activeItemSetAttr}">
+    <Item id="1">
+Rarity: RARE
+Starter Belt
+Rawhide Belt
+    </Item>
+    <Item id="2">
+Rarity: UNIQUE
+Ingenuity
+Utility Belt
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Belt" itemId="1" />
+    </ItemSet>
+    <ItemSet id="2">
+      <Slot name="Belt" itemId="2" />
+    </ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+
+    // Normal short active IDs -> echoed verbatim and exports selected active sets
+    const normalRes = exportPob2XmlToBuildPlanner(buildMismatchXml("2", "2"), {
+      lang: "en",
+      mergeStages: true,
+    });
+    assert.ok(
+      normalRes.warnings.includes(
+        "SkillSet count (2) does not match Spec stage count (3); exported active SkillSet #2.",
+      ),
+    );
+    assert.ok(
+      normalRes.warnings.includes(
+        "ItemSet count (2) does not match Spec stage count (3); exported active ItemSet #2.",
+      ),
+    );
+    assert.equal(normalRes.build.skills?.[0]?.id, "Metadata/Items/Gems/SkillGemBoneshatter");
+    assert.equal(normalRes.build.skills?.[0]?.level_interval, undefined);
+    assert.equal(normalRes.build.inventory_slots?.[0]?.unique_name, "Ingenuity");
+    assert.equal(normalRes.build.inventory_slots?.[0]?.level_interval, undefined);
+
+    // Long single-line active IDs (>40 chars) -> bounded via echoArg
+    const longSkillSetId = `SkillSet_${"S".repeat(55)}`;
+    const longItemSetId = `ItemSet_${"I".repeat(55)}`;
+    const longRes = exportPob2XmlToBuildPlanner(buildMismatchXml(longSkillSetId, longItemSetId), {
+      lang: "en",
+      mergeStages: true,
+    });
+    assert.ok(
+      longRes.warnings.includes(
+        `SkillSet count (2) does not match Spec stage count (3); exported active SkillSet #<${longSkillSetId.length}-char argument>.`,
+      ),
+    );
+    assert.ok(
+      longRes.warnings.includes(
+        `ItemSet count (2) does not match Spec stage count (3); exported active ItemSet #<${longItemSetId.length}-char argument>.`,
+      ),
+    );
+    for (const w of longRes.warnings) {
+      assert.ok(!w.includes(longSkillSetId));
+      assert.ok(!w.includes(longItemSetId));
+    }
+
+    // Multiline active IDs (raw newline + XML entity newline) -> bounded via echoArg
+    const multilineRes = exportPob2XmlToBuildPlanner(
+      buildMismatchXml("2\ninjected", "2&#10;injected"),
+      {
+        lang: "en",
+        mergeStages: true,
+      },
+    );
+    assert.ok(
+      multilineRes.warnings.includes(
+        "SkillSet count (2) does not match Spec stage count (3); exported active SkillSet #<10-char argument>.",
+      ),
+    );
+    assert.ok(
+      multilineRes.warnings.includes(
+        "ItemSet count (2) does not match Spec stage count (3); exported active ItemSet #<10-char argument>.",
+      ),
+    );
+    for (const w of multilineRes.warnings) {
+      assert.ok(!w.includes("injected"));
+      assert.ok(!/[\r\n]/.test(w));
+    }
+  });
 });

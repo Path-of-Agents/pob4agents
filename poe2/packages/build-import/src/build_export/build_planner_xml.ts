@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { asciiLowerSegment } from "../build_import/legacy_quest_xml_scan.js";
 import { decodeXmlEntities } from "../build_import/xml_text.js";
 
 export interface XmlTagBlock {
@@ -139,9 +140,10 @@ function findOpenTagEnd(text: string, openStart: number): number {
  */
 export function findAllXmlTagBlocks(text: string, tagName: string): XmlTagBlock[] {
   const blocks: XmlTagBlock[] = [];
-  const lowerText = text.toLowerCase();
-  const needle = `<${tagName.toLowerCase()}`;
-  const closeNeedle = `</${tagName.toLowerCase()}`;
+  const lowerText = asciiLowerSegment(text);
+  const lowerTag = asciiLowerSegment(tagName);
+  const needle = `<${lowerTag}`;
+  const closeNeedle = `</${lowerTag}`;
   let cursor = 0;
 
   while (cursor < text.length) {

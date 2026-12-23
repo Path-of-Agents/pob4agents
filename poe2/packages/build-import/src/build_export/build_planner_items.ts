@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, echoText, normalizeLookupKey } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, echoText, normalizeLookupKey } from "@pob4agents/core";
 import type { StageIntervalPlan } from "./build_planner_tree.js";
 import type { BuildPlannerInventorySlot, BuildPlannerLang } from "./build_planner_types.js";
 import type { ParsedXmlItemSet, ParsedXmlItemsSection } from "./build_planner_xml.js";
@@ -415,7 +415,7 @@ export function buildPlannerInventorySlotsFromXml(params: {
       itemsSection.itemSets.length !== stagePlans.length
     ) {
       warnings.add(
-        `ItemSet count (${itemsSection.itemSets.length}) does not match Spec stage count (${stagePlans.length}); exported active ItemSet #${itemsSection.activeItemSetId}.`,
+        `ItemSet count (${itemsSection.itemSets.length}) does not match Spec stage count (${stagePlans.length}); exported active ItemSet #${echoArg(itemsSection.activeItemSetId)}.`,
       );
     }
     const activeSet =
