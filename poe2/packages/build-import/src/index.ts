@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
+export { exportPob2XmlToBuildPlanner } from "./build_export/build_planner.js";
+export { writeBuildPlannerFileToGameDir } from "./build_export/build_planner_gamedir.js";
+export type {
+  ExportPoe2BuildResult,
+  KnownFolderExecRunner,
+  WriteGameBuildDirResult,
+} from "./build_export/build_planner_types.js";
 export {
   type BuildShareProvider,
   type Poe2DbPageLang,

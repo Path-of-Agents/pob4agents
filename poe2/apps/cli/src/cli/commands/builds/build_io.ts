@@ -4,13 +4,10 @@ import path from "node:path";
 import {
   buildPoe2DbWeaponSet3Warning,
   inspectBuildXmlWeaponSets,
-  parseWeaponSetIndex,
   prioritizeIntakeWarnings,
   stripWeaponSetFromBuildXml,
-  type WeaponSetIndex,
 } from "@pob4agents/analyzer";
 import {
-  type BuildShareProvider,
   isD2CoreUrl,
   isWeGameShareUrl,
   type Poe2DbPageLang,
@@ -22,10 +19,8 @@ import {
 import {
   AppError,
   EXIT_CODES,
-  echoArg,
   isRecord,
   isTruthyEnv,
-  parseChangelogLang,
   readStringOr,
   shareCodeToXml,
   xmlToShareCode,
@@ -47,6 +42,7 @@ import {
   formatNotesMarkdown,
 } from "./build_io_format.js";
 import { handleD2CoreNotesCommand } from "./d2core_notes.js";
+import { emitBuildPlannerExport, parseExportCommandFlags } from "./export_build_helper.js";
 import {
   CLI_INTAKE_WARNING_MAX_CHARS,
   enforceCliIntakeByteBudget,
@@ -303,94 +299,26 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
 }
 
 async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
-  const parsed = parseSubFlags(
-    ctx.subArgs,
-    {
-      booleans: ["--xml"],
-      strings: ["--format", "--target", "--slot", "--share", "--lang", "--drop-weapon-set"],
-    },
-    "export",
-  );
+  const {
+    target,
+    isBuildFormat,
+    includeXml,
+    mergeStages,
+    writeGameDir,
+    dropWeaponSet,
+    shareProvider,
+    explicitLang,
+  } = parseExportCommandFlags(ctx);
 
-  const rawFmt = parsed.strings.get("--format")?.trim().toLowerCase();
-  if (rawFmt !== undefined && rawFmt !== "code" && rawFmt !== "xml") {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Unsupported --format '${echoArg(rawFmt)}' for export (expected code|xml).`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  const rawDropWs = parsed.strings.get("--drop-weapon-set");
-  const dropWeaponSet: WeaponSetIndex | undefined =
-    rawDropWs !== undefined ? parseWeaponSetIndex(rawDropWs, "--drop-weapon-set") : undefined;
-  const rawShare = parsed.strings.get("--share");
-  let shareProvider: BuildShareProvider | undefined;
-  if (rawShare !== undefined) {
-    const normShare = rawShare.trim().toLowerCase();
-    if (normShare !== "poe2db") {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Unsupported --share '${echoArg(rawShare)}' for export (expected poe2db).`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    shareProvider = "poe2db";
-  }
-
-  const rawLang = parsed.strings.get("--lang");
-  let explicitLang: Poe2DbPageLang | undefined;
-  if (rawLang !== undefined) {
-    const parsedLang = parseChangelogLang(rawLang);
-    if (parsedLang === null) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Unsupported --lang '${echoArg(rawLang)}' for export (expected en, zh-CN, or zh-TW).`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    explicitLang = parsedLang;
-  }
-  if (explicitLang !== undefined && shareProvider === undefined) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "Flag --lang is only supported when combined with --share poe2db.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-
-  const includeXml = parsed.booleans.get("--xml") === true || rawFmt === "xml";
-  if (shareProvider !== undefined && includeXml) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "Cannot combine --share poe2db with --xml or --format xml; PoE2DB sharing requires a PoB2 share code.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-
-  const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
-  if (shareProvider !== undefined && isOffline) {
-    throw new AppError(
-      "POE2-OFFLINE-BLOCKED",
-      "OfflineBlocked",
-      "Cannot share build to PoE2DB while offline mode (--offline / POB2_OFFLINE) is enabled.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-
-  const target = resolveTargetSlotFlag(parsed, ctx.env);
+  const requestXml = includeXml || isBuildFormat;
   const res = await callDaemon(
     "export",
-    { target, include_xml: includeXml, format: includeXml ? "xml" : "code" },
+    { target, include_xml: requestXml, format: requestXml ? "xml" : "code" },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
 
   let effectiveCode = readStringOr(res, "code").trim();
-  let effectiveXml = includeXml ? readStringOr(res, "xml") : "";
+  let effectiveXml = requestXml ? readStringOr(res, "xml") : "";
   const resolveEffectiveXml = (): string => {
     if (effectiveXml.length > 0) {
       return effectiveXml;
@@ -428,6 +356,18 @@ async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
         },
       };
     }
+  }
+
+  if (isBuildFormat) {
+    return emitBuildPlannerExport({
+      ctx,
+      rawXml: resolveEffectiveXml(),
+      target,
+      lang: explicitLang ?? resolveDisplayLang(ctx),
+      mergeStages,
+      writeGameDir,
+      basePayload: outPayload,
+    });
   }
 
   if (shareProvider === "poe2db") {
