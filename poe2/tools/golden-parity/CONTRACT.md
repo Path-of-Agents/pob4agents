@@ -27,6 +27,7 @@ This document is the normative contract for the **TypeScript CLI (`apps/cli`)**,
 ### 2.1 Global Flags
 - `--json`: emit single JSON object to stdout.
 - `--fields <a.b,c.d>`: case-insensitive dot-path projection preserving top-level `"ok"`, `"game"`, and (when present on `diagnose`/`audit`) `"redTextGate"`, supporting list element traversal (`items.name` projects `name` across list elements). Unknown path exits `1` with `code: "POE2-INVALID-FIELD"`.
+- `--max-output-bytes <n>`: optional hard byte budget for one answer (`n` a positive integer; anything else exits `1` with `code: "POE2-INVALID-ARGS"`). When the serialized answer exceeds `n`, the command writes **nothing** and exits `1` with `code: "POE2-OUTPUT-BUDGET"`, `errorKind: "OutputBudget"`, and a `hint` that names the payload's top-level keys as `--section` targets (the envelope keys `ok`/`game`/`redTextGate` are not targets). Unset (the default) preserves the existing behavior exactly, including `#TG-TS4` invariant #2 (`--json` output is never altered). An explicit `--out <file>` is not budgeted: the caller asked for the full answer on disk.
 - `--red-text-ack <gateKey>`: optional global confirmation token matching `redTextGate.gateKey` to acknowledge confirmed core red-text mechanics on `audit`/`diagnose` (downgrading the banner to `[RED-TEXT-GATE: ACKNOWLEDGED]`) and unlock downstream optimization/mutation commands.
 - `--autonomous`: explicit user-authorized unattended optimization bypass on core red-text gates (`state: "AUTONOMOUS"`); permits execution without silent `--custom-mods` injection while preserving the unsimulated mechanics summary and `NEEDS-IN-GAME-CHECK` boundary warning.
 - `--version`: prints `<name> <version> (poe2)` (or `{"ok":true,"game":"poe2","name":"<name>","version":"<version>"}` with `--json`), exits `0`.
@@ -42,14 +43,14 @@ Error (emitted to stdout when `--json` is passed):
 {
   "ok": false,
   "game": "poe2",
-  "errorKind": "InvalidField | CrossGameBlock | LegacyPatchTrap | InvalidArgs | InputTooLarge | InvalidClipboard | PermissionError | BootstrapPrecheckFailed | NoOp | UnknownBase | RateLimited | OfflineBlocked | DriftCircuitBreaker | RedTextGateRequired | DaemonError | InternalError",
+  "errorKind": "InvalidField | CrossGameBlock | LegacyPatchTrap | InvalidArgs | InputTooLarge | OutputBudget | InvalidClipboard | PermissionError | BootstrapPrecheckFailed | NoOp | UnknownBase | RateLimited | OfflineBlocked | DriftCircuitBreaker | RedTextGateRequired | DaemonError | InternalError",
   "code": "POE2-... | RED_TEXT_GATE_REQUIRED",
   "error": "Human-readable description"
 }
 ```
 Normative contract error codes (`@pob4agents/schema` `ERROR_CODES`):
 - Core & guardrails: `POE2-CROSS-GAME-BLOCK`, `POE2-LEGACY-PATCH-BLOCK`, `POE2-INVALID-FIELD`, `POE2-INVALID-SECTION`, `POE2-INVALID-SLOT`, `POE2-NO-BUILD`, `POE2-CLI-MIGRATION`, `POE2-UNKNOWN-BASE`, `POE2-UNKNOWN-TARGET`, `POE2-CRAFTED-SLOT-LIMIT`, `POE2-REMOVED-LEVER`, `POE2-RATE-LIMITED`, `POE2-OFFLINE-BLOCKED`, `POE2-DRIFT-CIRCUIT-BREAKER`, `RED_TEXT_GATE_REQUIRED`.
-- Token-Guard (`#TG-TS1 ~ #TG-TS4`): `POE2-INPUT-TOO-LARGE`, `POE2-INVALID-CLIPBOARD`, `POE2-RUNTIME-DIR-PERMISSION`, `POE2-BOOTSTRAP-PRECHECK-FAILED`, `POE2-NO-OP`.
+- Token-Guard (`#TG-TS1 ~ #TG-TS4`): `POE2-INPUT-TOO-LARGE`, `POE2-OUTPUT-BUDGET`, `POE2-INVALID-CLIPBOARD`, `POE2-RUNTIME-DIR-PERMISSION`, `POE2-BOOTSTRAP-PRECHECK-FAILED`, `POE2-NO-OP`.
 - Security & protocol poison: `POE2-UNAUTHORIZED`, `POE2-CROSS-GAME-HEADER`, `POE2-COOKIE-LEAK-BLOCK`, `POE2-ZIP-BOMB`, `POE2-PROTOCOL-NUL-BYTE`, `POE2-PROTOCOL-MAX-DEPTH`.
 
 Exit codes: `0` success; `1` usage / validation / field / cross-game / token-guard / no-op error; `2` core red-text gate required (`RED_TEXT_GATE_REQUIRED`); `5` daemon / host / internal error.

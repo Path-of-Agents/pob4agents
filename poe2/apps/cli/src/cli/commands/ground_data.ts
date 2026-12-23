@@ -261,7 +261,7 @@ async function handleGroundVerify(
         : hasStrictUnprobed
           ? "strict_unprobed"
           : undefined;
-  emitCommandOutput(
+  const emitted = emitCommandOutput(
     ctx,
     {
       ...report,
@@ -280,6 +280,9 @@ async function handleGroundVerify(
     },
     md,
   );
+  if (emitted !== EXIT_CODES.OK) {
+    return emitted;
+  }
   return hasFailures ? EXIT_CODES.VERIFICATION_FAILED : EXIT_CODES.OK;
 }
 

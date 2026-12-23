@@ -413,7 +413,10 @@ async function handleStatusCommand(ctx: CliCommandContext): Promise<number> {
     mdLines.push(`- Engine pin: ${pinLineParts.join(" | ")}`);
   }
   const md = mdLines.join("\n");
-  emitCommandOutput(ctx, statusPayload, md);
+  const emitted = emitCommandOutput(ctx, statusPayload, md);
+  if (emitted !== EXIT_CODES.OK) {
+    return emitted;
+  }
   if (noStart && statusPayload.alive !== true) {
     return EXIT_CODES.ENGINE_UNAVAILABLE;
   }

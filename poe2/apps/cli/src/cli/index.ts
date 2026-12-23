@@ -123,11 +123,12 @@ function resolveRuntimeDirLight(
   return path.join(home, ".local", "share", APP_DIR_NAME);
 }
 
-function hasProjectionOrOutFlag(flags: GlobalCliFlags): boolean {
+function bypassesFastVersion(flags: GlobalCliFlags): boolean {
   return (
     (flags.fields !== undefined && flags.fields.trim().length > 0) ||
     (flags.section !== undefined && flags.section.trim().length > 0) ||
-    (flags.outPath !== undefined && flags.outPath.trim().length > 0)
+    (flags.outPath !== undefined && flags.outPath.trim().length > 0) ||
+    flags.maxOutputBytes !== undefined
   );
 }
 
@@ -345,7 +346,7 @@ export async function runCli(
   if (
     registry === undefined &&
     !flags.help &&
-    !hasProjectionOrOutFlag(flags) &&
+    !bypassesFastVersion(flags) &&
     ((flags.version && parsed.command === undefined) ||
       (parsed.command === "version" && parsed.subArgs.length === 0))
   ) {

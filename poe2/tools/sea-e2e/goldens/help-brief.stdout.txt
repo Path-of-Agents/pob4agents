@@ -1,5 +1,5 @@
 pob2 <VERSION> (poe2) — Headless Path of Exile 2 (0.5.5+) CLI
-Global: [--json] [--compact] [--fields <p1,p2>] [--section <s1,s2>] [--out <file>] [--red-text-ack <key>] [--autonomous] [--offline] [--quiet|-q] [-V|--version] [-h|--help]
+Global: [--json] [--compact] [--fields <p1,p2>] [--section <s1,s2>] [--out <file>] [--max-output-bytes <n>] [--red-text-ack <key>] [--autonomous] [--offline] [--quiet|-q] [-V|--version] [-h|--help]
 Input Guard (#TG-TS1): >4,096-char bare inline strings rejected; pass --clipboard, @<file>, or '-' (stdin).
 Trade2 Lock: all tablet/trade queries hard-lock status.option='securable' (Instant Buyout only; --status/--cookie/--poesessid forbidden).
 

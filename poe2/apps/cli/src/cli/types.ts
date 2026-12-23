@@ -67,6 +67,8 @@ export interface GlobalCliFlags {
   readonly fields: string | undefined;
   readonly section: string | undefined;
   readonly outPath: string | undefined;
+  /** Hard cap on the bytes a command may write; unset means no cap. */
+  readonly maxOutputBytes?: number | undefined;
   readonly redTextAck: string | undefined;
   readonly autonomous: boolean;
   readonly offline: boolean;
