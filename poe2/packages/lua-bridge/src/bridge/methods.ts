@@ -78,6 +78,7 @@ export type EngineMethodParams = {
   rank_supports: {
     readonly groupIndex: number;
     readonly replaceGemIndex?: number | undefined;
+    readonly keepMainSocketGroup?: boolean | undefined;
     readonly metric: "dps" | "ehp";
     readonly gemLevel?: number | undefined;
     readonly gemQuality?: number | undefined;

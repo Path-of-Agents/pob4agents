@@ -402,11 +402,19 @@ async function executeSingleTierInCow(
       input.baseContext.overcapTarget,
     );
     const brokeHardFloor = input.p1.baseline.hardFloorsMet && !nextHardMet;
-    if (nextEhpPct <= -15 || brokeHardFloor) {
+    const brokeSpiritFloor =
+      nextStats.snap.spiritUnreserved < 0 &&
+      (lastStats.snap.spiritUnreserved >= 0 ||
+        nextStats.snap.spiritUnreserved < lastStats.snap.spiritUnreserved ||
+        item.raw.id.startsWith("buff_support:"));
+    if (nextEhpPct <= -15 || brokeHardFloor || brokeSpiritFloor) {
       await w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
-      notes.push(
-        `Reverted '${item.raw.label}' during live CoW stacking (${brokeHardFloor ? "violated hard floor" : `EHP ${nextEhpPct}% <= -15%`}).`,
-      );
+      const revertReason = brokeSpiritFloor
+        ? `SpiritUnreserved ${nextStats.snap.spiritUnreserved} < 0`
+        : brokeHardFloor
+          ? "violated hard floor"
+          : `EHP ${nextEhpPct}% <= -15%`;
+      notes.push(`Reverted '${item.raw.label}' during live CoW stacking (${revertReason}).`);
       continue;
     }
     const stepDpsPct = pctDelta(nextStats.dps, lastStats.dps);

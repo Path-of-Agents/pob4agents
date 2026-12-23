@@ -104,6 +104,7 @@ export interface ExtremeCandidateInput {
   readonly dropsAffinityName?: string | undefined;
   readonly equipsUhtredsChalice?: boolean | undefined;
   readonly swapsKalandrasTouchPartner?: boolean | undefined;
+  readonly spiritUnreservedAfter?: number | undefined;
   readonly afterStatSnapshot?: StatSnapshot | undefined;
   readonly lessDurationPct?: number | undefined;
   readonly addedAttackSpeedPct?: number | undefined;
@@ -428,6 +429,9 @@ function checkGate4Cliff(
   }
   if (cand.deltaEhpPct <= -15) {
     return `EHP cliff: candidate drops TotalEHP by ${roundDecimals(cand.deltaEhpPct, 1)}% (exceeds -15% floor).`;
+  }
+  if (cand.spiritUnreservedAfter !== undefined && cand.spiritUnreservedAfter < 0) {
+    return `Spirit floor cliff: candidate leaves SpiritUnreserved at ${roundDecimals(cand.spiritUnreservedAfter, 1)} (< 0).`;
   }
   if (cand.afterStatSnapshot !== undefined) {
     const snap = cand.afterStatSnapshot;

@@ -507,13 +507,15 @@ local function run_rank_supports(params, gc_tick)
 	local saved_gems = clone_gem_list(sg.gemList)
 	local saved_flags = { set1 = sg.set1, set2 = sg.set2, set3 = sg.set3, forcedBoth = sg.forcedBoth }
 	local orig_metrics = snapshot_metrics(ct.mainOutput or {}, nil, true)
-	local allow_full_dps = (sg.includeInFullDPS == true)
+	local keep_main = (params.keepMainSocketGroup == true)
+	local measured_sg = keep_main and sg_list[orig_main_sg] or sg
+	local allow_full_dps = (measured_sg ~= nil and measured_sg.includeInFullDPS == true)
 
 	local base_metrics = nil
 	local results = {}
 	local ok_loop, loop_err = pcall(function()
 		-- Focus target socket group inside pcall so any recalc error still triggers full restore.
-		if group_idx ~= orig_main_sg then
+		if not keep_main and group_idx ~= orig_main_sg then
 			build.mainSocketGroup = group_idx
 			if ct.input then ct.input.skill_number = group_idx end
 			sync_and_recalc(build, st, sg)

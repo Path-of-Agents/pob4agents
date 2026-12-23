@@ -19,6 +19,7 @@ import { evaluatePruneBranchesLive } from "../tree/prune_pipeline.js";
 import { type AnalyzerWorker, roundTo } from "../worker_adapter.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
 import { resolveEquippedSlotItems } from "./p1_skill_probe.js";
+import { mineZeroSpiritBuffSupportCandidatesLive } from "./p3_buff_supports.js";
 import { mineInstillCandidatesLive, mineSupportCandidatesWithCap } from "./p3_mining_helpers.js";
 
 export interface ExtremeMiningOptions {
@@ -431,6 +432,14 @@ export async function mineExtremeCandidates(
     appliedShadowNames,
     warnings,
   );
+  const buffSupportCandidates = await mineZeroSpiritBuffSupportCandidatesLive(
+    worker,
+    p1,
+    shadows,
+    options,
+    appliedShadowNames,
+    warnings,
+  );
   const runeCandidates = await mineRuneCandidatesLive(worker, p1, options, warnings);
   const instillCandidates = await mineInstillCandidatesLive(
     worker,
@@ -446,6 +455,7 @@ export async function mineExtremeCandidates(
   return {
     candidates: [
       ...supportCandidates,
+      ...buffSupportCandidates,
       ...runeCandidates,
       ...instillCandidates,
       ...treeCandidates,
