@@ -122,6 +122,104 @@ describe("PoE2 1.0 ModItem.lua reconciled affix pools across caster gear, sceptr
     assert.ok(measuredV1.policySteps.length > 0);
   });
 
+  it("guards non-NORMAL v1 plans against fresh-base 1e6 sentinel leakage and unmeasured target loss", () => {
+    const mdpSolver = new CraftMdpSolver(engine);
+
+    // Scenario 1: Rare 1P/0S Attuned Wand already has unmeasured 55% more Spell Damage;
+    // finishing Cast Speed (Suffix) never touches Prefix, so crafting cost is finite,
+    // while buyVsCraft must omit the unreachable craft_from_normal (~1,002,855 Ex) sentinel.
+    const wand1P0S = inspectItemText(
+      [
+        "Item Class: Wands",
+        "Rarity: Rare",
+        "Spell Spire",
+        "Attuned Wand",
+        "--------",
+        "Item Level: 82",
+        "--------",
+        "55% more Spell Damage",
+      ].join("\n"),
+      engine,
+    ).state;
+    const planNextSuffix = mdpSolver.planCraft(
+      wand1P0S.base,
+      82,
+      ["T2 Spell Damage", "T2 Cast Speed"],
+      {
+        startingState: wand1P0S,
+        priceBook: PriceBook.build(),
+        buyPriceEx: 100,
+        nSims: 200,
+        seed: 42,
+      },
+    );
+    assert.ok(
+      planNextSuffix.expectedCostEx !== null &&
+        planNextSuffix.expectedCostEx > 0 &&
+        planNextSuffix.expectedCostEx < 1000,
+      `Expected finite suffix-finishing cost, got ${planNextSuffix.expectedCostEx}`,
+    );
+    assert.equal(planNextSuffix.restartRate, 0);
+    assert.ok(planNextSuffix.buyVsCraft !== null);
+    assert.equal(
+      planNextSuffix.buyVsCraft.options.some((o) => o.strategy === "craft_from_normal"),
+      false,
+      "Unreachable craft_from_normal sentinel must be omitted from buyVsCraft",
+    );
+    assert.equal(planNextSuffix.buyVsCraft.savingsVsSecondBestEx, 0);
+    assert.ok(
+      planNextSuffix.buyVsCraft.options.every((o) => o.totalExpectedEx < 10000),
+      `Expected no 1e6 sentinel cost in buyVsCraft options: ${JSON.stringify(planNextSuffix.buyVsCraft)}`,
+    );
+
+    // Scenario 2: Rare 3P/1S Attuned Wand has full prefixes (55% more Spell Damage + 2 junk prefixes);
+    // adding another Prefix requires Annul/Alloy that risks destroying the unmeasured Spell Damage mod,
+    // so v1 planner must return recommendation="unmeasured" with all null costs and retain warning.
+    const wand3P1S = inspectItemText(
+      [
+        "Item Class: Wands",
+        "Rarity: Rare",
+        "Full Prefix Wand",
+        "Attuned Wand",
+        "--------",
+        "Item Level: 82",
+        "--------",
+        "55% more Spell Damage",
+        "Gain 25% of Damage as Extra Lightning Damage",
+        "+100 to maximum Mana",
+        "20% increased Cast Speed",
+      ].join("\n"),
+      engine,
+    ).state;
+    for (const secondTarget of ["T2 Gain Extra Fire Damage", "T1 Gain Extra Fire Damage"]) {
+      const planFullPrefix = mdpSolver.planCraft(
+        wand3P1S.base,
+        82,
+        ["T2 Spell Damage", secondTarget],
+        {
+          startingState: wand3P1S,
+          priceBook: PriceBook.build(),
+          buyPriceEx: 100,
+          nSims: 200,
+          seed: 42,
+        },
+      );
+      assert.equal(planFullPrefix.recommendation, "unmeasured", secondTarget);
+      assert.equal(planFullPrefix.weightConfidence, "unmeasured", secondTarget);
+      assert.equal(planFullPrefix.expectedCostEx, null, secondTarget);
+      assert.equal(planFullPrefix.expectedCostDiv, null, secondTarget);
+      assert.equal(planFullPrefix.p50CostEx, null, secondTarget);
+      assert.equal(planFullPrefix.p80CostEx, null, secondTarget);
+      assert.equal(planFullPrefix.p95CostEx, null, secondTarget);
+      assert.equal(planFullPrefix.restartRate, null, secondTarget);
+      assert.equal(planFullPrefix.buyVsCraft, null, secondTarget);
+      assert.ok(
+        planFullPrefix.warnings.some((w) => w.includes("[UNMEASURED_TARGET_WEIGHT]")),
+        secondTarget,
+      );
+    }
+  });
+
   it("reconciles Staves, Foci, Sceptres, Gloves (Massive Mitts), and Boots T1 Life to PoE2 1.0 ModItem.lua truth", () => {
     // Staves: +1..+4 all Spell Skills as Prefix, no retired SpellDamageOnTwoHandWeapon
     const stavesNormal = engine.getModTiers("Staves", "normal");

@@ -434,9 +434,10 @@ export async function optimizeCraftForSlot(input: CraftForSlotInput): Promise<Cr
   evaluated.sort((a, b) => {
     if (a.withinBudget !== b.withinBudget) return a.withinBudget ? -1 : 1;
     if (b.dpsGainPer100Ex !== a.dpsGainPer100Ex) return b.dpsGainPer100Ex - a.dpsGainPer100Ex;
-    const aCost = a.bestAcquisitionEx ?? Number.POSITIVE_INFINITY;
-    const bCost = b.bestAcquisitionEx ?? Number.POSITIVE_INFINITY;
-    return aCost - bCost;
+    if (a.bestAcquisitionEx === null && b.bestAcquisitionEx === null) return 0;
+    if (a.bestAcquisitionEx === null) return 1;
+    if (b.bestAcquisitionEx === null) return -1;
+    return a.bestAcquisitionEx - b.bestAcquisitionEx;
   });
 
   const ranked: CraftForSlotCandidateResult[] = evaluated.map((row, idx) => ({

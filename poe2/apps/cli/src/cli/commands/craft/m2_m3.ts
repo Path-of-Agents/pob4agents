@@ -143,7 +143,7 @@ function formatCraftForSlotMarkdown(rep: CraftForSlotReport, warnings: readonly 
     `### PoE2 Craft For-Slot M3 (#18) — ${rep.slot} (Budget=${rep.budgetEx} Ex | Gradient=${rep.gradientUsed} | WithinBudget=${rep.withinBudgetCount}/${rep.candidates.length})`,
   ];
   for (const c of rep.candidates.slice(0, 10)) {
-    const tag = c.withinBudget ? "OK" : "OVER";
+    const tag = c.bestAcquisitionEx === null ? "UNMEASURED" : c.withinBudget ? "OK" : "OVER";
     const expStr = c.expectedCostEx !== null ? `${c.expectedCostEx} Ex` : "N/A";
     const p80Str = c.p80CostEx !== null ? `${c.p80CostEx} Ex` : "N/A";
     lines.push(

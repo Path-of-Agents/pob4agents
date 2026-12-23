@@ -433,6 +433,30 @@ describe("Stage 2B CLI Contract Matrix & Offline Commands", () => {
     assert.equal(fsObj.ok, true);
     assert.equal(fsObj.slot, "Helmet");
     assert.ok(Array.isArray(fsObj.candidates) && fsObj.candidates.length === 1);
+
+    const forSlotUnmeasured = await captureCli([
+      "craft",
+      "for-slot",
+      "--slot",
+      "Weapon 1",
+      "--budget",
+      "120",
+      "--candidates",
+      JSON.stringify([
+        {
+          label: "Unmeasured Wand",
+          baseName: "Attuned Wand",
+          ilvl: 82,
+          targets: ["T2 Spell Damage"],
+        },
+      ]),
+      "--sims",
+      "40",
+      "--offline",
+    ]);
+    assert.equal(forSlotUnmeasured.code, 0, forSlotUnmeasured.stdout);
+    assert.match(forSlotUnmeasured.stdout, /#1 \[UNMEASURED\] Unmeasured Wand:/);
+    assert.doesNotMatch(forSlotUnmeasured.stdout, /\[OVER\] Unmeasured Wand:/);
   });
 
   it("supports rune, instill, offline tree graph optimizers (#29/#30), trade L0, and #TG-TS3 POE2-NO-OP", async () => {
