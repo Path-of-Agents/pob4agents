@@ -169,6 +169,9 @@ function isLikelySupportGem(attrs: Readonly<Record<string, string>>, idxInGroup:
   const skillId = decodeXmlEntities(attrs.skillId ?? "").toLowerCase();
   const variantId = decodeXmlEntities(attrs.variantId ?? "").toLowerCase();
   const nameSpec = decodeXmlEntities(attrs.nameSpec ?? "").toLowerCase();
+  if (gemId.includes("skillgem")) {
+    return false;
+  }
   if (
     gemId.includes("support") ||
     skillId.includes("support") ||
@@ -177,7 +180,7 @@ function isLikelySupportGem(attrs: Readonly<Record<string, string>>, idxInGroup:
   ) {
     return true;
   }
-  if (gemId.includes("skillgem") || gemId.length > 0 || skillId.length > 0) {
+  if (gemId.length > 0 || skillId.length > 0) {
     return false;
   }
   return idxInGroup > 0;
@@ -205,10 +208,9 @@ function parseSkillGroupsFromXml(xml: string): {
 
   const groups: ParsedSkillGroup[] = [];
   const skillBlocks = findXmlTagBlocks(container, "Skill");
-  for (let i = 0; i < skillBlocks.length; i += 1) {
-    const sb = skillBlocks[i];
-    if (sb === undefined) continue;
+  for (const sb of skillBlocks) {
     const attrs = parseXmlAttributes(sb.header);
+    if ((attrs.removed ?? "").trim().toLowerCase() === "true") continue;
     const enabled = (attrs.enabled ?? "true").trim().toLowerCase() !== "false";
     const label = decodeXmlEntities(attrs.label ?? "").trim();
     const mainActiveSkill = parseIntAttr(attrs.mainActiveSkill, 1);
@@ -229,7 +231,7 @@ function parseSkillGroupsFromXml(xml: string): {
         isSupport: isLikelySupportGem(gAttrs, gi),
       });
     }
-    groups.push({ index: i + 1, label, enabled, mainActiveSkill, gems });
+    groups.push({ index: groups.length + 1, label, enabled, mainActiveSkill, gems });
   }
   return { mainSocketGroup, groups };
 }
@@ -306,12 +308,30 @@ function countTreeProgression(
   return { passive, ascendancy, ascendancyKnown: true };
 }
 
+function stripRemovedSkillBlocksFromXml(xml: string): string {
+  const skillsBlock = findFirstXmlTag(xml, "Skills");
+  if (skillsBlock === null || skillsBlock.selfClosing) return xml;
+  const skillBlocks = findXmlTagBlocks(skillsBlock.inner, "Skill");
+  let skillsInner = skillsBlock.inner;
+  for (let i = skillBlocks.length - 1; i >= 0; i -= 1) {
+    const sb = skillBlocks[i];
+    if (sb === undefined) continue;
+    if ((parseXmlAttributes(sb.header).removed ?? "").trim().toLowerCase() === "true") {
+      skillsInner = `${skillsInner.slice(0, sb.start)}${skillsInner.slice(sb.end)}`;
+    }
+  }
+  if (skillsInner === skillsBlock.inner) return xml;
+  const openEnd = skillsBlock.full.indexOf(">") + 1;
+  return `${xml.slice(0, skillsBlock.start)}${skillsBlock.full.slice(0, openEnd)}${skillsInner}</Skills>${xml.slice(skillsBlock.end)}`;
+}
+
 function inspectStaleSide(xml: string): SideStaleBuildInfo {
-  const spec = parseActiveTreeSpecFromXml(xml);
+  const activeXml = stripRemovedSkillBlocksFromXml(xml);
+  const spec = parseActiveTreeSpecFromXml(activeXml);
   const treeVersion = spec.treeVersion;
   const isLegacyZeroXTree = isExplicitLegacyZeroXTree(treeVersion);
   const removedGems = new Set<string>();
-  const skills = parseSkillGroupsFromXml(xml);
+  const skills = parseSkillGroupsFromXml(activeXml);
   for (const grp of skills.groups) {
     for (const gem of grp.gems) {
       if (getPatch10RemovedGemNote(gem.name) !== undefined) {
@@ -319,7 +339,7 @@ function inspectStaleSide(xml: string): SideStaleBuildInfo {
       }
     }
   }
-  const warnings = detectStalePre10BuildWarnings(xml);
+  const warnings = detectStalePre10BuildWarnings(activeXml);
   const sortedRemoved = [...removedGems].sort();
   return {
     isStale: isLegacyZeroXTree || sortedRemoved.length > 0 || warnings.length > 0,

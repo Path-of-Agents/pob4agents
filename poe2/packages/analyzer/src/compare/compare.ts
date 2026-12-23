@@ -34,6 +34,7 @@ import {
   workerStampOptions,
 } from "../worker_adapter.js";
 import { type CompareDimensionKey, spliceDimensionXml } from "../xml_splice.js";
+import { parseActiveTreeSpecFromXml } from "../xml_utils.js";
 import {
   type CompareConfigNormalizationReport,
   computeConfigNormalization,
@@ -237,12 +238,14 @@ function asFinite(val: number | string): number {
   return typeof val === "number" && Number.isFinite(val) ? val : 0;
 }
 
+const DEHYDRATION_RPC_TIMEOUT_MS = 45_000;
+
 async function readPinnacleSustainedStats(
   worker: AnalyzerWorker,
   fallbackDps: number,
   fallbackEhp: number,
 ): Promise<{ readonly dps: number; readonly ehp: number }> {
-  const raw = await worker.call("eval_honest_dehydration", {});
+  const raw = await worker.call("eval_honest_dehydration", {}, DEHYDRATION_RPC_TIMEOUT_MS);
   const scenarios = isRecord(raw.scenarios) ? raw.scenarios : null;
   const pin =
     scenarios !== null && isRecord(scenarios.PinnacleSustained)
@@ -424,22 +427,24 @@ export async function compareBuilds(
   const refLevel = readInteger(refDigest.buildInfo, "level", 1);
   const effEngineDir = options.engineDir ?? mainWorker.engineDir;
 
-  const treeDiff = computeTreeDiff(mainXml, refXml, {
-    engineDir: effEngineDir,
-    charLevel: mainLevel,
-    catalog: options.catalog,
-    goldPrices: options.goldPrices,
-  });
-
   const resolvedCatalog =
     options.catalog !== undefined
       ? options.catalog
       : effEngineDir !== undefined
         ? loadTreeNodeCatalog(
             effEngineDir,
-            treeDiff.treeVersionBefore ?? treeDiff.treeVersionAfter ?? undefined,
+            parseActiveTreeSpecFromXml(mainXml).treeVersion ??
+              parseActiveTreeSpecFromXml(refXml).treeVersion ??
+              undefined,
           )
         : null;
+
+  const treeDiff = computeTreeDiff(mainXml, refXml, {
+    engineDir: effEngineDir,
+    charLevel: mainLevel,
+    catalog: resolvedCatalog,
+    goldPrices: options.goldPrices,
+  });
 
   const configNormalization =
     normalizeConfig && mainPinnacle !== undefined && refPinnacle !== undefined
@@ -460,6 +465,7 @@ export async function compareBuilds(
   const slotAttribution = includeSlotGaps
     ? await evaluateCompareSlotGaps(mainWorker, mainXml, refXml, {
         normalizeConfig,
+        engineDir: effEngineDir,
         mainLevel,
         mainStats: mainDigest.stats,
       })

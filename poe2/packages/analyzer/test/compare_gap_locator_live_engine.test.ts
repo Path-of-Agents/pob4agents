@@ -6,7 +6,13 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { compareBuilds, createBridgeClientWorkerAdapter } from "@pob4agents/analyzer";
 import { xmlToShareCode } from "@pob4agents/core";
-import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
+import {
+  BridgeClient,
+  isValidEngineDir,
+  locatePoe2Assets,
+  resolveGameDir,
+} from "@pob4agents/lua-bridge";
+import { classifyWeaponHandKind } from "../src/compare/compare_slots_plan.js";
 
 function resolveLiveEngineDir(): string {
   for (const raw of [process.env.POB2_ENGINE_DIR, process.env.POB2_ROOT]) {
@@ -183,6 +189,134 @@ Grants Skill: Level 10 Firebolt
 const GRANTED_SKILL_REF_XML = GRANTED_SKILL_MAIN_XML.replace(
   "Ember Pillar\nAshen Staff\nImplicits: 1\nGrants Skill: Level 10 Firebolt\n+20 to Intelligence",
   "Inferno Pillar\nAshen Staff\nImplicits: 1\nGrants Skill: Level 14 Firebolt\n+40 to Intelligence\n80% increased Spell Damage",
+);
+
+const JARNGREIPR_MAIN_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" targetVersion="0_1" className="Warrior" ascendClassName="None" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="6" ascendClassId="0" nodes="47175"/></Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Default Attack" skillId="DefaultAttack" level="1" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Starter Club
+Wooden Club
+Implicits: 0
+20% increased Physical Damage
+</Item>
+    <Item id="2">Rarity: UNIQUE
+Jarngreipr
+Ringmail Gauntlets
+Implicits: 0
+50% increased Armour and Evasion
++40 to maximum Life
+Strength can satisfy other Attribute Requirements of Melee Weapons and Melee Skills
+</Item>
+    <Item id="3">Rarity: RARE
+Titan Band
+Iron Ring
+Implicits: 0
++140 to Strength
+</Item>
+    <ItemSet id="1" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Gloves" itemId="2"/>
+      <Slot name="Ring 1" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>`;
+
+const JARNGREIPR_REF_XML = JARNGREIPR_MAIN_XML.replace(
+  "Starter Club\nWooden Club\nImplicits: 0\n20% increased Physical Damage",
+  "Iron Pike\nStalking Spear\nImplicits: 0\n120% increased Physical Damage",
+);
+
+const PAIR_MAIN_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" targetVersion="0_1" className="Warrior" ascendClassName="None" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="6" ascendClassId="0" nodes="47175"/></Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Default Attack" skillId="DefaultAttack" level="1" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Plain Staff
+Ashen Staff
+Implicits: 0
++20 to maximum Mana
+</Item>
+    <Item id="2">Rarity: RARE
+Agility Ring
+Iron Ring
+Implicits: 0
++93 to Dexterity
++60 to Strength
+</Item>
+    <ItemSet id="1" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Ring 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>`;
+
+const PAIR_ORDERED_REF_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" targetVersion="0_1" className="Warrior" ascendClassName="None" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="6" ascendClassId="0" nodes="47175"/></Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Default Attack" skillId="DefaultAttack" level="1" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Enabler Spear
+Hardwood Spear
+Implicits: 0
++30 to Dexterity
+80% increased Physical Damage
+</Item>
+    <Item id="2">Rarity: RARE
+Dune Guard
+Desert Buckler
+Implicits: 0
++100 to maximum Life
+</Item>
+    <Item id="3">Rarity: RARE
+Agility Ring
+Iron Ring
+Implicits: 0
++93 to Dexterity
++60 to Strength
+</Item>
+    <ItemSet id="1" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Ring 1" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>`;
+
+const PAIR_DEADLOCK_REF_XML = PAIR_ORDERED_REF_XML.replace(
+  "Enabler Spear\nHardwood Spear\nImplicits: 0\n+30 to Dexterity\n80% increased Physical Damage",
+  "Deadlock Spear\nStalking Spear\nImplicits: 0\n+35 to Dexterity\n120% increased Physical Damage",
+).replace(
+  "Dune Guard\nDesert Buckler\nImplicits: 0\n+100 to maximum Life",
+  "Deadlock Buckler\nDesert Buckler\nImplicits: 0\n+35 to Dexterity\n+100 to maximum Life",
 );
 
 describe("compare gap locator live PoB2 engine integration", {
@@ -441,6 +575,125 @@ Implicits: 0
       assert.equal(
         report.slotAttribution.topGaps.some((r) => r.slot === "Body Armour"),
         false,
+      );
+
+      const afterStats = await client.call("get_stats", {}, 20_000);
+      const afterXml = await client.call("save_xml", {}, 20_000);
+      assert.deepEqual(afterStats.stats, beforeStats.stats);
+      assert.equal(afterXml.xml, beforeXml.xml);
+    } finally {
+      await client.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("classifies 100% of live PoB2 Data/Bases/*.lua tags.twohand=true bases without Item Class headers (0 misclassified as 1h/unknown)", () => {
+    const basesDir = path.join(resolveGameDir(LIVE_ENGINE_DIR), "Data", "Bases");
+    let totalTwoHand = 0;
+    const misses: string[] = [];
+
+    for (const file of fs.readdirSync(basesDir)) {
+      if (!file.endsWith(".lua")) continue;
+      const text = fs.readFileSync(path.join(basesDir, file), "utf8");
+      for (const blk of text.split("itemBases[").slice(1)) {
+        if (!/\btwohand\s*=\s*true\b/.test(blk)) continue;
+        const nameMatch = /\bname\s*=\s*"([^"]+)"/.exec(blk);
+        const typeMatch = /\btype\s*=\s*"([^"]+)"/.exec(blk);
+        if (nameMatch?.[1] === undefined) continue;
+        totalTwoHand += 1;
+        const baseName = nameMatch[1];
+        const expected = typeMatch?.[1] === "Bow" ? "bow" : "2h";
+        const rawNoClass = `Rarity: RARE\nEngine Sample\n${baseName}\nImplicits: 0`;
+        const got = classifyWeaponHandKind(rawNoClass, baseName, { engineDir: LIVE_ENGINE_DIR });
+        if (got !== expected) {
+          misses.push(`${baseName} (${typeMatch?.[1] ?? "?"}): got=${got}, expected=${expected}`);
+        }
+      }
+    }
+
+    assert.ok(
+      totalTwoHand >= 200,
+      `Expected >=200 twohand bases in live PoB2, got ${totalTwoHand}`,
+    );
+    assert.deepEqual(misses, [], `Misclassified twohand bases: ${misses.slice(0, 10).join("; ")}`);
+  });
+
+  it("aligns live PoB2 StrengthSatisfiesMeleeWeaponsAndSkills (Jarngreipr) and atomic weapon pair ordered equipability vs mutual deadlock", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-compare-req-rules-live-"));
+    const runtimeDir = path.join(tmpDir, "runtime");
+    fs.mkdirSync(runtimeDir, { recursive: true });
+
+    const assets = locatePoe2Assets({});
+    const client = new BridgeClient({
+      engineDir: LIVE_ENGINE_DIR,
+      runtimeDir,
+      assetsDir: assets.assetsRoot,
+      luaDir: assets.luaDir,
+      dataDir: assets.dataDir,
+    });
+
+    try {
+      const startRes = await client.start();
+      assert.equal(startRes.ok, true);
+
+      const worker = createBridgeClientWorkerAdapter(client, { engineDir: LIVE_ENGINE_DIR });
+
+      // A. Jarngreipr Str-satisfies-melee-Dex check
+      const jarnCode = xmlToShareCode(JARNGREIPR_MAIN_XML);
+      await client.call("import_code", { code: jarnCode, mode: "replace" }, 30_000);
+      worker.lastGoodCode = jarnCode;
+      const jarnReport = await compareBuilds(worker, {
+        refXml: JARNGREIPR_REF_XML,
+        includeSlotGaps: true,
+        engineDir: LIVE_ENGINE_DIR,
+      });
+      const spearRow = jarnReport.slotAttribution?.allSlots.find((r) => r.slot === "Weapon 1");
+      assert.ok(spearRow !== undefined);
+      assert.equal(
+        spearRow.equipable,
+        true,
+        `Expected Jarngreipr StrengthSatisfiesMeleeWeaponsAndSkills to satisfy Stalking Spear Dex req, got: ${JSON.stringify(spearRow)}`,
+      );
+      assert.deepEqual(spearRow.unmetRequirements, []);
+
+      // B. Ordered legal atomic pair (Hardwood Spear +30 Dex enables Desert Buckler req 115 Dex)
+      const pairCode = xmlToShareCode(PAIR_MAIN_XML);
+      await client.call("import_code", { code: pairCode, mode: "replace" }, 30_000);
+      const beforeStats = await client.call("get_stats", {}, 20_000);
+      const beforeXml = await client.call("save_xml", {}, 20_000);
+      worker.lastGoodCode = pairCode;
+
+      const orderedReport = await compareBuilds(worker, {
+        refXml: PAIR_ORDERED_REF_XML,
+        includeSlotGaps: true,
+        engineDir: LIVE_ENGINE_DIR,
+      });
+      const orderedPair = orderedReport.slotAttribution?.allSlots.find((r) => r.atomicWeaponPair);
+      assert.ok(orderedPair !== undefined, "Expected atomic Weapon 1 + Weapon 2 pair");
+      assert.equal(
+        orderedPair.equipable,
+        true,
+        `Expected ordered atomic pair (Hardwood Spear +30 Dex -> Desert Buckler req 115 Dex) to be equipable, got: ${JSON.stringify(orderedPair)}`,
+      );
+      assert.deepEqual(orderedPair.unmetRequirements, []);
+
+      // C. Mutual deadlock atomic pair (both require >100 Dex, each adds +35 Dex -> neither equipable first)
+      const deadlockReport = await compareBuilds(worker, {
+        refXml: PAIR_DEADLOCK_REF_XML,
+        includeSlotGaps: true,
+        engineDir: LIVE_ENGINE_DIR,
+      });
+      const deadlockPair = deadlockReport.slotAttribution?.blockedByRequirements.find(
+        (r) => r.atomicWeaponPair,
+      );
+      assert.ok(
+        deadlockPair !== undefined,
+        `Expected mutually deadlocked atomic weapon pair in blockedByRequirements, got: ${JSON.stringify(deadlockReport.slotAttribution?.allSlots)}`,
+      );
+      assert.equal(deadlockPair.equipable, false);
+      assert.ok(
+        deadlockPair.unmetRequirements.some((u) => u.stat === "Dex" && u.current < u.required),
+        `Expected Dex deficit on deadlocked pair, got: ${JSON.stringify(deadlockPair.unmetRequirements)}`,
       );
 
       const afterStats = await client.call("get_stats", {}, 20_000);

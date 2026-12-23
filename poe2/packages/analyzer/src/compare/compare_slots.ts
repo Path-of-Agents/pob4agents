@@ -61,9 +61,12 @@ export interface CompareSlotAttributionReport {
 
 export interface EvaluateCompareSlotGapsOptions {
   readonly normalizeConfig?: boolean | undefined;
+  readonly engineDir?: string | undefined;
   readonly mainLevel?: number | undefined;
   readonly mainStats?: Readonly<Record<string, unknown>> | undefined;
 }
+
+const COMPARE_SLOTS_RPC_TIMEOUT_MS = 45_000;
 
 function parseUnmetRequirementsFromRaw(raw: unknown): UnmetItemRequirement[] {
   if (!Array.isArray(raw)) return [];
@@ -148,7 +151,9 @@ export async function evaluateCompareSlotGaps(
   options: EvaluateCompareSlotGapsOptions = {},
 ): Promise<CompareSlotAttributionReport> {
   const normalizeConfig = options.normalizeConfig === true;
-  const plan = buildCompareSlotPlan(mainXml, refXml);
+  const plan = buildCompareSlotPlan(mainXml, refXml, {
+    engineDir: options.engineDir ?? mainWorker.engineDir,
+  });
   if (plan.entries.length === 0) {
     return {
       normalizedConfig: normalizeConfig,
@@ -171,10 +176,14 @@ export async function evaluateCompareSlotGaps(
     })),
   }));
 
-  const rawRes = await mainWorker.call("eval_compare_slots", {
-    normalizeConfig,
-    entries: rpcEntries,
-  });
+  const rawRes = await mainWorker.call(
+    "eval_compare_slots",
+    {
+      normalizeConfig,
+      entries: rpcEntries,
+    },
+    COMPARE_SLOTS_RPC_TIMEOUT_MS,
+  );
   const baseDps = readNumberOr(rawRes, "baseDps", 0);
   const baseEhp = readNumberOr(rawRes, "baseEhp", 0);
   const rawResults = Array.isArray(rawRes.results) ? rawRes.results : [];

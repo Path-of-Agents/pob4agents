@@ -68,6 +68,19 @@ local function has_granted_skills(item)
 	return false
 end
 
+local function classify_engine_hand_kind(item)
+	if type(item) ~= "table" or type(item.base) ~= "table" then return "unknown" end
+	local b = item.base
+	local tp = tostring(b.type or "")
+	if tp == "Bow" then return "bow" end
+	if type(b.tags) == "table" and b.tags.twohand == true then return "2h" end
+	local wt = data and type(data.weaponTypeInfo) == "table" and data.weaponTypeInfo[tp] or nil
+	if type(wt) == "table" then return wt.oneHand and "1h" or "2h" end
+	if tp == "Shield" or tp == "Buckler" or tp == "Focus" or tp == "Quiver" then return "offhand" end
+	if tp == "Sceptre" or tp == "Wand" then return "1h" end
+	return "unknown"
+end
+
 local function apply_pinnacle_overlay(build)
 	local cfg_in = build.configTab and build.configTab.input
 	local items_tab = build.itemsTab
@@ -142,54 +155,144 @@ local function effective_attr_for_req(stat_name, stripped_out, post_out, base_ou
 	return (type(base_out) == "table" and tonumber(base_out[stat_name])) or 0
 end
 
-local function check_unmet_requirements(items, out, stripped_out, base_out, build, mod_db)
+local function eval_single_item_unmet(item, avail_out, post_out, base_out, build, mod_db)
+	local r = type(item) == "table" and type(item.requirements) == "table" and item.requirements or nil
+	if not r then return {} end
 	local char_lvl = math.floor(tonumber(build and build.characterLevel) or 1)
 	local ignore_req = (
 		type(mod_db) == "table"
 		and type(mod_db.Flag) == "function"
 		and mod_db:Flag(nil, "IgnoreAttributeRequirements")
 	) or false
+	local is_weapon = type(item.base) == "table" and item.base.weapon ~= nil
 	local req_mult = 1
 	if type(mod_db) == "table" and type(calcLib) == "table" and type(calcLib.mod) == "function" then
-		local ok_m, mv = pcall(calcLib.mod, mod_db, nil, "GlobalAttributeRequirements")
+		local ok_m, mv
+		if is_weapon then
+			ok_m, mv = pcall(calcLib.mod, mod_db, nil, "GlobalAttributeRequirements", "GlobalItemAttributeRequirements", "GlobalWeaponAttributeRequirements")
+		else
+			ok_m, mv = pcall(calcLib.mod, mod_db, nil, "GlobalAttributeRequirements", "GlobalItemAttributeRequirements")
+		end
 		if ok_m and finite(mv) and mv >= 0 then req_mult = mv end
 	end
-	-- An item cannot self-satisfy its own Str/Dex/Int requirement; compare against the
-	-- minimum of stripped (target slot empty) and post-swap attributes so both self-padding
-	-- and negative-attribute / old-item-loss regressions are caught accurately.
+	local str_sat_flag = (
+		type(mod_db) == "table"
+		and type(mod_db.Flag) == "function"
+		and mod_db:Flag(nil, "StrengthSatisfiesMeleeWeaponsAndSkills")
+	) or false
+	local wt = is_weapon and data and type(data.weaponTypeInfo) == "table" and data.weaponTypeInfo[item.base.type] or nil
+	local str_satisfies_melee = str_sat_flag and type(wt) == "table" and wt.melee == true
+
 	local cur = {
 		Level = char_lvl,
-		Str = effective_attr_for_req("Str", stripped_out, out, base_out),
-		Dex = effective_attr_for_req("Dex", stripped_out, out, base_out),
-		Int = effective_attr_for_req("Int", stripped_out, out, base_out),
+		Str = effective_attr_for_req("Str", avail_out, post_out, base_out),
+		Dex = effective_attr_for_req("Dex", avail_out, post_out, base_out),
+		Int = effective_attr_for_req("Int", avail_out, post_out, base_out),
 	}
-	local max_req = { Level = 0, Str = 0, Dex = 0, Int = 0 }
-	for _, it in ipairs(items) do
-		local r = type(it) == "table" and type(it.requirements) == "table" and it.requirements or nil
-		if r then
-			local lv = math.floor(tonumber(r.level) or 0)
-			if lv > max_req.Level then max_req.Level = lv end
-			if not ignore_req then
-				local s = math.floor((tonumber(r.strMod) or tonumber(r.str) or 0) * req_mult)
-				local d = math.floor((tonumber(r.dexMod) or tonumber(r.dex) or 0) * req_mult)
-				local i = math.floor((tonumber(r.intMod) or tonumber(r.int) or 0) * req_mult)
-				if s > max_req.Str then max_req.Str = s end
-				if d > max_req.Dex then max_req.Dex = d end
-				if i > max_req.Int then max_req.Int = i end
+	local unmet = {}
+	local lv = math.floor(tonumber(r.level) or 0)
+	if lv > 0 and cur.Level < lv then
+		unmet[#unmet + 1] = { stat = "Level", required = lv, current = math.floor(cur.Level) }
+	end
+	if not ignore_req then
+		for _, spec in ipairs({
+			{ stat = "Str", mod = "strMod", raw = "str" },
+			{ stat = "Dex", mod = "dexMod", raw = "dex" },
+			{ stat = "Int", mod = "intMod", raw = "int" },
+		}) do
+			local req = math.floor((tonumber(r[spec.mod]) or tonumber(r[spec.raw]) or 0) * req_mult)
+			if req > 0 then
+				local eff = cur[spec.stat]
+				if str_satisfies_melee and spec.stat ~= "Str" and cur.Str > eff then
+					eff = cur.Str
+				end
+				if eff < req then
+					unmet[#unmet + 1] = { stat = spec.stat, required = req, current = math.floor(eff) }
+				end
 			end
 		end
 	end
-	local unmet = {}
-	for _, stat in ipairs({ "Level", "Str", "Dex", "Int" }) do
-		if max_req[stat] > 0 and cur[stat] < max_req[stat] then
-			unmet[#unmet + 1] = {
-				stat = stat,
-				required = max_req[stat],
-				current = math.floor(cur[stat]),
-			}
+	return unmet
+end
+
+local function merge_unmet_lists(a, b)
+	local by_stat = {}
+	for _, list in ipairs({ a or {}, b or {} }) do
+		for _, u in ipairs(list) do
+			local prev = by_stat[u.stat]
+			if prev == nil or u.required > prev.required then
+				by_stat[u.stat] = { stat = u.stat, required = u.required, current = u.current }
+			end
 		end
 	end
-	return unmet
+	local out = {}
+	for _, stat in ipairs({ "Level", "Str", "Dex", "Int" }) do
+		if by_stat[stat] ~= nil then out[#out + 1] = by_stat[stat] end
+	end
+	return out
+end
+
+local function check_unmet_requirements(items, out, stripped_out, base_out, build, mod_db)
+	local merged = {}
+	for _, it in ipairs(items) do
+		local u = eval_single_item_unmet(it, stripped_out, out, base_out, build, mod_db)
+		if #u > 0 then merged = merge_unmet_lists(merged, u) end
+	end
+	return merged
+end
+
+local function probe_single_slot_state(build, items_tab, rep, other_slot_name)
+	local aset = items_tab.activeItemSet
+	for _, sn in ipairs({ rep.slotName, other_slot_name }) do
+		local sl = sn and items_tab.slots and items_tab.slots[sn]
+		if sl then
+			sl:SetSelItemId(0)
+			if type(aset) == "table" and type(aset[sn]) == "table" then aset[sn].selItemId = 0 end
+		end
+	end
+	if type(items_tab.PopulateSlots) == "function" then items_tab:PopulateSlots() end
+	local sl = items_tab.slots and items_tab.slots[rep.slotName]
+	if sl and rep.item ~= nil and items_tab:IsItemValidForSlot(rep.item, sl.slotName) then
+		sl:SetSelItemId(rep.item.id)
+		if type(items_tab.PopulateSlots) == "function" then items_tab:PopulateSlots() end
+		local ok_e, env = pcall(calcs.buildOutput, build, "MAIN")
+		if ok_e and type(env) == "table" and type(env.player) == "table" then
+			return env.player.output, env.player.modDB
+		end
+	end
+	return nil, nil
+end
+
+local function check_pair_ordered_unmet(build, items_tab, parsed_reps, stripped_out, stripped_mod_db, post_out, post_mod_db, base_out)
+	local non_nil = {}
+	for _, rep in ipairs(parsed_reps) do
+		if rep.item ~= nil then non_nil[#non_nil + 1] = rep end
+	end
+	if #non_nil <= 1 then
+		local single_items = (#non_nil == 1) and { non_nil[1].item } or {}
+		return check_unmet_requirements(single_items, post_out, stripped_out, base_out, build, stripped_mod_db or post_mod_db)
+	end
+	local a, b = non_nil[1], non_nil[2]
+	local mod_s = stripped_mod_db or post_mod_db
+	local best_unmet = nil
+
+	local function try_order(first, second)
+		local u1 = eval_single_item_unmet(first.item, stripped_out, post_out, base_out, build, mod_s)
+		if #u1 > 0 then return u1 end
+		local mid_out, mid_mod = probe_single_slot_state(build, items_tab, first, second.slotName)
+		if mid_out == nil then return eval_single_item_unmet(second.item, stripped_out, post_out, base_out, build, mod_s) end
+		local u1_mid = eval_single_item_unmet(first.item, stripped_out, mid_out, base_out, build, mod_s)
+		if #u1_mid > 0 then return u1_mid end
+		return eval_single_item_unmet(second.item, mid_out, post_out, base_out, build, mid_mod or post_mod_db)
+	end
+
+	local u_ab = try_order(a, b)
+	if #u_ab == 0 then return {} end
+	best_unmet = u_ab
+	local u_ba = try_order(b, a)
+	if #u_ba == 0 then return {} end
+	if #u_ba < #best_unmet then best_unmet = u_ba end
+	return best_unmet
 end
 
 local function slot_equipped_item(items_tab, slot_name)
@@ -230,14 +333,14 @@ local function parse_replacements(raw_reps)
 	return parsed, items_only, nil
 end
 
-local function format_eval_row(entry, out, stripped_out, base_out, base_dps, base_ehp, base_life, base_spirit, dps_key, build, mod_db, items_only, eval_mode, carried, dropped)
+local function format_eval_row(entry, out, unmet, base_dps, base_ehp, base_life, base_spirit, dps_key, eval_mode, carried, dropped)
 	local new_dps = read_dps_by_key(out, dps_key)
 	local new_ehp = finite(out.TotalEHP) and tonumber(out.TotalEHP) or 0
 	local new_life = finite(out.Life) and tonumber(out.Life) or base_life
 	local new_spirit = finite(out.Spirit) and tonumber(out.Spirit) or base_spirit
 	local d_dps = round_to(new_dps - base_dps, 2)
 	local d_ehp = round_to(new_ehp - base_ehp, 2)
-	local unmet = check_unmet_requirements(items_only, out, stripped_out, base_out, build, mod_db)
+	unmet = type(unmet) == "table" and unmet or {}
 	local row = {
 		slot = tostring(entry.slot or ""),
 		valid = true,
@@ -278,11 +381,12 @@ local function eval_single_via_cow(build, items_tab, COW, ISC, cow_sid, entry, p
 		end
 		if type(items_tab.PopulateSlots) == "function" then items_tab:PopulateSlots() end
 
-		local stripped_out = nil
+		local stripped_out, stripped_mod_db = nil, nil
 		if has_attr_requirements(items_only) then
 			local ok_u, env_u = pcall(calcs.buildOutput, build, "MAIN")
 			if ok_u and type(env_u) == "table" and type(env_u.player) == "table" then
 				stripped_out = env_u.player.output
+				stripped_mod_db = env_u.player.modDB
 			end
 		end
 
@@ -314,9 +418,12 @@ local function eval_single_via_cow(build, items_tab, COW, ISC, cow_sid, entry, p
 		local env = calcs.buildOutput(build, "MAIN")
 		local out = (type(env) == "table" and type(env.player) == "table" and env.player.output) or {}
 		local mod_db = type(env) == "table" and type(env.player) == "table" and env.player.modDB or nil
+		local unmet = check_pair_ordered_unmet(
+			build, items_tab, parsed_reps, stripped_out, stripped_mod_db, out, mod_db, base_out
+		)
 		row = format_eval_row(
-			entry, out, stripped_out, base_out, base_dps, base_ehp, base_life, base_spirit,
-			dps_key, build, mod_db, items_only, "lua_cow", carried, dropped
+			entry, out, unmet, base_dps, base_ehp, base_life, base_spirit,
+			dps_key, "lua_cow", carried, dropped
 		)
 	end)
 
@@ -370,6 +477,12 @@ local function run_eval_compare_slots(params, gc_tick)
 					local cur_item = slot_equipped_item(items_tab, parsed_reps[1].slotName)
 					if has_granted_skills(cur_item) or has_granted_skills(parsed_reps[1].item) then
 						needs_cow = true
+					elseif parsed_reps[1].slotName:match("^Weapon 1") then
+						local cur_k = classify_engine_hand_kind(cur_item)
+						local cand_k = classify_engine_hand_kind(parsed_reps[1].item)
+						if cur_k ~= cand_k and (cur_k == "2h" or cand_k == "2h" or cur_k == "bow" or cand_k == "bow") then
+							needs_cow = true
+						end
 					end
 				end
 
@@ -396,9 +509,10 @@ local function run_eval_compare_slots(params, gc_tick)
 									end
 								end
 							end
+							local unmet = check_unmet_requirements(items_only, out, stripped_out, base_out, build, base_mod_db)
 							results[idx] = format_eval_row(
-								entry, out, stripped_out, base_out, base_dps, base_ehp, base_life, base_spirit,
-								dps_key, build, base_mod_db, items_only, "calc_func", nil, nil
+								entry, out, unmet, base_dps, base_ehp, base_life, base_spirit,
+								dps_key, "calc_func", nil, nil
 							)
 						end
 					end

@@ -480,11 +480,14 @@ describe("compare gap locator — config normalization, 5 slot red-team boundari
 
     const startMs = performance.now();
     const evilParens = `Requires ${"0(".repeat(20_000)} Int`;
+    const evilClosedParens = `Requires ${"0(".repeat(20_000)}) foo`;
     const evilDigits = `Requires ${"0".repeat(50_000)} Str`;
     const r1 = parseItemTextRequirements(evilParens);
+    const rClosed = parseItemTextRequirements(evilClosedParens);
     const r2 = parseItemTextRequirements(evilDigits);
     const elapsedMs = performance.now() - startMs;
     assert.deepEqual(r1, { level: 0, str: 0, dex: 0, int: 0 });
+    assert.deepEqual(rClosed, { level: 0, str: 0, dex: 0, int: 0 });
     assert.equal(r2.str, 0);
     assert.ok(
       elapsedMs < 500,
@@ -563,5 +566,133 @@ describe("compare gap locator — config normalization, 5 slot red-team boundari
     assert.ok(missingNames.has("Comet"), "Expected Comet in missingUtilityGroups");
     assert.equal(missingNames.has("Magnified Effect"), false);
     assert.equal(missingNames.has("Spell Echo"), false);
+  });
+
+  it("classifies save_xml-style 2H/Bow bases without Item Class headers, strips nested <ModRange/>, and never defaults unknown bases to 1h", () => {
+    const cases: ReadonlyArray<readonly [string, "2h" | "bow"]> = [
+      ["Claymore", "2h"],
+      ["Shortbow", "bow"],
+      ["Greatmace", "2h"],
+      ["Light Halberd", "2h"],
+      ["Trarthan Cannon", "2h"],
+    ];
+
+    const wandFocusXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Spark Branch
+Attuned Wand
+Implicits: 0
+40% increased Spell Damage
+<ModRange range="0.5" id="1"/>
+</Item>
+    <Item id="2">Rarity: RARE
+Ward Lens
+Crystal Focus
+Implicits: 0
++60 to maximum Energy Shield
+</Item>
+    <ItemSet id="1" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+
+    const wandSnap = parseActiveItemSetSnapshot(wandFocusXml);
+    const parsedWandRaw = wandSnap.slotItemByName.get("Weapon 1")?.raw ?? "";
+    assert.equal(
+      parsedWandRaw.includes("<ModRange"),
+      false,
+      "Nested <ModRange/> child tags must be stripped from item raw text",
+    );
+
+    for (const [baseName, expectedKind] of cases) {
+      const raw = `Rarity: RARE\nTest Relic\n${baseName}\nImplicits: 0\n+50 to maximum Life`;
+      assert.equal(classifyWeaponHandKind(raw, baseName), expectedKind, baseName);
+
+      const twoHandXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Items activeItemSet="1">
+    <Item id="1">${raw}</Item>
+    <ItemSet id="1" weaponSet="1"><Slot name="Weapon 1" itemId="1"/></ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+
+      const fwd = buildCompareSlotPlan(wandFocusXml, twoHandXml);
+      assert.equal(fwd.entries.length, 1, `fwd ${baseName}`);
+      assert.equal(fwd.entries[0]?.atomicWeaponPair, true, `fwd atomic ${baseName}`);
+      assert.equal(fwd.entries[0]?.slot, "Weapon 1 + Weapon 2");
+
+      const rev = buildCompareSlotPlan(twoHandXml, wandFocusXml);
+      assert.equal(rev.entries.length, 1, `rev ${baseName}`);
+      assert.equal(rev.entries[0]?.atomicWeaponPair, true, `rev atomic ${baseName}`);
+      assert.equal(rev.entries[0]?.slot, "Weapon 1 + Weapon 2");
+    }
+
+    assert.equal(
+      classifyWeaponHandKind(
+        "Rarity: RARE\nFuture Relic\nUnseen Mythic Blade\nImplicits: 0",
+        "Unseen Mythic Blade",
+      ),
+      "unknown",
+    );
+  });
+
+  it('skips removed="true" historical skill groups and keeps SkillGemSupportingFire as an active skill', () => {
+    const mainXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Mercenary" ascendClassName="Tactician" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="9" ascendClassId="1" nodes="50986"/></Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Explosive Shot" gemId="Metadata/Items/Gems/SkillGemExplosiveShot" skillId="ExplosiveShotPlayer" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" removed="true" mainActiveSkill="1" label="Removed Historical">
+        <Gem nameSpec="Conductivity" gemId="Metadata/Items/Gems/SkillGemConductivity" skillId="ConductivityPlayer" level="20" quality="0" enabled="true"/>
+        <Gem nameSpec="Brutus' Brain" gemId="Metadata/Items/Gems/SupportGemBrutusBrain" skillId="SupportBrutusBrainPlayer" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1"><ItemSet id="1" weaponSet="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding2>`;
+
+    const refXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Mercenary" ascendClassName="Tactician" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="9" ascendClassId="1" nodes="50986"/></Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Explosive Shot" gemId="Metadata/Items/Gems/SkillGemExplosiveShot" skillId="ExplosiveShotPlayer" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" label="Supporting Fire Group">
+        <Gem nameSpec="Supporting Fire" gemId="Metadata/Items/Gems/SkillGemSupportingFire" skillId="SupportingFirePlayer" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" label="Active Conductivity">
+        <Gem nameSpec="Conductivity" gemId="Metadata/Items/Gems/SkillGemConductivity" skillId="ConductivityPlayer" level="20" quality="0" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" removed="true" mainActiveSkill="1" label="Removed Ref Ghost">
+        <Gem nameSpec="Archmage" gemId="Metadata/Items/Gems/SkillGemArchmage" skillId="ArchmagePlayer" level="20" quality="0" enabled="true"/>
+        <Gem nameSpec="Brutus' Brain" gemId="Metadata/Items/Gems/SupportGemBrutusBrain" skillId="SupportBrutusBrainPlayer" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1"><ItemSet id="1" weaponSet="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding2>`;
+
+    const prereq = computeComparePrereqDiff(mainXml, refXml);
+    const missingMap = new Map(prereq.missingUtilityGroups.map((g) => [g.name, g]));
+    assert.ok(
+      missingMap.has("Supporting Fire"),
+      "Expected Supporting Fire as missing active skill",
+    );
+    assert.equal(missingMap.get("Conductivity")?.status, "missing");
+    assert.equal(missingMap.has("Archmage"), false);
+    assert.equal(prereq.staleBuild.anyStale, false);
   });
 });

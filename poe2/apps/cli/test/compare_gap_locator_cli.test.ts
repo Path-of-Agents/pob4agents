@@ -179,6 +179,17 @@ describe("CLI compare --normalize-config / --slot-gaps routing and Markdown outp
             qualityDelta: 10,
             mainSupportCount: 1,
             refSupportCount: 2,
+            commonSupports: [
+              {
+                name: "Controlled Destruction",
+                mainLevel: 18,
+                refLevel: 20,
+                levelDelta: 2,
+                mainQuality: 0,
+                refQuality: 20,
+                qualityDelta: 20,
+              },
+            ],
             missingSupports: [{ name: "Considered Casting", level: 20, quality: 20 }],
           },
           progression: {
@@ -216,6 +227,11 @@ describe("CLI compare --normalize-config / --slot-gaps routing and Markdown outp
     assert.ok(md.includes("Int 168/212"));
     assert.ok(md.includes("Skipped inactive weapon-set slots: Weapon 1 Swap (WS2)"));
     assert.ok(md.includes("Prerequisites & Hard-Threshold Diff"));
+    assert.ok(
+      md.includes(
+        "Common support gem diffs: Controlled Destruction (18/0 -> 20/20, dLv +2, dQ +20)",
+      ),
+    );
     assert.ok(md.includes("SHORTFALL: ref uses 60 more than Main total"));
     assert.ok(md.includes("[stale-pre-1.0-build]"));
   });

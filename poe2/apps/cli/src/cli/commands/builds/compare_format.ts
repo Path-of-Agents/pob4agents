@@ -131,6 +131,20 @@ function appendPrereqDiffMarkdown(
   lines.push(
     `- Main skill: ${readStringOr(mainSkill, "mainActiveName", "?")} (${readNumberOr(mainSkill, "mainLevel", 0)}/${readNumberOr(mainSkill, "mainQuality", 0)}%, ${readNumberOr(mainSkill, "mainSupportCount", 0)} supports) vs ${readStringOr(mainSkill, "refActiveName", "?")} (${readNumberOr(mainSkill, "refLevel", 0)}/${readNumberOr(mainSkill, "refQuality", 0)}%, ${readNumberOr(mainSkill, "refSupportCount", 0)} supports; dLv ${formatSignedInt(readNumberOr(mainSkill, "levelDelta", 0))}, dQ ${formatSignedInt(readNumberOr(mainSkill, "qualityDelta", 0))})`,
   );
+  const commonSupportDiffs = Array.isArray(mainSkill.commonSupports)
+    ? mainSkill.commonSupports
+        .filter(isRecord)
+        .filter(
+          (s) => readNumberOr(s, "levelDelta", 0) !== 0 || readNumberOr(s, "qualityDelta", 0) !== 0,
+        )
+        .map(
+          (s) =>
+            `${readStringOr(s, "name")} (${readNumberOr(s, "mainLevel", 0)}/${readNumberOr(s, "mainQuality", 0)} -> ${readNumberOr(s, "refLevel", 0)}/${readNumberOr(s, "refQuality", 0)}, dLv ${formatSignedInt(readNumberOr(s, "levelDelta", 0))}, dQ ${formatSignedInt(readNumberOr(s, "qualityDelta", 0))})`,
+        )
+    : [];
+  if (commonSupportDiffs.length > 0) {
+    lines.push(`- Common support gem diffs: ${commonSupportDiffs.join(", ")}`);
+  }
   const missingSupports = Array.isArray(mainSkill.missingSupports)
     ? mainSkill.missingSupports
         .filter(isRecord)
