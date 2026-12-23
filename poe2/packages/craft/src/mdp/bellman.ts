@@ -20,6 +20,7 @@ import {
 import { actionsForMdpState } from "./transitions.js";
 
 export const MDP_INF_COST = 1e12;
+export const MDP_UNREACHABLE_INIT_COST = 1e6;
 const BFS_STATE_CAP = 4000;
 const MAX_POLICY_ITERS = 44;
 const MAX_GS_SWEEPS = 30;
@@ -96,7 +97,7 @@ function buildBellmanGraph(
   const nStates = states.length;
   const valuesArr = new Float64Array(nStates);
   for (let i = 0; i < nStates; i += 1) {
-    valuesArr[i] = states[i]?.hitMask === fullMask ? 0.0 : 1e6;
+    valuesArr[i] = states[i]?.hitMask === fullMask ? 0.0 : MDP_UNREACHABLE_INIT_COST;
   }
 
   const compiledActions: CompiledMdpAction[][] = Array.from({ length: nStates }, () => []);
@@ -335,7 +336,11 @@ export function replayConcretePolicy(
   baseCostEx: number,
   nSims: number,
   seed: number,
-): { readonly sortedCosts: readonly number[]; readonly restartRate: number } {
+): {
+  readonly sortedCosts: readonly number[];
+  readonly restartRate: number;
+  readonly incompleteRate: number;
+} {
   const rng = Xorshift64Star.fromSeed(seed === 0 ? 1 : Math.abs(Math.trunc(seed)));
   const fullMask = (1 << targets.length) - 1;
   const startKey = stateToMdpKey(startState, targets);
@@ -416,6 +421,7 @@ export function replayConcretePolicy(
   const runs = Math.max(10, nSims);
   const costs: number[] = [];
   let restarts = 0;
+  let incomplete = 0;
   for (let sim = 0; sim < runs; sim += 1) {
     let cur = startId;
     let totalC = initCost;
@@ -446,11 +452,16 @@ export function replayConcretePolicy(
         }
       }
     }
+    if (isGoal[cur] !== true) incomplete += 1;
     costs.push(totalC);
     if (didRestart) restarts += 1;
   }
   costs.sort((a, b) => a - b);
-  return { sortedCosts: costs, restartRate: restarts / Math.max(1, costs.length) };
+  return {
+    sortedCosts: costs,
+    restartRate: restarts / Math.max(1, costs.length),
+    incompleteRate: incomplete / Math.max(1, costs.length),
+  };
 }
 
 function popcount(n: number): number {

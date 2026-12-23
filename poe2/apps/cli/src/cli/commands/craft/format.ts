@@ -253,11 +253,19 @@ export function formatCraftPlanMarkdown(
   extraWarnings: readonly string[] = [],
 ): string {
   const divPart = plan.expectedCostDiv !== null ? ` (~${plan.expectedCostDiv.toFixed(2)} Div)` : "";
+  const costLine =
+    plan.expectedCostEx !== null &&
+    plan.p50CostEx !== null &&
+    plan.p80CostEx !== null &&
+    plan.p95CostEx !== null &&
+    plan.restartRate !== null
+      ? `- Expected cost: **${plan.expectedCostEx.toFixed(1)} Ex**${divPart} | P50=${plan.p50CostEx.toFixed(1)} / P80=${plan.p80CostEx.toFixed(1)} / P95=${plan.p95CostEx.toFixed(1)} Ex | Restart=${(plan.restartRate * 100).toFixed(1)}% (MDP ${plan.mdpStatesSolved} states / ${plan.mdpIterations} iters)`
+      : `- Expected cost: N/A (unmeasured target weight; MDP cost estimation skipped)`;
   const lines: string[] = [
     `### ${title} [PoE2 ${plan.patch}] — ${plan.baseType} (\`${plan.baseSlug}\`, ilvl ${plan.ilvl})`,
     `- Targets: ${plan.targets.join(", ")}`,
     `- Recommendation: \`${plan.recommendation}\` | Confidence: \`${plan.weightConfidence}\``,
-    `- Expected cost: **${plan.expectedCostEx.toFixed(1)} Ex**${divPart} | P50=${plan.p50CostEx.toFixed(1)} / P80=${plan.p80CostEx.toFixed(1)} / P95=${plan.p95CostEx.toFixed(1)} Ex | Restart=${(plan.restartRate * 100).toFixed(1)}% (MDP ${plan.mdpStatesSolved} states / ${plan.mdpIterations} iters)`,
+    costLine,
   ];
   for (const step of plan.policySteps) {
     const omens = step.omens.length > 0 ? ` + ${step.omens.join(" + ")}` : "";

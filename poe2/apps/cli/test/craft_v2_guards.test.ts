@@ -58,7 +58,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
           "--base",
           "Attuned Wand",
           "--want",
-          "T2 Spell Damage",
+          "T2 Gain Extra Lightning Damage",
           "--jackpot-file",
           badFamFile,
           "--json",
@@ -75,7 +75,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
           "--base",
           "Attuned Wand",
           "--want",
-          "T2 Spell Damage",
+          "T2 Gain Extra Lightning Damage",
           "--flex",
           "2:",
           "--json",
@@ -91,7 +91,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
           "--base",
           "Attuned Wand",
           "--want",
-          "T2 Spell Damage",
+          "T2 Gain Extra Lightning Damage",
           "--buy-price=",
           "--json",
         ],
@@ -106,7 +106,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
           "--base",
           "Attuned Wand",
           "--want",
-          "T2 Spell Damage",
+          "T2 Gain Extra Lightning Damage",
           "--jackpot-file=",
           "--json",
         ],
@@ -129,7 +129,15 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
         "utf8",
       );
       const mirrorRes = await captureCli(
-        ["craft", "next-v2", "--file", bracketMirrorFile, "--want", "T2 Spell Damage", "--json"],
+        [
+          "craft",
+          "next-v2",
+          "--file",
+          bracketMirrorFile,
+          "--want",
+          "T2 Gain Extra Lightning Damage",
+          "--json",
+        ],
         { env },
       );
       assert.equal(mirrorRes.code, 1);
@@ -176,7 +184,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
       engine,
       baseName: "Attuned Wand",
       ilvl: 82,
-      goalSet: { mustHave: ["T2 Spell Damage"] },
+      goalSet: { mustHave: ["T2 Gain Extra Lightning Damage"] },
       finisher: { finalCorruptSuccessProb: 0.5 },
       pricer: {
         quoteNormalBase: async () => ({
@@ -212,7 +220,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
       engine,
       baseName: "Attuned Wand",
       ilvl: 82,
-      goalSet: { mustHave: ["T2 Spell Damage"] },
+      goalSet: { mustHave: ["T2 Gain Extra Lightning Damage"] },
       finisher: { finalCorruptSuccessProb: 1.0 },
       pricer: {
         quoteFinishedItem: async () => {
@@ -316,7 +324,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
       const legacyNormal = await pricer.quoteNormalBase?.({
         baseName: "Attuned Wand",
         ilvl: 82,
-        targets: ["T2 Spell Damage"],
+        targets: ["T2 Gain Extra Lightning Damage"],
         statusOption: "securable",
       });
       assert.ok(legacyNormal !== undefined);
@@ -331,7 +339,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
       const v2Normal = await pricer.quoteNormalBase?.({
         baseName: "Attuned Wand",
         ilvl: 82,
-        targets: ["T2 Spell Damage"],
+        targets: ["T2 Gain Extra Lightning Damage"],
         requireStatFilters: true,
         statusOption: "securable",
       });
@@ -375,7 +383,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
         engine,
         baseName: "Attuned Wand",
         ilvl: 82,
-        goalSet: { mustHave: ["T2 Spell Damage"] },
+        goalSet: { mustHave: ["T2 Gain Extra Lightning Damage"] },
         finisher: { divineRollHitProb: 0.5 },
         pricer: {
           quoteFinishedItem: async () => {
@@ -405,7 +413,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
         baseName: "Attuned Wand",
         ilvl: 82,
         startingState: ownedNormal,
-        goalSet: { mustHave: ["T2 Spell Damage"] },
+        goalSet: { mustHave: ["T2 Gain Extra Lightning Damage"] },
         baseCostEx: 50,
         compareWithV1: true,
         nSims: 60,
@@ -418,7 +426,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
         baseName: "Attuned Wand",
         ilvl: 82,
         startingState: ownedNormal,
-        goalSet: { mustHave: ["T2 Spell Damage"] },
+        goalSet: { mustHave: ["T2 Gain Extra Lightning Damage"] },
         baseCostEx: 50,
         buyPriceEx: midBuy,
         compareWithV1: true,
@@ -434,7 +442,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
         engine,
         baseName: "Attuned Wand",
         ilvl: 82,
-        goalSet: { mustHave: ["T2 Spell Damage"] },
+        goalSet: { mustHave: ["T2 Gain Extra Lightning Damage"] },
         enableJackpot: true,
         jackpotWhitelist: jpDoc,
         jackpotResaleOverridesEx: { wand_alt_gem_level_t1: 400 },
@@ -492,7 +500,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
             "--base",
             "Attuned Wand",
             "--want",
-            "T2 Spell Damage",
+            "T2 Gain Extra Lightning Damage",
             "--base-rarity",
             rarity,
             "--sims",
@@ -520,7 +528,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
             "--base",
             "Attuned Wand",
             "--want",
-            "T2 Spell Damage",
+            "T2 Gain Extra Lightning Damage",
             "--base-rarity",
             rarity,
             "--sims",
@@ -544,7 +552,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
           "--base",
           "Attuned Wand",
           "--want",
-          "T2 Spell Damage",
+          "T2 Gain Extra Lightning Damage",
           "--base-rarity",
           "normal",
           "--sims",
@@ -567,7 +575,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
           "--base",
           "Attuned Wand",
           "--want",
-          "T2 Spell Damage",
+          "T2 Gain Extra Lightning Damage",
           "--base-rarity",
           "magic",
           "--compare-market",
@@ -609,7 +617,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
           "--file",
           magicWandFile,
           "--want",
-          "T2 Spell Damage",
+          "T2 Gain Extra Lightning Damage",
           "--base-rarity",
           "magic",
           "--sims",
@@ -636,7 +644,7 @@ describe("pob2 craft plan-v2 / next-v2 round-4 CLI & pricer guards", () => {
           "--file",
           magicWandFile,
           "--want",
-          "T2 Spell Damage",
+          "T2 Gain Extra Lightning Damage",
           "--base-rarity",
           "magic",
           "--sims",

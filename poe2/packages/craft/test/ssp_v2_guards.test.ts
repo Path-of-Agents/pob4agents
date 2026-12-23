@@ -51,10 +51,10 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
           82,
           {
             mustHave: [
-              "T2 Spell Damage",
-              "T2 increased Cold Damage",
-              "T2 increased Fire Damage",
-              "T2 increased Lightning Damage",
+              "T2 Gain Extra Lightning Damage",
+              "T2 Gain Extra Cold Damage",
+              "T2 Gain Extra Fire Damage",
+              "T2 maximum Mana",
             ],
           },
           slotLimits,
@@ -69,7 +69,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
           engine,
           base.poe2dbSlug,
           82,
-          { mustHave: ["T1 Spell Damage", "T2 Spell Damage"] },
+          { mustHave: ["T1 Gain Extra Lightning Damage", "T2 Gain Extra Lightning Damage"] },
           slotLimits,
         ),
       /overlapping|duplicate|same mod family/i,
@@ -265,13 +265,13 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const noJp = solver.planCraftV2(
       "Attuned Wand",
       82,
-      { mustHave: ["T2 Spell Damage", "T2 Cast Speed"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage", "T2 Cast Speed"] },
       { baseCostEx: 5, enableJackpot: false, buyPriceEx: 12, nSims: 80, seed: 13 },
     );
     const classOnly = solver.planCraftV2(
       "Attuned Wand",
       82,
-      { mustHave: ["T2 Spell Damage", "T2 Cast Speed"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage", "T2 Cast Speed"] },
       {
         baseCostEx: 5,
         jackpotWhitelist: parsed.value,
@@ -382,7 +382,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const base = engine.resolveBase("Attuned Wand");
     const mods = engine.getModTiers(base.poe2dbSlug, "normal");
     const { resolved } = resolveGoalSet(engine, base.poe2dbSlug, 82, {
-      mustHave: ["T2 Spell Damage"],
+      mustHave: ["T2 Gain Extra Lightning Damage"],
     });
     const goalFamilyId = resolved.allTargets[0]?.familyId;
     const targetMod = mods.find(
@@ -390,7 +390,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
         m.displayTier === 2 &&
         (goalFamilyId !== undefined
           ? m.familyId === goalFamilyId
-          : m.statText.includes("increased Spell Damage") && !m.statText.includes("Mana")),
+          : m.statText.includes("Extra Lightning Damage")),
     );
     assert.ok(targetMod !== undefined);
 
@@ -421,13 +421,13 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const freshPlan = solver.planCraftV2(
       base,
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage"] },
       { baseCostEx: 200, nSims: 80, seed: 5 },
     );
     const ownedPlan = solver.planCraftV2(
       base,
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage"] },
       { startingState: ownedNormal, baseCostEx: 200, nSims: 80, seed: 5 },
     );
     const freshMin = freshPlan.routes.find((r) => r.profileId === "min_cost");
@@ -472,7 +472,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const plan = solver.planCraftV2(
       "Attuned Wand",
       82,
-      { mustHave: ["T2 Spell Damage", "T2 Cast Speed"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage", "T2 Cast Speed"] },
       { nSims: 400, seed: 99 },
     );
     assert.equal(plan.feasible, true);
@@ -581,7 +581,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     // CR #4/#5/#21 + strict policy: non-goal fractured affix rejected; target index k>0 fractured reordered & protected
     const wandMods = engine.getModTiers(base.poe2dbSlug, "normal");
     const spellMod = wandMods.find(
-      (m) => m.displayTier === 2 && m.statText.includes("increased Spell Damage"),
+      (m) => m.displayTier === 2 && m.statText.includes("Extra Lightning Damage"),
     );
     const castMod = wandMods.find(
       (m) => m.displayTier === 2 && m.statText.includes("increased Cast Speed"),
@@ -598,7 +598,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
         solver.planCraftV2(
           base,
           82,
-          { mustHave: ["T2 Spell Damage"] },
+          { mustHave: ["T2 Gain Extra Lightning Damage"] },
           { startingState: nonGoalFrac },
         ),
       /--want|不在当前目标/,
@@ -608,7 +608,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
         solver.planCraftV2(
           base,
           82,
-          { mustHave: ["T2 Spell Damage"] },
+          { mustHave: ["T2 Gain Extra Lightning Damage"] },
           { fracturedBaseBuyoutEx: 100, fracturedTarget: "T1 Intelligence" },
         ),
       /--want|不在当前目标/,
@@ -622,7 +622,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const reorderedPlan = solver.planCraftV2(
       base,
       82,
-      { mustHave: ["T2 Spell Damage", "T2 Cast Speed"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage", "T2 Cast Speed"] },
       { startingState: secondTargetFrac, nSims: 60, seed: 5 },
     );
     assert.equal(reorderedPlan.feasible, true);
@@ -634,7 +634,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const base = engine.resolveBase("Attuned Wand");
     const wandMods = engine.getModTiers(base.poe2dbSlug, "normal");
     const spellMod = wandMods.find(
-      (m) => m.displayTier === 2 && m.statText.includes("increased Spell Damage"),
+      (m) => m.displayTier === 2 && m.statText.includes("Extra Lightning Damage"),
     );
     assert.ok(spellMod !== undefined);
 
@@ -647,7 +647,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const unrecoverable = solver.planCraftV2(
       base,
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage"] },
       {
         startingState: satisfiedStart,
         excluded: allLeverIds,
@@ -663,13 +663,13 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const noDiv = solver.planCraftV2(
       base,
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage"] },
       { startingState: satisfiedStart, nSims: 40, seed: 5 },
     );
     const withDiv = solver.planCraftV2(
       base,
       82,
-      { mustHave: ["T2 Spell Damage"] },
+      { mustHave: ["T2 Gain Extra Lightning Damage"] },
       {
         startingState: satisfiedStart,
         finisher: { divineRollHitProb: 0.1 },
@@ -694,7 +694,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
           solver.planCraftV2(
             base,
             82,
-            { mustHave: ["T2 Spell Damage"] },
+            { mustHave: ["T2 Gain Extra Lightning Damage"] },
             {
               jackpotWhitelist: { ...parsedJp.value, patch: "0.6.0" },
               enableJackpot: true,
@@ -707,7 +707,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
           solver.planCraftV2(
             base,
             82,
-            { mustHave: ["T2 Spell Damage"] },
+            { mustHave: ["T2 Gain Extra Lightning Damage"] },
             {
               jackpotWhitelist: parsedJp.value,
               jackpotResaleOverridesEx: { does_not_exist: 50 },
@@ -728,7 +728,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
           baseSlugs: ["Wands"],
           label: "Magic Low",
           minRarity: "MAGIC",
-          requiredFamilies: ["IncreaseSocketedGemLevel"],
+          requiredFamilies: ["GlobalIncreaseSpellSkillGemLevelWeapon"],
           matchMode: "any",
           maxDisplayTier: 1,
           estimatedResaleEx: 5,
@@ -738,7 +738,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
           baseSlugs: ["Wands"],
           label: "Rare High",
           minRarity: "RARE",
-          requiredFamilies: ["IncreaseSocketedGemLevel"],
+          requiredFamilies: ["GlobalIncreaseSpellSkillGemLevelWeapon"],
           matchMode: "any",
           maxDisplayTier: 1,
           estimatedResaleEx: 50,
@@ -887,7 +887,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
 
     // P0-5: Mid-craft Fracturing Orb on target index 1 produces fracturedTargetIdx=1, and Annul protects index 1
     const { resolved } = resolveGoalSet(engine, base.poe2dbSlug, 82, {
-      mustHave: ["T2 Spell Damage", "T2 Cast Speed"],
+      mustHave: ["T2 Gain Extra Lightning Damage", "T2 Cast Speed"],
     });
     const cache = new V2PoolCache(
       engine,
@@ -948,8 +948,8 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
           82,
           {
             mustHave: [
-              "T2 Spell Damage",
-              "T2 increased Cold Damage",
+              "T2 Gain Extra Lightning Damage",
+              "T2 Gain Extra Cold Damage",
               "T2 maximum Mana",
               "T2 Cast Speed",
               "T2 Critical Hit Chance for Spells",

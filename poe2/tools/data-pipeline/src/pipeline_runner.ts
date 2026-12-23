@@ -532,7 +532,7 @@ export function runRegeneratePipeline(options: RegenerateOptions): RegenerateRes
         ? reconcileModsviewWithModItemLua(initialDoc, luaData.itemMods, luaData.bases)
         : null;
     modsviewWeights =
-      rec !== null && rec.addedCount > 0
+      rec !== null && (rec.addedCount > 0 || rec.removedCount > 0 || rec.updatedCount > 0)
         ? compileModsviewWeights(rec.doc, weightsOverrides ?? undefined, poe2Patch, generatedAt).doc
         : initialDoc;
   }

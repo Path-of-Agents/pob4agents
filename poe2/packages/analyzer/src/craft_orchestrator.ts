@@ -100,7 +100,7 @@ export interface BuyVsCraftOrchestratorReport {
   readonly fracturedPlan: CraftPlan | null;
   readonly finishedQuote: SecurablePriceQuote | null;
   readonly fracturedQuote: SecurablePriceQuote | null;
-  readonly comparison: BuyVsCraftComparison;
+  readonly comparison: BuyVsCraftComparison | null;
   readonly warnings: readonly string[];
 }
 
@@ -228,13 +228,21 @@ export async function orchestrateBuyVsCraft(
     }
   }
 
-  const comparison = compareBuyVsCraft({
-    normalBaseCostEx: baseCostEx,
-    normalCraftExpectedCostEx: normalPlan.expectedCostEx,
-    finishedBuyoutEx: finishedQuote?.medianEx ?? null,
-    fracturedBaseBuyoutEx: fracturedQuote?.medianEx ?? null,
-    fracturedCraftExpectedCostEx: fracturedPlan !== null ? fracturedPlan.expectedCostEx : null,
-  });
+  const comparison =
+    normalPlan.expectedCostEx !== null
+      ? compareBuyVsCraft({
+          normalBaseCostEx: baseCostEx,
+          normalCraftExpectedCostEx: normalPlan.expectedCostEx,
+          finishedBuyoutEx: finishedQuote?.medianEx ?? null,
+          fracturedBaseBuyoutEx: fracturedQuote?.medianEx ?? null,
+          fracturedCraftExpectedCostEx:
+            fracturedPlan !== null ? fracturedPlan.expectedCostEx : null,
+        })
+      : null;
+
+  for (const w of normalPlan.warnings) {
+    if (!warnings.includes(w)) warnings.push(w);
+  }
 
   return {
     ok: true,
@@ -288,12 +296,12 @@ export interface CraftForSlotCandidateResult {
   readonly requestedIlvl: number;
   readonly optimalIlvl: number | null;
   readonly targets: readonly string[];
-  readonly expectedCostEx: number;
-  readonly p80CostEx: number;
+  readonly expectedCostEx: number | null;
+  readonly p80CostEx: number | null;
   readonly withinBudget: boolean;
-  readonly bestAcquisitionEx: number;
-  readonly recommendation: BuyVsCraftComparison["recommendation"];
-  readonly buyVsCraft: BuyVsCraftComparison;
+  readonly bestAcquisitionEx: number | null;
+  readonly recommendation: BuyVsCraftComparison["recommendation"] | "unmeasured";
+  readonly buyVsCraft: BuyVsCraftComparison | null;
   readonly sweetspot: SweetspotReport | null;
   readonly estimatedDpsGainPct: number;
   readonly estimatedEhpGainPct: number;
@@ -398,9 +406,9 @@ export async function optimizeCraftForSlot(input: CraftForSlotInput): Promise<Cr
       }
     }
 
-    const bestCost = Math.max(0.01, bvc.comparison.bestExpectedEx);
-    const withinBudget = bestCost <= input.budgetEx;
-    const dpsGainPer100Ex = roundTo((estDpsPct / bestCost) * 100, 2);
+    const bestCost = bvc.comparison !== null ? Math.max(0.01, bvc.comparison.bestExpectedEx) : null;
+    const withinBudget = bestCost !== null && bestCost <= input.budgetEx;
+    const dpsGainPer100Ex = bestCost !== null ? roundTo((estDpsPct / bestCost) * 100, 2) : 0;
 
     evaluated.push({
       label: cand.label,
@@ -409,11 +417,12 @@ export async function optimizeCraftForSlot(input: CraftForSlotInput): Promise<Cr
       requestedIlvl: cand.ilvl,
       optimalIlvl: sweetspot?.optimalMinIlvl ?? null,
       targets: bvc.targets,
-      expectedCostEx: roundTo(bvc.normalPlan.expectedCostEx, 2),
-      p80CostEx: roundTo(bvc.normalPlan.p80CostEx, 2),
+      expectedCostEx:
+        bvc.normalPlan.expectedCostEx !== null ? roundTo(bvc.normalPlan.expectedCostEx, 2) : null,
+      p80CostEx: bvc.normalPlan.p80CostEx !== null ? roundTo(bvc.normalPlan.p80CostEx, 2) : null,
       withinBudget,
-      bestAcquisitionEx: roundTo(bvc.comparison.bestExpectedEx, 2),
-      recommendation: bvc.comparison.recommendation,
+      bestAcquisitionEx: bvc.comparison !== null ? roundTo(bvc.comparison.bestExpectedEx, 2) : null,
+      recommendation: bvc.comparison !== null ? bvc.comparison.recommendation : "unmeasured",
       buyVsCraft: bvc.comparison,
       sweetspot,
       estimatedDpsGainPct: roundTo(estDpsPct, 2),
@@ -425,6 +434,9 @@ export async function optimizeCraftForSlot(input: CraftForSlotInput): Promise<Cr
   evaluated.sort((a, b) => {
     if (a.withinBudget !== b.withinBudget) return a.withinBudget ? -1 : 1;
     if (b.dpsGainPer100Ex !== a.dpsGainPer100Ex) return b.dpsGainPer100Ex - a.dpsGainPer100Ex;
+    if (a.bestAcquisitionEx === null && b.bestAcquisitionEx === null) return 0;
+    if (a.bestAcquisitionEx === null) return 1;
+    if (b.bestAcquisitionEx === null) return -1;
     return a.bestAcquisitionEx - b.bestAcquisitionEx;
   });
 
