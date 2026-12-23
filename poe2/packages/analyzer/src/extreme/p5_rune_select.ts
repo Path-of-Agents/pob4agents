@@ -67,24 +67,32 @@ export function detectRemediationUnmetEhpDrop(
   return `net EHP dropped ${dropPct}% (${Math.round(beforeEhp)} -> ${Math.round(afterEhp)}) while hard floors remain unmet`;
 }
 
+const ELEMENT_POSITIVE_RESIST_RES = new Map<string, RegExp>([
+  ["fire", /^\+(\d+(?:\.\d+)?)%\s+to\s+(?:fire\s+resistance|all\s+elemental\s+resistances)$/i],
+  ["cold", /^\+(\d+(?:\.\d+)?)%\s+to\s+(?:cold\s+resistance|all\s+elemental\s+resistances)$/i],
+  [
+    "lightning",
+    /^\+(\d+(?:\.\d+)?)%\s+to\s+(?:lightning\s+resistance|all\s+elemental\s+resistances)$/i,
+  ],
+  ["chaos", /^\+(\d+(?:\.\d+)?)%\s+to\s+chaos\s+resistance$/i],
+]);
+
+const NEGATIVE_RESIST_PREFIX_RE = /^-\d+(?:\.\d+)?%\s+to\s+/i;
+
 export function extractPositiveElementResistGain(
   mods: readonly string[],
   element: string,
   multiplier: number,
 ): number {
   const el = element.trim().toLowerCase();
-  const exactRe =
-    el === "chaos"
-      ? /^\+(\d+(?:\.\d+)?)%\s+to\s+chaos\s+resistance$/i
-      : new RegExp(
-          `^\\+(\\d+(?:\\.\\d+)?)%\\s+to\\s+(?:${el}\\s+resistance|all\\s+elemental\\s+resistances)$`,
-          "i",
-        );
-  const negativeResRe = /^-\d+(?:\.\d+)?%\s+to\s+.*resistances?/i;
+  const exactRe = ELEMENT_POSITIVE_RESIST_RES.get(el);
+  if (exactRe === undefined) {
+    return 0;
+  }
   let total = 0;
   for (const rawLine of mods) {
     const st = rawLine.trim();
-    if (negativeResRe.test(st)) {
+    if (NEGATIVE_RESIST_PREFIX_RE.test(st) && /\bresistances?\b/i.test(st)) {
       return 0;
     }
     const m = exactRe.exec(st);

@@ -17,6 +17,8 @@ import {
 import {
   detectSkillSetupAdvisories,
   extractComputedTriggerStats,
+  hasActiveConditionCritRecentlyInput,
+  hasAnyEnabledControlledDestruction,
 } from "../src/extreme/p1_diagnostics.js";
 import {
   detectRemediationUnmetEhpDrop,
@@ -731,18 +733,91 @@ describe("skill variant mismatch and orphan support group advisories", () => {
               },
             ],
           },
+          {
+            enabled: true,
+            slot: "Weapon 1 Swap",
+            source: "Item:3:Frigid Wand",
+            label: "Detached Swap Support",
+            gems: [
+              {
+                name: "Elemental Discharge",
+                nameSpec: "Elemental Discharge",
+                skillId: "SupportElementalDischargePlayer",
+                enabled: true,
+                support: true,
+              },
+            ],
+          },
         ],
       },
     });
 
     assert.ok(res.checks.some((c) => c.category === "skill_variant_mismatch"));
     assert.ok(res.checks.some((c) => c.category === "orphan_support_group"));
+    const orphanChecks = res.checks.filter((c) => c.category === "orphan_support_group");
     assert.equal(
-      res.checks.filter((c) => c.category === "orphan_support_group").length,
-      1,
-      "Valid equipped Weapon 1 companion support group must not be flagged as orphan",
+      orphanChecks.length,
+      2,
+      "Unbound and detached item-source support groups must be flagged while bare Weapon 1 companion binding is preserved",
     );
+    assert.ok(orphanChecks.some((c) => c.reason.includes("detached from source")));
     assert.ok(res.warnings.some((w) => w.includes("[skill-variant-mismatch]")));
     assert.ok(res.warnings.some((w) => w.includes("[orphan-support-group]")));
+  });
+
+  it("checks conditionCritRecently boolean=true regardless of attribute order and detects Controlled Destruction across enabled groups", () => {
+    assert.equal(
+      hasActiveConditionCritRecentlyInput('<Input boolean="false" name="conditionCritRecently"/>'),
+      false,
+    );
+    assert.equal(
+      hasActiveConditionCritRecentlyInput('<Input boolean="true" name="conditionCritRecently"/>'),
+      true,
+    );
+    assert.equal(
+      hasActiveConditionCritRecentlyInput('<Input name="conditionCritRecently" boolean="true"/>'),
+      true,
+    );
+    assert.equal(
+      hasAnyEnabledControlledDestruction({
+        ok: true,
+        game: "poe2",
+        pob2Version: "0.27.0",
+        gamePatch: "1.0",
+        mainSocketGroup: 1,
+        skillWeaponSets: [],
+        activeSkillSetId: 1,
+        skillSets: [],
+        activeSkillDetails: [],
+        versionStamp: {
+          pob2Version: "0.27.0",
+          gamePatch: "1.0",
+          targetGamePatch: "1.0",
+          treeVersion: "1_0",
+          patchMismatch: false,
+          reviewStatus: "ok",
+        },
+        groups: [
+          {
+            enabled: true,
+            label: "Primary",
+            gems: [{ name: "Storm Caster", nameSpec: "Storm Caster", enabled: true }],
+          },
+          {
+            enabled: true,
+            label: "Secondary",
+            gems: [
+              {
+                name: "Controlled Destruction",
+                nameSpec: "Controlled Destruction",
+                enabled: true,
+                support: true,
+              },
+            ],
+          },
+        ],
+      }),
+      true,
+    );
   });
 });

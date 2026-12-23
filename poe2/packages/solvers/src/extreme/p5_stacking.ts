@@ -164,12 +164,20 @@ export function selectTierStackingCandidates(params: {
   const selected: SelectedTierCandidate[] = [];
   const selectedSlots = new Set<string>();
   const selectedLineageNames = new Set<string>();
+  const filledJewelSocketIds = new Set<number>();
   const slotPrefixCounts = new Map<string, number>();
   let totalSpentDiv = 0;
   let cumulativeEhpPct = 0;
 
   for (const item of evaluatedPool) {
     if (item.result.verdict !== "SURVIVED" && params.baseContext.allowInGameUnverified !== true) {
+      continue;
+    }
+    if (
+      item.raw.kind === "tree" &&
+      item.raw.mutation?.kind === "tree_remove" &&
+      item.raw.mutation.nodeIds.some((nid) => filledJewelSocketIds.has(nid))
+    ) {
       continue;
     }
     const slotKey =
@@ -217,6 +225,12 @@ export function selectTierStackingCandidates(params: {
     }
 
     selected.push(item);
+    if (item.raw.kind === "jewel" && item.raw.slot !== undefined) {
+      const sockMatch = /^jewel\s+(\d+)$/i.exec(item.raw.slot.trim());
+      if (sockMatch?.[1] !== undefined) {
+        filledJewelSocketIds.add(Number.parseInt(sockMatch[1], 10));
+      }
+    }
     if (slotKey !== null && item.raw.kind !== "tree") {
       selectedSlots.add(slotKey);
     }

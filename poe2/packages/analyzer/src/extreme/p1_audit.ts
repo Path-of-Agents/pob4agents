@@ -46,6 +46,8 @@ import {
   detectSkillSetupAdvisories,
   detectWeaponHandedness,
   extractComputedTriggerStats,
+  hasActiveConditionCritRecentlyInput,
+  hasAnyEnabledControlledDestruction,
   hasExistingControlledDestructionInGroup,
   hasNegativeEnemyEleResist,
 } from "./p1_diagnostics.js";
@@ -361,7 +363,7 @@ function resolveCritAndProfileForP1(params: {
   readonly numericStats: Readonly<Record<string, number>>;
   readonly statsMap: Readonly<Record<string, unknown>>;
   readonly allocatedKeystones: readonly string[];
-  readonly hasExistingControlledDestruction: boolean;
+  readonly selectedMainSocketGroup: number;
   readonly triggerModel: ExtremeTriggerModel;
   readonly skillHints: ReturnType<typeof inferSkillProfileHints>;
   readonly skills: SkillGroupsResult;
@@ -370,28 +372,58 @@ function resolveCritAndProfileForP1(params: {
   readonly buildProfile: Poe2BuildProfile;
   readonly hasCritTriggerOrDependency: boolean;
   readonly isCritBuild: boolean;
+  readonly hasExistingControlledDestruction: boolean;
 } {
+  const hasControlledDestructionInMain = hasExistingControlledDestructionInGroup(
+    params.skills,
+    params.selectedMainSocketGroup,
+  );
+  const hasControlledDestructionInAny = hasAnyEnabledControlledDestruction(params.skills);
   const buildProfile = inferPoe2BuildProfile({
     baseStats: params.numericStats,
     allocatedKeystones: params.allocatedKeystones,
-    hasControlledDestruction: params.hasExistingControlledDestruction,
+    hasControlledDestruction: hasControlledDestructionInMain,
     isTriggered: params.triggerModel.kind !== "standard" || params.skillHints?.isTriggered === true,
     skillHints: params.skillHints,
   });
   const critChance = readFiniteNumber(params.statsMap, "CritChance", 0);
   const enabledSkillsLow = collectEnabledSkillNames(params.skills).toLowerCase();
   const keystonesLow = new Set(params.allocatedKeystones.map((k) => k.trim().toLowerCase()));
-  const shadowXmlLow = params.effectiveShadowXml.toLowerCase();
+  const hasExplicitCritRecently =
+    hasActiveConditionCritRecentlyInput(params.effectiveShadowXml) &&
+    !hasControlledDestructionInAny;
   const hasCritTriggerOrDependency =
-    !params.hasExistingControlledDestruction &&
-    (shadowXmlLow.includes('name="conditioncritrecently"') ||
+    !hasControlledDestructionInMain &&
+    (hasExplicitCritRecently ||
       enabledSkillsLow.includes("cast on critical") ||
       enabledSkillsLow.includes("castoncrit") ||
       keystonesLow.has("elemental overload"));
   const isCritBuild =
-    !params.hasExistingControlledDestruction &&
+    !hasControlledDestructionInMain &&
     (buildProfile.isCrit || (hasCritTriggerOrDependency && critChance > 0));
-  return { buildProfile, hasCritTriggerOrDependency, isCritBuild };
+  const hasExistingControlledDestruction =
+    hasControlledDestructionInMain || (!buildProfile.isCrit && hasControlledDestructionInAny);
+  return {
+    buildProfile,
+    hasCritTriggerOrDependency,
+    isCritBuild,
+    hasExistingControlledDestruction,
+  };
+}
+
+function extractNumericStatsMap(statsPayload: Readonly<Record<string, unknown>>): {
+  readonly statsMap: Readonly<Record<string, unknown>>;
+  readonly numericStats: Readonly<Record<string, number>>;
+} {
+  const rawStats = readRecord(statsPayload, "stats");
+  const statsMap = Object.keys(rawStats).length > 0 ? rawStats : statsPayload;
+  const numericStats: Record<string, number> = {};
+  for (const [k, v] of Object.entries(statsMap)) {
+    if (typeof v === "number" && Number.isFinite(v)) {
+      numericStats[k] = v;
+    }
+  }
+  return { statsMap, numericStats };
 }
 
 /**
@@ -447,15 +479,7 @@ export async function runExtremeP1Audit(
     worker.call("get_stats", {}, 20_000),
   ]);
 
-  const rawStats = readRecord(statsPayload, "stats");
-  const statsMap = Object.keys(rawStats).length > 0 ? rawStats : statsPayload;
-  const numericStats: Record<string, number> = {};
-  for (const [k, v] of Object.entries(statsMap)) {
-    if (typeof v === "number" && Number.isFinite(v)) {
-      numericStats[k] = v;
-    }
-  }
-
+  const { statsMap, numericStats } = extractNumericStatsMap(statsPayload);
   const statSnapshot = statSnapshotFromPobStats(statsMap, {
     level: diagnose.summary.build.level,
     ascendancy: diagnose.summary.build.ascendClassName,
@@ -467,10 +491,6 @@ export async function runExtremeP1Audit(
   const { primarySkillName, primarySkillId, primarySkillSource, primarySkillTypes } =
     resolvePrimarySkillMeta(skills, selectedMainSocketGroup);
   const skillHints = inferSkillProfileHints(skills, selectedMainSocketGroup);
-  const hasExistingControlledDestruction = hasExistingControlledDestructionInGroup(
-    skills,
-    selectedMainSocketGroup,
-  );
 
   const allocatedSet = new Set<number>(tree.allocatedNodes);
   const maxWeaponSets = resolveEffectiveWeaponSetCount(
@@ -520,11 +540,16 @@ export async function runExtremeP1Audit(
     groupSpeedByName: calibration.groupSpeedByName,
   });
 
-  const { buildProfile, hasCritTriggerOrDependency, isCritBuild } = resolveCritAndProfileForP1({
+  const {
+    buildProfile,
+    hasCritTriggerOrDependency,
+    isCritBuild,
+    hasExistingControlledDestruction,
+  } = resolveCritAndProfileForP1({
     numericStats,
     statsMap,
     allocatedKeystones,
-    hasExistingControlledDestruction,
+    selectedMainSocketGroup,
     triggerModel,
     skillHints,
     skills,

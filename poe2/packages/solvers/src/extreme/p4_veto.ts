@@ -242,6 +242,9 @@ function checkGate1Illusion(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
     cand.shadowSubzeroDpsPct !== undefined &&
     cand.shadowSubzeroDpsPct <= 0.5
   ) {
+    if (cand.shadowSubzeroDpsPct < 0) {
+      return `Shadow inversion/anti-synergy illusion: raw +${roundDecimals(cand.deltaDpsPct, 1)}% DPS reverses to ${roundDecimals(cand.shadowSubzeroDpsPct, 1)}% under SHADOW_SUBZERO_RES (negative enemy resistance).`;
+    }
     return `Shadow illusion: raw +${roundDecimals(cand.deltaDpsPct, 1)}% DPS collapses to ${roundDecimals(cand.shadowSubzeroDpsPct, 1)}% under SHADOW_SUBZERO_RES (PoE2 0% penetration floor).`;
   }
   return null;

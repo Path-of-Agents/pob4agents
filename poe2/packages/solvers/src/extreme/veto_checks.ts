@@ -14,10 +14,10 @@ export interface StructuralModCheckInput {
 }
 
 const INVERT_RES_RE =
-  /\b(?:treat\s+enemy(?:\s+monster)?\s+(?:elemental|fire|cold|lightning)?\s*resistance(?:s|\s+values)?\s+as\s+inverted|invert(?:s|ed)?\s+enemy(?:\s+monster)?\s+(?:elemental|fire|cold|lightning)?\s*resistances?)\b/i;
+  /\b(?:treat\s+enemy\s+(?:monster\s+)?(?:(?:elemental|fire|cold|lightning)\s+)?resistance(?:s|\s+values)?\s+as\s+inverted|invert(?:s|ed)?\s+enemy\s+(?:monster\s+)?(?:(?:elemental|fire|cold|lightning)\s+)?resistances?)\b/i;
 
 const IGNORE_RES_RE =
-  /\bignores?\s+(?:non-negative\s+)?(?:enemy\s+(?:monster\s+)?)?(?:elemental|fire|cold|lightning|chaos)?\s*resistances?\b/i;
+  /\bignores?\s+(?:non-negative\s+)?(?:enemy\s+(?:monster\s+)?)?(?:(?:elemental|fire|cold|lightning|chaos)\s+)?resistances?\b/i;
 
 const PENETRATES_RES_RE =
   /\bpenetrates?\s+\d+(?:\.\d+)?%?\s+(?:of\s+)?(?:enemy\s+)?(?:elemental|fire|cold|lightning|chaos)\s+resistances?\b/i;

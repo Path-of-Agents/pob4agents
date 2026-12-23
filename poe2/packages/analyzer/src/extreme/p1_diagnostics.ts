@@ -12,8 +12,11 @@ import { readFiniteNumber, readRecordArray, roundTo } from "../worker_adapter.js
 import type { MainSkillCalibrationResult } from "./p1_skill_calibrate.js";
 import { type EngineSkillIntervalMetadata, resolveEquippedSlotItems } from "./p1_skill_probe.js";
 
-const NEG_ELE_CONFIG_INPUT_RE =
-  /<Input\b[^>]*name="(?:enemyFireResist|enemyColdResist|enemyLightningResist)"[^>]*number="(-\d+(?:\.\d+)?)"/i;
+const XML_INPUT_TAG_RE = /<Input\b[^>]*>/gi;
+const ENEMY_ELE_RES_NAME_RE = /\bname="(?:enemyFireResist|enemyColdResist|enemyLightningResist)"/i;
+const NEG_NUMBER_ATTR_RE = /\bnumber="(-\d+(?:\.\d+)?)"/i;
+const CRIT_RECENTLY_NAME_RE = /\bname="conditionCritRecently"/i;
+const BOOLEAN_TRUE_ATTR_RE = /\bboolean="true"/i;
 
 /**
  * Detect whether the current build drives any elemental enemy resistance below 0%
@@ -34,25 +37,37 @@ export function hasNegativeEnemyEleResist(
       }
     }
   }
-  const negCfg = NEG_ELE_CONFIG_INPUT_RE.exec(shadowXml);
-  if (negCfg?.[1] !== undefined) {
-    const val = Number.parseFloat(negCfg[1]);
-    if (Number.isFinite(val) && val < 0) {
-      return true;
+  for (const match of shadowXml.matchAll(XML_INPUT_TAG_RE)) {
+    const tag = match[0];
+    if (!ENEMY_ELE_RES_NAME_RE.test(tag)) {
+      continue;
+    }
+    const negCfg = NEG_NUMBER_ATTR_RE.exec(tag);
+    if (negCfg?.[1] !== undefined) {
+      const val = Number.parseFloat(negCfg[1]);
+      if (Number.isFinite(val) && val < 0) {
+        return true;
+      }
     }
   }
   return false;
 }
 
 /**
- * Return true if the selected active skill group already has an enabled Controlled Destruction gem.
+ * Return true if `<Config>` explicitly sets `conditionCritRecently` to `boolean="true"`.
  */
-export function hasExistingControlledDestructionInGroup(
-  skills: SkillGroupsResult,
-  groupIndex: number,
-): boolean {
-  const grp = skills.groups[Math.max(0, groupIndex - 1)];
-  if (grp === undefined || grp.enabled === false) {
+export function hasActiveConditionCritRecentlyInput(shadowXml: string): boolean {
+  for (const match of shadowXml.matchAll(XML_INPUT_TAG_RE)) {
+    const tag = match[0];
+    if (CRIT_RECENTLY_NAME_RE.test(tag) && BOOLEAN_TRUE_ATTR_RE.test(tag)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function groupHasEnabledControlledDestruction(grp: Readonly<Record<string, unknown>>): boolean {
+  if (grp.enabled === false) {
     return false;
   }
   const gems =
@@ -69,6 +84,24 @@ export function hasExistingControlledDestructionInGroup(
     }
   }
   return false;
+}
+
+/**
+ * Return true if the selected active skill group already has an enabled Controlled Destruction gem.
+ */
+export function hasExistingControlledDestructionInGroup(
+  skills: SkillGroupsResult,
+  groupIndex: number,
+): boolean {
+  const grp = skills.groups[Math.max(0, groupIndex - 1)];
+  return grp !== undefined && groupHasEnabledControlledDestruction(grp);
+}
+
+/**
+ * Return true if any enabled skill group in the build already uses Controlled Destruction.
+ */
+export function hasAnyEnabledControlledDestruction(skills: SkillGroupsResult): boolean {
+  return skills.groups.some((grp) => groupHasEnabledControlledDestruction(grp));
 }
 
 const RESTRICTED_CDR_SCOPE_RE =
@@ -261,6 +294,28 @@ export function detectSkillSetupAdvisories(params: {
   const equippedSlotSet = new Set(
     resolveEquippedSlotItems(params.items).map((e) => e.slot.trim().toLowerCase()),
   );
+  const activeSkillSlots = new Set<string>();
+  for (const grp of params.skills.groups) {
+    if (grp === undefined || grp.enabled === false) {
+      continue;
+    }
+    const slotLow = readStringOr(grp, "slot").trim().toLowerCase();
+    if (slotLow.length === 0) {
+      continue;
+    }
+    const gems =
+      readRecordArray(grp, "gems").length > 0
+        ? readRecordArray(grp, "gems")
+        : readRecordArray(grp, "gemList");
+    const hasActive = gems.some((gem) => {
+      if (gem.enabled === false) return false;
+      const nm = (readStringOr(gem, "name").trim() || readStringOr(gem, "nameSpec").trim()).trim();
+      return nm.length > 0 && !isSupportGemRecord(gem);
+    });
+    if (hasActive) {
+      activeSkillSlots.add(slotLow);
+    }
+  }
   const activeVariantsByName = new Map<
     string,
     Array<{ readonly groupIndex: number; readonly variantKey: string; readonly display: string }>
@@ -345,14 +400,23 @@ export function detectSkillSetupAdvisories(params: {
       activeVariantsByName.set(baseKey, list);
     }
 
-    // 2. Orphan support group: enabled group with >=1 support and 0 active gems and no valid source/slot.
-    const hasEquippedSlot = slot.length > 0 && equippedSlotSet.has(slot.toLowerCase());
-    const hasValidCompanionBinding = source.length > 0 || hasEquippedSlot;
+    // 2. Orphan support group: enabled group with >=1 support and 0 active gems.
+    // A bare companion slot binding (equipped slot with no explicit `source` and no active skill group
+    // already on that slot) is allowed; groups with explicit `source` or detached from an existing
+    // active skill on the same slot do nothing in PoB2 and are flagged as orphan support groups.
+    const slotLow = slot.toLowerCase();
+    const hasEquippedSlot = slotLow.length > 0 && equippedSlotSet.has(slotLow);
+    const hasValidCompanionBinding =
+      hasEquippedSlot && source.length === 0 && !activeSkillSlots.has(slotLow);
     if (activeCount === 0 && supportNames.length > 0 && !hasValidCompanionBinding) {
       const slotHint =
-        slot.length > 0
-          ? ` (references unequipped slot '${slot}')`
-          : " (no active skill or item/tree source)";
+        source.length > 0
+          ? ` (detached from source '${source}'${slot.length > 0 ? ` on '${slot}'` : ""})`
+          : slot.length > 0
+            ? hasEquippedSlot
+              ? ` (detached from active skill on '${slot}')`
+              : ` (references unequipped slot '${slot}')`
+            : " (no active skill or item/tree source)";
       const reason = `SkillGroup#${groupIndex} ('${label}') contains ${supportNames.length} enabled support gem(s) [${supportNames.slice(0, 4).join(", ")}] with 0 active skills${slotHint}.`;
       checks.push({
         id: `orphan_support_group:g${groupIndex}`,

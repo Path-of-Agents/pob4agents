@@ -388,4 +388,54 @@ describe("triggerModel computed CDR/duration propagation and Emerald non-crit tr
       false,
     );
   });
+
+  it("vetoes negative SHADOW_SUBZERO_RES instill reversals and prevents pruning a jewel socket filled in the same tier", () => {
+    const ctx = makeVetoContext({ hasNegativeEnemyResist: false });
+    const inversionInstill: ExtremeCandidateInput = {
+      id: "instill:inversion_trap",
+      label: "Instill Amulet: Resistance Inversion Notable",
+      kind: "instill",
+      tierHint: "endgame",
+      slot: "Amulet",
+      deltaDpsPct: 30,
+      deltaEhpPct: 0,
+      shadowSubzeroDpsPct: -5,
+      modLines: [
+        "Hits have 15% chance to treat Enemy Monster Elemental Resistance values as inverted",
+      ],
+    };
+    const ev = evaluateCandidateSevenGates(inversionInstill, ctx);
+    assert.equal(ev.verdict, "VETOED");
+    assert.ok(
+      ev.ledgerEntries.some((e) => e.gateId === "G1_ILLUSION" && /reverses/i.test(e.reason)),
+    );
+
+    const fillJewel: ExtremeCandidateInput = {
+      id: "jewel:socket_36130",
+      label: "Fill Empty Jewel Socket #36130",
+      kind: "jewel",
+      tierHint: "balanced",
+      slot: "Jewel 36130",
+      deltaDpsPct: 1.84,
+      deltaEhpPct: 0,
+    };
+    const pruneSameSocket: ExtremeCandidateInput = {
+      id: "tree_prune:rm:36130",
+      label: "Safe Prune (1 pts): Empty Jewel Socket (#36130)",
+      kind: "tree",
+      tierHint: "budget",
+      deltaDpsPct: 0,
+      deltaEhpPct: 0,
+      mutation: { kind: "tree_remove", nodeIds: [36130] },
+    };
+    const balancedSel = selectTierStackingCandidates({
+      tier: "balanced",
+      candidates: [fillJewel, pruneSameSocket],
+      baseContext: ctx,
+    });
+    assert.deepEqual(
+      balancedSel.selected.map((s) => s.raw.id),
+      ["jewel:socket_36130"],
+    );
+  });
 });

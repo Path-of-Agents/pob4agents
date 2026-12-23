@@ -432,7 +432,14 @@ export async function mineExtremeCandidates(
     warnings,
   );
   const runeCandidates = await mineRuneCandidatesLive(worker, p1, options, warnings);
-  const instillCandidates = await mineInstillCandidatesLive(worker, p1, options, warnings);
+  const instillCandidates = await mineInstillCandidatesLive(
+    worker,
+    p1,
+    shadows,
+    options,
+    appliedShadowNames,
+    warnings,
+  );
   const treeCandidates = await mineTreePruneCandidatesLive(worker, p1, options, warnings);
   const jewelCandidates = await mineJewelCandidatesLive(worker, p1, options, warnings);
 
