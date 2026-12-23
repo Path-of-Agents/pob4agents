@@ -4,6 +4,8 @@ import {
   type BridgeTransport,
   EXIT_CODES,
   GAME_ID,
+  isRecord,
+  readNumberOr,
   readOptionalString,
   readStringOr,
   shareCodeToXml,
@@ -19,6 +21,7 @@ import {
   captureDigest,
   type DigestDiff,
   diffDigest,
+  loadTreeNodeCatalog,
   type TreeNodeMeta,
 } from "@pob4agents/lua-bridge";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
@@ -31,6 +34,12 @@ import {
   workerStampOptions,
 } from "../worker_adapter.js";
 import { type CompareDimensionKey, spliceDimensionXml } from "../xml_splice.js";
+import {
+  type CompareConfigNormalizationReport,
+  computeConfigNormalization,
+} from "./compare_normalize.js";
+import { type ComparePrereqDiffReport, computeComparePrereqDiff } from "./compare_prereqs.js";
+import { type CompareSlotAttributionReport, evaluateCompareSlotGaps } from "./compare_slots.js";
 import { computeTreeDiff, type TreeDiffReport } from "./tree_diff.js";
 
 export interface ResolvedBuildSource {
@@ -120,6 +129,8 @@ export interface CompareBuildsOptions {
   readonly engineDir?: string | undefined;
   readonly catalog?: ReadonlyMap<number, TreeNodeMeta> | null | undefined;
   readonly goldPrices?: ReadonlyMap<number, number> | null | undefined;
+  readonly normalizeConfig?: boolean | undefined;
+  readonly includeSlotGaps?: boolean | undefined;
 }
 
 export interface CompareBuildsResult extends VersionStampMeta {
@@ -155,6 +166,9 @@ export interface CompareBuildsResult extends VersionStampMeta {
   readonly topBottleneck: CompareDimensionKey | null;
   readonly dimensions: readonly CompareDimensionRow[];
   readonly treeDiff: TreeDiffReport;
+  readonly configNormalization?: CompareConfigNormalizationReport | undefined;
+  readonly slotAttribution?: CompareSlotAttributionReport | undefined;
+  readonly prereqDiff: ComparePrereqDiffReport;
 }
 
 export interface DiffBuildsOptions {
@@ -223,41 +237,110 @@ function asFinite(val: number | string): number {
   return typeof val === "number" && Number.isFinite(val) ? val : 0;
 }
 
+async function readPinnacleSustainedStats(
+  worker: AnalyzerWorker,
+  fallbackDps: number,
+  fallbackEhp: number,
+): Promise<{ readonly dps: number; readonly ehp: number }> {
+  const raw = await worker.call("eval_honest_dehydration", {});
+  const scenarios = isRecord(raw.scenarios) ? raw.scenarios : null;
+  const pin =
+    scenarios !== null && isRecord(scenarios.PinnacleSustained)
+      ? scenarios.PinnacleSustained
+      : null;
+  if (pin === null) {
+    return { dps: fallbackDps, ehp: fallbackEhp };
+  }
+  return {
+    dps: readNumberOr(pin, "dps", fallbackDps),
+    ehp: readNumberOr(pin, "totalEhp", fallbackEhp),
+  };
+}
+
+async function resolveCompareRefXml(
+  options: CompareBuildsOptions,
+): Promise<{ readonly refXml: string; readonly refLabel: string }> {
+  const resolver = options.sourceResolver ?? DEFAULT_BUILD_SOURCE_RESOLVER;
+  if (options.refXml !== undefined && options.refXml.trim().length > 0) {
+    validateBuildXml(options.refXml, { sourceHint: "compare" });
+    return { refXml: options.refXml.trim(), refLabel: "inline_xml" };
+  }
+  if (options.refSource !== undefined && options.refSource.trim().length > 0) {
+    const resolved = await resolver.resolve(options.refSource);
+    return { refXml: resolved.xml, refLabel: resolved.sourceLabel };
+  }
+  if (options.refWorker !== undefined) {
+    const rw = ensureAnalyzerWorker(options.refWorker);
+    return { refXml: await exportWorkerXml(rw), refLabel: `slot:${rw.slotName}` };
+  }
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    "`compare` requires a reference build (`refXml`, `refSource`, or `refWorker`).",
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
+}
+
+function buildCompareSideSummary(
+  buildInfo: Readonly<Record<string, unknown>>,
+  level: number,
+  primaryDpsKey: string,
+  primaryDps: number,
+  totalEhp: number,
+  life: number,
+  classLocale: ReturnType<typeof resolvePoe2ClassLocale>,
+): CompareBuildsResult["main"] {
+  const rawClassName = readOptionalString(buildInfo, "className")?.trim() ?? "";
+  const className = rawClassName || "Unknown";
+  const ascName = readStringOr(buildInfo, "ascendClassName");
+  const classNameZh =
+    classLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          rawClassName.toLowerCase() === "unknown" ? "" : rawClassName,
+          readOptionalString(buildInfo, "classNameZh"),
+          classLocale,
+        )
+      : readStringOr(buildInfo, "classNameZh").trim() || undefined;
+  const ascendClassNameZh =
+    classLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          ascName,
+          readOptionalString(buildInfo, "ascendClassNameZh"),
+          classLocale,
+        )
+      : readStringOr(buildInfo, "ascendClassNameZh").trim() || undefined;
+  return {
+    className,
+    ...(classNameZh !== undefined ? { classNameZh } : {}),
+    ...(ascendClassNameZh !== undefined ? { ascendClassNameZh } : {}),
+    level,
+    primaryDpsKey,
+    primaryDps: roundTo(primaryDps, 2),
+    totalEhp: roundTo(totalEhp, 2),
+    life: roundTo(life, 2),
+  };
+}
+
 export async function compareBuilds(
   mainWorkerOrTransport: AnalyzerWorker | BridgeTransport,
   options: CompareBuildsOptions,
 ): Promise<CompareBuildsResult> {
   const mainWorker = ensureAnalyzerWorker(mainWorkerOrTransport);
-  const resolver = options.sourceResolver ?? DEFAULT_BUILD_SOURCE_RESOLVER;
-
-  let refXml: string;
-  let refLabel: string;
-  if (options.refXml !== undefined && options.refXml.trim().length > 0) {
-    validateBuildXml(options.refXml, { sourceHint: "compare" });
-    refXml = options.refXml.trim();
-    refLabel = "inline_xml";
-  } else if (options.refSource !== undefined && options.refSource.trim().length > 0) {
-    const resolved = await resolver.resolve(options.refSource);
-    refXml = resolved.xml;
-    refLabel = resolved.sourceLabel;
-  } else if (options.refWorker !== undefined) {
-    const rw = ensureAnalyzerWorker(options.refWorker);
-    refXml = await exportWorkerXml(rw);
-    refLabel = `slot:${rw.slotName}`;
-  } else {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "`compare` requires a reference build (`refXml`, `refSource`, or `refWorker`).",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
+  const { refXml, refLabel } = await resolveCompareRefXml(options);
 
   const mainDigest = await captureDigest(mainWorker);
   const mainXml = await exportWorkerXml(mainWorker);
   const baseDps = asFinite(mainDigest.primaryDps);
   const baseEhp = asFinite(mainDigest.totalEhp);
   const baseLife = asFinite(mainDigest.life);
+  const normalizeConfig = options.normalizeConfig === true;
+  const includeSlotGaps = options.includeSlotGaps === true || normalizeConfig;
+
+  let mainPinnacle: { readonly dps: number; readonly ehp: number } | undefined;
+  let refPinnacle: { readonly dps: number; readonly ehp: number } | undefined;
+  if (normalizeConfig) {
+    mainPinnacle = await readPinnacleSustainedStats(mainWorker, baseDps, baseEhp);
+  }
 
   const tx = new BuildTransaction(mainWorker, { scope: "REPLACES_BUILD", willCommit: false });
   await tx.begin(mainDigest);
@@ -268,6 +351,13 @@ export async function compareBuilds(
   try {
     await mainWorker.call("import_code", { code: xmlToShareCode(refXml), mode: "replace" });
     refDigest = await captureDigest(mainWorker);
+    if (normalizeConfig) {
+      refPinnacle = await readPinnacleSustainedStats(
+        mainWorker,
+        asFinite(refDigest.primaryDps),
+        asFinite(refDigest.totalEhp),
+      );
+    }
 
     for (const dim of DIMENSION_SPECS) {
       try {
@@ -331,79 +421,83 @@ export async function compareBuilds(
   const refEhp = asFinite(refDigest.totalEhp);
   const refLife = asFinite(refDigest.life);
   const mainLevel = readInteger(mainDigest.buildInfo, "level", 1);
+  const refLevel = readInteger(refDigest.buildInfo, "level", 1);
+  const effEngineDir = options.engineDir ?? mainWorker.engineDir;
 
   const treeDiff = computeTreeDiff(mainXml, refXml, {
-    engineDir: options.engineDir ?? mainWorker.engineDir,
+    engineDir: effEngineDir,
     charLevel: mainLevel,
     catalog: options.catalog,
     goldPrices: options.goldPrices,
   });
 
+  const resolvedCatalog =
+    options.catalog !== undefined
+      ? options.catalog
+      : effEngineDir !== undefined
+        ? loadTreeNodeCatalog(
+            effEngineDir,
+            treeDiff.treeVersionBefore ?? treeDiff.treeVersionAfter ?? undefined,
+          )
+        : null;
+
+  const configNormalization =
+    normalizeConfig && mainPinnacle !== undefined && refPinnacle !== undefined
+      ? computeConfigNormalization({
+          mainRawDps: baseDps,
+          mainNormDps: mainPinnacle.dps,
+          mainRawEhp: baseEhp,
+          mainNormEhp: mainPinnacle.ehp,
+          refRawDps: refDps,
+          refNormDps: refPinnacle.dps,
+          refRawEhp: refEhp,
+          refNormEhp: refPinnacle.ehp,
+          mainXml,
+          refXml,
+        })
+      : undefined;
+
+  const slotAttribution = includeSlotGaps
+    ? await evaluateCompareSlotGaps(mainWorker, mainXml, refXml, {
+        normalizeConfig,
+        mainLevel,
+        mainStats: mainDigest.stats,
+      })
+    : undefined;
+
+  const prereqDiff = computeComparePrereqDiff(mainXml, refXml, {
+    catalog: resolvedCatalog,
+    mainLevel,
+    refLevel,
+    mainStats: mainDigest.stats,
+    refStats: refDigest.stats,
+  });
+
   const classLocale = resolvePoe2ClassLocale(mainWorker.getLocale?.());
-  const mainRawClassName = readOptionalString(mainDigest.buildInfo, "className")?.trim() ?? "";
-  const mainClassName = mainRawClassName || "Unknown";
-  const mainAscName = readStringOr(mainDigest.buildInfo, "ascendClassName");
-  const refRawClassName = readOptionalString(refDigest.buildInfo, "className")?.trim() ?? "";
-  const refClassName = refRawClassName || "Unknown";
-  const refAscName = readStringOr(refDigest.buildInfo, "ascendClassName");
-  const mainClassNameZh =
-    classLocale !== null
-      ? resolveLocalizedPoe2ClassName(
-          mainRawClassName.toLowerCase() === "unknown" ? "" : mainRawClassName,
-          readOptionalString(mainDigest.buildInfo, "classNameZh"),
-          classLocale,
-        )
-      : readStringOr(mainDigest.buildInfo, "classNameZh").trim() || undefined;
-  const mainAscZh =
-    classLocale !== null
-      ? resolveLocalizedPoe2ClassName(
-          mainAscName,
-          readOptionalString(mainDigest.buildInfo, "ascendClassNameZh"),
-          classLocale,
-        )
-      : readStringOr(mainDigest.buildInfo, "ascendClassNameZh").trim() || undefined;
-  const refClassNameZh =
-    classLocale !== null
-      ? resolveLocalizedPoe2ClassName(
-          refRawClassName.toLowerCase() === "unknown" ? "" : refRawClassName,
-          readOptionalString(refDigest.buildInfo, "classNameZh"),
-          classLocale,
-        )
-      : readStringOr(refDigest.buildInfo, "classNameZh").trim() || undefined;
-  const refAscZh =
-    classLocale !== null
-      ? resolveLocalizedPoe2ClassName(
-          refAscName,
-          readOptionalString(refDigest.buildInfo, "ascendClassNameZh"),
-          classLocale,
-        )
-      : readStringOr(refDigest.buildInfo, "ascendClassNameZh").trim() || undefined;
 
   return attachVersionStamp(
     {
       ok: true as const,
       game: GAME_ID,
       reference: refLabel,
-      main: {
-        className: mainClassName,
-        ...(mainClassNameZh !== undefined ? { classNameZh: mainClassNameZh } : {}),
-        ...(mainAscZh !== undefined ? { ascendClassNameZh: mainAscZh } : {}),
-        level: mainLevel,
-        primaryDpsKey: mainDigest.primaryDpsKey,
-        primaryDps: roundTo(baseDps, 2),
-        totalEhp: roundTo(baseEhp, 2),
-        life: roundTo(baseLife, 2),
-      },
-      ref: {
-        className: refClassName,
-        ...(refClassNameZh !== undefined ? { classNameZh: refClassNameZh } : {}),
-        ...(refAscZh !== undefined ? { ascendClassNameZh: refAscZh } : {}),
-        level: readInteger(refDigest.buildInfo, "level", 1),
-        primaryDpsKey: refDigest.primaryDpsKey,
-        primaryDps: roundTo(refDps, 2),
-        totalEhp: roundTo(refEhp, 2),
-        life: roundTo(refLife, 2),
-      },
+      main: buildCompareSideSummary(
+        mainDigest.buildInfo,
+        mainLevel,
+        mainDigest.primaryDpsKey,
+        baseDps,
+        baseEhp,
+        baseLife,
+        classLocale,
+      ),
+      ref: buildCompareSideSummary(
+        refDigest.buildInfo,
+        refLevel,
+        refDigest.primaryDpsKey,
+        refDps,
+        refEhp,
+        refLife,
+        classLocale,
+      ),
       gap: {
         deltaDps: roundTo(refDps - baseDps, 2),
         deltaDpsPct: pctDelta(refDps - baseDps, baseDps),
@@ -413,6 +507,9 @@ export async function compareBuilds(
       topBottleneck: dimensions[0]?.dimension ?? null,
       dimensions,
       treeDiff,
+      ...(configNormalization !== undefined ? { configNormalization } : {}),
+      ...(slotAttribution !== undefined ? { slotAttribution } : {}),
+      prereqDiff,
     },
     workerStampOptions(mainWorker, mainDigest.buildInfo),
   );

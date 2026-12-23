@@ -2,10 +2,7 @@
 import {
   type AnalyzerWorker,
   buildSummary,
-  compareBuilds,
-  createBuildSourceResolver,
   diagnoseBuild,
-  diffBuilds,
   type ExportedBuildData,
   enforceSlotRedTextGate,
   ensureCodeAndXml,
@@ -48,6 +45,7 @@ import {
 import { type BridgeClient, normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcHost } from "../types.js";
 import { registerAblateHandler } from "./ablate.js";
+import { registerCompareDiffRpcHandlers } from "./compare_diff.js";
 import { requireBridgePool } from "./engine.js";
 import { registerItemEvalHandlers } from "./item_eval.js";
 import { registerSkillsSupportsHandler } from "./skills_supports.js";
@@ -158,56 +156,6 @@ async function handleExportRpc(
     code: exported.code,
     ...(includeXml && exported.xml !== undefined ? { xml: exported.xml } : {}),
   };
-}
-
-async function handleCompareRpc(
-  host: DaemonRpcHost,
-  params: Readonly<Record<string, unknown>>,
-): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(readNonBlankString(params, "target"));
-  const refSource = readNonBlankString(params, "ref_source");
-  const refXml = readNonBlankString(params, "ref_xml");
-  const refTarget = readNonBlankString(params, "ref_target");
-  host.requireLoadedSlot(target);
-  const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
-  const sourceResolver = createBuildSourceResolver({
-    engineDir: host.engineDir,
-    env: host.getEnv(),
-    offline,
-    platform: host.getPlatform(),
-  });
-  requireBridgePool(host);
-
-  if (refSource === undefined && refXml === undefined && refTarget !== undefined) {
-    const normRef = normalizeSlotName(refTarget);
-    if (normRef === target) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Cannot compare build slot '${target}' against itself.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    const refRec = host.requireLoadedSlot(normRef);
-    const refCode = refRec.committedCode ?? "";
-    const resolvedRefXml = ensureCodeAndXml(refCode).xml;
-    return runAnalyzerOnSlot(host, target, (worker) =>
-      compareBuilds(worker, {
-        refXml: resolvedRefXml,
-        sourceResolver,
-        engineDir: host.engineDir,
-      }),
-    );
-  }
-
-  return runAnalyzerOnSlot(host, target, (worker) =>
-    compareBuilds(worker, {
-      refSource,
-      refXml,
-      sourceResolver,
-      engineDir: host.engineDir,
-    }),
-  );
 }
 
 const NUMERIC_SET_ID_RE = /^-?\d+(?:\.\d+)?$/;
@@ -473,14 +421,6 @@ function registerInspectAndTreeRpcHandlers(
 }
 
 export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
-  const buildResolver = (offline?: boolean) =>
-    createBuildSourceResolver({
-      engineDir: host.engineDir,
-      env: host.getEnv(),
-      offline,
-      platform: host.getPlatform(),
-    });
-
   host.registerRpcHandler("export", (params) => handleExportRpc(host, params));
 
   host.registerRpcHandler("notes", async (params) => {
@@ -590,19 +530,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
     });
   });
 
-  host.registerRpcHandler("compare", (params) => handleCompareRpc(host, params));
-
-  host.registerRpcHandler("diff", async (params) => {
-    const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
-    return runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
-      diffBuilds(worker, {
-        source: readNonBlankString(params, "source"),
-        xml: readNonBlankString(params, "xml"),
-        sourceResolver: buildResolver(offline),
-        engineDir: host.engineDir,
-      }),
-    );
-  });
+  registerCompareDiffRpcHandlers(host, runAnalyzerOnSlot);
 
   const runGated = (
     rawTarget: string | undefined,

@@ -163,6 +163,17 @@ export type EngineMethodParams = {
   // Analysis kernels
   compute_grad_build: { readonly includeResists: boolean };
   deep_audit_probe: NoParams;
+  eval_compare_slots: {
+    readonly normalizeConfig?: boolean | undefined;
+    readonly entries: readonly {
+      readonly slot: string;
+      readonly atomicWeaponPair?: boolean | undefined;
+      readonly replacements: readonly {
+        readonly slotName: string;
+        readonly itemText?: string | null | undefined;
+      }[];
+    }[];
+  };
   eval_honest_dehydration: NoParams;
   get_spirit_breakdown: NoParams;
   red_text_probe: NoParams;

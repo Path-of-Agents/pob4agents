@@ -707,6 +707,80 @@ function handleEvalRpc(
       elapsedMs: 18,
     };
   }
+  if (method === "eval_compare_slots") {
+    const entries = Array.isArray(params.entries) ? params.entries : [];
+    const baseDps = state.stats.CombinedDPS ?? 123729.47;
+    const baseEhp = state.stats.TotalEHP ?? 10702.3;
+    return {
+      game: "poe2",
+      normalizedConfig: params.normalizeConfig === true,
+      activeWeaponSet: 1,
+      primaryDpsKey: "CombinedDPS",
+      baseDps,
+      baseEhp,
+      results: entries.map((entry) => {
+        const rec = isRecord(entry) ? entry : {};
+        const slot = String(rec.slot ?? "");
+        const reps = Array.isArray(rec.replacements) ? rec.replacements : [];
+        const allText = reps
+          .filter(isRecord)
+          .map((r) => String(r.itemText ?? ""))
+          .join("\n");
+        const isPair = rec.atomicWeaponPair === true || reps.length > 1;
+        const grantsSkill = allText.includes("Grants Skill:");
+        const dpsGainPct = allText.includes("200% increased Physical Damage")
+          ? 24.5
+          : allText.includes("120% increased Spell Damage")
+            ? 31.2
+            : 6.4;
+        const ehpGainPct = allText.includes("+160 to maximum Life") ? 14.2 : 2.1;
+        const unmet: Array<{ stat: string; required: number; current: number }> = [];
+        const lvMatch = /LevelReq:\s*(\d+)/i.exec(allText);
+        if (lvMatch?.[1] !== undefined) {
+          const reqLv = Number.parseInt(lvMatch[1], 10);
+          if (reqLv > state.level) {
+            unmet.push({ stat: "Level", required: reqLv, current: state.level });
+          }
+        }
+        const intMatch = /(\d+)\s+Int\b/i.exec(allText);
+        if (intMatch?.[1] !== undefined) {
+          const reqInt = Number.parseInt(intMatch[1], 10);
+          const curInt = state.stats.Int ?? 120;
+          if (reqInt > curInt) {
+            unmet.push({ stat: "Int", required: reqInt, current: curInt });
+          }
+        }
+        return {
+          slot,
+          valid: true,
+          evalMode: isPair || grantsSkill ? "lua_cow" : "calc_func",
+          atomicWeaponPair: isPair,
+          dps: baseDps * (1 + dpsGainPct / 100),
+          deltaDps: (baseDps * dpsGainPct) / 100,
+          deltaDpsPct: dpsGainPct,
+          totalEhp: baseEhp * (1 + ehpGainPct / 100),
+          deltaEhp: (baseEhp * ehpGainPct) / 100,
+          deltaEhpPct: ehpGainPct,
+          lifeDelta: 85,
+          spiritDelta: 0,
+          equipable: unmet.length === 0,
+          unmetRequirements: unmet,
+          ...(grantsSkill
+            ? {
+                carriedGrantedSkills: [
+                  {
+                    slot,
+                    skillName: "Firebolt",
+                    supportCount: 2,
+                    supports: ["Controlled Destruction", "Considered Casting"],
+                  },
+                ],
+              }
+            : {}),
+        };
+      }),
+    };
+  }
   if (method === "trade_eval_items") {
     if (!state.tradeEvalBatchSupported) throw new Error("trade_eval_items unsupported in mock");
     const items = Array.isArray(params.items) ? params.items : [];

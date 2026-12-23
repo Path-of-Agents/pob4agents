@@ -33,7 +33,7 @@ Build Inspection, Audit, Compare & What-If:
   summary       Show PoE2 build headline summary (DPS, EHP, Life, Spirit, Resists, version stamp).
   diagnose      One-shot PoE2 build diagnosis (optional <source>/--clipboard load + summary + deep audit + notes; --include items,skills,spirit for compact triage).
   audit         Run PoE2 deep audit (4-dim dehydration, red-text/unsimulated triage, QuestRewards, Lineage conflicts, OOM curve, Vaal limbs).
-  compare       5-dimension Compare Power Report (Items/Tree/Main Skill/Supports/Config) + treeDiff.
+  compare       5-dimension Compare Power Report (Items/Tree/Main Skill/Supports/Config), PinnacleSustained config normalization, per-slot CoW gaps, prereq diff, and treeDiff.
   diff          Diff the active PoE2 build slot against another build (stats + passive/WS1-WS3/gold respec).
   items         Inspect equipped PoE2 items and slots (use --squire for Knight Squire 6-slot gear).
   skills        Inspect PoE2 skill groups, gems, weapon-set bindings, and live CoW support ranking.

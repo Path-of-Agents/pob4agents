@@ -31,6 +31,10 @@ export {
 } from "./build_import/fixups/scan.js";
 export { importLocalPob2Build, scanLocalPob2Builds } from "./build_import/local_builds.js";
 export { type ResolvedBuildSource, resolvePoe2BuildSource } from "./build_import/resolver.js";
+export {
+  detectStalePre10BuildWarnings,
+  isExplicitLegacyZeroXTree,
+} from "./build_import/stale_build_guard.js";
 export { parseWeGameShareUrl } from "./build_import/wegame/fetch.js";
 export { extractXmlImportSummaryAndStats } from "./build_import/xml_summary.js";
 export { decodeXmlEntities, escapeXmlText } from "./build_import/xml_text.js";

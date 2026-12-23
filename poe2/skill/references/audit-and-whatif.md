@@ -11,7 +11,8 @@
   pob2 load <source> [--target main|compare] | pob2 import <source> [--load] [--xml-out out.xml]
   pob2 diagnose [--target main] [--overcap 20] [--chaos-floor 0] [--node-power] [--all-red] [--section S] [--fields F]
   pob2 summary [--target main] [--section S] [--fields F] | pob2 audit [--target main] [--overcap 20] [--chaos-floor 0] [--all-red]
-  pob2 compare [REF_SLOT|REF_SOURCE] [--ref-target ref] [--target main] | pob2 diff <source> [--target main]
+  pob2 compare [REF_SLOT|REF_SOURCE] [--normalize-config] [--slot-gaps] [--ref-target ref] [--target main] | pob2 diff <source> [--target main]
+  # `--normalize-config` aligns both builds under `PinnacleSustained` (`rawRatio = configInflationRatio x normalizedRatio`), runs single-session Lua CoW per-slot Top 3 gear attribution (atomic 2H/1H+Offhand pairs, `unmetRequirements` gating, item-granted skill carry, WS1/WS2/WS3 respect), and attaches the prerequisite diff card (gem levels/quality, level/passives, Spirit shortfall, missing buffs/curses, `[stale-pre-1.0-build]`).
   pob2 items [--squire] [--slot S] [--include-raw] | pob2 skills [supports ...] | pob2 tree | pob2 config | pob2 notes [<d2core_url> [--var N] [--no-comments] [--section S]]
   pob2 export [--xml] [--share poe2db [--lang en|zh-CN|zh-TW]] [--drop-weapon-set 1|2|3]
   pob2 tree weapon-set clear <1|2|3> [--apply] [--target main] # Dry-run by default (strip WS3 before poe2db.tw sharing)
