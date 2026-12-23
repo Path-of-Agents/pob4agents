@@ -28,7 +28,10 @@ interface TagScanState {
 interface SerializeFrame {
   readonly node: CanonicalXmlElement;
   nextChildIdx: number;
+  readonly parentBuf: string[];
+  readonly collectChildren: boolean;
   readonly childStrings: string[];
+  activeChildBuf: string[] | null;
 }
 
 const NUMERIC_DECIMAL_ATTR_KEYS = new Set<string>([
@@ -92,7 +95,6 @@ function decodeXmlEntitiesLinear(input: string): string {
   const parts: string[] = [];
   const len = input.length;
   let i = 0;
-  let noSemiAfter = len;
   while (i < len) {
     const amp = input.indexOf("&", i);
     if (amp < 0) {
@@ -100,24 +102,22 @@ function decodeXmlEntitiesLinear(input: string): string {
       break;
     }
     if (amp > i) parts.push(input.slice(i, amp));
-    const semi = amp + 1 >= noSemiAfter ? -1 : input.indexOf(";", amp + 1);
-    if (semi < 0) {
-      noSemiAfter = Math.min(noSemiAfter, amp + 1);
-      parts.push("&");
-      i = amp + 1;
-      continue;
+    const maxEnd = Math.min(len, amp + 13);
+    let semi = -1;
+    for (let k = amp + 1; k < maxEnd; k += 1) {
+      const ch = input.charCodeAt(k);
+      if (ch === 0x26) break;
+      if (ch === 0x3b) {
+        semi = k;
+        break;
+      }
     }
-    if (semi - amp > 12) {
+    if (semi < 0) {
       parts.push("&");
       i = amp + 1;
       continue;
     }
     const ent = input.slice(amp + 1, semi);
-    if (ent.includes("&")) {
-      parts.push("&");
-      i = amp + 1;
-      continue;
-    }
     parts.push(decodeNamedOrNumericEntity(ent, input.slice(amp, semi + 1)));
     i = semi + 1;
   }
@@ -292,17 +292,15 @@ function parseClosingTagLinear(
 ): { readonly tag: string; readonly nextIdx: number } | null {
   const len = source.length;
   if (startIdx >= len || startIdx > lastGtIndex) return null;
+  if (!isXmlTagStartCode(source.charCodeAt(startIdx))) return null;
   let i = startIdx;
-  while (i < len && isXmlWhitespaceCode(source.charCodeAt(i))) i += 1;
-  if (i >= len || !isXmlTagStartCode(source.charCodeAt(i))) return null;
-  const tagStart = i;
   while (i < len) {
     const c = source.charCodeAt(i);
     if (c === 0x3c) return null;
     if (isXmlWhitespaceCode(c) || c === 0x3e) break;
     i += 1;
   }
-  const tag = source.slice(tagStart, i);
+  const tag = source.slice(startIdx, i);
   while (i < len && isXmlWhitespaceCode(source.charCodeAt(i))) i += 1;
   if (i >= len || source.charCodeAt(i) !== 0x3e) return null;
   return { tag, nextIdx: i + 1 };
@@ -367,43 +365,69 @@ function assembleElementBody(
   return joinSortedStrings(bucketA) + others.join("");
 }
 
+const MAX_UNORDERED_CONTAINER_DEPTH = 32;
+
+function isUnorderedContainerTag(tag: string): boolean {
+  return (
+    tag === "Gem" || tag === "ConfigSet" || tag === "Calcs" || tag === "Sockets" || tag === "Build"
+  );
+}
+
 function serializeCanonicalForestIterative(roots: readonly CanonicalXmlNode[]): string {
   const rootParts: string[] = [];
   const stack: SerializeFrame[] = [];
 
-  const pushSerialized = (value: string): void => {
-    const parent = stack[stack.length - 1];
-    if (parent !== undefined) parent.childStrings.push(value);
-    else rootParts.push(value);
-  };
-
-  const enqueueNode = (node: CanonicalXmlNode): void => {
+  const enqueueNode = (node: CanonicalXmlNode, targetBuf: string[]): void => {
     if (node.kind === "text") {
-      pushSerialized(encodeXmlTextContent(node.value));
+      targetBuf.push(encodeXmlTextContent(node.value));
     } else if (node.kind === "comment") {
-      pushSerialized(node.raw);
+      targetBuf.push(node.raw);
     } else if (node.children.length === 0) {
-      pushSerialized(`<${node.tag}${formatCanonicalAttrs(node.attrs)}/>`);
+      targetBuf.push(`<${node.tag}${formatCanonicalAttrs(node.attrs)}/>`);
     } else {
-      stack.push({ node, nextChildIdx: 0, childStrings: [] });
+      targetBuf.push(`<${node.tag}${formatCanonicalAttrs(node.attrs)}>`);
+      const collectChildren =
+        isUnorderedContainerTag(node.tag) && stack.length < MAX_UNORDERED_CONTAINER_DEPTH;
+      stack.push({
+        node,
+        nextChildIdx: 0,
+        parentBuf: targetBuf,
+        collectChildren,
+        childStrings: [],
+        activeChildBuf: null,
+      });
     }
   };
 
   for (const root of roots) {
-    enqueueNode(root);
+    enqueueNode(root, rootParts);
     while (stack.length > 0) {
       const top = stack[stack.length - 1];
       if (top === undefined) break;
+      if (top.collectChildren && top.activeChildBuf !== null) {
+        top.childStrings.push(top.activeChildBuf.join(""));
+        top.activeChildBuf = null;
+      }
       if (top.nextChildIdx < top.node.children.length) {
         const child = top.node.children[top.nextChildIdx];
         top.nextChildIdx += 1;
-        if (child !== undefined) enqueueNode(child);
+        if (child !== undefined) {
+          if (top.collectChildren) {
+            const childBuf: string[] = [];
+            top.activeChildBuf = childBuf;
+            enqueueNode(child, childBuf);
+          } else {
+            enqueueNode(child, top.parentBuf);
+          }
+        }
       } else {
         stack.pop();
-        const body = assembleElementBody(top.node.tag, top.node.children, top.childStrings);
-        pushSerialized(
-          `<${top.node.tag}${formatCanonicalAttrs(top.node.attrs)}>${body}</${top.node.tag}>`,
-        );
+        if (top.collectChildren) {
+          top.parentBuf.push(
+            assembleElementBody(top.node.tag, top.node.children, top.childStrings),
+          );
+        }
+        top.parentBuf.push(`</${top.node.tag}>`);
       }
     }
   }
@@ -468,10 +492,9 @@ export function canonicalizePob2XmlDocument(xml: string): string {
       if (normalized.startsWith("<?", i)) {
         const endPi = i + 2 >= noPiCloseAfter ? -1 : normalized.indexOf("?>", i + 2);
         if (endPi < 0) {
+          hasStructuralMismatch = true;
           noPiCloseAfter = Math.min(noPiCloseAfter, i + 2);
-          appendChild({ kind: "text", value: "<" });
-          i += 1;
-          continue;
+          return `${MALFORMED_XML_FALLBACK_PREFIX}${normalized}`;
         }
         i = endPi + 2;
         continue;
@@ -479,23 +502,22 @@ export function canonicalizePob2XmlDocument(xml: string): string {
       if (normalized.startsWith("</", i)) {
         const closed = parseClosingTagLinear(normalized, i + 2, scanState.lastGtIndex);
         if (closed === null) {
-          appendChild({ kind: "text", value: "<" });
-          i += 1;
-          continue;
+          hasStructuralMismatch = true;
+          return `${MALFORMED_XML_FALLBACK_PREFIX}${normalized}`;
         }
         if (stack.length > 0 && stack[stack.length - 1]?.tag === closed.tag) {
           stack.pop();
         } else {
           hasStructuralMismatch = true;
+          return `${MALFORMED_XML_FALLBACK_PREFIX}${normalized}`;
         }
         i = closed.nextIdx;
         continue;
       }
       const parsedTag = parseTagHeaderLinear(normalized, i + 1, scanState);
       if (parsedTag === null) {
-        appendChild({ kind: "text", value: "<" });
-        i += 1;
-        continue;
+        hasStructuralMismatch = true;
+        return `${MALFORMED_XML_FALLBACK_PREFIX}${normalized}`;
       }
       normalizeElementAttributes(parsedTag.tag, parsedTag.attrs);
       const elem: CanonicalXmlElement = {
