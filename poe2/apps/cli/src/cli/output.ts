@@ -68,16 +68,20 @@ function projectionTargets(payload: Readonly<Record<string, unknown>>): readonly
   return Object.keys(payload).filter((key) => !ENVELOPE_ONLY_KEYS.has(key));
 }
 
+function withTrailingNewline(text: string): string {
+  return text.endsWith("\n") ? text : `${text}\n`;
+}
+
 function formatOutputSize(byteLen: number): string {
-  return byteLen < 1024 ? `${byteLen}B` : `${Math.round(byteLen / 1024)}KB`;
+  return byteLen < 1024 ? `${byteLen}B` : `${byteLen}B (${(byteLen / 1024).toFixed(1)}KB)`;
 }
 
 function budgetRefusal(
   byteLen: number,
   budget: number,
-  payload: Readonly<Record<string, unknown>>,
+  payload?: Readonly<Record<string, unknown>>,
 ): AppError {
-  const targets = projectionTargets(payload);
+  const targets = payload !== undefined ? projectionTargets(payload) : [];
   const hint =
     targets.length > 0
       ? `The answer is ${formatOutputSize(byteLen)} and the budget is ${formatOutputSize(budget)}. Re-run with --section ${targets.join(",")} (or --fields <paths>, --slot <slot>, --limit <n>), raise --max-output-bytes, or write the full answer to a file with --out <file>.`
@@ -90,18 +94,38 @@ function budgetRefusal(
   );
 }
 
-function writeSinkText(ctx: CliCommandContext, text: string): void {
-  const safeText = redactSecrets(text);
+/**
+ * Enforce `--max-output-bytes` against the exact UTF-8 bytes written to stdout
+ * (including the trailing newline). Explicit `--out <file>` bypasses the budget
+ * because the caller asked for the full answer on disk.
+ */
+function checkOutputBudget(
+  ctx: CliCommandContext,
+  safeText: string,
+  payload?: Readonly<Record<string, unknown>>,
+): number | null {
+  const budget = ctx.flags.maxOutputBytes;
+  if (budget === undefined || hasExplicitOutPath(ctx)) {
+    return null;
+  }
+  const byteLen = Buffer.byteLength(withTrailingNewline(safeText), "utf8");
+  if (byteLen > budget) {
+    return emitCliError(budgetRefusal(byteLen, budget, payload), ctx);
+  }
+  return null;
+}
+
+function writeFinalSinkText(ctx: CliCommandContext, safeText: string): void {
+  const finalText = withTrailingNewline(safeText);
   const outPath = ctx.flags.outPath;
   if (outPath !== undefined && outPath.trim().length > 0) {
     const resolved = path.resolve(ctx.cwd, outPath);
     fs.mkdirSync(path.dirname(resolved), { recursive: true });
-    const withNewline = safeText.endsWith("\n") ? safeText : `${safeText}\n`;
-    fs.writeFileSync(resolved, withNewline, "utf8");
+    fs.writeFileSync(resolved, finalText, "utf8");
     ctx.io.stderr(`Wrote ${resolved}\n`);
     return;
   }
-  ctx.io.stdout(safeText.endsWith("\n") ? safeText : `${safeText}\n`);
+  ctx.io.stdout(finalText);
 }
 
 export interface EmitCommandOutputOptions {
@@ -145,39 +169,40 @@ export function emitCommandOutput(
     const serialized = ctx.flags.compact
       ? JSON.stringify(redacted)
       : JSON.stringify(redacted, null, 2);
-    const byteLen = Buffer.byteLength(serialized, "utf8");
-    const budget = ctx.flags.maxOutputBytes;
-    if (budget !== undefined && byteLen > budget) {
-      return emitCliError(budgetRefusal(byteLen, budget, effectivePayload), ctx);
+    const safeSerialized = redactSecrets(serialized);
+    const refused = checkOutputBudget(ctx, safeSerialized, effectivePayload);
+    if (refused !== null) {
+      return refused;
     }
-    writeSinkText(ctx, serialized);
+    writeFinalSinkText(ctx, safeSerialized);
     return EXIT_CODES.OK;
   }
 
   // `#TG-TS4` stateless high-water text safety valve (terminal stdout only; explicit `--out` or machine-payload commands bypass).
   const safeMd = redactSecrets(effectiveMd);
-  const bypassValve = !hasProjection && options?.bypassOutputValve === true;
-  const budget = ctx.flags.maxOutputBytes;
-  if (budget !== undefined && !hasExplicitOutPath(ctx)) {
-    const byteLen = Buffer.byteLength(safeMd, "utf8");
-    if (byteLen > budget) {
-      return emitCliError(budgetRefusal(byteLen, budget, effectivePayload), ctx);
-    }
+  const refused = checkOutputBudget(ctx, safeMd, effectivePayload);
+  if (refused !== null) {
+    return refused;
   }
+  const bypassValve = !hasProjection && options?.bypassOutputValve === true;
   const outputText =
     hasExplicitOutPath(ctx) || bypassValve
       ? safeMd
       : applyTextOutputValve(safeMd, { isJson: false }).text;
-  writeSinkText(ctx, outputText);
+  writeFinalSinkText(ctx, outputText);
   return EXIT_CODES.OK;
 }
 
 export function emitPlainText(ctx: CliCommandContext, text: string): number {
   const safeText = redactSecrets(text);
+  const refused = checkOutputBudget(ctx, safeText);
+  if (refused !== null) {
+    return refused;
+  }
   const outputText = hasExplicitOutPath(ctx)
     ? safeText
     : applyTextOutputValve(safeText, { isJson: false }).text;
-  writeSinkText(ctx, outputText);
+  writeFinalSinkText(ctx, outputText);
   return EXIT_CODES.OK;
 }
 
