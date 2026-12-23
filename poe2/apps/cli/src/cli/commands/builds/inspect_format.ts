@@ -156,11 +156,59 @@ export function formatSummaryMarkdown(
     maxHitParts.push(`Chaos ${Math.round(chaosHit)}`);
   }
 
+  const momPct =
+    readFiniteOptional(def, "sharedMindOverMatter") ??
+    (auditEsCi !== null ? readFiniteOptional(auditEsCi, "sharedMindOverMatter") : null) ??
+    0;
+  const mana =
+    readFiniteOptional(def, "Mana") ??
+    (auditEsCi !== null ? readFiniteOptional(auditEsCi, "mana") : null) ??
+    0;
+  const manaUnres =
+    readFiniteOptional(def, "ManaUnreserved") ??
+    (auditEsCi !== null ? readFiniteOptional(auditEsCi, "manaUnreserved") : null) ??
+    mana;
+  const lifeUnres =
+    readFiniteOptional(def, "LifeUnreserved") ??
+    (auditEsCi !== null ? readFiniteOptional(auditEsCi, "lifeUnreserved") : null);
+  const manaRegen =
+    readFiniteOptional(def, "ManaRegenRecovery") ??
+    (auditEsCi !== null ? readFiniteOptional(auditEsCi, "manaRegenRecovery") : null);
+  const manaRecoup =
+    readFiniteOptional(def, "ManaRecoup") ??
+    (auditEsCi !== null ? readFiniteOptional(auditEsCi, "manaRecoup") : null) ??
+    0;
+  const isManaPrimarySurvival =
+    momPct > 0 || (mana >= 1500 && mana >= Math.max(life, energyShield) * 1.5);
+  const momLineParts: string[] = [];
+  if (isManaPrimarySurvival) {
+    if (momPct > 0) {
+      momLineParts.push(`MoM ${Math.round(momPct)}%`);
+    }
+    if (mana > 0) {
+      momLineParts.push(`Mana ${Math.round(mana)} (unres ${Math.round(manaUnres)})`);
+    }
+    if (lifeUnres !== null && (momPct > 0 || Math.abs(lifeUnres - life) >= 1)) {
+      momLineParts.push(`LifeUnreserved ${Math.round(lifeUnres)}/${Math.round(life)}`);
+    }
+    if (manaRegen !== null) {
+      momLineParts.push(`ManaRegen ${manaRegen.toFixed(1)}/s`);
+    }
+    if (manaRecoup > 0) {
+      momLineParts.push(`ManaRecoup ${Math.round(manaRecoup)}%`);
+    }
+  }
+  const momSummaryLine =
+    momLineParts.length > 0
+      ? `- ${momPct > 0 ? "MoM Survival" : "Mana Pool"}: ${momLineParts.join(" | ")}`
+      : null;
+
   const lines = [
     `### PoE2 Build Summary — ${cls}${asc ? ` (${asc})` : ""} Lv${lvl}`,
     `- ${dpsKey}: **${dps.toFixed(1)}** | TotalEHP: **${ehp.toFixed(1)}** | Life: **${life.toFixed(0)}** | Spirit: **${spirit.toFixed(0)}**`,
     `- Resists: ${resistLine}`,
     ...(defParts.length > 0 ? [`- Defences: ${defParts.join(" | ")}`] : []),
+    ...(momSummaryLine !== null ? [momSummaryLine] : []),
     ...(maxHitParts.length > 0 ? [`- MaxHit: ${maxHitParts.join(" / ")}`] : []),
   ];
   const warns: readonly unknown[] = isUnknownArray(res.warnings) ? res.warnings : [];

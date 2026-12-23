@@ -108,6 +108,19 @@ export function statSnapshotFromPobStats(
 
   const combinedDps = readStatNum(stats, "CombinedDPS", 0) || readStatNum(stats, "TotalDPS", 0);
   const totalEhp = readStatNum(stats, "TotalEHP", 0);
+  const mana = hasStatNum(stats, "Mana") ? readStatNum(stats, "Mana", 0) : undefined;
+  const manaUnreserved = hasStatNum(stats, "ManaUnreserved")
+    ? readStatNum(stats, "ManaUnreserved", 0)
+    : undefined;
+  const manaRegenRecovery = hasStatNum(stats, "ManaRegenRecovery")
+    ? readStatNum(stats, "ManaRegenRecovery", 0)
+    : undefined;
+  const manaRecoup = hasStatNum(stats, "ManaRecoup")
+    ? readStatNum(stats, "ManaRecoup", 0)
+    : undefined;
+  const sharedMindOverMatter = hasStatNum(stats, "sharedMindOverMatter")
+    ? readStatNum(stats, "sharedMindOverMatter", 0)
+    : undefined;
 
   const reqStr = Math.max(readStatNum(stats, "ReqStr", 0), options.maxItemOrGemReq?.str ?? 0);
   const reqDex = Math.max(readStatNum(stats, "ReqDex", 0), options.maxItemOrGemReq?.dex ?? 0);
@@ -136,6 +149,11 @@ export function statSnapshotFromPobStats(
     spiritUnreserved: trueUnreserved,
     combinedDps,
     totalEhp,
+    ...(mana !== undefined ? { mana } : {}),
+    ...(manaUnreserved !== undefined ? { manaUnreserved } : {}),
+    ...(manaRegenRecovery !== undefined ? { manaRegenRecovery } : {}),
+    ...(manaRecoup !== undefined ? { manaRecoup } : {}),
+    ...(sharedMindOverMatter !== undefined ? { sharedMindOverMatter } : {}),
     giantsBlood: options.giantsBlood === true,
     ws2ReqStr: ws2 !== null ? readStatNum(ws2, "ReqStr", 0) : 0,
     ws2ReqDex: ws2 !== null ? readStatNum(ws2, "ReqDex", 0) : 0,

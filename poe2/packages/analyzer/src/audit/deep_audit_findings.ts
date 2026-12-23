@@ -20,6 +20,10 @@ import { appendEnemyResistAndInversionFindings } from "./enemy_resist_audit.js";
 import type { HerbalismSynergyNote } from "./flask_synergy.js";
 import type { CampaignQuestRewardsAudit, LineageSupportAudit } from "./l2_quest_lineage.js";
 import type { IncursionLimbsAudit, ManaSustainabilityAudit } from "./mana_limbs.js";
+import {
+  appendEsChaosCiFinding,
+  buildMomStaticEhpBlindspotFinding,
+} from "./mom_defense_findings.js";
 import type { QualityBreakpointsAudit } from "./quality_breakpoints.js";
 import {
   buildCampaignQuestRewardsFinding,
@@ -147,36 +151,6 @@ function buildSpiritOverloadedFinding(
       classification: classified.classification,
     },
   };
-}
-
-function appendEsChaosCiFinding(
-  esCi: Readonly<Record<string, unknown>>,
-  findings: DiagnoseFinding[],
-): void {
-  if (readBooleanOr(esCi, "ciStunFreezeLockRisk", false)) {
-    findings.push({
-      category: "ci_1life_stun_freeze_lock",
-      severity: "critical",
-      message:
-        "Chaos Inoculation (1 Life) without ES-based Stun/Freeze threshold or immunity exposes the character to permanent stun/freeze locks.",
-      details: esCi,
-    });
-    return;
-  }
-  if (!readBooleanOr(esCi, "chaosDoubleEsDamage", false)) {
-    return;
-  }
-  const energyShield = readFiniteNumber(esCi, "energyShield", 0);
-  const life = readFiniteNumber(esCi, "life", 0);
-  const isNegligibleEs = energyShield < 100 || (life > 0 && energyShield < life * 0.05);
-  if (!isNegligibleEs) {
-    findings.push({
-      category: "chaos_2x_es_and_poison_bypass",
-      severity: "warning",
-      message: `Non-CI Energy Shield (${energyShield.toFixed(0)} ES / ${life.toFixed(0)} Life) takes 2x Chaos damage to ES and Poison bypasses ES directly to Life.`,
-      details: esCi,
-    });
-  }
 }
 
 export function appendCoreProbeFindings(
@@ -376,6 +350,7 @@ export function appendExtensionFindings(
   herbalismSynergies: readonly HerbalismSynergyNote[] = [],
   buildContext: CampaignQuestFindingContext = {},
   patch10MigrationFindings: readonly DiagnoseFinding[] = [],
+  esChaosCi?: Readonly<Record<string, unknown>>,
 ): void {
   for (const iss of resAudit.issues) {
     findings.push({
@@ -438,6 +413,10 @@ export function appendExtensionFindings(
   const redTextFinding = buildRedTextSummaryFinding(unsupportedMods);
   if (redTextFinding !== null) {
     findings.push(redTextFinding);
+  }
+  const momBlindspotFinding = buildMomStaticEhpBlindspotFinding(esChaosCi, unsupportedMods);
+  if (momBlindspotFinding !== null) {
+    findings.push(momBlindspotFinding);
   }
   const questFinding = buildCampaignQuestRewardsFinding(questRewards, buildContext);
   if (questFinding !== null) {

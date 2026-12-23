@@ -13,6 +13,8 @@ local HIT_LADDER = { 1000, 5000, 10000, 20000 }
 local RESISTS = { "Fire", "Cold", "Lightning", "Chaos" }
 local ATTRS = { "Str", "Dex", "Int" }
 
+local function num(v) return tonumber(v) or 0 end
+
 local function primary_dps(out)
 	if (out.FullDPS or 0) > 0 then return out.FullDPS, "FullDPS" end
 	return out.CombinedDPS or out.TotalDPS or 0, "CombinedDPS"
@@ -34,7 +36,7 @@ local function scan_conversion_and_tabulate(env)
 		if type(c) == "table" then
 			local mult, dests = tonumber(c.mult) or 1, json_obj({})
 			for _, to_dt in ipairs(DMG_TYPES) do
-				local frac = tonumber(c[to_dt]) or 0
+				local frac = num(c[to_dt])
 				if frac > 0 then dests[to_dt] = math.floor(frac * 1000 + 0.5) / 10 end
 			end
 			conv_out[dt] = { unconvertedPct = math.floor(mult * 1000 + 0.5) / 10, convertedTo = dests }
@@ -51,7 +53,7 @@ local function scan_conversion_and_tabulate(env)
 				local ok, rows = pcall(sml.Tabulate, sml, mt, cfg, mod_name)
 				if ok and type(rows) == "table" then
 					for _, e in ipairs(rows) do
-						local v = tonumber(e.value) or 0
+						local v = num(e.value)
 						if v > 0 then
 							if mt == "INC" then tot_i = tot_i + v else tot_m = tot_m + v end
 							srcs[#srcs + 1] = { type = mt, value = v, source = tostring((e.mod and e.mod.source) or "Unknown") }
@@ -74,7 +76,7 @@ local function scan_conversion_and_tabulate(env)
 			local ok, rows = pcall(sml.Tabulate, sml, mt, cfg, unpack(names))
 			if ok and type(rows) == "table" then
 				for _, e in ipairs(rows) do
-					local v = tonumber(e.value) or 0
+					local v = num(e.value)
 					if v ~= 0 then
 						local src = tostring((e.mod and e.mod.source) or "Unknown")
 						local nm = tostring((e.mod and e.mod.name) or "Damage")
@@ -96,7 +98,7 @@ end
 local function scan_armour_ladder(env, output)
 	local mod_db = env and env.player and env.player.modDB
 	local ratio = (data and data.misc and data.misc.ArmourRatio) or 10
-	local armour, phys_cap = tonumber(output.Armour) or 0, tonumber(output.PhysicalDamageReductionMax) or 90
+	local armour, phys_cap = num(output.Armour), tonumber(output.PhysicalDamageReductionMax) or 90
 	local phys_ladder = {}
 	for _, hit in ipairs(HIT_LADDER) do
 		phys_ladder[#phys_ladder + 1] = { hitDamage = hit, mitigationPct = math.floor(armour_red_pct(armour, hit, phys_cap, ratio) * 10 + 0.5) / 10 }
@@ -104,13 +106,7 @@ local function scan_armour_ladder(env, output)
 	local ele_ladders, has_ele = json_obj({}), false
 	if mod_db and armour > 0 then
 		for _, elem in ipairs({ "Fire", "Cold", "Lightning" }) do
-			local pct = mod_db:Sum(
-				"BASE",
-				nil,
-				"ArmourAppliesTo" .. elem .. "DamageTaken",
-				"ArmourAppliesTo" .. elem .. "Damage",
-				"ArmourAppliesToElementalDamage"
-			) or 0
+			local pct = mod_db:Sum("BASE", nil, "ArmourAppliesTo" .. elem .. "DamageTaken", "ArmourAppliesTo" .. elem .. "Damage", "ArmourAppliesToElementalDamage") or 0
 			local eff = armour * pct / 100
 			if eff > 0 then
 				has_ele = true
@@ -300,31 +296,24 @@ local function check_weapon_set_swap_gaps(build)
 		local out = (res_env and res_env.player and res_env.player.output) or {}
 		local deficits = {}
 		for _, a in ipairs(ATTRS) do
-			local cur, req = tonumber(out[a]) or 0, tonumber(out["Req" .. a]) or 0
+			local cur, req = num(out[a]), num(out["Req" .. a])
 			if cur < req then deficits[a] = { current = cur, required = req, deficit = cur - req } end
 		end
-		local sp_tot, sp_unres = tonumber(out.Spirit) or 0, tonumber(out.SpiritUnreserved) or 0
+		local sp_tot, sp_unres = num(out.Spirit), num(out.SpiritUnreserved)
 		local active_auras = 0
 		for _, sk in ipairs((res_env and res_env.player and res_env.player.activeSkillList) or {}) do
 			local ge = sk and sk.activeEffect and sk.activeEffect.grantedEffect
 			if sk and sk.skillFlags and (sk.skillFlags.aura or sk.skillFlags.buffs or (ge and ge.statSet and ge.statSet.constantStats)) then
-				if (sk.skillData and (tonumber(sk.skillData.spiritReservationFlat) or 0) > 0)
-					or (sk.activeEffect and sk.activeEffect.grantedEffect and sk.activeEffect.grantedEffect.spiritReservationFlat) then
+				if (sk.skillData and num(sk.skillData.spiritReservationFlat) > 0) or (ge and ge.spiritReservationFlat) then
 					active_auras = active_auras + 1
 				end
 			end
 		end
 		return {
-			weaponSet = ws_num,
-			populated = pop_by_ws[ws_num] == true,
-			spirit = sp_tot,
-			spiritUnreserved = sp_unres,
-			spiritReserved = sp_tot - sp_unres,
-			spiritNegative = sp_unres < 0,
-			activeAuraCount = active_auras,
-			attrDeficits = json_obj(deficits),
-			hasAttrDeficit = next(deficits) ~= nil,
-			dps = primary_dps(out),
+			weaponSet = ws_num, populated = pop_by_ws[ws_num] == true,
+			spirit = sp_tot, spiritUnreserved = sp_unres, spiritReserved = sp_tot - sp_unres,
+			spiritNegative = sp_unres < 0, activeAuraCount = active_auras,
+			attrDeficits = json_obj(deficits), hasAttrDeficit = next(deficits) ~= nil, dps = primary_dps(out),
 		}
 	end
 	local ok, ws1, ws2, ws3 = pcall(function() return measure(1), measure(2), has_ws3 and measure(3) or nil end)
@@ -378,21 +367,25 @@ local function handle_deep_audit_probe(_params)
 	local mod_db = env and env.player and env.player.modDB
 	local conv_tbl, dead_mods, tab_attr = scan_conversion_and_tabulate(env)
 
-	local defl_ch = tonumber(output.DeflectChance) or tonumber(output.DeflectionChance) or 0
+	local defl_ch = tonumber(output.DeflectChance) or num(output.DeflectionChance)
 	local defl_eff = tonumber(output.DeflectEffect) or ((data and data.misc and data.misc.DeflectEffect) or 40)
 	local defl_cap = (data and data.misc and data.misc.DeflectionChanceCap) or 95
 	local defl_mult = (defl_ch < 100) and (1 - defl_ch * defl_eff / 10000) or 1
 
-	local life, es = tonumber(output.Life) or 0, tonumber(output.EnergyShield) or 0
+	local life, es = num(output.Life), num(output.EnergyShield)
+	local life_unres = tonumber(output.LifeUnreserved) or life
+	local mana, mana_unres = num(output.Mana), num(output.ManaUnreserved)
+	local mana_regen, mana_recoup = num(output.ManaRegenRecovery), num(output.ManaRecoup)
+	local mom_pct = num(output.sharedMindOverMatter)
 	local is_ci = (life <= 1 and es > 0) or (mod_db and mod_db:Flag(nil, "ChaosInoculation") or false)
 	local chaos_no_2x = mod_db and mod_db:Flag(nil, "ChaosNotDoubleESDamage") or false
 	local stun_es = mod_db and ((mod_db:Sum("BASE", nil, "StunThresholdFromES") or 0) > 0 or mod_db:Flag(nil, "StunThresholdUsesES") or mod_db:Flag(nil, "CannotBeStunned")) or false
 	local freeze_es = mod_db and ((mod_db:Sum("BASE", nil, "FreezeThresholdFromES") or 0) > 0 or mod_db:Flag(nil, "FreezeThresholdUsesES") or mod_db:Flag(nil, "CannotBeFrozen")) or false
 
-	local avg_hit = tonumber(output.AverageDamage) or 0
-	local cold_hit = tonumber(output.ColdAverage) or ((tonumber(output.ColdMin) or 0) + (tonumber(output.ColdMax) or 0)) / 2
-	local light_hit = tonumber(output.LightningAverage) or ((tonumber(output.LightningMin) or 0) + (tonumber(output.LightningMax) or 0)) / 2
-	local phys_hit = tonumber(output.PhysicalAverage) or ((tonumber(output.PhysicalMin) or 0) + (tonumber(output.PhysicalMax) or 0)) / 2
+	local avg_hit = num(output.AverageDamage)
+	local cold_hit = tonumber(output.ColdAverage) or (num(output.ColdMin) + num(output.ColdMax)) / 2
+	local light_hit = tonumber(output.LightningAverage) or (num(output.LightningMin) + num(output.LightningMax)) / 2
+	local phys_hit = tonumber(output.PhysicalAverage) or (num(output.PhysicalMin) + num(output.PhysicalMax)) / 2
 	local pin_thr = 3000000
 
 	local has_utopia = false
@@ -421,8 +414,8 @@ local function handle_deep_audit_probe(_params)
 	for _, elem in ipairs(RESISTS) do
 		local is_ele = elem ~= "Chaos"
 		local cap = mod_db and (mod_db:Override(nil, elem .. "ResistMax") or math.min(max_cap, mod_db:Sum("BASE", nil, elem .. "ResistMax", is_ele and "ElementalResistMax" or nil))) or 75
-		local tot = tonumber(output[elem .. "ResistTotal"]) or tonumber(output[elem .. "Resist"]) or 0
-		local fin = tonumber(output[elem .. "Resist"]) or 0
+		local fin = num(output[elem .. "Resist"])
+		local tot = tonumber(output[elem .. "ResistTotal"]) or fin
 		resists[elem] = { final = fin, total = tot, cap = math.floor(cap), overcapBuffer = tot - math.floor(cap), capped = fin >= math.floor(cap) }
 	end
 
@@ -434,21 +427,24 @@ local function handle_deep_audit_probe(_params)
 		tabulateAttribution = tab_attr,
 		armour = scan_armour_ladder(env, output),
 		deflection = {
-			rating = tonumber(output.DeflectionRating) or 0, chance = defl_ch, chanceCap = defl_cap,
+			rating = num(output.DeflectionRating), chance = defl_ch, chanceCap = defl_cap,
 			effectPct = defl_eff, expectedMultiplier = math.floor(defl_mult * 10000 + 0.5) / 10000,
-			totalEhp = tonumber(output.TotalEHP) or 0,
-			rawPhysMaxHit = tonumber(output.PhysicalMaximumHitTaken) or 0,
-			rawEleMinMaxHit = math.min(tonumber(output.FireMaximumHitTaken) or 0, tonumber(output.ColdMaximumHitTaken) or 0, tonumber(output.LightningMaximumHitTaken) or 0),
-			rawChaosMaxHit = tonumber(output.ChaosMaximumHitTaken) or 0,
+			totalEhp = num(output.TotalEHP),
+			rawPhysMaxHit = num(output.PhysicalMaximumHitTaken),
+			rawEleMinMaxHit = math.min(num(output.FireMaximumHitTaken), num(output.ColdMaximumHitTaken), num(output.LightningMaximumHitTaken)),
+			rawChaosMaxHit = num(output.ChaosMaximumHitTaken),
 			isIllusionRisk = defl_ch > 0 and defl_ch < 100,
 		},
 		block = {
-			chance = tonumber(output.BlockChance) or tonumber(output.EffectiveBlockChance) or 0,
+			chance = tonumber(output.BlockChance) or num(output.EffectiveBlockChance),
 			maxCap = tonumber(output.BlockChanceMax) or ((data and data.misc and data.misc.BlockChanceCap) or 50),
-			overcap = tonumber(output.BlockChanceOverCap) or 0,
+			overcap = num(output.BlockChanceOverCap),
 		},
 		esChaosCi = {
-			life = life, energyShield = es, isCI = is_ci,
+			life = life, lifeUnreserved = life_unres, energyShield = es,
+			mana = mana, manaUnreserved = mana_unres,
+			manaRegenRecovery = mana_regen, manaRecoup = mana_recoup,
+			sharedMindOverMatter = mom_pct, isCI = is_ci,
 			chaosDoubleEsDamage = (es > 0 and not is_ci and not chaos_no_2x),
 			poisonBypassesEs = (es > 0 and not is_ci),
 			ciStunFreezeLockRisk = (is_ci and (not stun_es or not freeze_es)),
@@ -476,10 +472,11 @@ local function handle_deep_audit_probe(_params)
 			local ok_sp, df = pcall(require, "dehydration_and_fixup")
 			local bd = (ok_sp and type(df) == "table" and type(df.collect_spirit_breakdown) == "function")
 				and df.collect_spirit_breakdown(build) or nil
+			local sp_tot, sp_unres = num(output.Spirit), num(output.SpiritUnreserved)
 			return {
-				total = tonumber(output.Spirit) or 0, unreserved = tonumber(output.SpiritUnreserved) or 0,
-				demanded = (tonumber(output.Spirit) or 0) - (tonumber(output.SpiritUnreserved) or 0),
-				overloaded = (tonumber(output.SpiritUnreserved) or 0) < 0,
+				total = sp_tot, unreserved = sp_unres,
+				demanded = sp_tot - sp_unres,
+				overloaded = sp_unres < 0,
 				reservations = bd and bd.entries or {},
 			}
 		end)(),

@@ -35,8 +35,6 @@ import {
   rankSlotRemediationRunes,
 } from "./p5_rune_select.js";
 
-export { detectRemediationHardRegression, detectRemediationUnmetEhpDrop };
-
 export interface MeasuredBuildState {
   readonly dps: number;
   readonly ehp: number;
@@ -147,6 +145,122 @@ export async function applyMutationToWorker(
 
 export function pctDelta(after: number, before: number): number {
   return before > 0 ? roundTo(((after - before) / before) * 100, 2) : 0;
+}
+
+interface MomReferenceLevels {
+  readonly manaUnres?: number | undefined;
+  readonly regen?: number | undefined;
+  readonly recoup?: number | undefined;
+}
+
+function checkMomCliffAgainstRef(ref: MomReferenceLevels, nextSnap: StatSnapshot): string | null {
+  if (ref.manaUnres !== undefined && ref.manaUnres > 0 && nextSnap.manaUnreserved !== undefined) {
+    const manaPct = pctDelta(nextSnap.manaUnreserved, ref.manaUnres);
+    if (manaPct <= -10) {
+      return `MoM ManaUnreserved ${manaPct}% <= -10%`;
+    }
+  }
+  if (ref.regen !== undefined && nextSnap.manaRegenRecovery !== undefined) {
+    if (ref.regen >= 0 && nextSnap.manaRegenRecovery < 0) {
+      return `MoM ManaRegen ${roundTo(nextSnap.manaRegenRecovery, 1)}/s < 0`;
+    }
+    if (ref.regen > 0) {
+      const regenPct = pctDelta(nextSnap.manaRegenRecovery, ref.regen);
+      if (regenPct <= -12) {
+        return `MoM ManaRegen ${regenPct}% <= -12%`;
+      }
+    }
+  }
+  if (ref.recoup !== undefined && ref.recoup >= 8 && nextSnap.manaRecoup !== undefined) {
+    const recoupDelta = roundTo(nextSnap.manaRecoup - ref.recoup, 2);
+    if (recoupDelta <= -8) {
+      return `MoM ManaRecoup ${recoupDelta}% <= -8% (${roundTo(ref.recoup, 1)}% -> ${roundTo(nextSnap.manaRecoup, 1)}%)`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Live CoW MoM survival cliff guard (mirrors G4_CLIFF): rejects mutations that drop
+ * unreserved Mana pool by >= 10%, ManaRegenRecovery by >= 12% (or negative), or
+ * ManaRecoup by >= 8 pts relative to either initial `p1` baseline or `prevSnap`.
+ */
+export function detectLiveStackingMomCliff(
+  p1: ExtremeP1Result,
+  nextSnap: StatSnapshot,
+  prevSnap?: StatSnapshot | null,
+): string | null {
+  const isMom =
+    p1.buildProfile.hasMindOverMatter === true || (p1.baseline.mindOverMatterPct ?? 0) > 0;
+  if (!isMom) {
+    return null;
+  }
+  const baseCliff = checkMomCliffAgainstRef(
+    {
+      manaUnres: p1.baseline.manaUnreserved ?? p1.statSnapshot.manaUnreserved ?? p1.baseline.mana,
+      regen: p1.baseline.manaRegenRecovery ?? p1.statSnapshot.manaRegenRecovery,
+      recoup: p1.baseline.manaRecoup ?? p1.statSnapshot.manaRecoup,
+    },
+    nextSnap,
+  );
+  if (baseCliff !== null) {
+    return baseCliff;
+  }
+  if (prevSnap !== undefined && prevSnap !== null) {
+    return checkMomCliffAgainstRef(
+      {
+        manaUnres: prevSnap.manaUnreserved ?? prevSnap.mana,
+        regen: prevSnap.manaRegenRecovery,
+        recoup: prevSnap.manaRecoup,
+      },
+      nextSnap,
+    );
+  }
+  return null;
+}
+
+export function evaluateRemediationRejectionReason(params: {
+  readonly p1: ExtremeP1Result;
+  readonly before: MeasuredBuildState;
+  readonly after: MeasuredBuildState;
+  readonly baseEhp: number;
+  readonly deficitBefore: number;
+  readonly deficitAfter: number;
+  readonly currentHardMet: boolean;
+  readonly nextHardMet: boolean;
+}): { readonly reason: string; readonly excludeSocket: boolean } | null {
+  const nextEhpPct = pctDelta(params.after.ehp, params.baseEhp);
+  const hardRegression = detectRemediationHardRegression(params.before.snap, params.after.snap);
+  const momCliff = detectLiveStackingMomCliff(params.p1, params.after.snap, params.before.snap);
+  const improved =
+    params.deficitAfter < params.deficitBefore || (!params.currentHardMet && params.nextHardMet);
+  const unmetEhpDrop = improved
+    ? detectRemediationUnmetEhpDrop(params.before.ehp, params.after.ehp, params.nextHardMet)
+    : null;
+  if (
+    !improved ||
+    hardRegression !== null ||
+    momCliff !== null ||
+    unmetEhpDrop !== null ||
+    nextEhpPct <= -15
+  ) {
+    const reason =
+      hardRegression !== null
+        ? `introduced/worsened hard deficit (${hardRegression})`
+        : momCliff !== null
+          ? momCliff
+          : !improved
+            ? "did not reduce target deficit"
+            : unmetEhpDrop !== null
+              ? unmetEhpDrop
+              : `EHP ${nextEhpPct}% <= -15%`;
+    return {
+      reason,
+      excludeSocket:
+        hardRegression !== null || momCliff !== null || unmetEhpDrop !== null || nextEhpPct <= -15,
+    };
+  }
+  return null;
 }
 
 export function markProtectedSocket(

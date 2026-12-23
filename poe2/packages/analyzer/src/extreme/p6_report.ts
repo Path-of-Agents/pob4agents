@@ -152,13 +152,36 @@ export function writeExtremeArtifacts(params: {
  * Format bilingual Markdown Pareto report with the two-tier xQc Mode (Beta) banner.
  */
 export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
+  const bl = output.baseline;
+  const lifeUnresPart =
+    bl.lifeUnreserved !== undefined && Math.abs(bl.lifeUnreserved - bl.life) >= 1
+      ? ` (unres \`${bl.lifeUnreserved}\`)`
+      : "";
+  const manaUnresPart =
+    bl.manaUnreserved !== undefined && Math.abs(bl.manaUnreserved - bl.mana) >= 1
+      ? ` (unres \`${bl.manaUnreserved}\`)`
+      : "";
+  const isMomOrMana =
+    (bl.mindOverMatterPct ?? 0) > 0 ||
+    (bl.mana >= 1500 && bl.mana >= Math.max(bl.life, bl.energyShield) * 1.5);
+  const momParts: string[] = [];
+  if (bl.mindOverMatterPct !== undefined && bl.mindOverMatterPct > 0) {
+    momParts.push(`MoM \`${bl.mindOverMatterPct}%\``);
+  }
+  if (isMomOrMana && bl.manaRegenRecovery !== undefined) {
+    momParts.push(`ManaRegen \`${bl.manaRegenRecovery}/s\``);
+  }
+  if (isMomOrMana && bl.manaRecoup !== undefined && bl.manaRecoup > 0) {
+    momParts.push(`ManaRecoup \`${bl.manaRecoup}%\``);
+  }
+  const momSuffix = momParts.length > 0 ? ` | ${momParts.join(" | ")}` : "";
   const lines: string[] = [
     `> **[BETA · xQc Mode]** ${output.experimentalWarning}`,
     `> **【xQc 模式 · 公测】** ${output.experimentalWarningZh}`,
     "",
     `# PoE2 Extreme Optimization Report (\`--target ${output.targetSlot}\`, profile=\`${output.profile}\`)`,
     "",
-    `- **Baseline**: Lv${output.baseline.level} ${output.baseline.className} (${output.baseline.ascendClassName || "Unascended"}) | DPS \`${output.baseline.dps}\` | EHP \`${output.baseline.ehp}\` | Life \`${output.baseline.life}\` | ES \`${output.baseline.energyShield}\` | Mana \`${output.baseline.mana}\` | Unreserved Spirit \`${output.baseline.spiritUnreserved}\` | HardFloorsMet=\`${String(output.baseline.hardFloorsMet)}\``,
+    `- **Baseline**: Lv${bl.level} ${bl.className} (${bl.ascendClassName || "Unascended"}) | DPS \`${bl.dps}\` | EHP \`${bl.ehp}\` | Life \`${bl.life}\`${lifeUnresPart} | ES \`${bl.energyShield}\` | Mana \`${bl.mana}\`${manaUnresPart}${momSuffix} | Unreserved Spirit \`${bl.spiritUnreserved}\` | HardFloorsMet=\`${String(bl.hardFloorsMet)}\``,
     ...(output.baseline.mainSocketGroupCalibrated === true &&
     output.baseline.originalMainSocketGroup !== undefined &&
     output.baseline.selectedMainSocketGroup !== undefined

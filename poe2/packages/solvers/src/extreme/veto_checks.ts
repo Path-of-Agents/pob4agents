@@ -4,6 +4,104 @@ import type {
   ExtremeFeelTradeoffAdvisory,
   ExtremeTierName,
 } from "@pob4agents/schema";
+import type { StatSnapshot } from "../rebalance/types.js";
+import { roundDecimals } from "../shared/guards.js";
+
+export interface MomSurvivalCliffCandidate {
+  readonly deltaManaUnreservedPct?: number | undefined;
+  readonly deltaManaRegenPct?: number | undefined;
+  readonly deltaManaRecoup?: number | undefined;
+  readonly afterStatSnapshot?: StatSnapshot | undefined;
+}
+
+export interface MomSurvivalCliffContext {
+  readonly isMomBuild?: boolean | undefined;
+  readonly baselineMindOverMatterPct?: number | undefined;
+  readonly baselineManaUnreserved?: number | undefined;
+  readonly baselineManaRegenRecovery?: number | undefined;
+  readonly baselineManaRecoup?: number | undefined;
+}
+
+const MOM_MAX_MANA_UNRES_DROP_PCT = 10;
+const MOM_MAX_MANA_REGEN_DROP_PCT = 12;
+const MOM_MAX_MANA_RECOUP_DROP_PTS = 8;
+
+export function resolveCandidateMomDeltas(
+  cand: MomSurvivalCliffCandidate,
+  ctx: MomSurvivalCliffContext,
+): {
+  readonly deltaManaUnreservedPct: number | undefined;
+  readonly deltaManaRegenPct: number | undefined;
+  readonly deltaManaRecoup: number | undefined;
+} {
+  const snap = cand.afterStatSnapshot;
+  const deltaManaUnreservedPct =
+    cand.deltaManaUnreservedPct ??
+    (snap?.manaUnreserved !== undefined &&
+    ctx.baselineManaUnreserved !== undefined &&
+    ctx.baselineManaUnreserved > 0
+      ? ((snap.manaUnreserved - ctx.baselineManaUnreserved) / ctx.baselineManaUnreserved) * 100
+      : undefined);
+  const deltaManaRegenPct =
+    cand.deltaManaRegenPct ??
+    (snap?.manaRegenRecovery !== undefined &&
+    ctx.baselineManaRegenRecovery !== undefined &&
+    ctx.baselineManaRegenRecovery > 0
+      ? ((snap.manaRegenRecovery - ctx.baselineManaRegenRecovery) / ctx.baselineManaRegenRecovery) *
+        100
+      : undefined);
+  const deltaManaRecoup =
+    cand.deltaManaRecoup ??
+    (snap?.manaRecoup !== undefined && ctx.baselineManaRecoup !== undefined
+      ? snap.manaRecoup - ctx.baselineManaRecoup
+      : undefined);
+  return { deltaManaUnreservedPct, deltaManaRegenPct, deltaManaRecoup };
+}
+
+/**
+ * G4_CLIFF MoM survival guard: Mind over Matter applies 50% less Mana Recovery Rate,
+ * so unreserved Mana pool, ManaRegenRecovery, and ManaRecoup act directly as effective
+ * life pool and recovery rate.
+ */
+export function checkMomSurvivalCliff(
+  cand: MomSurvivalCliffCandidate,
+  ctx: MomSurvivalCliffContext,
+): string | null {
+  const isMom = ctx.isMomBuild === true || (ctx.baselineMindOverMatterPct ?? 0) > 0;
+  if (!isMom) {
+    return null;
+  }
+  const { deltaManaUnreservedPct, deltaManaRegenPct, deltaManaRecoup } = resolveCandidateMomDeltas(
+    cand,
+    ctx,
+  );
+  if (
+    deltaManaUnreservedPct !== undefined &&
+    deltaManaUnreservedPct <= -MOM_MAX_MANA_UNRES_DROP_PCT
+  ) {
+    return `MoM ManaUnreserved cliff: candidate drops unreserved Mana pool by ${roundDecimals(deltaManaUnreservedPct, 1)}% (exceeds -${MOM_MAX_MANA_UNRES_DROP_PCT}% MoM floor).`;
+  }
+  const afterRegen = cand.afterStatSnapshot?.manaRegenRecovery;
+  if (
+    afterRegen !== undefined &&
+    ctx.baselineManaRegenRecovery !== undefined &&
+    ctx.baselineManaRegenRecovery >= 0 &&
+    afterRegen < 0
+  ) {
+    return `MoM ManaRegen cliff: candidate pushes ManaRegenRecovery negative (${roundDecimals(afterRegen, 1)}/s).`;
+  }
+  if (deltaManaRegenPct !== undefined && deltaManaRegenPct <= -MOM_MAX_MANA_REGEN_DROP_PCT) {
+    return `MoM ManaRegen cliff: candidate drops ManaRegenRecovery by ${roundDecimals(deltaManaRegenPct, 1)}% (exceeds -${MOM_MAX_MANA_REGEN_DROP_PCT}% floor under MoM 50% less Mana Recovery Rate).`;
+  }
+  if (
+    (ctx.baselineManaRecoup ?? 0) >= MOM_MAX_MANA_RECOUP_DROP_PTS &&
+    deltaManaRecoup !== undefined &&
+    deltaManaRecoup <= -MOM_MAX_MANA_RECOUP_DROP_PTS
+  ) {
+    return `MoM ManaRecoup cliff: candidate drops ManaRecoup by ${roundDecimals(deltaManaRecoup, 1)}% (exceeds -${MOM_MAX_MANA_RECOUP_DROP_PTS}% MoM sustain floor).`;
+  }
+  return null;
+}
 
 export interface NegativeEnemyEleResists {
   readonly fire: boolean;

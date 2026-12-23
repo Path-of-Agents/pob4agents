@@ -43,6 +43,11 @@ export interface StatSnapshot {
   readonly spiritUnreserved: number;
   readonly combinedDps: number;
   readonly totalEhp: number;
+  readonly mana?: number | undefined;
+  readonly manaUnreserved?: number | undefined;
+  readonly manaRegenRecovery?: number | undefined;
+  readonly manaRecoup?: number | undefined;
+  readonly sharedMindOverMatter?: number | undefined;
   readonly giantsBlood: boolean;
   readonly ws2ReqStr: number;
   readonly ws2ReqDex: number;
