@@ -404,6 +404,7 @@ describe("@pob4agents/analyzer — CoW what-if, #TG-TS3 POE2-NO-OP, #34-B4, #14 
     });
     assert.equal(bvc.securableLocked, true);
     assert.equal(bvc.authTier, "guest");
+    assert.ok(bvc.comparison !== null);
     assert.equal(bvc.comparison.recommendation, "buy_finished");
     assert.ok(seenStatuses.length >= 2 && seenStatuses.every((s) => s === "securable"));
 

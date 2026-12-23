@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  CraftMdpSolver,
   CraftSspV2Solver,
   createCraftingState,
   inspectBasePool,
@@ -82,6 +83,43 @@ describe("PoE2 1.0 ModItem.lua reconciled affix pools across caster gear, sceptr
       plan.warnings.some((w) => w.includes("[UNMEASURED_TARGET_WEIGHT]") && w.includes("weight=0")),
       `Expected [UNMEASURED_TARGET_WEIGHT] warning, got: ${JSON.stringify(plan.warnings)}`,
     );
+
+    // v1 MDP planner must refuse to fabricate costs or recommend "craft" for unmeasured targets
+    const mdpSolver = new CraftMdpSolver(engine);
+    const unmeasuredV1 = mdpSolver.planCraft("Attuned Wand", 82, ["T2 Spell Damage"], {
+      priceBook: PriceBook.build(),
+      nSims: 40,
+      seed: 42,
+    });
+    assert.equal(unmeasuredV1.recommendation, "unmeasured");
+    assert.notEqual(unmeasuredV1.recommendation, "craft");
+    assert.equal(unmeasuredV1.weightConfidence, "unmeasured");
+    assert.equal(unmeasuredV1.expectedCostEx, null);
+    assert.equal(unmeasuredV1.expectedCostDiv, null);
+    assert.equal(unmeasuredV1.p50CostEx, null);
+    assert.equal(unmeasuredV1.p80CostEx, null);
+    assert.equal(unmeasuredV1.p95CostEx, null);
+    assert.equal(unmeasuredV1.restartRate, null);
+    assert.equal(unmeasuredV1.policySteps.length, 0);
+    assert.equal(unmeasuredV1.candidateActions.length, 0);
+    assert.equal(unmeasuredV1.buyVsCraft, null);
+    assert.ok(
+      unmeasuredV1.warnings.some(
+        (w) => w.includes("[UNMEASURED_TARGET_WEIGHT]") && w.includes("weight=0"),
+      ),
+    );
+
+    // Measured Wand target still produces a normal v1 MDP cost estimate and craft recommendation
+    const measuredV1 = mdpSolver.planCraft("Attuned Wand", 82, ["T2 Gain Extra Lightning Damage"], {
+      priceBook: PriceBook.build(),
+      nSims: 40,
+      seed: 42,
+    });
+    assert.equal(measuredV1.recommendation, "craft");
+    assert.equal(measuredV1.weightConfidence, "verified_community");
+    assert.ok(measuredV1.expectedCostEx !== null && measuredV1.expectedCostEx > 0);
+    assert.ok(measuredV1.p50CostEx !== null && measuredV1.p50CostEx > 0);
+    assert.ok(measuredV1.policySteps.length > 0);
   });
 
   it("reconciles Staves, Foci, Sceptres, Gloves (Massive Mitts), and Boots T1 Life to PoE2 1.0 ModItem.lua truth", () => {

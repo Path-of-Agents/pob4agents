@@ -89,8 +89,8 @@ Schema: `{caseId, slug, ilvl, targetsCount, stateCount, policyIters, expectedEx,
 
 | `caseId` | `slug` | `targetsCount` | `stateCount` | `policyIters` | `expectedEx` | `p50Ex` | `p80Ex` | `p95Ex` | `restartRate` |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `wand_3t` | `Wands` | 3 | 684 | 10 | `793.6963` | `600.45` | `1232.06` | `2085.575` | `0.9826` |
-| `wand_4t` | `Wands` | 4 | 1168 | 12 | `1362.5385` | `1059.45` | `2011.64` | `3457.07` | `0.9834` |
+| `wand_3t` | `Wands` | 3 | 684 | 8 | `658.4047` | `469.90` | `1061.12` | `1895.46` | `0.9872` |
+| `wand_4t` | `Wands` | 4 | 1168 | 12 | `1234.3882` | `947.15` | `1807.02` | `3093.985` | `0.9862` |
 | `ring_5t` | `Rings` | 5 | 1940 | 10 | `1074.6077` | `857.55` | `1629.82` | `2622.51` | `0.9814` |
 
 ### S1.9 Warm & Parallel Execution Modes

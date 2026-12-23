@@ -29,7 +29,7 @@ import {
   runCommandAsync,
   runCommandSync,
 } from "../src/targets.js";
-import type { ParityTarget } from "../src/types.js";
+import { isRecord, type ParityTarget } from "../src/types.js";
 
 describe("golden-parity fixtures, validators, and CLI target wiring", () => {
   it("verifies all offline golden fixtures, manifests, workloads, and SSOT links", async () => {
@@ -46,6 +46,31 @@ describe("golden-parity fixtures, validators, and CLI target wiring", () => {
     assert.equal(report.ok, true);
     assert.equal(report.failedCount, 0);
     assert.equal(await runParityCli(["--suite", "fixtures", "--root", repoRoot]), 0);
+  });
+
+  it("rejects craft_cases.json entries whose matchingModIds are absent from the slug weight pool", () => {
+    const repoRoot = discoverRepoRoot();
+    const basePaths = resolveParityPaths(repoRoot);
+    const tmpDir = createTempWorkDir("pob2-parity-bad-modid-");
+    try {
+      const badCasesPath = path.join(tmpDir, "craft_cases.json");
+      const rawDoc: unknown = JSON.parse(fs.readFileSync(basePaths.craftCasesPath, "utf8"));
+      assert.ok(isRecord(rawDoc) && Array.isArray(rawDoc.cases));
+      const firstCase: unknown = rawDoc.cases[0];
+      assert.ok(isRecord(firstCase) && Array.isArray(firstCase.targets));
+      const secondTarget: unknown = firstCase.targets[1];
+      assert.ok(isRecord(secondTarget) && Array.isArray(secondTarget.matchingModIds));
+      secondTarget.matchingModIds.push("SpellCriticalStrikeChance6");
+      fs.writeFileSync(badCasesPath, JSON.stringify(rawDoc, null, 2), "utf8");
+
+      const checks = verifyGoldenFixtures({ ...basePaths, craftCasesPath: badCasesPath });
+      const wl = checks.find((c) => c.name === "fixtures.workloads");
+      assert.ok(wl !== undefined);
+      assert.equal(wl.passed, false);
+      assert.match(wl.detail, /wand_3t:Wands:SpellCriticalStrikeChance6/);
+    } finally {
+      removeDirSafe(tmpDir);
+    }
   });
 
   it("validates Gate 2 tablet inspect and Gate 3 regex / gteIntRegex contracts", () => {

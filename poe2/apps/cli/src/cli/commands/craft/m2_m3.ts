@@ -110,11 +110,22 @@ function formatBuyVsCraftMarkdown(
   warnings: readonly string[],
 ): string {
   const cmp = rep.comparison;
+  const verdict = cmp !== null ? cmp.recommendation : "unmeasured";
+  const normalExpStr =
+    rep.normalPlan.expectedCostEx !== null &&
+    rep.normalPlan.p50CostEx !== null &&
+    rep.normalPlan.p80CostEx !== null
+      ? `**${rep.normalPlan.expectedCostEx.toFixed(1)} Ex** (P50=${rep.normalPlan.p50CostEx.toFixed(1)}, P80=${rep.normalPlan.p80CostEx.toFixed(1)})`
+      : "N/A (unmeasured target weight)";
   const lines = [
-    `### PoE2 Buy-vs-Craft (#23) — ${rep.baseName} (ilvl ${rep.ilvl}) | Verdict: \`${cmp.recommendation}\``,
+    `### PoE2 Buy-vs-Craft (#23) — ${rep.baseName} (ilvl ${rep.ilvl}) | Verdict: \`${verdict}\``,
     `- Targets: ${rep.targets.join(", ")} | authTier=\`${rep.authTier}\` | securableLocked=true`,
-    `- Normal craft expected: **${rep.normalPlan.expectedCostEx.toFixed(1)} Ex** (P50=${rep.normalPlan.p50CostEx.toFixed(1)}, P80=${rep.normalPlan.p80CostEx.toFixed(1)})`,
-    `- Best acquisition: **${cmp.bestExpectedEx.toFixed(1)} Ex** | Savings vs 2nd best: ${cmp.savingsVsSecondBestEx.toFixed(1)} Ex`,
+    `- Normal craft expected: ${normalExpStr}`,
+    ...(cmp !== null
+      ? [
+          `- Best acquisition: **${cmp.bestExpectedEx.toFixed(1)} Ex** | Savings vs 2nd best: ${cmp.savingsVsSecondBestEx.toFixed(1)} Ex`,
+        ]
+      : []),
   ];
   if (rep.finishedQuote !== null) {
     lines.push(
@@ -133,8 +144,10 @@ function formatCraftForSlotMarkdown(rep: CraftForSlotReport, warnings: readonly 
   ];
   for (const c of rep.candidates.slice(0, 10)) {
     const tag = c.withinBudget ? "OK" : "OVER";
+    const expStr = c.expectedCostEx !== null ? `${c.expectedCostEx} Ex` : "N/A";
+    const p80Str = c.p80CostEx !== null ? `${c.p80CostEx} Ex` : "N/A";
     lines.push(
-      `- #${c.rank} [${tag}] ${c.label}: expected=${c.expectedCostEx} Ex (P80=${c.p80CostEx} Ex), verdict=\`${c.recommendation}\`, optIlvl=${c.optimalIlvl ?? c.requestedIlvl}`,
+      `- #${c.rank} [${tag}] ${c.label}: expected=${expStr} (P80=${p80Str}), verdict=\`${c.recommendation}\`, optIlvl=${c.optimalIlvl ?? c.requestedIlvl}`,
     );
   }
   for (const w of warnings) {

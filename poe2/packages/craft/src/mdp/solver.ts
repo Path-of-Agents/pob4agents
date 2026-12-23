@@ -248,6 +248,51 @@ export class CraftMdpSolver {
         ? cloneCraftingState(options.startingState)
         : createCraftingState(bEntry, ilvl, { rarity: "NORMAL" });
 
+    const warnings: string[] = [...pb.warnings];
+    if (this.engine.store.patchMismatchWarning !== null) {
+      warnings.push(this.engine.store.patchMismatchWarning);
+    }
+    if (hasFracturedCraftedMod(st)) {
+      warnings.push("当前分裂词缀占用唯一 Crafted 名额，0.5.0+ 已禁止全部精华/合金动作。");
+    }
+    if (!bEntry.hasMeasuredWeights) {
+      warnings.push(`底材 \`${bEntry.poe2dbSlug}\` 常规权重未实测（confidence=unmeasured）。`);
+    }
+    const unmeasuredTargets = targets.filter(isUnmeasuredWeightOnlyTarget);
+    for (const ut of unmeasuredTargets) {
+      warnings.push(formatUnmeasuredTargetWarning(ut.label, bEntry.poe2dbSlug));
+    }
+
+    const buildUnmeasuredPlan = (mdpStatesSolved: number, mdpIterations: number): CraftPlan => ({
+      game: "poe2",
+      patch: this.engine.patch,
+      baseType: bEntry.name,
+      baseSlug: bEntry.poe2dbSlug,
+      ilvl,
+      targets: targets.map((t) => t.label),
+      expectedCostEx: null,
+      expectedCostDiv: null,
+      p50CostEx: null,
+      p80CostEx: null,
+      p95CostEx: null,
+      restartRate: null,
+      mdpStatesSolved,
+      mdpIterations,
+      recommendation: "unmeasured",
+      weightConfidence: "unmeasured",
+      policySteps: [],
+      candidateActions: [],
+      warnings,
+      usedFallbackPrices: pb.usedFallback,
+      buyPriceEx,
+      buyVsCraft: null,
+    });
+
+    const unhitUnmeasuredTargets = unmeasuredTargets.filter((t) => !isTargetSatisfied(t, st));
+    if (unhitUnmeasuredTargets.length > 0) {
+      return buildUnmeasuredPlan(0, 0);
+    }
+
     const startKey = stateToMdpKey(st, targets);
     const startCode = encodeMdpState(startKey);
     const freshKey = createFreshMdpState();
@@ -267,6 +312,10 @@ export class CraftMdpSolver {
 
     const mdpExpected =
       (values.get(startCode) ?? MDP_INF_COST) + (st.rarity === "NORMAL" ? baseCostEx : 0.0);
+    if (unmeasuredTargets.length > 0 && mdpExpected >= MDP_INF_COST / 2) {
+      return buildUnmeasuredPlan(values.size, iters);
+    }
+
     const replay = replayConcretePolicy(st, targets, policy, baseCostEx, nSims, seed);
     const p50 = percentileSorted(replay.sortedCosts, 0.5);
     const p80 = percentileSorted(replay.sortedCosts, 0.8);
@@ -289,21 +338,6 @@ export class CraftMdpSolver {
 
     const cands = this.evaluateNextActions(st, targets, pb, protectedSet);
     const playbook = buildPolicyPlaybook(startKey, targets, policy);
-
-    const warnings: string[] = [...pb.warnings];
-    if (this.engine.store.patchMismatchWarning !== null) {
-      warnings.push(this.engine.store.patchMismatchWarning);
-    }
-    if (hasFracturedCraftedMod(st)) {
-      warnings.push("当前分裂词缀占用唯一 Crafted 名额，0.5.0+ 已禁止全部精华/合金动作。");
-    }
-    if (!bEntry.hasMeasuredWeights) {
-      warnings.push(`底材 \`${bEntry.poe2dbSlug}\` 常规权重未实测（confidence=unmeasured）。`);
-    }
-    const unmeasuredTargets = targets.filter(isUnmeasuredWeightOnlyTarget);
-    for (const ut of unmeasuredTargets) {
-      warnings.push(formatUnmeasuredTargetWarning(ut.label, bEntry.poe2dbSlug));
-    }
 
     const freshTotal = (values.get(freshCode) ?? MDP_INF_COST) + baseCostEx;
     const startPolicyAct = policy.get(startCode);

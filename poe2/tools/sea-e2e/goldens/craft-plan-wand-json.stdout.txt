@@ -8,78 +8,17 @@
   "targets": [
     "(52-57)% more Spell Damage (<=T2)"
   ],
-  "expectedCostEx": 7600.25,
-  "expectedCostDiv": 16.889444444444443,
-  "p50CostEx": 7600.25,
-  "p80CostEx": 7600.25,
-  "p95CostEx": 7600.25,
-  "restartRate": 0,
-  "mdpStatesSolved": 36,
-  "mdpIterations": 5,
-  "recommendation": "craft",
+  "expectedCostEx": null,
+  "expectedCostDiv": null,
+  "p50CostEx": null,
+  "p80CostEx": null,
+  "p95CostEx": null,
+  "restartRate": null,
+  "mdpStatesSolved": 0,
+  "mdpIterations": 0,
+  "recommendation": "unmeasured",
   "weightConfidence": "unmeasured",
-  "policySteps": [
-    {
-      "stepIndex": 1,
-      "stage": "NORMAL (0P/0S)",
-      "action": "Orb of Transmutation",
-      "omens": [],
-      "goal": "推进稀有度/槽位检查点",
-      "stepCostEx": 0.05,
-      "hitProbability": 0,
-      "onMiss": "抢救: Regal Orb",
-      "weightConfidence": "verified_community",
-      "notes": ""
-    },
-    {
-      "stepIndex": 2,
-      "stage": "MAGIC (1P/0S)",
-      "action": "Regal Orb",
-      "omens": [],
-      "goal": "推进稀有度/槽位检查点",
-      "stepCostEx": 0.2,
-      "hitProbability": 0,
-      "onMiss": "抢救: Orb of Annulment",
-      "weightConfidence": "verified_community",
-      "notes": ""
-    },
-    {
-      "stepIndex": 3,
-      "stage": "RARE (2P/0S)",
-      "action": "Orb of Annulment",
-      "omens": [],
-      "goal": "推进稀有度/槽位检查点",
-      "stepCostEx": 18,
-      "hitProbability": 0,
-      "onMiss": "抢救: Orb of Annulment",
-      "weightConfidence": "exact_deterministic",
-      "notes": ""
-    },
-    {
-      "stepIndex": 4,
-      "stage": "RARE (1P/0S)",
-      "action": "Orb of Annulment",
-      "omens": [],
-      "goal": "推进稀有度/槽位检查点",
-      "stepCostEx": 18,
-      "hitProbability": 0,
-      "onMiss": "抢救: Exalted Orb",
-      "weightConfidence": "exact_deterministic",
-      "notes": ""
-    },
-    {
-      "stepIndex": 5,
-      "stage": "RARE (0P/0S)",
-      "action": "Exalted Orb",
-      "omens": [],
-      "goal": "推进稀有度/槽位检查点",
-      "stepCostEx": 1,
-      "hitProbability": 0,
-      "onMiss": "抢救: Orb of Annulment",
-      "weightConfidence": "verified_community",
-      "notes": ""
-    }
-  ],
+  "policySteps": [],
   "candidateActions": [],
   "warnings": [
     "[UNMEASURED_TARGET_WEIGHT] 目标 `(52-57)% more Spell Damage (<=T2)` 在 `Wands` 当前权重快照中常规池权重未实测（weight=0，来自 PoB2 ModItem.lua 回填），无法计算真实命中概率与期望成本（0% 仅代表缺少权重数据，不代表无法洗出）。"
