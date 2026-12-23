@@ -247,8 +247,8 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "tree",
     name: "tree",
     summary:
-      "Inspect allocated passive tree, rank wheels, prune nodes, solve Steiner paths, plan WS1/WS2/WS3 weapon-set splits, and run Special Jewel Radar.",
-    usage: "[inspect|plan|rank-wheels|prune|steiner|route|weapon-set|jewel-radar] [options]",
+      "Inspect, plan, prune, route, visualize (HTML/SVG/PoE2DB/Layer 0 anchors), split weapon sets, and run Special Jewel Radar on the PoE2 passive tree.",
+    usage: "[inspect|plan|rank-wheels|prune|steiner|route|weapon-set|jewel-radar|view] [options]",
     subcommands: [
       {
         name: "inspect",
@@ -258,7 +258,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "plan",
         usage:
-          "[--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8] [--max-cluster 14] [--protect <ids>]",
+          "[--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8] [--max-cluster 14] [--protect <ids>] [--viz]",
         summary:
           "One-stop PoE2 tree planner: safe prune, distance-tiered global notables, wheel ROI & proxy jewel socket traffic light.",
       },
@@ -270,21 +270,21 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "prune",
         usage:
-          "[--target main] [--metric CombinedDPS] [--max-cluster 14] [--protect <ids>] [--include-unsafe]",
+          "[--target main] [--metric CombinedDPS] [--max-cluster 14] [--protect <ids>] [--include-unsafe] [--viz]",
         summary:
           "Identify safe multi-dim prunable passive branches (empty sockets, dead twigs, low-ROI detours) with PoE2 guardrails.",
       },
       {
         name: "steiner",
         usage:
-          "--targets <id1,id2,...> [--from <ids|class>] [--forbid <ids>] [--weapon-set-eligible] [--spec <json|@file>] [--target main] [--graph-file <json>]",
+          "--targets <id1,id2,...> [--from <ids|class>] [--forbid <ids>] [--weapon-set-eligible] [--spec <json|@file>] [--target main] [--graph-file <json>] [--viz]",
         summary:
           "Solve shortest Steiner tree path connecting target passive nodes (offline or live).",
       },
       {
         name: "route",
         usage:
-          "[--class <name|id>] [--ascendancy <name>] [--from <ids>] [--shared <ids>] [--ws1 <ids>] [--ws2 <ids>] [--ws3 <ids>] [--ws-cap 24|30] [--forbid <ids>] [--auto-promote-bridges] [--validate] [--xml-snippet] [--spec <json|@file>] [--spec-title <title>] [--live] [--apply [--target <slot>] [--spec-index <n> | --create-spec] [--active-spec <n>] [--force]] [--engine-dir <dir>]",
+          "[--class <name|id>] [--ascendancy <name>] [--from <ids>] [--shared <ids>] [--ws1 <ids>] [--ws2 <ids>] [--ws3 <ids>] [--ws-cap 24|30] [--forbid <ids>] [--auto-promote-bridges] [--validate] [--xml-snippet] [--spec <json|@file>] [--spec-title <title>] [--live] [--apply [--target <slot>] [--spec-index <n> | --create-spec] [--active-spec <n>] [--force]] [--engine-dir <dir>] [--viz]",
         summary:
           "Daemon-free constrained Shared + WS1/WS2/WS3 passive tree router, offline PoB2 validator (rc=1 on failure), and atomic --apply committer. --spec accepts strict JSON (no unknown keys): single stage {title?,class?,ascendancy?,from?,shared?,ws1?,ws2?,ws3?,forbid?,wsCap?,autoPromoteBridges?,validate?} or batch {class?,ascendancy?,forbid?,wsCap?,autoPromoteBridges?,validate?,activeSpec?,stages:[...]}.",
       },
@@ -298,9 +298,16 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "jewel-radar",
         usage:
-          "[--target main] [--families <csv>] [--radius large] [--include-timeless] [--trade [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency exalted|chaos|divine]]",
+          "[--target main] [--families <csv>] [--radius large] [--include-timeless] [--trade [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency exalted|chaos|divine]] [--viz]",
         summary:
           "Dynamic anti-1.0 Special Jewel Radar across runtime jewel sockets (#14) with optional --trade securable search (#21).",
+      },
+      {
+        name: "view",
+        usage:
+          "[--last] [--diff] [--jewel <socketId>:<tier>]... [--nodes <csv>] [--class <name|id>] [--ascendancy <name>] [--html [path]] [--svg [path]] [--poe2db] [--open] [--lang en|zh-CN|zh-TW] [--target main]",
+        summary:
+          "Render passive tree visualizations from last_tree_scene.json or offline nodes/jewels: Layer 0 anchors, Tier 1 interactive HTML, Tier 2 focused SVG, and Tier 3 PoE2DB URL.",
       },
     ],
   },

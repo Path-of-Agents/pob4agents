@@ -1,0 +1,460 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import fs from "node:fs";
+import path from "node:path";
+import {
+  buildTreeScene,
+  renderTreeSceneHtml,
+  renderTreeSceneSvg,
+  type TreeJewelOverlayInput,
+} from "@pob4agents/analyzer";
+import { AppError, EXIT_CODES, GAME_ID } from "@pob4agents/core";
+import { hasRunningDaemon } from "../../../daemon/index.js";
+import { parseSubFlags, resolveTargetSlot } from "../../args.js";
+import { resolveDisplayLang } from "../../display_lang.js";
+import { emitCommandOutput } from "../../output.js";
+import type { BrowserOpenResult, CliCommandContext } from "../../types.js";
+import { parseIntCsv } from "./tree_offline.js";
+import {
+  collectAnchorCandidates,
+  formatTreeViewMarkdown,
+  normalizeOptionalPathFlags,
+  parseJewelOverlaySpec,
+  resolveClassIdentity,
+} from "./tree_view_args.js";
+import {
+  openTargetInBrowser,
+  resolvePoe2DbLinkForScene,
+  type TreeViewPoe2DbOutput,
+} from "./tree_viz_open.js";
+import { fetchLiveTreeContextBestEffort } from "./tree_viz_scenes.js";
+import {
+  loadBaseMapForCli,
+  loadLastTreeScene,
+  resolveDefaultTreeVizOutPath,
+  resolveLastTreeScenePath,
+  resolveOrderedAnchors,
+  type SerializableTreeSceneInput,
+  toTreeSceneInput,
+} from "./tree_viz_store.js";
+
+interface ResolvedViewSource {
+  readonly sceneInput: SerializableTreeSceneInput;
+  readonly source: string;
+  readonly allowOnlineFullBuild: boolean;
+}
+
+async function resolveTreeViewSceneInput(
+  ctx: CliCommandContext,
+  opts: {
+    readonly explicitLast: boolean;
+    readonly wantDiff: boolean;
+    readonly explicitNodes: readonly number[];
+    readonly parsedJewels: readonly TreeJewelOverlayInput[];
+    readonly explicitClass?: string | undefined;
+    readonly explicitAsc?: string | undefined;
+    readonly explicitTitle?: string | undefined;
+    readonly engineDir?: string | undefined;
+    readonly targetSlot: string;
+  },
+): Promise<ResolvedViewSource> {
+  const savedDoc = loadLastTreeScene(ctx.runtimeDir);
+  let source = "last_tree_scene";
+  let sceneInput: SerializableTreeSceneInput;
+  let allowOnlineFullBuild = false;
+
+  if (opts.explicitLast) {
+    if (savedDoc === null) {
+      throw new AppError(
+        "POE2-NO-BUILD",
+        "InvalidArgs",
+        `No saved tree scene found at '${resolveLastTreeScenePath(ctx.runtimeDir)}'.`,
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          hint: "Run 'pob2 tree plan|prune|jewel-radar|route|steiner' first, or pass '--nodes <csv>' / '--jewel <socketId>:<tier>' for offline rendering.",
+        },
+      );
+    }
+    sceneInput = { ...savedDoc.sceneInput };
+    source = `last_tree_scene (${savedDoc.sourceCommand})`;
+    allowOnlineFullBuild =
+      opts.explicitNodes.length === 0 &&
+      (savedDoc.sourceCommand === "tree plan" ||
+        savedDoc.sourceCommand === "tree prune" ||
+        savedDoc.sourceCommand === "tree jewel-radar");
+  } else if (opts.explicitNodes.length > 0) {
+    sceneInput = {
+      title: opts.explicitTitle ?? "PoE2 Passive Tree",
+      allocated: [...opts.explicitNodes],
+      focusNodeIds: [...opts.explicitNodes],
+    };
+    source = "offline_nodes";
+    if (opts.wantDiff && savedDoc !== null) {
+      const prevAlloc = savedDoc.sceneInput.allocated ?? [];
+      const prevSet = new Set(prevAlloc);
+      const nextSet = new Set(opts.explicitNodes);
+      sceneInput = {
+        ...sceneInput,
+        ...(savedDoc.sceneInput.className !== undefined
+          ? { className: savedDoc.sceneInput.className }
+          : {}),
+        ...(savedDoc.sceneInput.ascendClassName !== undefined
+          ? { ascendClassName: savedDoc.sceneInput.ascendClassName }
+          : {}),
+        ...(savedDoc.sceneInput.classId !== undefined
+          ? { classId: savedDoc.sceneInput.classId }
+          : {}),
+        ...(savedDoc.sceneInput.ascendClassId !== undefined
+          ? { ascendClassId: savedDoc.sceneInput.ascendClassId }
+          : {}),
+        diff: {
+          added: opts.explicitNodes.filter((id) => !prevSet.has(id)),
+          removed: prevAlloc.filter((id) => !nextSet.has(id)),
+          kept: opts.explicitNodes.filter((id) => prevSet.has(id)),
+        },
+      };
+      source = "diff_vs_last";
+    }
+  } else if (savedDoc !== null) {
+    sceneInput = { ...savedDoc.sceneInput };
+    source = `last_tree_scene (${savedDoc.sourceCommand})`;
+    allowOnlineFullBuild =
+      savedDoc.sourceCommand === "tree plan" ||
+      savedDoc.sourceCommand === "tree prune" ||
+      savedDoc.sourceCommand === "tree jewel-radar";
+  } else if (opts.parsedJewels.length > 0) {
+    sceneInput = {
+      title: opts.explicitTitle ?? "PoE2 Jewel Overlay",
+      jewels: [...opts.parsedJewels],
+    };
+    source = "offline_jewels";
+  } else {
+    const daemonUp = await hasRunningDaemon({
+      runtimeDir: ctx.runtimeDir,
+      env: ctx.env,
+      platform: ctx.options.platform,
+    }).catch(() => false);
+    const live = daemonUp ? await fetchLiveTreeContextBestEffort(ctx, opts.targetSlot) : null;
+    if (live === null) {
+      throw new AppError(
+        "POE2-NO-BUILD",
+        "InvalidArgs",
+        `No saved tree scene at '${resolveLastTreeScenePath(ctx.runtimeDir)}' and no loaded daemon build.`,
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          hint: "Run 'pob2 tree plan|prune|jewel-radar|route|steiner' first, or pass '--nodes <csv>' / '--jewel <socketId>:<tier>' for offline rendering.",
+        },
+      );
+    }
+    sceneInput = {
+      title: opts.explicitTitle ?? `Live Tree (${opts.targetSlot})`,
+      ...(live.className !== undefined ? { className: live.className } : {}),
+      ...(live.ascendClassName !== undefined ? { ascendClassName: live.ascendClassName } : {}),
+      ...(live.classId !== undefined ? { classId: live.classId } : {}),
+      ...(live.ascendClassId !== undefined ? { ascendClassId: live.ascendClassId } : {}),
+      allocated: [...live.allocated],
+      ...(live.weaponSets !== undefined
+        ? {
+            weaponSets: {
+              ws1: [...live.weaponSets.ws1],
+              ws2: [...live.weaponSets.ws2],
+              ws3: [...live.weaponSets.ws3],
+            },
+          }
+        : {}),
+      ...(live.attrOverrides !== undefined ? { attrOverrides: live.attrOverrides } : {}),
+      ...(live.variantOverrides !== undefined ? { variantOverrides: live.variantOverrides } : {}),
+    };
+    source = `live_slot (${opts.targetSlot})`;
+    allowOnlineFullBuild = true;
+  }
+
+  sceneInput = await applyViewSceneOverrides(ctx, sceneInput, source, opts);
+  return { sceneInput, source, allowOnlineFullBuild };
+}
+
+async function applyViewSceneOverrides(
+  ctx: CliCommandContext,
+  initial: SerializableTreeSceneInput,
+  source: string,
+  opts: {
+    readonly explicitLast: boolean;
+    readonly wantDiff: boolean;
+    readonly explicitNodes: readonly number[];
+    readonly parsedJewels: readonly TreeJewelOverlayInput[];
+    readonly explicitClass?: string | undefined;
+    readonly explicitAsc?: string | undefined;
+    readonly explicitTitle?: string | undefined;
+    readonly engineDir?: string | undefined;
+    readonly targetSlot: string;
+  },
+): Promise<SerializableTreeSceneInput> {
+  let sceneInput = initial;
+  if (opts.explicitLast && opts.explicitNodes.length > 0) {
+    if (opts.wantDiff) {
+      const prevAlloc = sceneInput.allocated ?? [];
+      const prevSet = new Set(prevAlloc);
+      const nextSet = new Set(opts.explicitNodes);
+      sceneInput = {
+        ...sceneInput,
+        allocated: [...opts.explicitNodes],
+        diff: {
+          added: opts.explicitNodes.filter((id) => !prevSet.has(id)),
+          removed: prevAlloc.filter((id) => !nextSet.has(id)),
+          kept: opts.explicitNodes.filter((id) => prevSet.has(id)),
+        },
+        focusNodeIds: [...opts.explicitNodes],
+      };
+    } else {
+      sceneInput = {
+        ...sceneInput,
+        allocated: [...opts.explicitNodes],
+        focusNodeIds: [...opts.explicitNodes],
+      };
+    }
+  }
+
+  if (opts.parsedJewels.length > 0 && source !== "offline_jewels") {
+    sceneInput = { ...sceneInput, jewels: [...(sceneInput.jewels ?? []), ...opts.parsedJewels] };
+  }
+
+  if (opts.explicitClass !== undefined || opts.explicitAsc !== undefined) {
+    const resolvedCls = resolveClassIdentity(ctx, {
+      classInput: opts.explicitClass,
+      ascendancyInput: opts.explicitAsc,
+      engineDir: opts.engineDir,
+    });
+    sceneInput = {
+      ...sceneInput,
+      ...(resolvedCls.className !== undefined ? { className: resolvedCls.className } : {}),
+      ...(resolvedCls.ascendClassName !== undefined
+        ? { ascendClassName: resolvedCls.ascendClassName }
+        : {}),
+      ...(resolvedCls.classId !== undefined ? { classId: resolvedCls.classId } : {}),
+      ...(resolvedCls.ascendClassId !== undefined
+        ? { ascendClassId: resolvedCls.ascendClassId }
+        : {}),
+    };
+  }
+
+  if (opts.explicitTitle !== undefined && opts.explicitTitle.trim().length > 0) {
+    sceneInput = { ...sceneInput, title: opts.explicitTitle.trim() };
+  }
+
+  if (opts.wantDiff && sceneInput.diff === undefined) {
+    const daemonUp = await hasRunningDaemon({
+      runtimeDir: ctx.runtimeDir,
+      env: ctx.env,
+      platform: ctx.options.platform,
+    }).catch(() => false);
+    if (daemonUp) {
+      const mainLive = await fetchLiveTreeContextBestEffort(ctx, opts.targetSlot);
+      const cmpLive = await fetchLiveTreeContextBestEffort(ctx, "compare");
+      if (mainLive !== null && cmpLive !== null) {
+        const oldSet = new Set(cmpLive.allocated);
+        const newSet = new Set(mainLive.allocated);
+        sceneInput = {
+          ...sceneInput,
+          diff: {
+            added: mainLive.allocated.filter((id) => !oldSet.has(id)),
+            removed: cmpLive.allocated.filter((id) => !newSet.has(id)),
+            kept: mainLive.allocated.filter((id) => oldSet.has(id)),
+          },
+        };
+      } else if (mainLive !== null && sceneInput.allocated !== undefined) {
+        const oldSet = new Set(mainLive.allocated);
+        const nextSet = new Set(sceneInput.allocated);
+        sceneInput = {
+          ...sceneInput,
+          diff: {
+            added: sceneInput.allocated.filter((id) => !oldSet.has(id)),
+            removed: mainLive.allocated.filter((id) => !nextSet.has(id)),
+            kept: sceneInput.allocated.filter((id) => oldSet.has(id)),
+          },
+        };
+      }
+    }
+  }
+  return sceneInput;
+}
+
+export async function handleTreeView(
+  ctx: CliCommandContext,
+  args: readonly string[],
+): Promise<number> {
+  const normalized = normalizeOptionalPathFlags(args);
+  const parsed = parseSubFlags(
+    normalized,
+    {
+      booleans: ["--last", "--diff", "--poe2db", "--open"],
+      strings: [
+        "--nodes",
+        "--html",
+        "--svg",
+        "--class",
+        "--ascendancy",
+        "--title",
+        "--tab",
+        "--lang",
+        "--target",
+        "--slot",
+        "--engine-dir",
+      ],
+      multiples: ["--jewel"],
+    },
+    "tree view",
+  );
+
+  const explicitLast = parsed.booleans.get("--last") === true;
+  const wantDiff = parsed.booleans.get("--diff") === true;
+  const wantPoe2Db = parsed.booleans.get("--poe2db") === true;
+  const wantOpen = parsed.booleans.get("--open") === true;
+  const htmlFlag = parsed.strings.get("--html");
+  const svgFlag = parsed.strings.get("--svg");
+  const explicitNodes = parseIntCsv(parsed.strings.get("--nodes"), "--nodes");
+  const parsedJewels: TreeJewelOverlayInput[] = (parsed.multiples.get("--jewel") ?? []).map(
+    parseJewelOverlaySpec,
+  );
+  const engineDir = parsed.strings.get("--engine-dir");
+  const tabId = parsed.strings.get("--tab");
+  const targetSlot = resolveTargetSlot(
+    parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
+    ctx.env,
+  );
+
+  const resolved = await resolveTreeViewSceneInput(ctx, {
+    explicitLast,
+    wantDiff,
+    explicitNodes,
+    parsedJewels,
+    explicitClass: parsed.strings.get("--class"),
+    explicitAsc: parsed.strings.get("--ascendancy"),
+    explicitTitle: parsed.strings.get("--title"),
+    engineDir,
+    targetSlot,
+  });
+
+  const baseMap = loadBaseMapForCli(ctx, {
+    className: resolved.sceneInput.className,
+    ascendClassName: resolved.sceneInput.ascendClassName,
+    engineDir,
+  });
+  const scene = buildTreeScene(baseMap, toTreeSceneInput(resolved.sceneInput));
+
+  const wantHtml = htmlFlag !== undefined || (wantOpen && svgFlag === undefined && !wantPoe2Db);
+  const wantSvg = svgFlag !== undefined;
+  let htmlOutput:
+    | {
+        readonly path: string;
+        readonly byteLength: number;
+        readonly nodeCount: number;
+        readonly edgeCount: number;
+        readonly tabCount: number;
+      }
+    | undefined;
+  if (wantHtml) {
+    const outPath =
+      htmlFlag !== undefined && htmlFlag.trim().length > 0
+        ? path.resolve(ctx.cwd, htmlFlag.trim())
+        : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "html");
+    const rendered = renderTreeSceneHtml(baseMap, scene);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, rendered.html, "utf8");
+    htmlOutput = {
+      path: outPath,
+      byteLength: rendered.byteLength,
+      nodeCount: rendered.nodeCount,
+      edgeCount: rendered.edgeCount,
+      tabCount: rendered.tabCount,
+    };
+  }
+
+  let svgOutput:
+    | { readonly path: string; readonly byteLength: number; readonly renderMs: number }
+    | undefined;
+  if (wantSvg) {
+    const outPath =
+      svgFlag !== undefined && svgFlag.trim().length > 0
+        ? path.resolve(ctx.cwd, svgFlag.trim())
+        : resolveDefaultTreeVizOutPath(ctx.runtimeDir, "svg");
+    const rendered = renderTreeSceneSvg(baseMap, scene, {
+      ...(tabId !== undefined ? { tabId } : {}),
+    });
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, rendered.svg, "utf8");
+    svgOutput = { path: outPath, byteLength: rendered.byteLength, renderMs: rendered.renderMs };
+  }
+
+  const hasOfflineInputs = explicitNodes.length > 0 || parsedJewels.length > 0;
+  let poe2dbOutput: TreeViewPoe2DbOutput | undefined;
+  if (wantPoe2Db) {
+    const effectiveLang = parsed.strings.get("--lang") ?? resolveDisplayLang(ctx);
+    poe2dbOutput = await resolvePoe2DbLinkForScene(ctx, scene, {
+      targetSlot,
+      allowOnlineFullBuild: resolved.allowOnlineFullBuild && !hasOfflineInputs,
+      lang: effectiveLang,
+    });
+  }
+
+  let openResult: BrowserOpenResult | undefined;
+  if (wantOpen) {
+    const openOpts = {
+      platform: ctx.options.platform,
+      browserOpener: ctx.options.browserOpener,
+    };
+    if (htmlOutput !== undefined) {
+      openResult = openTargetInBrowser(htmlOutput.path, "file", openOpts);
+    } else if (svgOutput !== undefined) {
+      openResult = openTargetInBrowser(svgOutput.path, "file", openOpts);
+    } else if (poe2dbOutput !== undefined) {
+      openResult = openTargetInBrowser(poe2dbOutput.url, "url", openOpts);
+    }
+  }
+
+  const anchors = resolveOrderedAnchors(baseMap, collectAnchorCandidates(scene), 10);
+  const payload: Record<string, unknown> = {
+    ok: true,
+    game: GAME_ID,
+    mode: "view",
+    source: resolved.source,
+    title: scene.title,
+    treeVersion: scene.treeVersion,
+    ...(scene.className !== undefined ? { className: scene.className } : {}),
+    ...(scene.ascendClassName !== undefined ? { ascendClassName: scene.ascendClassName } : {}),
+    allocatedCount: scene.allocated.length,
+    weaponSetCounts: {
+      ws1: scene.weaponSets.ws1.length,
+      ws2: scene.weaponSets.ws2.length,
+      ws3: scene.weaponSets.ws3.length,
+    },
+    ...(scene.diff !== undefined
+      ? {
+          diff: {
+            addedCount: scene.diff.added.length,
+            removedCount: scene.diff.removed.length,
+            keptCount: scene.diff.kept.length,
+            added: scene.diff.added,
+            removed: scene.diff.removed,
+          },
+        }
+      : {}),
+    jewelCount: scene.jewels.length,
+    overlapHotspots: scene.overlapHotspots,
+    tabCount: scene.tabs.length,
+    anchors,
+    ...(htmlOutput !== undefined ? { html: htmlOutput } : {}),
+    ...(svgOutput !== undefined ? { svg: svgOutput } : {}),
+    ...(poe2dbOutput !== undefined ? { poe2db: poe2dbOutput } : {}),
+    ...(openResult !== undefined ? { open: openResult } : {}),
+  };
+
+  const md = formatTreeViewMarkdown({
+    scene,
+    baseMap,
+    source: resolved.source,
+    htmlOutput,
+    svgOutput,
+    poe2db: poe2dbOutput,
+    openResult,
+  });
+  return emitCommandOutput(ctx, payload, md);
+}
