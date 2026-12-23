@@ -189,6 +189,8 @@ export const SummaryOutputSchema = z.object({
   offence: z.record(z.string(), z.number().finite().nullable()),
   defence: z.record(z.string(), z.number().finite().nullable()),
   warnings: z.array(z.string()),
+  entwinedRealitiesOverrideActive: z.literal(true).exactOptional(),
+  entwinedRealitiesNotice: z.string().min(1).exactOptional(),
   engineDiagnostics: EngineDiagnosticsSchema.exactOptional(),
   squire: SquireSummarySchema.exactOptional(),
 });
