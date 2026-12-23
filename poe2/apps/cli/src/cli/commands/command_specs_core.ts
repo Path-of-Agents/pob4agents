@@ -231,9 +231,10 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
   {
     group: "compare_diff",
     name: "compare",
-    summary: "5-dimension Compare Power Report (Items/Tree/Main Skill/Supports/Config) + treeDiff.",
+    summary:
+      "5-dimension Compare Power Report (Items/Tree/Main Skill/Supports/Config), PinnacleSustained config normalization, per-slot CoW gaps, prereq diff, and treeDiff.",
     usage:
-      "[<slot|other-source>] [<ref-slot|other-source>] [--ref-target <slot>] [--target main|ref|compare] [--clipboard]",
+      "[<slot|other-source>] [<ref-slot|other-source>] [--ref-target <slot>] [--target main|ref|compare] [--normalize-config] [--slot-gaps] [--clipboard]",
   },
   {
     group: "compare_diff",
