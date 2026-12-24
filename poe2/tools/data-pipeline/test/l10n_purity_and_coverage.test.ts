@@ -182,6 +182,44 @@ function findBlacklistHits(text: string): string[] {
   return hits;
 }
 
+/**
+ * Shrinking exact-match allowlists for brand-new PoE2 1.0.1 (PoB2 v0.28.0) entities
+ * whose official Tencent CN translations are not yet published on poe2db.tw/cn.
+ */
+const PENDING_1_0_1_CN_RUNES: ReadonlySet<string> = new Set(["Bat Idol"]);
+const PENDING_1_0_1_CN_INSTILLS: ReadonlySet<string> = new Set([
+  "Explosives Expert",
+  "Harmony of Elements",
+  "Infinite Incantation",
+]);
+const PENDING_1_0_1_CN_BASES: ReadonlySet<string> = new Set([
+  "Enriched Bloodstone Amulet",
+  "Enriched Crimson Amulet",
+  "Runeforged Bloodletting Dagger",
+  "Runeforged Crone Knife",
+  "Runeforged Glass Shank",
+  "Runeforged Piercing Crossbow",
+  "Runeforged Sanctuary Sword",
+  "Runeforged Shortsword",
+  "Runemastered Ascetic Garb",
+  "Runemastered Bold Sabatons",
+  "Runemastered Chieftain Cuirass",
+  "Runemastered Closed Helm",
+  "Runemastered Deified Crest Shield",
+  "Runemastered Destroyer Mitts",
+  "Runemastered Featherweight Boots",
+  "Runemastered Frayed Shoes",
+  "Runemastered Gladiator Armour",
+  "Runemastered Goliath Greathelm",
+  "Runemastered Lamellar Mail",
+  "Runemastered Laminate Buckler",
+  "Runemastered Lavish Crown",
+  "Runemastered Monument Greaves",
+  "Runemastered Reckoner Jacket",
+  "Runemastered Reefsteel Greaves",
+  "Runemastered Shaded Mask",
+]);
+
 describe("PoE2 1.0 official zh-CN coverage ratchets and verified truth anchors", () => {
   it("meets 1.0 CN coverage ratchets across gems, runes, keystones, ascendancies, instills, keywords, bases, uniques, and core craft currencies", () => {
     const hanFoldMap = loadHanFoldMap(DATA_DIR);
@@ -210,11 +248,14 @@ describe("PoE2 1.0 official zh-CN coverage ratchets and verified truth anchors",
       cnGems === wegame.gems.length && cnGems >= 1_240,
       `Gem zh-CN coverage regressed: ${cnGems}/${wegame.gems.length}`,
     );
-    const cnRunes = wegame.runes.filter((r) => r[1].trim().length > 0).length;
-    assert.ok(
-      cnRunes === wegame.runes.length && cnRunes >= 318,
-      `Rune zh-CN coverage regressed: ${cnRunes}/${wegame.runes.length}`,
+    const missingCnRunes = wegame.runes.filter((r) => r[1].trim().length === 0).map((r) => r[0]);
+    assert.deepEqual(
+      missingCnRunes.sort(),
+      [...PENDING_1_0_1_CN_RUNES].sort(),
+      `Rune zh-CN missing set drifted (remove translated entries from PENDING_1_0_1_CN_RUNES): ${missingCnRunes.join(", ")}`,
     );
+    const cnRunes = wegame.runes.length - missingCnRunes.length;
+    assert.ok(cnRunes >= 318, `Rune zh-CN coverage regressed: ${cnRunes}/${wegame.runes.length}`);
 
     // 2. Tree 1.0 Keystones & Ascendancy Notables covered in poe2db_reference
     const refAscNames = new Set(
@@ -240,9 +281,17 @@ describe("PoE2 1.0 official zh-CN coverage ratchets and verified truth anchors",
     );
 
     // 3. Instill notables, emotions, spirit supports CN coverage
-    const cnInstills = catalog.instills.filter((i) => i.zh_cn.trim().length > 0).length;
+    const missingCnInstills = catalog.instills
+      .filter((i) => i.zh_cn.trim().length === 0)
+      .map((i) => i.name);
+    assert.deepEqual(
+      missingCnInstills.sort(),
+      [...PENDING_1_0_1_CN_INSTILLS].sort(),
+      `Instill zh-CN missing set drifted (remove translated entries from PENDING_1_0_1_CN_INSTILLS): ${missingCnInstills.join(", ")}`,
+    );
+    const cnInstills = catalog.instills.length - missingCnInstills.length;
     assert.ok(
-      cnInstills === catalog.instills.length && cnInstills >= 955,
+      cnInstills >= 960,
       `Instill notable zh-CN coverage regressed: ${cnInstills}/${catalog.instills.length}`,
     );
     assert.equal(
@@ -262,7 +311,7 @@ describe("PoE2 1.0 official zh-CN coverage ratchets and verified truth anchors",
       `Keyword zh-CN coverage regressed: ${cnKw}/${kwEntries.length}`,
     );
 
-    // 5. Item bases CN coverage (1,855/1,857; only synthetic Energy Blade virtual weapons lack poe2db base pages)
+    // 5. Item bases CN coverage (1,855/1,857 1.0.0 bases + 25 pending-CN 1.0.1 bases)
     const zhByBase = new Map<string, string[]>();
     for (const [zh, en] of Object.entries(craft.zh_to_base)) {
       const list = zhByBase.get(en);
@@ -271,6 +320,7 @@ describe("PoE2 1.0 official zh-CN coverage ratchets and verified truth anchors",
     }
     const allBases = Object.keys(enBases);
     let coveredCnBases = 0;
+    const uncoveredPending101Bases: string[] = [];
     for (const base of allBases) {
       const patchCn =
         (patch.base_en_to_cn !== undefined && Object.hasOwn(patch.base_en_to_cn, base)
@@ -285,11 +335,19 @@ describe("PoE2 1.0 official zh-CN coverage ratchets and verified truth anchors",
         zhs.some((z) => z.trim().length > 0 && !hasStrictTraditionalHan(z, scriptSets))
       ) {
         coveredCnBases += 1;
+      } else if (PENDING_1_0_1_CN_BASES.has(base)) {
+        uncoveredPending101Bases.push(base);
       }
     }
+    assert.deepEqual(
+      uncoveredPending101Bases.sort(),
+      [...PENDING_1_0_1_CN_BASES].sort(),
+      "Pending 1.0.1 CN base allowlist drifted — remove translated entries once published",
+    );
+    const localizedBaseDenom = allBases.length - uncoveredPending101Bases.length;
     assert.ok(
-      coveredCnBases >= 1_850 && coveredCnBases / allBases.length >= 0.995,
-      `Item base zh-CN coverage regressed: ${coveredCnBases}/${allBases.length}`,
+      coveredCnBases >= 1_855 && coveredCnBases / localizedBaseDenom >= 0.995,
+      `Item base zh-CN coverage regressed: ${coveredCnBases}/${localizedBaseDenom}`,
     );
 
     // 6. Uniques & Core Crafting Currencies/Omens CN coverage + verified anchors

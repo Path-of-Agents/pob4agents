@@ -477,6 +477,7 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
     let containJewelSocket = 0;
     let ascStarts = 0;
     let questRewards = 0;
+    let questFlagNodes = 0;
     let onlyWeaponSet = 0;
     let hideConnection = 0;
     let blightedNodes = 0;
@@ -488,6 +489,7 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
       if (line.includes("containJewelSocket=true")) containJewelSocket += 1;
       if (line.includes("isAscendancyStart=true")) ascStarts += 1;
       if (line.includes("isQuestReward=true")) questRewards += 1;
+      if (line.includes("isQuestFlagNode=true")) questFlagNodes += 1;
       if (line.includes("isOnlyWeaponSet=true")) onlyWeaponSet += 1;
       if (line.includes("isHideConnection=true")) hideConnection += 1;
       if (line.includes("isBlighted=true")) blightedNodes += 1;
@@ -495,7 +497,7 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
     }
 
     assert.ok(nodeLines.length >= 5400, `expected >= 5400 nodes, got ${nodeLines.length}`);
-    assert.equal(notables, 1326, "expected exact 1,326 notables");
+    assert.equal(notables, 1328, "expected exact 1,328 notables in PoE2 1.0.1 tree");
     assert.equal(keystones, 38, "expected exact 38 keystones");
     assert.equal(jewelSockets, 66, "expected exact 66 standalone jewel sockets");
     assert.equal(
@@ -505,6 +507,7 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
     );
     assert.equal(ascStarts, 26, "expected 26 ascendancy start nodes");
     assert.equal(questRewards, 19, "expected exact 19 isQuestReward passive nodes");
+    assert.equal(questFlagNodes, 5, "expected exact 5 isQuestFlagNode ascendancy nodes");
     assert.equal(onlyWeaponSet, 7, "expected exact 7 isOnlyWeaponSet Master at Arms nodes");
     assert.equal(hideConnection, 7, "expected exact 7 isHideConnection Master at Arms nodes");
     assert.equal(blightedNodes, 23, "expected exact 23 isBlighted anoint-only/sinister nodes");

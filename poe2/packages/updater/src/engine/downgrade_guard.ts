@@ -153,7 +153,7 @@ function compareNormalizedSemver(a: string, b: string): number | null {
  *    `remoteManifest.version <= pin.baseManifestVersion`.
  * 3. Strict SemVer guard: blocks if `compareSemver(remote, local) < 0`.
  * 4. Upstream ABI ceiling guard: blocks blind automatic upgrades from `master/manifest.xml`
- *    whose `(major, minor)` exceeds `POB2_MAX_SUPPORTED_ENGINE_MINOR` (e.g. `0.28.0+`), preventing
+ *    whose `(major, minor)` exceeds `POB2_MAX_SUPPORTED_ENGINE_MINOR` (e.g. `0.29.0+`), preventing
  *    older clients from pulling unadapted breaking engine ABI changes.
  * Bypassed when `force` or `explicitEngineRef` is explicitly requested by the user.
  */

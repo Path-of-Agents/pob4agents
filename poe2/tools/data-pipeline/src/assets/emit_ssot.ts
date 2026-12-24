@@ -36,6 +36,10 @@ import {
   parseWithSchema,
   type TriRealmTabletRelicDict,
 } from "../schemas.js";
+import {
+  buildCompiledInstillEntries,
+  type PreviousInstillRecord,
+} from "../trade2/cn_instill_alignment.js";
 import { lookupStaticCnName } from "../trade2/cn_items_alignment.js";
 import { buildWegameCnStatPatchDoc, type Trade2CnOverlay } from "../trade2/cn_overlay.js";
 import {
@@ -87,6 +91,8 @@ export interface SsotCompileInput {
   readonly modsviewDoc?: ModsviewWeightsDoc | null;
   readonly trade2StatI18n?: Trade2StatI18nDoc | null;
   readonly trade2CnOverlay?: Trade2CnOverlay | null;
+  readonly previousInstills?: readonly PreviousInstillRecord[] | null;
+  readonly previousInstillsTrusted?: boolean;
   readonly soulCoreMetadataToEn?: Readonly<Record<string, string>> | null;
 }
 
@@ -306,15 +312,12 @@ function buildRuneInstillCatalog(
     zh_tw: zh.twItems[em.liveName] ?? zh.twItems[em.legacyName] ?? "",
   }));
 
-  const instillEntries = (input.tree?.instills ?? []).map((ins) => {
-    const recipe: [string, string, string] = [ins.recipe[0], ins.recipe[1], ins.recipe[2]];
-    return {
-      node_id: ins.nodeId,
-      name: ins.name,
-      zh_cn: instillsCn?.nodeIdToCn.get(ins.nodeId) ?? zh.cnPassives[ins.name] ?? "",
-      recipe,
-      stats: [...ins.stats],
-    };
+  const instillEntries = buildCompiledInstillEntries({
+    instills: input.tree?.instills ?? [],
+    instillsCn,
+    previousInstills: input.previousInstills,
+    previousInstillsTrusted: input.previousInstillsTrusted,
+    zhPassives: zh.cnPassives,
   });
 
   const spiritSupportEntries = input.spiritSupports.map((sp) => ({

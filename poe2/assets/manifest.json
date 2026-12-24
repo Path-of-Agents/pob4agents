@@ -270,8 +270,8 @@
     },
     {
       "file": "data/modsview_weights.json.gz",
-      "bytes": 638788,
-      "sha256": "71346b2ab8be6c0d2fc643bd5ca2d47f0dd19563fb01e53e7ce0a925ddd9eba7"
+      "bytes": 638803,
+      "sha256": "840703643b664bc6174e7441b99927c5953419bdc698bbb384998238864772d6"
     },
     {
       "file": "data/patch_notes_1_0_0_facts.json",
@@ -280,13 +280,13 @@
     },
     {
       "file": "data/poe2_craft_l10n.json.gz",
-      "bytes": 94434,
-      "sha256": "5f3dc8dae675283ad1ea4dd283d4d330a49e26ba07aa92a317dc5bd4e5858706"
+      "bytes": 94543,
+      "sha256": "fe16dd84b7aa1f92ab59a03ccd8dc5349adf1d35b9e5fb3a65211457d9b69e49"
     },
     {
       "file": "data/poe2_en_bases.json.gz",
-      "bytes": 10629,
-      "sha256": "86d97a1952b80293c89397cf7c31850b2e349195ec5b03aa22a98fe1ae53aa6b"
+      "bytes": 10734,
+      "sha256": "2b208e2c3ac7dff913b18d9b364ff8b213ce49ae77ef0d2e537131e272246867"
     },
     {
       "file": "data/poe2db_reference.json.gz",
@@ -295,8 +295,8 @@
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 74373,
-      "sha256": "22f1142d21c2c80887f0483ccc53275eaf52d23a79db9b9bba05a168eff66ece"
+      "bytes": 75213,
+      "sha256": "34950460f5a2020635824220bc24fb567b30d05a20946f3c1462b7a223fd1bc2"
     },
     {
       "file": "data/trade2_meta/cn_items.json",
@@ -345,8 +345,8 @@
     },
     {
       "file": "data/tree_1_0.lua.gz",
-      "bytes": 302288,
-      "sha256": "82988769f78aa4677e825258f4c573565bae77f8d911a7aab6a5cba022c4ea76"
+      "bytes": 303319,
+      "sha256": "84ba2508295493c9a38fcd4530af2ea60b6bf77fdd55686f2e3422fd55e4a5a5"
     },
     {
       "file": "data/waystone_bricks.json",
@@ -360,8 +360,8 @@
     },
     {
       "file": "data/wegame_runes_gems.json.gz",
-      "bytes": 62394,
-      "sha256": "657244e11984168eb1208e8a05a27880d5f7c5fc9269b4b84e60a8304238709b"
+      "bytes": 62562,
+      "sha256": "edf8f1e3ad8a3a065c9e68de523e924689e738f728b34041f0b21149738c286d"
     },
     {
       "file": "data/weights_overrides.json",

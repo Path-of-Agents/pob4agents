@@ -212,6 +212,7 @@ function serializeNode(node: Tree10Node): string {
   if (node.isOnlyImage) fields.push("isOnlyImage=true");
   if (node.isOnlyWeaponSet) fields.push("isOnlyWeaponSet=true");
   if (node.isProxy) fields.push("isProxy=true");
+  if (node.isQuestFlagNode) fields.push("isQuestFlagNode=true");
   if (node.isQuestReward) fields.push("isQuestReward=true");
   if (node.isSkillOverride) fields.push("isSkillOverride=true");
   if (node.isSwitchable) fields.push("isSwitchable=true");

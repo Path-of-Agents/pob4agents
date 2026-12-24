@@ -376,6 +376,7 @@ function convertSingleNode(
     ...(isOnlyImage ? { isOnlyImage: true } : {}),
     ...(readBool(val, "isBlighted") ? { isBlighted: true } : {}),
     ...(readBool(val, "isProxy") ? { isProxy: true } : {}),
+    ...(readBool(val, "isQuestFlagNode") ? { isQuestFlagNode: true } : {}),
     ...(isGenericAttribute ? { isAttribute: true, attributeOptions } : {}),
     ...(switchOptions !== undefined ? { isSwitchable: true, switchOptions } : {}),
     ...(readBool(val, "isMultipleChoice") ? { isMultipleChoice: true } : {}),

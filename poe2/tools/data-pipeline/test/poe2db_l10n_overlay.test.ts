@@ -894,9 +894,14 @@ describe("Shipped PoE2 1.0 SSOT assets refreshed from poe2db.tw", () => {
       assert.equal(row[6], zhCn, `Gem '${en}' zh_cn mismatch`);
     }
 
-    // Previously 301 empty CN gems and 33 empty CN runes
+    // Previously 301 empty CN gems and 33 empty CN runes; only brand-new PoE2 1.0.1 Bat Idol awaits CN translation.
     assert.ok(emptyCnGems <= 20, `Expected empty CN gems <= 20 (was 301), got ${emptyCnGems}`);
-    assert.equal(emptyCnRunes, 0, `Expected 0 empty CN runes (was 33), got ${emptyCnRunes}`);
+    const emptyCnRuneNames = doc.runes.filter((r) => r[1].trim().length === 0).map((r) => r[0]);
+    assert.deepEqual(
+      emptyCnRuneNames,
+      ["Bat Idol"],
+      `Expected only pending-CN 1.0.1 Bat Idol to lack zh_cn (was 33 empty), got ${emptyCnRunes}: ${emptyCnRuneNames.join(", ")}`,
+    );
   });
 
   it("provides valid, injection-free simplified Chinese nameZh across all 1.0 ascendancy, keystone, and unique reference cards", () => {

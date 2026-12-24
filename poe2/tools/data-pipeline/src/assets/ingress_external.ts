@@ -358,3 +358,31 @@ export async function fetchEe2BetterDirections(
     repoe2Checked,
   };
 }
+
+/** Loads offline Exiled-Exchange-2 stat direction & zh-TW maps when `ee2Dir` is provided. */
+export function loadOfflineEe2Data(ee2Dir: string | undefined): {
+  readonly betterByStatId: Record<string, -1 | 0 | 1>;
+  readonly twStatsByStatId: Record<string, string[]>;
+} {
+  const betterByStatId: Record<string, -1 | 0 | 1> = { ...OFFLINE_BETTER_DIRECTIONS_FALLBACK };
+  const twStatsByStatId: Record<string, string[]> = {};
+  if (ee2Dir === undefined || !fs.existsSync(ee2Dir)) {
+    return { betterByStatId, twStatsByStatId };
+  }
+  const absDir = path.resolve(ee2Dir);
+  const enPath = fs.existsSync(path.join(absDir, "en_stats.ndjson"))
+    ? path.join(absDir, "en_stats.ndjson")
+    : path.join(absDir, "en", "stats.ndjson");
+  if (fs.existsSync(enPath)) {
+    const parsed = parseEe2StatsNdjson(fs.readFileSync(enPath, "utf8"), enPath);
+    Object.assign(betterByStatId, parsed.betterByStatId);
+  }
+  const twPath = fs.existsSync(path.join(absDir, "tw_stats.ndjson"))
+    ? path.join(absDir, "tw_stats.ndjson")
+    : path.join(absDir, "cmn-Hant", "stats.ndjson");
+  if (fs.existsSync(twPath)) {
+    const parsed = parseEe2StatsNdjson(fs.readFileSync(twPath, "utf8"), twPath);
+    Object.assign(twStatsByStatId, parsed.textsByStatId);
+  }
+  return { betterByStatId, twStatsByStatId };
+}

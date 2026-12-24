@@ -384,8 +384,11 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
       const upstreamNativeVl = ownValue(erDiag, "retired") === true;
       const baseTreeState = await client.call("get_tree_state", {}, 15_000);
       if (upstreamNativeVl) {
+        assert.equal(ownValue(erDiag, "reason"), "upstream_very_large");
         assert.equal(ownValue(erDiag, "upstreamRadiusIndex"), 4);
+        assert.equal(ownValue(erDiag, "effectiveRadiusIndex"), 4);
         assert.equal(ownValue(erDiag, "overrideActive"), false);
+        assert.equal(ownValue(erDiag, "entwined_realities_override_active"), false);
         assert.equal(ownValue(erDiag, "unallocKeystoneOrphansPruned"), 0);
         assert.equal(ownValue(baseTreeState, "entwinedRealitiesOverrideActive"), undefined);
       } else {
@@ -609,8 +612,10 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         if (opts.expectRetired !== undefined) {
           assert.equal(ownValue(erDiag, "retired"), opts.expectRetired, `ver=${opts.ver}: retired`);
           if (opts.expectRetired) {
+            assert.equal(ownValue(erDiag, "reason"), "upstream_very_large");
             assert.equal(ownValue(erDiag, "upstreamRadiusIndex"), 4);
             assert.equal(ownValue(erDiag, "effectiveRadiusIndex"), 4);
+            assert.equal(ownValue(erDiag, "overrideActive"), false);
             assert.equal(ownValue(erDiag, "unallocKeystoneOrphansPruned"), 0);
           }
         }

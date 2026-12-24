@@ -302,11 +302,11 @@ export function resolveItemAugmentTypes(opts: ResolveAugmentTypesOptions): Socke
   };
 }
 
-const SHIELD_SUBTYPE_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
-  targe: ["buckler or targe", "shield"],
-  buckler: ["buckler or targe", "shield"],
-  "tower shield": ["non-parrying shields", "shield"],
-  "crest shield": ["non-parrying shields", "shield"],
+const SHIELD_SUBTYPE_COMPOSITE_FALLBACK: Readonly<Record<string, string>> = {
+  targe: "buckler or targe",
+  buckler: "buckler or targe",
+  "tower shield": "non-parrying shields",
+  "crest shield": "non-parrying shields",
 };
 
 export function resolveRuneEffectsForItem(
@@ -322,18 +322,22 @@ export function resolveRuneEffectsForItem(
       matchedSlots.push(eff);
     }
   }
-  // Mirror PoB2 v0.28.0 ItemsTab.lua:2426-2450 with priority direct > legacy composite > generic
-  // "shield" (all 14 current generic shield runes have 4 equivalent subtype slots in v0.28.0;
-  // once PR 2 refreshes the catalog, generic "shield" fallback can narrow to SoulCore-only).
-  const shieldFallbacks = ownValue(SHIELD_SUBTYPE_FALLBACKS, parity.specificType);
-  if (shieldFallbacks !== undefined && ownValue(rune.slots, parity.specificType) === undefined) {
-    for (const fbKey of shieldFallbacks) {
-      const fbEff = ownValue(rune.slots, fbKey);
-      if (fbEff !== undefined) {
-        if (!matchedSlots.includes(fbEff)) {
-          matchedSlots.push(fbEff);
-        }
-        break;
+  // Exact PoB2 v0.28.0 ItemsTab.lua:2426-2450 parity for split shield subtypes:
+  // 1. Direct subtype slot (`targe`/`buckler`/`tower shield`/`crest shield`) already matched above.
+  // 2. Legacy composite slot (`buckler or targe` / `non-parrying shields`) if an older catalog is supplied.
+  // 3. Generic `"shield"` fallback applies ONLY to `SoulCore` when no direct subtype entry exists
+  //    (mirrors `isSoulCoreMatch` in ItemsTab.lua:2439-2444).
+  const compositeKey = ownValue(SHIELD_SUBTYPE_COMPOSITE_FALLBACK, parity.specificType);
+  if (compositeKey !== undefined && ownValue(rune.slots, parity.specificType) === undefined) {
+    const compositeEff = ownValue(rune.slots, compositeKey);
+    if (compositeEff !== undefined) {
+      if (!matchedSlots.includes(compositeEff)) {
+        matchedSlots.push(compositeEff);
+      }
+    } else if (rune.kind === "SoulCore") {
+      const genericEff = ownValue(rune.slots, "shield");
+      if (genericEff !== undefined && !matchedSlots.includes(genericEff)) {
+        matchedSlots.push(genericEff);
       }
     }
   }

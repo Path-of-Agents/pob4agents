@@ -23,7 +23,7 @@ export const POB2_RAW_BASE_URL =
   "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2" as const;
 export const POB2_DEFAULT_BRANCH = "master" as const;
 export const POB2_MANIFEST_URL = `${POB2_RAW_BASE_URL}/${POB2_DEFAULT_BRANCH}/manifest.xml`;
-export const POB2_MAX_SUPPORTED_ENGINE_MINOR = "0.27" as const;
+export const POB2_MAX_SUPPORTED_ENGINE_MINOR = "0.28" as const;
 
 export const POB2_CHANNEL_JSON_URL =
   "https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/bucket/pob2.json";

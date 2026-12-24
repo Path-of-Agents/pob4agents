@@ -55,6 +55,7 @@ const NODE_BOOL_KEYS = [
   "isProxy",
   "isAttribute",
   "isFreeAllocate",
+  "isQuestFlagNode",
   "isQuestReward",
   "isOnlyWeaponSet",
   "isHideConnection",

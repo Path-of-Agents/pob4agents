@@ -12,6 +12,7 @@ import {
 } from "../guards.js";
 import { parseModRunesLua } from "../lua/parsers.js";
 import { parseWithSchema } from "../schemas.js";
+import type { PreviousInstillRecord } from "../trade2/cn_instill_alignment.js";
 import { isRecord } from "../types.js";
 import { resolveDefaultSsotDataDir } from "./emit_ssot.js";
 import { REPOE2_BASE_URL } from "./ingress_external.js";
@@ -224,16 +225,33 @@ export function verifySoulCoreMetadataCatalog(
  * Reads any existing `soul_core_metadata_to_en` map from `rune_instill_catalog.json.gz`
  * in `outDir` (or the default SSOT data dir) so `regenerate --emit-ssot` preserves it losslessly.
  */
-export function loadExistingSoulCoreMetadata(
+export interface ExistingCatalogState {
+  readonly soulCoreMetadataToEn: Readonly<Record<string, string>> | null;
+  readonly previousInstills: readonly PreviousInstillRecord[] | null;
+}
+
+/**
+ * Reads any existing `soul_core_metadata_to_en` and `instills` from `rune_instill_catalog.json.gz`
+ * in `outDir` (or the default SSOT data dir) so `regenerate` preserves SoulCore maps, migrates
+ * verified instill CN names by English entity, and clears stale reused node IDs.
+ */
+export function loadExistingCatalogState(
   outDir?: string,
-): Readonly<Record<string, string>> | null {
+  defaultDirOverride?: string,
+): ExistingCatalogState {
   const dirs: string[] = [];
   if (outDir !== undefined) dirs.push(path.resolve(outDir));
-  try {
-    dirs.push(resolveDefaultSsotDataDir());
-  } catch {
-    // Ignore outside repo checkout.
+  if (defaultDirOverride !== undefined) {
+    dirs.push(path.resolve(defaultDirOverride));
+  } else {
+    try {
+      dirs.push(resolveDefaultSsotDataDir());
+    } catch {
+      // Ignore outside repo checkout.
+    }
   }
+  let soulCoreMetadataToEn: Readonly<Record<string, string>> | null = null;
+  let previousInstills: readonly PreviousInstillRecord[] | null = null;
   for (const dir of dirs) {
     const catalogPath = path.join(dir, "rune_instill_catalog.json.gz");
     if (!fs.existsSync(catalogPath)) continue;
@@ -241,18 +259,34 @@ export function loadExistingSoulCoreMetadata(
       const parsed = RuneInstillCatalogDocSchema.safeParse(
         readGzJsonFile(catalogPath, "rune_instill_catalog.json.gz"),
       );
-      if (
-        parsed.success &&
-        parsed.data.soul_core_metadata_to_en !== undefined &&
-        Object.keys(parsed.data.soul_core_metadata_to_en).length > 0
-      ) {
-        return parsed.data.soul_core_metadata_to_en;
+      if (!parsed.success) continue;
+      if (soulCoreMetadataToEn === null) {
+        const sc = parsed.data.soul_core_metadata_to_en;
+        if (sc !== undefined && Object.keys(sc).length > 0) {
+          soulCoreMetadataToEn = sc;
+        }
+      }
+      if (previousInstills === null && parsed.data.instills.length > 0) {
+        previousInstills = parsed.data.instills.map((ins) => ({
+          nodeId: ins.node_id,
+          name: ins.name,
+          zhCn: ins.zh_cn,
+        }));
+      }
+      if (soulCoreMetadataToEn !== null && previousInstills !== null) {
+        break;
       }
     } catch {
       // Fall through to next candidate directory.
     }
   }
-  return null;
+  return { soulCoreMetadataToEn, previousInstills };
+}
+
+export function loadExistingSoulCoreMetadata(
+  outDir?: string,
+): Readonly<Record<string, string>> | null {
+  return loadExistingCatalogState(outDir).soulCoreMetadataToEn;
 }
 
 export interface SyncSoulCoreMetadataOptions {

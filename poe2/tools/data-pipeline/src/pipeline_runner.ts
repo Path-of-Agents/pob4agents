@@ -16,11 +16,8 @@ import {
   emitSsotBundle,
   verifyCrossAssetInvariants,
 } from "./assets/emit_ssot.js";
-import {
-  OFFLINE_BETTER_DIRECTIONS_FALLBACK,
-  parseEe2StatsNdjson,
-} from "./assets/ingress_external.js";
-import { loadExistingSoulCoreMetadata } from "./assets/soul_cores_metadata.js";
+import { loadOfflineEe2Data } from "./assets/ingress_external.js";
+import { loadExistingCatalogState } from "./assets/soul_cores_metadata.js";
 import {
   EMPTY_POBTOOLS_ZH_PACK,
   loadPobToolsZhDir,
@@ -75,6 +72,7 @@ import type {
   SchemaFingerprintsFile,
   TriRealmTabletRelicDict,
 } from "./schemas.js";
+import type { PreviousInstillRecord } from "./trade2/cn_instill_alignment.js";
 import { loadTrade2CnOverlayDir } from "./trade2/cn_overlay.js";
 import {
   type AllNormativeIntentsResult,
@@ -348,6 +346,8 @@ export interface RegenerateOptions {
   readonly writeGz?: boolean;
   readonly emitSsot?: boolean;
   readonly bundleBudgetBytes?: number;
+  readonly previousInstills?: readonly PreviousInstillRecord[] | null;
+  readonly previousInstillsTrusted?: boolean;
   readonly soulCoreMetadataToEn?: Readonly<Record<string, string>> | null;
 }
 
@@ -371,33 +371,6 @@ export interface RegenerateResult {
   readonly ssotArtifacts: CompiledSsotArtifacts;
   readonly invariantReport: CrossAssetInvariantReport;
   readonly manifest: DataManifestDoc | null;
-}
-
-function loadOfflineEe2Data(ee2Dir: string | undefined): {
-  readonly betterByStatId: Record<string, -1 | 0 | 1>;
-  readonly twStatsByStatId: Record<string, string[]>;
-} {
-  const betterByStatId: Record<string, -1 | 0 | 1> = { ...OFFLINE_BETTER_DIRECTIONS_FALLBACK };
-  const twStatsByStatId: Record<string, string[]> = {};
-  if (ee2Dir === undefined || !fs.existsSync(ee2Dir)) {
-    return { betterByStatId, twStatsByStatId };
-  }
-  const absDir = path.resolve(ee2Dir);
-  const enPath = fs.existsSync(path.join(absDir, "en_stats.ndjson"))
-    ? path.join(absDir, "en_stats.ndjson")
-    : path.join(absDir, "en", "stats.ndjson");
-  if (fs.existsSync(enPath)) {
-    const parsed = parseEe2StatsNdjson(fs.readFileSync(enPath, "utf8"), enPath);
-    Object.assign(betterByStatId, parsed.betterByStatId);
-  }
-  const twPath = fs.existsSync(path.join(absDir, "tw_stats.ndjson"))
-    ? path.join(absDir, "tw_stats.ndjson")
-    : path.join(absDir, "cmn-Hant", "stats.ndjson");
-  if (fs.existsSync(twPath)) {
-    const parsed = parseEe2StatsNdjson(fs.readFileSync(twPath, "utf8"), twPath);
-    Object.assign(twStatsByStatId, parsed.textsByStatId);
-  }
-  return { betterByStatId, twStatsByStatId };
 }
 
 function writePipelineOutputs(params: {
@@ -554,14 +527,27 @@ export function runRegeneratePipeline(options: RegenerateOptions): RegenerateRes
     }
   }
 
+  const existingCatalog =
+    options.previousInstills === undefined || options.soulCoreMetadataToEn === undefined
+      ? loadExistingCatalogState(options.outDir)
+      : null;
+  const previousInstills =
+    options.previousInstills !== undefined
+      ? options.previousInstills
+      : (existingCatalog?.previousInstills ?? null);
   const trade2CnOverlay =
     options.trade2CnDir !== undefined
       ? loadTrade2CnOverlayDir(options.trade2CnDir, {
           knownCnBases: zhPack.cnItems,
           knownCnUniques: zhPack.cnUniques,
           instills: luaData?.tree?.instills ?? [],
+          previousInstills: previousInstills ?? undefined,
         })
       : null;
+  const previousInstillsTrusted =
+    trade2CnOverlay !== null
+      ? false
+      : (options.previousInstillsTrusted ?? options.previousInstills !== undefined);
 
   const ssotArtifacts = compileSsotArtifacts({
     patch: poe2Patch,
@@ -582,10 +568,12 @@ export function runRegeneratePipeline(options: RegenerateOptions): RegenerateRes
     modsviewDoc: modsviewWeights,
     trade2StatI18n,
     trade2CnOverlay,
+    previousInstills,
+    previousInstillsTrusted,
     soulCoreMetadataToEn:
       options.soulCoreMetadataToEn !== undefined
         ? options.soulCoreMetadataToEn
-        : loadExistingSoulCoreMetadata(options.outDir),
+        : (existingCatalog?.soulCoreMetadataToEn ?? null),
   });
 
   const invariantReport = verifyCrossAssetInvariants(ssotArtifacts, false);
