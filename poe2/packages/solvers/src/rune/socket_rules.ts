@@ -4,6 +4,7 @@ import {
   EXIT_CODES,
   err,
   ok,
+  ownValue,
   parseAllocatesLine,
   parseColonHeaderValue,
   type Result,
@@ -301,12 +302,12 @@ export function resolveItemAugmentTypes(opts: ResolveAugmentTypesOptions): Socke
   };
 }
 
-const SHIELD_SUBTYPE_KEYS: ReadonlySet<string> = new Set([
-  "tower shield",
-  "crest shield",
-  "targe",
-  "buckler",
-]);
+const SHIELD_SUBTYPE_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
+  targe: ["buckler or targe", "shield"],
+  buckler: ["buckler or targe", "shield"],
+  "tower shield": ["non-parrying shields", "shield"],
+  "crest shield": ["non-parrying shields", "shield"],
+};
 
 export function resolveRuneEffectsForItem(
   rune: RuneEntry,
@@ -316,21 +317,24 @@ export function resolveRuneEffectsForItem(
 ): { readonly mods: readonly string[]; readonly reasons: readonly string[] } {
   const matchedSlots: RuneSlotEffect[] = [];
   for (const key of parity.acceptedKeys) {
-    const eff = rune.slots[key];
+    const eff = ownValue(rune.slots, key);
     if (eff !== undefined && !matchedSlots.includes(eff)) {
       matchedSlots.push(eff);
     }
   }
-  // Mirror PoB2 v0.28.0 ItemsTab.lua:2426-2450: prefer a direct shield-subtype entry
-  // ("tower shield" / "crest shield" / "targe" / "buckler") and fall back to generic
-  // "shield" only when the rune lacks a direct entry for that subtype (no duplication).
-  if (
-    SHIELD_SUBTYPE_KEYS.has(parity.specificType) &&
-    rune.slots[parity.specificType] === undefined
-  ) {
-    const fallbackShield = rune.slots.shield;
-    if (fallbackShield !== undefined && !matchedSlots.includes(fallbackShield)) {
-      matchedSlots.push(fallbackShield);
+  // Mirror PoB2 v0.28.0 ItemsTab.lua:2426-2450 with priority direct > legacy composite > generic
+  // "shield" (all 14 current generic shield runes have 4 equivalent subtype slots in v0.28.0;
+  // once PR 2 refreshes the catalog, generic "shield" fallback can narrow to SoulCore-only).
+  const shieldFallbacks = ownValue(SHIELD_SUBTYPE_FALLBACKS, parity.specificType);
+  if (shieldFallbacks !== undefined && ownValue(rune.slots, parity.specificType) === undefined) {
+    for (const fbKey of shieldFallbacks) {
+      const fbEff = ownValue(rune.slots, fbKey);
+      if (fbEff !== undefined) {
+        if (!matchedSlots.includes(fbEff)) {
+          matchedSlots.push(fbEff);
+        }
+        break;
+      }
     }
   }
   if (matchedSlots.length === 0) {
