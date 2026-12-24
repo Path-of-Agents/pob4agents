@@ -136,6 +136,7 @@ export function computeSvgFocusBounds(
         case "time_lost":
         case "against_the_darkness":
         case "from_nothing":
+        case "entwined_realities":
         case "undying_hate":
           includePoint(j.centerX, j.centerY, j.radius);
           break;

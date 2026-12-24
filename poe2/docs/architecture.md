@@ -97,6 +97,7 @@ Only `POB2_*` names (and the standard proxy and OS variables); never `POB_*`.
 | `POB2_LANG` | Display language `zh-CN` (default), `zh-TW` or `en`; overrides `config.json` |
 | `POB2_NO_CHANGELOG_NOTICE` | No changelog notice after an upgrade |
 | `POB2_NO_PREWARM` | Disables daemon worker pre-warming (`warmMainWorker`, background startup prewarm, and overlap prewarm on `load`) |
+| `POB2_DISABLE_ENTWINED_REALITIES_SHIELD` | Disables the self-retiring PoE2 1.0.1 preview shield (`assets/lua/poe2_entwined_realities_shield.lua`) that upgrades Oracle `Entwined Realities` (`#32905`) on `treeVersion == "1_0"` from Medium (`radiusIndex = 2`) to Very Large (`radiusIndex = 4` / `1260`) without mutating global `jewelRadius`; auto-retires once upstream PoB2 updates |
 | `POB2_POESESSID` / `POB2_POE_COOKIE` / `POB2_CN_POESESSID` / `POB2_CN_TRADE_BASE_URL` | Trade2 sessions and the loopback cn test URL; read only by `auth_guard.ts` (the CLI also checks `POB2_CN_TRADE_BASE_URL` for the loopback test URL) and removed from the environment at once (see [guides/trade.md](guides/trade.md)) |
 | `POB2_TEST_PERF_SLACK` | Timing multiplier for performance-sensitive CLI tests (default `1`) |
 | `POB2_DEBUG` | Debug output from the bridge guards |

@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 40,
+    "lua": 41,
     "data": 27,
-    "total": 67
+    "total": 68
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -104,6 +104,11 @@
       "sha256": "5e100a63c9224c2c7ef2dafac16481e57f9fe55e31dc025fa8aa0c6e9457065f"
     },
     {
+      "file": "lua/poe2_entwined_realities_shield.lua",
+      "bytes": 20062,
+      "sha256": "9714fb8fc1147502703b0d835de7a42727eb0612367d2ba6bf01782ba0632842"
+    },
+    {
       "file": "lua/poe2_item_skill_carry_shield.lua",
       "bytes": 10789,
       "sha256": "b7f57e5ee79cec341d541c8c5d38e87f1cf618cf665f1bee3f84b5235849fbf8"
@@ -120,8 +125,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 21680,
-      "sha256": "b85fcbe31e9592060261f5d0baa90634e64cc11cd16d0c9fe4221376db2bbf8a"
+      "bytes": 21953,
+      "sha256": "58a7e1bb33520b4ce25df80597813b2e61c8a560da13adccccb5bfd1d6b93a1e"
     },
     {
       "file": "lua/poe2_split_personality_shield.lua",

@@ -167,6 +167,10 @@ export function formatTreeInspectMarkdown(
   };
   renderNotableGroup("Ascendancy Notables", res.ascendancyNotables);
   renderNotableGroup("Keystones", res.keystones);
+  const erNotice = readStringOr(res, "entwinedRealitiesNotice").trim();
+  if (erNotice.length > 0) {
+    lines.push(`- [1.0.1 preview] ${erNotice}`);
+  }
   if (isRecord(res.treeHealthHints) && res.treeHealthHints.hasIssues === true) {
     const hintLines = readStringArray(res.treeHealthHints, "summaryLines");
     for (const hl of hintLines.slice(0, 2)) {

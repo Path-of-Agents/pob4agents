@@ -4,10 +4,16 @@ import {
   EXIT_CODES,
   echoArg,
   isRecord,
+  isTruthyEnv,
+  POB2_ENV_KEYS,
   parseCsvTokens,
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
+import {
+  findEntwinedRealitiesNativeStats,
+  resolveEntwinedRealitiesRadius,
+} from "@pob4agents/game-data";
 import { WEAPON_SET_POINTS_CEILING } from "@pob4agents/schema";
 import {
   buildTreeGraph,
@@ -173,8 +179,15 @@ export function parseOfflineGraphDoc(rawDoc: unknown): {
       ? Math.max(0, Math.min(WEAPON_SET_POINTS_CEILING, Math.trunc(rawDoc.maxWeaponSetPoints)))
       : undefined;
 
+  const treeVersion = readStringOr(rawDoc, "treeVersion").trim() || undefined;
+  const entwinedRadius = resolveEntwinedRealitiesRadius({
+    treeVersion,
+    previewDisabled: isTruthyEnv(process.env[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]),
+    nativeStats: findEntwinedRealitiesNativeStats(nodes),
+  }).radius;
+
   return {
-    graph: buildTreeGraph(nodes, goldPrices),
+    graph: buildTreeGraph(nodes, goldPrices, entwinedRadius),
     allocatedIds,
     metricGains,
     wsCandidates,

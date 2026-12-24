@@ -225,6 +225,10 @@ export function formatSummaryMarkdown(
   for (const text of collectEngineDiagnosticWarningTexts(res.engineDiagnostics, seenWarns)) {
     lines.push(`- [engine] ${text}`);
   }
+  const erNotice = readStringOr(res, "entwinedRealitiesNotice").trim();
+  if (erNotice.length > 0) {
+    lines.push(`- [1.0.1 preview] ${erNotice}`);
+  }
   const squireLine = formatSquireSummaryLine(res.squire, lang);
   if (squireLine.length > 0) {
     lines.push(squireLine);

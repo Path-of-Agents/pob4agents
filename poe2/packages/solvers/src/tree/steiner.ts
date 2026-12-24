@@ -4,7 +4,7 @@ import {
   isWeaponSetEligible,
   type NodeUnlockContext,
 } from "@pob4agents/game-data";
-import { isNodeAnointOnly } from "./route_validate.js";
+import { isNodeAnointOnly, resolveEntwinedRealitiesJumpTargets } from "./route_validate.js";
 import type { SteinerPathExtraOptions, SteinerPathResult, TreeGraph } from "./types.js";
 
 const EXACT_MAX_TERMINALS = 10;
@@ -506,26 +506,39 @@ export function steinerShortestPath(
   const uniqueTargets = [...new Set(targetNodeIds)].sort((a, b) => a - b);
   const unallocatedTargets = uniqueTargets.filter((t) => !allocSet.has(t));
 
+  const entwinedJumpTargets =
+    extra?.entwinedJumpTargets ?? resolveEntwinedRealitiesJumpTargets(graph, allocSet, allocSet);
+
   const { dist } = bfsDistancesFromSources(graph, allocSet, blockedSet);
   const connectedTargets: number[] = [];
   const unreachableTargets: number[] = [];
+  const jumpAdded: number[] = [];
   for (const t of uniqueTargets) {
-    if (allocSet.has(t) || (!blockedSet.has(t) && dist.has(t))) {
+    if (allocSet.has(t)) {
+      connectedTargets.push(t);
+    } else if (!blockedSet.has(t) && entwinedJumpTargets.has(t)) {
+      connectedTargets.push(t);
+      jumpAdded.push(t);
+    } else if (!blockedSet.has(t) && dist.has(t)) {
       connectedTargets.push(t);
     } else {
       unreachableTargets.push(t);
     }
   }
 
-  const activeTargets = unallocatedTargets.filter((t) => !blockedSet.has(t) && dist.has(t));
+  const jumpAddedSet = new Set<number>(jumpAdded);
+  const activeTargets = unallocatedTargets.filter(
+    (t) => !blockedSet.has(t) && !jumpAddedSet.has(t) && dist.has(t),
+  );
   if (activeTargets.length === 0) {
+    const sortedJump = [...jumpAddedSet].sort((a, b) => a - b);
     return {
       ok: true,
       targetNodeIds: uniqueTargets,
       connectedTargets,
       unreachableTargets,
-      addedNodeIds: [],
-      totalPoints: 0,
+      addedNodeIds: sortedJump,
+      totalPoints: sortedJump.length,
       algorithm: "exact_dreyfus_wagner",
     };
   }
@@ -539,7 +552,9 @@ export function steinerShortestPath(
       blockedSet,
     );
     if (contracted.nodeIds.length <= EXACT_MAX_CONTRACTED_NODES) {
-      const added = solveSteinerExactContracted(contracted, activeTargets);
+      const added = [
+        ...new Set([...solveSteinerExactContracted(contracted, activeTargets), ...jumpAdded]),
+      ].sort((a, b) => a - b);
       return {
         ok: true,
         targetNodeIds: uniqueTargets,
@@ -554,7 +569,7 @@ export function steinerShortestPath(
 
   // Deterministic Takahashi-Matsuyama greedy shortest-path growth for large terminal counts.
   const grown = new Set<number>(allocSet);
-  const added = new Set<number>();
+  const added = new Set<number>(jumpAdded);
   const remaining = new Set<number>(activeTargets);
 
   while (remaining.size > 0) {

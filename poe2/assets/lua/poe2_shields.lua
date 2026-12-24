@@ -25,6 +25,7 @@ local CE = load_sibling("poe2_corpse_explosion_shield")
 local SP = load_sibling("poe2_split_personality_shield")
 local PT = load_sibling("poe2_points_shield")
 local US = load_sibling("poe2_utf8_sanitise_shield")
+local ER = load_sibling("poe2_entwined_realities_shield")
 local UC = load_sibling("tree_unlock_constraint")
 local M = {}
 
@@ -77,6 +78,7 @@ local corpse_explosion = CE.create(H)
 local split_personality = SP.create(resolve_tab_class, H)
 local points_shield = PT.create(resolve_tab_class)
 local utf8_sanitise_shield = US.create()
+local entwined_realities = ER.create(resolve_tab_class, H)
 
 local function parse_raw_header(raw_text)
 	if type(raw_text) ~= "string" then return "Normal", "", "" end
@@ -451,6 +453,7 @@ function M.ensure_hooks()
 	split_personality.ensure_hooks()
 	points_shield.ensure_hooks()
 	utf8_sanitise_shield.ensure_hooks()
+	entwined_realities.ensure_hooks()
 	return ok1, ok2
 end
 
@@ -507,6 +510,7 @@ function M.get_diagnostics()
 		corpseExplosionShield = corpse_explosion.get_diagnostics(),
 		pointsShield = points_shield.get_diagnostics(),
 		utf8SanitiseShield = utf8_sanitise_shield.get_diagnostics(),
+		entwinedRealitiesShield = entwined_realities.get_diagnostics(),
 		runicWardModel = ward_diag,
 		engineWarnings = warnings,
 	}
@@ -522,6 +526,7 @@ function M.attach_diagnostics(method, result)
 	if type(result) ~= "table" then return result end
 	split_personality.attach_diagnostics(method, result)
 	points_shield.attach_diagnostics(method, result)
+	entwined_realities.attach_diagnostics(method, result)
 	if type(UC) == "table" and type(UC.attach_tree_state_variants) == "function" then
 		UC.attach_tree_state_variants(H, method, result)
 	end

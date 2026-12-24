@@ -221,7 +221,9 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
         return zh !== undefined ? { ...nd, nameZh: zh } : nd;
       })
     : ctx.baseGraphNodes;
-  const graph = needsNameZhMerge ? buildTreeGraph(graphNodes, ctx.goldPrices) : ctx.baseGraph;
+  const graph = needsNameZhMerge
+    ? buildTreeGraph(graphNodes, ctx.goldPrices, ctx.baseGraph.entwinedRealitiesRadius)
+    : ctx.baseGraph;
 
   if (ctx.mode === "rank-wheels") {
     const wheels = rankWheels({

@@ -7,6 +7,7 @@ import {
   MAX_CALLOUT_TEXT_CHARS,
   MAX_SCENE_TITLE_CHARS,
   type TreeCallout,
+  type TreeJewelOverlay,
   type TreeScene,
   type TreeSceneTab,
   type TreeVizBaseMap,
@@ -99,6 +100,7 @@ export function buildSvgNodeSets(tab: TreeSceneTab): SvgNodeSets {
       case "time_lost":
       case "against_the_darkness":
       case "from_nothing":
+      case "entwined_realities":
       case "undying_hate":
         for (const id of j.hitNodeIds) ringHits.add(id);
         break;
@@ -272,6 +274,7 @@ export function renderSvgJewelsAndNodes(
       case "time_lost":
       case "against_the_darkness":
       case "from_nothing":
+      case "entwined_realities":
       case "undying_hate": {
         if (
           !Number.isFinite(j.centerX) ||
@@ -285,7 +288,10 @@ export function renderSvgJewelsAndNodes(
         const cy = vp.toSy(j.centerY);
         const r = j.radius * vp.scale;
         const col = escapeXml(sanitizeHexColor(j.color, "#38bdf8"));
-        const dash = j.kind === "undying_hate" ? ' stroke-dasharray="7 4"' : "";
+        const dash =
+          j.kind === "undying_hate" || j.kind === "entwined_realities"
+            ? ' stroke-dasharray="7 4"'
+            : "";
         parts.push(
           `<circle cx="${fmtSvgNum(cx)}" cy="${fmtSvgNum(cy)}" r="${fmtSvgNum(r)}" fill="${col}" fill-opacity="0.13" stroke="${col}" stroke-width="2"${dash}/>`,
         );
@@ -519,23 +525,54 @@ export function renderLegendColumn(
   );
   y += 20;
 
-  const rows: Array<readonly [string, string]> = [
+  const baseRows: Array<readonly [string, string]> = [
     ["#eab308", `已点天赋 (${tab.allocated.length})`],
   ];
   if (tab.diff !== undefined) {
-    rows.push(["#22c55e", `新增节点 (+${tab.diff.added.length})`]);
-    rows.push(["#ef4444", `移除节点 (-${tab.diff.removed.length})`]);
+    baseRows.push(["#22c55e", `新增节点 (+${tab.diff.added.length})`]);
+    baseRows.push(["#ef4444", `移除节点 (-${tab.diff.removed.length})`]);
   }
   if (tab.weaponSets.ws1.length > 0)
-    rows.push(["#ef4444", `武器组 WS1 (${tab.weaponSets.ws1.length})`]);
+    baseRows.push(["#ef4444", `武器组 WS1 (${tab.weaponSets.ws1.length})`]);
   if (tab.weaponSets.ws2.length > 0)
-    rows.push(["#22c55e", `武器组 WS2 (${tab.weaponSets.ws2.length})`]);
+    baseRows.push(["#22c55e", `武器组 WS2 (${tab.weaponSets.ws2.length})`]);
   if (tab.weaponSets.ws3.length > 0)
-    rows.push(["#818cf8", `武器组 WS3 (${tab.weaponSets.ws3.length})`]);
-  for (const j of tab.jewels) rows.push([j.color, sanitizeSingleLineText(j.label, 34)]);
-  for (const p of tab.paths) rows.push([p.color, sanitizeSingleLineText(p.label, 34)]);
+    baseRows.push(["#818cf8", `武器组 WS3 (${tab.weaponSets.ws3.length})`]);
 
-  for (const [col, label] of rows.slice(0, 14)) {
+  const regularJewelRows: Array<readonly [string, string]> = [];
+  const entwinedJewels: TreeJewelOverlay[] = [];
+  for (const j of tab.jewels) {
+    if (j.kind === "entwined_realities") {
+      entwinedJewels.push(j);
+    } else {
+      regularJewelRows.push([j.color, sanitizeSingleLineText(j.label, 48)]);
+    }
+  }
+  const erSummaryRow: readonly [string, string] | null = (() => {
+    const first = entwinedJewels[0];
+    if (first === undefined) return null;
+    if (entwinedJewels.length === 1) {
+      return [first.color, sanitizeSingleLineText(first.label, 48)];
+    }
+    const prefix = first.label.split(" · ")[0] ?? first.label;
+    return [first.color, sanitizeSingleLineText(`${prefix} ×${entwinedJewels.length}`, 48)];
+  })();
+
+  const pathRows: Array<readonly [string, string]> = tab.paths.map((p) => [
+    p.color,
+    sanitizeSingleLineText(p.label, 34),
+  ]);
+
+  const MAX_LEGEND_ROWS = 14;
+  const rows: Array<readonly [string, string]> = [
+    ...baseRows,
+    ...(erSummaryRow !== null ? [erSummaryRow] : []),
+    ...regularJewelRows,
+    ...pathRows,
+  ];
+  const visibleRows = rows.slice(0, MAX_LEGEND_ROWS);
+
+  for (const [col, label] of visibleRows) {
     const safeCol = escapeXml(sanitizeHexColor(col, "#f59e0b"));
     parts.push(
       `<circle cx="${fmtSvgNum(x + 20)}" cy="${fmtSvgNum(y - 4)}" r="4.5" fill="${safeCol}"/>`,

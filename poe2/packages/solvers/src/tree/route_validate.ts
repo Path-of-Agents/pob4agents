@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  collectEntwinedRealitiesJumpableIds,
   evaluateSharedAllocationEligibility,
   evaluateWeaponSetEligibility,
+  hasEntwinedRealitiesAllocated,
   isNodeUnlocked,
   isStandaloneFreePassive,
   type NodeUnlockContext,
@@ -263,11 +265,37 @@ function collectRouteOverCap(
   return overCap;
 }
 
+export function resolveEntwinedRealitiesJumpTargets(
+  graph: TreeGraph,
+  allocatedAscIds: Iterable<number>,
+  allocatedMainIds: Iterable<number>,
+): ReadonlySet<number> {
+  if (!hasEntwinedRealitiesAllocated(allocatedAscIds, (id) => graph.nodes.get(id))) {
+    return new Set<number>();
+  }
+  const allocatedKeystones = new Set<number>();
+  for (const id of allocatedMainIds) {
+    const nd = graph.nodes.get(id);
+    if (nd !== undefined && nd.kind === "keystone" && !nd.isAscendancy) {
+      allocatedKeystones.add(id);
+    }
+  }
+  if (allocatedKeystones.size === 0) {
+    return new Set<number>();
+  }
+  return collectEntwinedRealitiesJumpableIds(
+    graph.nodes.values(),
+    allocatedKeystones,
+    graph.entwinedRealitiesRadius,
+  );
+}
+
 function collectDisconnectedWs(
   graph: TreeGraph,
   wsList: Record<WsNum, readonly number[]>,
   connectedSharedMain: ReadonlySet<number>,
   unknown: ReadonlySet<number>,
+  entwinedJumpTargets?: ReadonlySet<number>,
 ): Record<WsNum, number[]> {
   const disconnectedWs: Record<WsNum, number[]> = { 1: [], 2: [], 3: [] };
   for (const wsNum of [1, 2, 3] as const) {
@@ -285,7 +313,7 @@ function collectDisconnectedWs(
         nd.isOnlyWeaponSet !== true,
     );
     for (const id of wsIds) {
-      if (unknown.has(id) || reached.has(id)) {
+      if (unknown.has(id) || reached.has(id) || entwinedJumpTargets?.has(id) === true) {
         continue;
       }
       const nd = graph.nodes.get(id);
@@ -470,6 +498,12 @@ export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValid
       (resolved.ascKey.length === 0 || resolveAscendancyKeyForNode(nd) === resolved.ascKey),
   );
 
+  const entwinedJumpTargets = resolveEntwinedRealitiesJumpTargets(
+    input.graph,
+    connectedSharedAsc,
+    connectedSharedMain,
+  );
+
   const disconnectedShared: number[] = [];
   for (const id of shared) {
     if (unknown.has(id)) continue;
@@ -480,12 +514,22 @@ export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValid
     ) {
       continue;
     }
-    if (!connectedSharedMain.has(id) && !connectedSharedAsc.has(id)) {
+    if (
+      !connectedSharedMain.has(id) &&
+      !connectedSharedAsc.has(id) &&
+      !entwinedJumpTargets.has(id)
+    ) {
       disconnectedShared.push(id);
     }
   }
 
-  const disconnectedWs = collectDisconnectedWs(input.graph, wsList, connectedSharedMain, unknown);
+  const disconnectedWs = collectDisconnectedWs(
+    input.graph,
+    wsList,
+    connectedSharedMain,
+    unknown,
+    entwinedJumpTargets,
+  );
   const overCap = collectRouteOverCap(input.graph, wsList, input.wsCap);
 
   const droppedIfLoaded = sortedUniquePositiveInts([

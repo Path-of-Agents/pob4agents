@@ -234,13 +234,13 @@ function render(){
         }
         ctx.strokeStyle="#38bdf8";ctx.lineWidth=hiW*1.3;ctx.stroke();
       }
-    }else if(j.kind==="time_lost"||j.kind==="against_the_darkness"||j.kind==="from_nothing"||j.kind==="undying_hate"){
+    }else if(j.kind==="time_lost"||j.kind==="against_the_darkness"||j.kind==="from_nothing"||j.kind==="entwined_realities"||j.kind==="undying_hate"){
       ctx.beginPath();ctx.moveTo(j.cx+j.r,j.cy);ctx.arc(j.cx,j.cy,j.r,0,Math.PI*2,false);
-      ctx.fillStyle=j.kind==="undying_hate"?"rgba(239,68,68,0.12)":j.kind==="from_nothing"?"rgba(236,72,153,0.14)":"rgba(56,189,248,0.12)";
+      ctx.fillStyle=j.kind==="undying_hate"?"rgba(239,68,68,0.12)":j.kind==="from_nothing"?"rgba(236,72,153,0.14)":j.kind==="entwined_realities"?"rgba(20,184,166,0.14)":"rgba(56,189,248,0.12)";
       ctx.fill();
       ctx.strokeStyle=safeCol(j.color,"#38bdf8");
       ctx.lineWidth=Math.max(22,2/cam.z);
-      if(j.kind==="undying_hate")ctx.setLineDash([90,55]);
+      if(j.kind==="undying_hate"||j.kind==="entwined_realities")ctx.setLineDash([90,55]);
       ctx.stroke();ctx.setLineDash([]);
     }
     ctx.restore();

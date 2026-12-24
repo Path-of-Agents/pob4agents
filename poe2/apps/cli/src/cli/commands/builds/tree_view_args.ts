@@ -214,6 +214,7 @@ export function collectAnchorCandidates(scene: TreeScene): number[] {
   for (const j of scene.jewels) {
     switch (j.kind) {
       case "from_nothing":
+      case "entwined_realities":
         out.push(j.keystoneNodeId);
         break;
       case "megalomaniac":
