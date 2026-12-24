@@ -372,6 +372,25 @@ importers:
         specifier: 'catalog:'
         version: 26.6.12
 
+  packages/atlas:
+    dependencies:
+      '@pob4agents/core':
+        specifier: workspace:*
+        version: link:../core
+      '@pob4agents/lua-bridge':
+        specifier: workspace:*
+        version: link:../lua-bridge
+      '@pob4agents/market':
+        specifier: workspace:*
+        version: link:../market
+      '@pob4agents/platform':
+        specifier: workspace:*
+        version: link:../platform
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+
   packages/build-import:
     dependencies:
       '@pob4agents/core':
