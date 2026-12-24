@@ -815,6 +815,7 @@ describe("CN Trade2 1.0 dual-source refresh pipeline", () => {
         outDir,
         profile: "engine-only",
         emitSsot: false,
+        previousInstillsTrusted: true,
       });
       assert.equal(res.ok, true);
       const out27417 = res.ssotArtifacts.runeInstillCatalog.instills.find(

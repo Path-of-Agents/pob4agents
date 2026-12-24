@@ -347,6 +347,7 @@ export interface RegenerateOptions {
   readonly emitSsot?: boolean;
   readonly bundleBudgetBytes?: number;
   readonly previousInstills?: readonly PreviousInstillRecord[] | null;
+  readonly previousInstillsTrusted?: boolean;
   readonly soulCoreMetadataToEn?: Readonly<Record<string, string>> | null;
 }
 
@@ -534,6 +535,8 @@ export function runRegeneratePipeline(options: RegenerateOptions): RegenerateRes
     options.previousInstills !== undefined
       ? options.previousInstills
       : (existingCatalog?.previousInstills ?? null);
+  const previousInstillsTrusted =
+    options.previousInstillsTrusted ?? options.previousInstills !== undefined;
   const trade2CnOverlay =
     options.trade2CnDir !== undefined
       ? loadTrade2CnOverlayDir(options.trade2CnDir, {
@@ -564,6 +567,7 @@ export function runRegeneratePipeline(options: RegenerateOptions): RegenerateRes
     trade2StatI18n,
     trade2CnOverlay,
     previousInstills,
+    previousInstillsTrusted,
     soulCoreMetadataToEn:
       options.soulCoreMetadataToEn !== undefined
         ? options.soulCoreMetadataToEn

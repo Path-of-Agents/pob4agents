@@ -166,9 +166,7 @@ function buildUpdatedCatalogAndRunes(
   let instillsAfter = 0;
   const nextCatalogInstills = curCatalog.instills.map((ins) => {
     if (ins.zh_cn.trim().length > 0) instillsBefore += 1;
-    const isInvalidated =
-      instillsCn.invalidatedNodeIds.has(ins.node_id) ||
-      instillsCn.rejectedStaleCnByNodeId.has(ins.node_id);
+    const isInvalidated = instillsCn.invalidatedNodeIds.has(ins.node_id);
     const preservedZh = isInvalidated ? "" : ins.zh_cn;
     const resolved =
       instillsCn.nodeIdToCn.get(ins.node_id) ??

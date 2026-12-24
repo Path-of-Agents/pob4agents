@@ -203,7 +203,8 @@ function isStaleCnLagAtNode(params: {
   readonly targetNodeIdsByNormEn: ReadonlyMap<string, ReadonlySet<number>>;
   readonly cnByNode: ReadonlyMap<number, string>;
 }): boolean {
-  const owners = params.prevCnOwners.get(params.cnAtNode.trim());
+  const cleanCn = params.cnAtNode.trim();
+  const owners = params.prevCnOwners.get(cleanCn);
   if (owners === undefined || owners.size === 0 || owners.has(params.normTargetEn)) {
     return false;
   }
@@ -221,7 +222,29 @@ function isStaleCnLagAtNode(params: {
       return true;
     }
   }
-  return liveOwners.length === 1 && prevNode !== undefined && prevNode.zhCn.trim().length === 0;
+  if (liveOwners.length === 1 && prevNode !== undefined) {
+    const prevZh = prevNode.zhCn.trim();
+    if (prevZh.length === 0) {
+      return true;
+    }
+    // S7 rollback guard: target already holds a distinct non-empty translation while the
+    // candidate CN text is uniquely owned by another live entity that still holds it.
+    if (prevZh !== cleanCn) {
+      const onlyOwner = liveOwners[0];
+      const ownerNodes =
+        onlyOwner !== undefined ? params.targetNodeIdsByNormEn.get(onlyOwner) : undefined;
+      const ownerStillHoldsCn =
+        ownerNodes === undefined ||
+        [...ownerNodes].some((nid) => {
+          const liveOwnerCn = params.cnByNode.get(nid);
+          return liveOwnerCn === undefined || liveOwnerCn.trim() === cleanCn;
+        });
+      if (ownerStillHoldsCn) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -328,8 +351,22 @@ export function alignTrade2InstillsCnNames(
         });
       if (nameMismatch || cnLag) {
         rejectedStaleCnByNodeId.set(ins.nodeId, cnAtNode);
-        invalidatedNodeIds.add(ins.nodeId);
-        cn = liveByEn !== undefined && liveByEn !== cnAtNode ? liveByEn : undefined;
+        const prevNode = prevIdx.prevByNode.get(ins.nodeId);
+        const prevZh = prevNode?.zhCn.trim() ?? "";
+        const isDistinctVerifiedPrev =
+          !nameMismatch &&
+          cnLag &&
+          prevNode !== undefined &&
+          !prevIdx.invalidatedNodeIds.has(ins.nodeId) &&
+          normalizeNotableNameKey(prevNode.name) === normName &&
+          prevZh.length > 0 &&
+          prevZh !== cnAtNode.trim();
+        if (isDistinctVerifiedPrev) {
+          cn = liveByEn !== undefined && liveByEn !== cnAtNode ? liveByEn : prevZh;
+        } else {
+          invalidatedNodeIds.add(ins.nodeId);
+          cn = liveByEn !== undefined && liveByEn !== cnAtNode ? liveByEn : undefined;
+        }
       } else {
         cn = cnAtNode;
       }
@@ -410,21 +447,69 @@ export function resolveCompiledInstillZhCn(params: {
   readonly name: string;
   readonly instillsCn: InstillsCnAlignmentResult | undefined;
   readonly prevLookup: ((nodeId: number, name: string) => string | undefined) | null;
+  readonly previousInstillsTrusted?: boolean | undefined;
   readonly zhPassives: Readonly<Record<string, string>>;
 }): string {
-  const { nodeId, name, instillsCn, prevLookup, zhPassives } = params;
-  const zhPassive = Object.hasOwn(zhPassives, name) ? zhPassives[name] : undefined;
+  const { nodeId, name, instillsCn, prevLookup, previousInstillsTrusted, zhPassives } = params;
+  const rawPassive = Object.hasOwn(zhPassives, name) ? zhPassives[name]?.trim() : undefined;
+  const zhPassive = rawPassive !== undefined && rawPassive.length > 0 ? rawPassive : undefined;
   if (instillsCn !== undefined) {
-    const isInvalidated =
-      instillsCn.invalidatedNodeIds.has(nodeId) || instillsCn.rejectedStaleCnByNodeId.has(nodeId);
+    const isInvalidated = instillsCn.invalidatedNodeIds.has(nodeId);
+    const trustedPrev =
+      !isInvalidated && previousInstillsTrusted !== false ? prevLookup?.(nodeId, name) : undefined;
     return (
       instillsCn.nodeIdToCn.get(nodeId) ??
-      (!isInvalidated
-        ? (instillsCn.enNameToCn.get(name.trim()) ?? prevLookup?.(nodeId, name))
-        : undefined) ??
+      (!isInvalidated ? instillsCn.enNameToCn.get(name.trim()) : undefined) ??
+      trustedPrev ??
       zhPassive ??
       ""
     );
   }
-  return prevLookup?.(nodeId, name) ?? zhPassive ?? "";
+  if (zhPassive !== undefined) {
+    return zhPassive;
+  }
+  return previousInstillsTrusted === true ? (prevLookup?.(nodeId, name) ?? "") : "";
+}
+
+export interface SourceInstillRecord {
+  readonly nodeId: number;
+  readonly name: string;
+  readonly recipe: readonly [string, string, string];
+  readonly stats: readonly string[];
+}
+
+export interface CompiledInstillCatalogEntry {
+  readonly node_id: number;
+  readonly name: string;
+  readonly zh_cn: string;
+  readonly recipe: [string, string, string];
+  readonly stats: string[];
+}
+
+export function buildCompiledInstillEntries(params: {
+  readonly instills: readonly SourceInstillRecord[];
+  readonly instillsCn: InstillsCnAlignmentResult | undefined;
+  readonly previousInstills: readonly PreviousInstillRecord[] | null | undefined;
+  readonly previousInstillsTrusted?: boolean | undefined;
+  readonly zhPassives: Readonly<Record<string, string>>;
+}): CompiledInstillCatalogEntry[] {
+  const prevLookup =
+    params.previousInstills != null && params.previousInstills.length > 0
+      ? resolveInstillCnFromPrevious(params.previousInstills)
+      : null;
+  const prevTrusted = params.previousInstillsTrusted ?? prevLookup !== null;
+  return params.instills.map((ins) => ({
+    node_id: ins.nodeId,
+    name: ins.name,
+    zh_cn: resolveCompiledInstillZhCn({
+      nodeId: ins.nodeId,
+      name: ins.name,
+      instillsCn: params.instillsCn,
+      prevLookup,
+      previousInstillsTrusted: prevTrusted,
+      zhPassives: params.zhPassives,
+    }),
+    recipe: [ins.recipe[0], ins.recipe[1], ins.recipe[2]],
+    stats: [...ins.stats],
+  }));
 }

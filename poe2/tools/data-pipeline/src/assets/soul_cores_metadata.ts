@@ -235,14 +235,23 @@ export interface ExistingCatalogState {
  * in `outDir` (or the default SSOT data dir) so `regenerate` preserves SoulCore maps, migrates
  * verified instill CN names by English entity, and clears stale reused node IDs.
  */
-export function loadExistingCatalogState(outDir?: string): ExistingCatalogState {
+export function loadExistingCatalogState(
+  outDir?: string,
+  defaultDirOverride?: string,
+): ExistingCatalogState {
   const dirs: string[] = [];
   if (outDir !== undefined) dirs.push(path.resolve(outDir));
-  try {
-    dirs.push(resolveDefaultSsotDataDir());
-  } catch {
-    // Ignore outside repo checkout.
+  if (defaultDirOverride !== undefined) {
+    dirs.push(path.resolve(defaultDirOverride));
+  } else {
+    try {
+      dirs.push(resolveDefaultSsotDataDir());
+    } catch {
+      // Ignore outside repo checkout.
+    }
   }
+  let soulCoreMetadataToEn: Readonly<Record<string, string>> | null = null;
+  let previousInstills: readonly PreviousInstillRecord[] | null = null;
   for (const dir of dirs) {
     const catalogPath = path.join(dir, "rune_instill_catalog.json.gz");
     if (!fs.existsSync(catalogPath)) continue;
@@ -250,25 +259,28 @@ export function loadExistingCatalogState(outDir?: string): ExistingCatalogState 
       const parsed = RuneInstillCatalogDocSchema.safeParse(
         readGzJsonFile(catalogPath, "rune_instill_catalog.json.gz"),
       );
-      if (parsed.success) {
+      if (!parsed.success) continue;
+      if (soulCoreMetadataToEn === null) {
         const sc = parsed.data.soul_core_metadata_to_en;
-        return {
-          soulCoreMetadataToEn: sc !== undefined && Object.keys(sc).length > 0 ? sc : null,
-          previousInstills:
-            parsed.data.instills.length > 0
-              ? parsed.data.instills.map((ins) => ({
-                  nodeId: ins.node_id,
-                  name: ins.name,
-                  zhCn: ins.zh_cn,
-                }))
-              : null,
-        };
+        if (sc !== undefined && Object.keys(sc).length > 0) {
+          soulCoreMetadataToEn = sc;
+        }
+      }
+      if (previousInstills === null && parsed.data.instills.length > 0) {
+        previousInstills = parsed.data.instills.map((ins) => ({
+          nodeId: ins.node_id,
+          name: ins.name,
+          zhCn: ins.zh_cn,
+        }));
+      }
+      if (soulCoreMetadataToEn !== null && previousInstills !== null) {
+        break;
       }
     } catch {
       // Fall through to next candidate directory.
     }
   }
-  return { soulCoreMetadataToEn: null, previousInstills: null };
+  return { soulCoreMetadataToEn, previousInstills };
 }
 
 export function loadExistingSoulCoreMetadata(
