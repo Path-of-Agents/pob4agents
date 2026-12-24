@@ -11,8 +11,14 @@ import {
   validateGenesisPointCaps,
 } from "@pob4agents/atlas";
 import { echoArg } from "@pob4agents/core";
-import { createNetHttpClient, isOfflineEnv, resolveCacheDir } from "@pob4agents/platform";
-import { parseIntFlag, parseSubFlags } from "../../args.js";
+import {
+  createNetHttpClient,
+  isOfflineEnv,
+  resolveCacheDir,
+  resolveProxy,
+  validateProxyUrl,
+} from "@pob4agents/platform";
+import { parseIntFlag, parseSubFlags, requireNonBlankFlag } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { registerCommandFromSpec } from "../command_specs.js";
@@ -28,6 +34,7 @@ import {
   atlasArgsError,
   decodeAtlasUrlOrThrow,
   looksLikeUrl,
+  parseAtlasAllocatedFlag,
   parseAtlasRealm,
   parseAtlasRouteTree,
   parseAtlasSubtree,
@@ -51,7 +58,7 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
   const parsed = parseSubFlags(
     subArgs,
     {
-      strings: ["--tree", "--lang", "--limit"],
+      strings: ["--tree", "--lang", "--limit", "--atlas-allocated"],
       positionals: Number.POSITIVE_INFINITY,
     },
     "atlas inspect",
@@ -71,6 +78,7 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
     fallback: 20,
   });
   const store = loadStoreForCtx(ctx);
+  const atlasAllocatedIds = parseAtlasAllocatedFlag(store, parsed.strings.get("--atlas-allocated"));
 
   // 1. poe2db Atlas/Genesis share URL decode + cap validation
   if (looksLikeUrl(rawQuery)) {
@@ -78,7 +86,7 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
     const caps =
       decoded.treeType === "atlas"
         ? validateAtlasPointCaps(store.atlas, decoded.nodeIds)
-        : validateGenesisPointCaps(store.genesis, decoded.nodeIds);
+        : validateGenesisPointCaps(store.genesis, decoded.nodeIds, atlasAllocatedIds);
     const variantsObj: Record<string, number> = {};
     for (const [k, v] of decoded.variantSelections.entries()) {
       variantsObj[String(k)] = v;
@@ -90,6 +98,9 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
       version: decoded.version,
       nodeIds: decoded.nodeIds,
       variantSelections: variantsObj,
+      ...(decoded.treeType === "genesis" && atlasAllocatedIds.length > 0
+        ? { atlasAllocatedNodeIds: atlasAllocatedIds }
+        : {}),
       caps,
     };
     const md = formatAtlasInspectUrlText({
@@ -108,11 +119,13 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
   const effectiveTree =
     treeFilter !== "all"
       ? treeFilter
-      : lowQuery === "genesis"
-        ? "genesis"
-        : lowQuery === "masters"
-          ? "masters"
-          : "all";
+      : lowQuery === "atlas"
+        ? "atlas"
+        : lowQuery === "genesis"
+          ? "genesis"
+          : lowQuery === "masters"
+            ? "masters"
+            : "all";
   const effectiveQuery =
     lowQuery === "atlas" || lowQuery === "genesis" || lowQuery === "masters" ? "" : rawQuery;
   const matches = queryAtlasNodes(store, effectiveQuery, {
@@ -212,7 +225,18 @@ async function handleAtlasChoices(
   const lang = resolveAtlasLang(parsed.strings.get("--lang"), ctx);
   const offline =
     ctx.flags.offline || parsed.booleans.get("--offline") === true || isOfflineEnv(ctx.env);
-  const proxy = parsed.strings.get("--proxy");
+  const proxy = requireNonBlankFlag(parsed.strings.get("--proxy"), "--proxy");
+  if (!offline) {
+    const effectiveProxy = resolveProxy(proxy, ctx.env);
+    if (effectiveProxy !== null) {
+      try {
+        validateProxyUrl(effectiveProxy);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw atlasArgsError(msg);
+      }
+    }
+  }
   const timeoutMs = parseIntFlag(parsed.strings.get("--timeout"), "--timeout", {
     min: 100,
     max: 120_000,
@@ -220,7 +244,7 @@ async function handleAtlasChoices(
   const divRateOverride = parsePositiveFloatFlag(parsed.strings.get("--div-rate"), "--div-rate");
   const priceOverridesMap = parsePriceOverrides(parsed.multiples.get("--price") ?? []);
   const includeStructural = parsed.booleans.get("--all") === true;
-  const league = parsed.strings.get("--league")?.trim() || undefined;
+  const league = requireNonBlankFlag(parsed.strings.get("--league"), "--league");
 
   const store = loadStoreForCtx(ctx);
   const cacheDir = resolveCacheDir(ctx.runtimeDir, ctx.env);
@@ -288,7 +312,7 @@ function handleAtlasRoute(ctx: CliCommandContext, subArgs: readonly string[]): n
   const parsed = parseSubFlags(
     subArgs,
     {
-      strings: ["--tree", "--from", "--budget", "--lang"],
+      strings: ["--tree", "--from", "--budget", "--lang", "--atlas-allocated"],
       positionals: Number.POSITIVE_INFINITY,
     },
     "atlas route",
@@ -308,6 +332,7 @@ function handleAtlasRoute(ctx: CliCommandContext, subArgs: readonly string[]): n
   });
 
   const store = loadStoreForCtx(ctx);
+  const atlasAllocatedIds = parseAtlasAllocatedFlag(store, parsed.strings.get("--atlas-allocated"));
   const fromAlloc = parseFromAllocations(store, tree, parsed.strings.get("--from"));
 
   const targetNodeIds: number[] = [];
@@ -337,7 +362,7 @@ function handleAtlasRoute(ctx: CliCommandContext, subArgs: readonly string[]): n
   const caps =
     tree === "atlas"
       ? validateAtlasPointCaps(store.atlas, route.finalNodeIds)
-      : validateGenesisPointCaps(store.genesis, route.finalNodeIds);
+      : validateGenesisPointCaps(store.genesis, route.finalNodeIds, atlasAllocatedIds);
 
   const shareUrl =
     route.finalNodeIds.length <= 255
@@ -377,6 +402,9 @@ function handleAtlasRoute(ctx: CliCommandContext, subArgs: readonly string[]): n
     withinBudget: route.withinBudget,
     unreachableTargets: route.unreachableTargets,
     byGroup: route.byGroup,
+    ...(tree === "genesis" && atlasAllocatedIds.length > 0
+      ? { atlasAllocatedNodeIds: atlasAllocatedIds }
+      : {}),
     caps,
     shareUrl,
   };

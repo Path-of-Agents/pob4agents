@@ -17,6 +17,7 @@ import {
   isPrototypePollutionKey,
 } from "@pob4agents/core";
 import { currentLang, normalizeLang, type SupportedLang } from "../../../locale/locale_cfg.js";
+import { requireNonBlankFlag } from "../../args.js";
 import type { CliCommandContext } from "../../types.js";
 
 const SUBTREE_SET: ReadonlySet<string> = new Set(ATLAS_SUBTREE_IDS);
@@ -45,7 +46,7 @@ export function parseAtlasTreeFilter(raw: string | undefined): AtlasTreeKind | "
     return norm;
   }
   throw atlasArgsError(
-    `Invalid --tree '${echoArg(raw)}'. Expected one of: atlas, genesis, masters.`,
+    `Invalid --tree '${echoArg(raw)}'. Expected one of: all, atlas, genesis, masters.`,
   );
 }
 
@@ -79,7 +80,7 @@ export function parseAtlasRealm(raw: string | undefined): AtlasPricingRealm {
   const norm = raw.trim().toLowerCase();
   if (norm === "global" || norm === "intl") return "global";
   if (norm === "cn") return "cn";
-  throw atlasArgsError(`Invalid --realm '${echoArg(raw)}'. Expected: global or cn.`);
+  throw atlasArgsError(`Invalid --realm '${echoArg(raw)}'. Expected: global (or intl) or cn.`);
 }
 
 export function parsePriceOverrides(rawEntries: readonly string[]): ReadonlyMap<string, number> {
@@ -240,4 +241,61 @@ export function parseFromAllocations(
     );
   }
   return { allocatedNodeIds: ids, variantSelections: new Map() };
+}
+
+/**
+ * Parse `--atlas-allocated <ids|url>` for Genesis dynamic point-cap calculation.
+ * Accepts comma-separated numeric Atlas node IDs (e.g. `29245,53248,21252`) or a
+ * `poe2db` Atlas tree share URL. Rejects blank values, non-Atlas URLs, non-numeric
+ * tokens, prototype keys, and unknown/out-of-range Atlas node IDs.
+ */
+export function parseAtlasAllocatedFlag(
+  store: AtlasStore,
+  raw: string | undefined,
+): readonly number[] {
+  if (raw === undefined) {
+    return [];
+  }
+  const trimmed = requireNonBlankFlag(raw, "--atlas-allocated");
+  if (trimmed === undefined) {
+    return [];
+  }
+  if (looksLikeUrl(trimmed)) {
+    const decoded = decodeAtlasUrlOrThrow(trimmed);
+    if (decoded.treeType !== "atlas") {
+      throw atlasArgsError(
+        `--atlas-allocated URL encodes a '${decoded.treeType}' tree, expected a poe2db Atlas tree URL.`,
+      );
+    }
+    const invalidIds = decoded.nodeIds.filter((id) => !store.atlasById.has(id));
+    if (invalidIds.length > 0) {
+      throw atlasArgsError(
+        `Unknown Atlas node ID(s) in --atlas-allocated URL: ${invalidIds.map((id) => echoArg(String(id))).join(", ")}.`,
+      );
+    }
+    return [...new Set(decoded.nodeIds)];
+  }
+
+  const pieces = trimmed.split(",");
+  const ids: number[] = [];
+  const seen = new Set<number>();
+  for (const rawPiece of pieces) {
+    const piece = rawPiece.trim();
+    if (piece.length === 0 || isPrototypePollutionKey(piece) || !/^\d+$/.test(piece)) {
+      throw atlasArgsError(
+        `Invalid Atlas node ID '${echoArg(piece)}' in --atlas-allocated. Expected comma-separated numeric Atlas node IDs or a poe2db Atlas tree URL.`,
+      );
+    }
+    const id = Number.parseInt(piece, 10);
+    if (!Number.isSafeInteger(id) || !store.atlasById.has(id)) {
+      throw atlasArgsError(
+        `Unknown or out-of-range Atlas node ID '${echoArg(piece)}' in --atlas-allocated.`,
+      );
+    }
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
 }

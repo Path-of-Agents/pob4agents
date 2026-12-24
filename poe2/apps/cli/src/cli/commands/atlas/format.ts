@@ -144,6 +144,12 @@ export function formatAtlasInspectUrlText(params: {
       `- ${entry.id}: ${entry.spent}/${entry.maxPoints}${entry.exceeded ? " [EXCEEDED]" : ""}${bonus}`,
     );
   }
+  const bonusEntries = caps.entries.filter(
+    (e) => e.bonusBreakdown !== undefined && e.bonusBreakdown.length > 0,
+  );
+  for (const e of bonusEntries) {
+    lines.push(`- ${e.id}: ${e.spent}/${e.maxPoints} [${e.bonusBreakdown?.join(", ") ?? ""}]`);
+  }
   if (caps.violations.length > 0) {
     lines.push("", lang === "en" ? "### Cap Violations" : "### 点数上限告警");
     for (const v of caps.violations) {
@@ -206,12 +212,18 @@ export function formatAtlasChoicesText(
       const recTag =
         opt.effectId === node.recommendedEffectId ? (lang === "en" ? " [REC]" : " [推荐]") : "";
       const pitTag = opt.pitfall ? (lang === "en" ? " [AVOID]" : " [避坑红牌]") : "";
-      const lowTag = opt.lowConfidence ? (lang === "en" ? " [LOW-CONF]" : " [低置信]") : "";
+      const specificLowTag = opt.linkedQuotes.find(
+        (q) => q.lowConfidenceTag !== undefined && q.lowConfidenceTag.length > 0,
+      )?.lowConfidenceTag;
+      const lowTag = opt.lowConfidence
+        ? ` ${specificLowTag ?? (lang === "en" ? "[LOW-CONF]" : "[低置信]")}`
+        : "";
       lines.push(
         `${opt.rank}. [effect:${opt.effectId}]${recTag}${pitTag}${lowTag} ${optStats} => ${opt.scoreLabel}`,
       );
       if (opt.pitfallReason !== undefined) {
-        lines.push(`   - ${opt.pitfallReason}`);
+        const cleanReason = opt.pitfallReason.replace(/^\[避坑红牌\]\s*/, "");
+        lines.push(`   - ${cleanReason}`);
       }
       if (opt.missingKeys.length > 0) {
         lines.push(
@@ -266,6 +278,12 @@ export function formatAtlasRouteText(params: {
         ? `- Unreachable targets: ${route.unreachableTargets.join(", ")}`
         : `- 不可达目标节点: ${route.unreachableTargets.join(", ")}`,
     );
+  }
+  const bonusEntries = caps.entries.filter(
+    (e) => e.bonusBreakdown !== undefined && e.bonusBreakdown.length > 0,
+  );
+  for (const e of bonusEntries) {
+    lines.push(`- ${e.id}: ${e.spent}/${e.maxPoints} [${e.bonusBreakdown?.join(", ") ?? ""}]`);
   }
   if (caps.violations.length > 0) {
     for (const v of caps.violations) {

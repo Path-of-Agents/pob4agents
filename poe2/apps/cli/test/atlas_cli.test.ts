@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { buildPoe2dbAtlasUrl, CN_OCR_LOW_CONFIDENCE_TAG } from "@pob4agents/atlas";
 import { isRecord, isUnknownArray } from "@pob4agents/core";
 import { captureCli } from "./support/cli.js";
 
@@ -53,6 +54,131 @@ describe("pob2 atlas CLI (inspect, choices, route)", () => {
     assert.equal(enMd.code, 0);
     assert.ok(enMd.stdout.includes("Swamp Mastery"));
     assert.ok(enMd.stdout.includes("Multi-Choice Variants"));
+
+    // 5. `atlas inspect atlas` scopes strictly to Atlas (281 nodes, zero genesis/masters leakage)
+    const atlasAll = await captureCli(["atlas", "inspect", "atlas", "--limit", "565", "--json"]);
+    assert.equal(atlasAll.code, 0, atlasAll.stderr);
+    const atlasAllJson = parseJson(atlasAll.stdout);
+    assert.equal(atlasAllJson.mode, "search");
+    assert.equal(atlasAllJson.tree, "atlas");
+    assert.equal(atlasAllJson.count, 281);
+    assert.ok(
+      isUnknownArray(atlasAllJson.matches) &&
+        atlasAllJson.matches.every((m) => isRecord(m) && m.tree === "atlas"),
+    );
+  });
+
+  it("applies --atlas-allocated dynamic Genesis point caps on both inspect URL and route --tree genesis", async () => {
+    const currency13 = [
+      2149, 2792, 3273, 4903, 6671, 8280, 8504, 8685, 8893, 11051, 11189, 15542, 16590,
+    ];
+    const ring12 = [640, 1919, 2945, 4849, 5299, 7193, 7883, 8102, 10176, 10469, 12073, 12716];
+    const genesisUrl = buildPoe2dbAtlasUrl("genesis", { nodeIds: [...currency13, ...ring12] });
+    const atlasBonusUrl = buildPoe2dbAtlasUrl("atlas", { nodeIds: [29245, 53248, 21252] });
+
+    const findEntry = (caps: unknown, id: string): Record<string, unknown> => {
+      assert.ok(isRecord(caps) && isUnknownArray(caps.entries));
+      const found = caps.entries.find((e) => isRecord(e) && e.id === id);
+      assert.ok(isRecord(found), `Missing cap entry '${id}'`);
+      return found;
+    };
+
+    // 1. No --atlas-allocated: base caps (10 each) -> both currency (13) and ring (12) exceed
+    const baseRes = await captureCli(["atlas", "inspect", genesisUrl, "--json"]);
+    assert.equal(baseRes.code, 0, baseRes.stderr);
+    const baseJson = parseJson(baseRes.stdout);
+    assert.ok(isRecord(baseJson.caps) && baseJson.caps.ok === false);
+    assert.equal(findEntry(baseJson.caps, "currency").maxPoints, 10);
+    assert.equal(findEntry(baseJson.caps, "ring").maxPoints, 10);
+    assert.ok(isUnknownArray(baseJson.caps.violations) && baseJson.caps.violations.length === 2);
+
+    // 2. Growing Wealth (29245, +5 currency) + Exquisite Design (53248, +5 amulet)
+    const gwRes = await captureCli([
+      "atlas",
+      "inspect",
+      genesisUrl,
+      "--atlas-allocated",
+      "29245,53248",
+      "--json",
+    ]);
+    assert.equal(gwRes.code, 0, gwRes.stderr);
+    const gwJson = parseJson(gwRes.stdout);
+    assert.ok(isRecord(gwJson.caps) && gwJson.caps.ok === false);
+    assert.equal(findEntry(gwJson.caps, "currency").maxPoints, 15);
+    assert.equal(findEntry(gwJson.caps, "currency").exceeded, false);
+    assert.equal(findEntry(gwJson.caps, "amulet").maxPoints, 15);
+    assert.equal(findEntry(gwJson.caps, "ring").maxPoints, 10);
+    assert.equal(findEntry(gwJson.caps, "ring").exceeded, true);
+    assert.ok(isUnknownArray(gwJson.caps.violations) && gwJson.caps.violations.length === 1);
+
+    // 3. Diverse Control (21252, +2 to every Womb)
+    const dcRes = await captureCli([
+      "atlas",
+      "inspect",
+      genesisUrl,
+      "--atlas-allocated",
+      "21252",
+      "--json",
+    ]);
+    assert.equal(dcRes.code, 0, dcRes.stderr);
+    const dcJson = parseJson(dcRes.stdout);
+    assert.ok(isRecord(dcJson.caps) && dcJson.caps.ok === false);
+    assert.equal(findEntry(dcJson.caps, "currency").maxPoints, 12);
+    assert.equal(findEntry(dcJson.caps, "currency").exceeded, true);
+    assert.equal(findEntry(dcJson.caps, "ring").maxPoints, 12);
+    assert.equal(findEntry(dcJson.caps, "ring").exceeded, false);
+    assert.ok(isUnknownArray(dcJson.caps.violations) && dcJson.caps.violations.length === 1);
+
+    // 4. poe2db Atlas URL containing all 3 bonuses -> currency 17, amulet 17, ring 12 -> ok=true
+    const urlBonusRes = await captureCli([
+      "atlas",
+      "inspect",
+      genesisUrl,
+      "--atlas-allocated",
+      atlasBonusUrl,
+      "--json",
+    ]);
+    assert.equal(urlBonusRes.code, 0, urlBonusRes.stderr);
+    const urlBonusJson = parseJson(urlBonusRes.stdout);
+    assert.ok(isRecord(urlBonusJson.caps) && urlBonusJson.caps.ok === true);
+    assert.equal(findEntry(urlBonusJson.caps, "currency").maxPoints, 17);
+    assert.equal(findEntry(urlBonusJson.caps, "amulet").maxPoints, 17);
+    assert.equal(findEntry(urlBonusJson.caps, "ring").maxPoints, 12);
+    assert.ok(
+      isUnknownArray(urlBonusJson.caps.violations) && urlBonusJson.caps.violations.length === 0,
+    );
+
+    // 5. `atlas route --tree genesis` respects --atlas-allocated
+    const routeNoBonus = await captureCli([
+      "atlas",
+      "route",
+      "16590",
+      "--tree",
+      "genesis",
+      "--from",
+      currency13.slice(0, 12).join(","),
+      "--json",
+    ]);
+    assert.equal(routeNoBonus.code, 0, routeNoBonus.stderr);
+    const rNoJson = parseJson(routeNoBonus.stdout);
+    assert.ok(isRecord(rNoJson.caps) && rNoJson.caps.ok === false);
+
+    const routeWithBonus = await captureCli([
+      "atlas",
+      "route",
+      "16590",
+      "--tree",
+      "genesis",
+      "--from",
+      currency13.slice(0, 12).join(","),
+      "--atlas-allocated",
+      "29245",
+      "--json",
+    ]);
+    assert.equal(routeWithBonus.code, 0, routeWithBonus.stderr);
+    const rWithJson = parseJson(routeWithBonus.stdout);
+    assert.ok(isRecord(rWithJson.caps) && rWithJson.caps.ok === true);
+    assert.equal(findEntry(rWithJson.caps, "currency").maxPoints, 15);
   });
 
   it("runs atlas route with targets, --from, --budget, caps check, and poe2db URL round-trip into inspect", async () => {
@@ -159,17 +285,148 @@ describe("pob2 atlas CLI (inspect, choices, route)", () => {
     const rift = cnJson.nodes.find((n) => isRecord(n) && n.nodeId === 63846);
     assert.ok(isRecord(rift));
     assert.equal(rift.recommendedEffectId, 22696);
+
+    // Markdown avoids duplicating [避坑红牌] in pitfallReason bullet
+    const pitMd = await captureCli([
+      "atlas",
+      "choices",
+      "--subtree",
+      "main",
+      "--realm",
+      "global",
+      "--offline",
+      "--price",
+      "chaos_orb=14.37",
+      "--price",
+      "exalted_orb=1",
+    ]);
+    assert.equal(pitMd.code, 0, pitMd.stderr);
+    assert.ok(pitMd.stdout.includes("[避坑红牌]"));
+    assert.equal(pitMd.stdout.includes("   - [避坑红牌]"), false);
+
+    // Markdown preserves [国服OCR低置信] from CN poecurrency.top OCR fallback
+    const ocrPayload = Buffer.from(
+      JSON.stringify({
+        "0": {
+          category_label: "通货",
+          items: [
+            {
+              item_name: "神圣石",
+              engname: "Divine Orb",
+              latest_buy1: 420,
+              latest_sell1: 400,
+              buy_avg_12h: 410,
+              sell_avg_12h: 405,
+              buy_avg_24h: 408,
+              sell_avg_24h: 402,
+              error: false,
+              error_info: "",
+              currency_unit: "e",
+              latest_datetime: "2026-12-24 23:00:00",
+            },
+            {
+              item_name: "裂隙石",
+              engname: "Breachstone",
+              latest_buy1: 260,
+              latest_sell1: 0,
+              buy_avg_12h: 320,
+              sell_avg_12h: 300,
+              buy_avg_24h: 315,
+              sell_avg_24h: 295,
+              error: true,
+              error_info: "OCR anomaly",
+              currency_unit: "e",
+              latest_datetime: "2026-12-24 23:00:00",
+            },
+          ],
+        },
+      }),
+      "utf8",
+    );
+    const cnOcrMd = await captureCli(
+      ["atlas", "choices", "--subtree", "breach", "--realm", "cn", "--league", "Standard"],
+      {
+        env: { POB2_OFFLINE: "" },
+        httpTransport: async () => ({ status: 200, headers: {}, body: ocrPayload }),
+      },
+    );
+    assert.equal(cnOcrMd.code, 0, cnOcrMd.stderr);
+    assert.ok(cnOcrMd.stdout.includes(CN_OCR_LOW_CONFIDENCE_TAG));
+  });
+
+  it("enforces consistent pre-flight --proxy validation on both global and cn online while ignoring proxy offline", async () => {
+    let calls = 0;
+    const spyTransport = async () => {
+      calls += 1;
+      return { status: 200, headers: {}, body: Buffer.from("{}") };
+    };
+
+    for (const realm of ["global", "cn"] as const) {
+      for (const badProxy of ["socks5://127.0.0.1:1080", "http://", ""]) {
+        const res = await captureCli(
+          [
+            "atlas",
+            "choices",
+            "--subtree",
+            "breach",
+            "--realm",
+            realm,
+            "--proxy",
+            badProxy,
+            "--json",
+          ],
+          {
+            env: { POB2_OFFLINE: "" },
+            httpTransport: spyTransport,
+          },
+        );
+        assert.equal(res.code, 1, `Expected exit 1 for realm=${realm} proxy='${badProxy}'`);
+        const json = parseJson(res.stdout);
+        assert.equal(json.ok, false);
+        assert.equal(json.code, "POE2-INVALID-ARGS");
+      }
+
+      // Offline mode ignores socks5 proxy and makes zero network requests
+      const offRes = await captureCli(
+        [
+          "atlas",
+          "choices",
+          "--subtree",
+          "breach",
+          "--realm",
+          realm,
+          "--offline",
+          "--proxy",
+          "socks5://127.0.0.1:1080",
+          "--json",
+        ],
+        {
+          httpTransport: spyTransport,
+        },
+      );
+      assert.equal(offRes.code, 0, offRes.stderr);
+      const offJson = parseJson(offRes.stdout);
+      assert.equal(offJson.ok, true);
+    }
+    assert.equal(calls, 0);
   });
 
   it("rejects unknown subcommands (incl. ev/build-check), bad flags, and prototype-key price overrides", async () => {
+    const genesisUrlForError = buildPoe2dbAtlasUrl("genesis", { nodeIds: [54649] });
     for (const argv of [
       ["atlas", "--json"],
       ["atlas", "ev", "49430", "--json"],
       ["atlas", "build-check", "--json"],
       ["atlas", "inspect", "--json"],
       ["atlas", "inspect", "49430", "--tree", "bogus", "--json"],
+      ["atlas", "inspect", "49430", "--atlas-allocated", "", "--json"],
+      ["atlas", "inspect", "49430", "--atlas-allocated", "abc", "--json"],
+      ["atlas", "inspect", "49430", "--atlas-allocated", "999999", "--json"],
+      ["atlas", "inspect", "49430", "--atlas-allocated", "__proto__", "--json"],
+      ["atlas", "inspect", "49430", "--atlas-allocated", genesisUrlForError, "--json"],
       ["atlas", "choices", "--subtree", "bogus", "--json"],
       ["atlas", "choices", "--realm", "tw", "--json"],
+      ["atlas", "choices", "--league", "   ", "--json"],
       ["atlas", "choices", "--price", "badformat", "--json"],
       ["atlas", "choices", "--price", "__proto__=10", "--json"],
       ["atlas", "choices", "--price", "constructor=10", "--json"],
@@ -177,6 +434,16 @@ describe("pob2 atlas CLI (inspect, choices, route)", () => {
       ["atlas", "route", "--json"],
       ["atlas", "route", "49430", "--budget", "-1", "--json"],
       ["atlas", "route", "9999999", "--json"],
+      [
+        "atlas",
+        "route",
+        "54649",
+        "--tree",
+        "genesis",
+        "--atlas-allocated",
+        "29245,,53248",
+        "--json",
+      ],
       ["atlas", "inspect", "https://poe2db.tw/cn/atlas-skill-tree/not!valid!url", "--json"],
       ["atlas", "route", "49430", "--from", "https://poe2db.tw/cn/atlas-skill-tree/!!!", "--json"],
       ["atlas", "choices", "--unknown-flag", "--json"],
@@ -187,5 +454,11 @@ describe("pob2 atlas CLI (inspect, choices, route)", () => {
       assert.equal(json.ok, false);
       assert.equal(json.code, "POE2-INVALID-ARGS");
     }
+
+    // Verify error wording clarity for --tree and --realm
+    const badTree = await captureCli(["atlas", "inspect", "49430", "--tree", "bogus", "--json"]);
+    assert.ok(badTree.stdout.includes("all"));
+    const badRealm = await captureCli(["atlas", "choices", "--realm", "tw", "--json"]);
+    assert.ok(badRealm.stdout.includes("intl"));
   });
 });
