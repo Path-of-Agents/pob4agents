@@ -6,6 +6,11 @@ import type { ShadowConfigOverrides } from "../what_if/config_overrides.js";
 
 export type RankSupportsMetric = "dps" | "ehp";
 
+export type RankSupportsFullDpsScope =
+  | "global_multi_group"
+  | "single_group"
+  | "combined_single_group";
+
 export type SupportConflictReason =
   | "same_group_family_conflict"
   | "build_unique_support_conflict"
@@ -124,6 +129,8 @@ export interface RankBuildSupportsResult extends VersionStampMeta {
   readonly defaultGemQuality: number;
   readonly baseline: RankSupportsBaselineSnapshot;
   readonly postBaseline: RankSupportsBaselineSnapshot;
+  readonly fullDpsGroupCount?: number | undefined;
+  readonly fullDpsScope?: RankSupportsFullDpsScope | undefined;
   readonly verified: boolean;
   readonly drift: readonly string[];
   readonly totalOfflineCandidates: number;

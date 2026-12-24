@@ -36,6 +36,7 @@ const RE_IS_NOTABLE = luaField("isNotable", TRUE);
 const RE_IS_KEYSTONE = luaField("isKeystone", TRUE);
 const RE_IS_JEWEL_SOCKET = luaField("isJewelSocket", TRUE);
 const RE_CONTAIN_JEWEL_SOCKET = luaField("containJewelSocket", TRUE);
+const RE_NO_RADIUS = luaField("noRadius", TRUE);
 const RE_IS_ASC_START = luaField("isAscendancyStart", TRUE);
 const RE_IS_MULTIPLE_CHOICE = luaField("isMultipleChoice", TRUE);
 const RE_IS_MULTIPLE_CHOICE_OPTION = luaField("isMultipleChoiceOption", TRUE);
@@ -103,6 +104,8 @@ export interface TreeLuaNode {
   readonly isJewelSocket: boolean;
   /** True on ascendancy/hybrid nodes that host a jewel socket (e.g. `#17788` Crystalline Phylactery). */
   readonly containJewelSocket: boolean;
+  /** True on alias/special jewel sockets that cannot host radius jewels (e.g. Sinister Jewel Socket, Zarokh's Gift). */
+  readonly noRadius?: boolean | undefined;
   readonly isAscendancyStart: boolean;
   readonly isMultipleChoice: boolean;
   readonly isMultipleChoiceOption: boolean;
@@ -373,6 +376,7 @@ export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
     isKeystone: RE_IS_KEYSTONE.test(block),
     isJewelSocket: RE_IS_JEWEL_SOCKET.test(block),
     containJewelSocket: RE_CONTAIN_JEWEL_SOCKET.test(block),
+    ...(RE_NO_RADIUS.test(block) ? { noRadius: true } : {}),
     isAscendancyStart: RE_IS_ASC_START.test(block),
     isMultipleChoice: RE_IS_MULTIPLE_CHOICE.test(block),
     isMultipleChoiceOption: RE_IS_MULTIPLE_CHOICE_OPTION.test(block),

@@ -26,4 +26,5 @@ export {
   detectKnownTriggerSkillFromText,
   evaluateTriggerModel,
   hasTriggerSkillAssociation,
+  resolveKnownMinUseTime,
 } from "./trigger_model.js";

@@ -226,6 +226,41 @@ export function formatDataItemLines(
     return [`- **${name}**${metaTag}${text ? ` — ${text}` : ""}${suffix}`];
   }
 
+  if (kind === "rune") {
+    const name = readStringOr(item, "name") || "Rune";
+    const zh = readStringOr(item, "zhCn") || readStringOr(item, "zhTw");
+    const runeKind = readStringOr(item, "kind");
+    const reqLv = readOptionalNumber(item, "reqLevel");
+    const metaParts: string[] = [];
+    if (runeKind.length > 0) metaParts.push(runeKind);
+    if (reqLv !== undefined && reqLv > 0) metaParts.push(`ReqLv ${Math.trunc(reqLv)}`);
+    if (item.isSocketBound === true) metaParts.push("Socket-Bound");
+    const metaTag = metaParts.length > 0 ? ` [${metaParts.join(" · ")}]` : "";
+    const lines = [`- **${name}**${zh && zh !== name ? ` (${zh})` : ""}${metaTag}`];
+    if (isRecord(item.slots)) {
+      for (const [slotKey, rawEffect] of Object.entries(item.slots)) {
+        if (Array.isArray(rawEffect)) {
+          const mods = rawEffect.filter(
+            (m): m is string => typeof m === "string" && m.trim().length > 0,
+          );
+          if (mods.length > 0) {
+            lines.push(`  - [${slotKey}] ${mods.join("; ")}`);
+          }
+        } else if (isRecord(rawEffect)) {
+          const stats = readStrArray(rawEffect, "stats");
+          const bonded = readStrArray(rawEffect, "bonded");
+          const parts: string[] = [];
+          if (stats.length > 0) parts.push(stats.join("; "));
+          if (bonded.length > 0) parts.push(`Bonded: ${bonded.join("; ")}`);
+          if (parts.length > 0) {
+            lines.push(`  - [${slotKey}] ${parts.join(" | ")}`);
+          }
+        }
+      }
+    }
+    return lines;
+  }
+
   if (kind === "translate") {
     const en = readStringOr(item, "en") || readStringOr(item, "name") || "term";
     const domain = readStringOr(item, "kind") || readStringOr(item, "domain");

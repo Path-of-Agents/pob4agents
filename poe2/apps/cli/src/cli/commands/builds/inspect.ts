@@ -353,7 +353,8 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
         }
       }
     }
-    for (const det of activeDetails.slice(0, 6)) {
+    const shownDetails = full ? activeDetails : activeDetails.slice(0, 6);
+    for (const det of shownDetails) {
       const nm = pickLocalizedField(det, ["nameZh"], ["name"], lang, "Skill");
       const gemQ = readNumberOr(det, "gemQuality", 0);
       const effQ = typeof det.effectiveQuality === "number" ? det.effectiveQuality : undefined;
@@ -380,12 +381,12 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
         `- [G#${readNumberOr(det, "groupIndex", 1)}] ${nm} (L${readNumberOr(det, "level", 1)}/${qualText})${statSetPart}${qPart}${altPart}`,
       );
     }
-    if (activeDetails.length > 6) {
+    if (!full && activeDetails.length > 6) {
       const omitted = activeDetails.length - 6;
       lines.push(
         isZhDisplayLang(lang)
-          ? `- … 其余 ${omitted} 条主动技能详情已省略，请用 \`--json\` 查看完整列表。`
-          : `- ... ${omitted} more active skill detail(s) omitted; use \`--json\` to view all.`,
+          ? `- … 其余 ${omitted} 条主动技能详情已省略，请用 \`--json\` 或 \`--full\` 查看完整列表。`
+          : `- ... ${omitted} more active skill detail(s) omitted; use \`--json\` or \`--full\` to view all.`,
       );
     }
     if (externalQualitySet.size > 0) {

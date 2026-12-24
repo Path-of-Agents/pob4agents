@@ -377,7 +377,7 @@ function consumeSectionLine(
   const ctrlHdr = parseCtrlAltModHeader(cleanLn);
   if (ctrlHdr !== null) {
     meta.inHeader = false;
-    st.pendingSide = ctrlHdr.side;
+    st.pendingSide = ctrlHdr.side === "none" ? null : ctrlHdr.side;
     st.pendingName = ctrlHdr.name;
     st.pendingTier = ctrlHdr.tier;
     return false;

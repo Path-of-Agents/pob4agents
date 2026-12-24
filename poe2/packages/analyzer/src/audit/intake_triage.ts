@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { GAME_ID, isRecord, isUnknownArray, ownValue, readStringOr } from "@pob4agents/core";
+import {
+  GAME_ID,
+  isRecord,
+  isUnknownArray,
+  ownValue,
+  readBooleanOr,
+  readStringOr,
+} from "@pob4agents/core";
 import type { DiagnoseFinding, RedTextGateSummary } from "@pob4agents/schema";
 import { readFiniteNumber } from "../worker_adapter.js";
 import type { DiagnoseResult } from "./deep_audit.js";
@@ -103,7 +110,18 @@ function buildIntakePanel(
 
   const physMaxHit = readFiniteNumber(def, "PhysicalMaximumHitTaken", 0);
   const eleMaxHit = readFiniteNumber(def, "EleMaxHit", 0);
-  const chaosMaxHit = readFiniteNumber(def, "ChaosMaximumHitTaken", 0);
+  const esChaosCi = diagnoseResult.audit.esChaosCi;
+  const isCI =
+    readBooleanOr(def, "chaosImmune", false) ||
+    readBooleanOr(esChaosCi, "chaosImmune", false) ||
+    readBooleanOr(esChaosCi, "isCI", false) ||
+    (summary.life <= 1 && (energyShield > 0 || resistsRaw.Chaos.final === 100));
+  const rawChaosMaxHit = readFiniteNumber(def, "ChaosMaximumHitTaken", 0);
+  const chaosImmune =
+    readBooleanOr(def, "chaosImmune", false) ||
+    readBooleanOr(esChaosCi, "chaosImmune", false) ||
+    (isCI && rawChaosMaxHit <= 0);
+  const chaosMaxHit = chaosImmune ? 0 : rawChaosMaxHit;
   const attrDeficits =
     diagnoseResult.attrDeficits ??
     extractAttrDeficits(rawStats ?? summary.coreStats, diagnoseResult.audit.weaponSetSwapAudit);
@@ -125,12 +143,16 @@ function buildIntakePanel(
     spiritReserved: Math.round(spiritReserved),
     spiritUnreserved: Math.round(spiritUnreserved),
     resists,
-    ...(physMaxHit > 0 || eleMaxHit > 0 || chaosMaxHit > 0
+    ...(physMaxHit > 0 || eleMaxHit > 0 || chaosMaxHit > 0 || chaosImmune
       ? {
           maxHit: {
             ...(physMaxHit > 0 ? { phys: Math.round(physMaxHit) } : {}),
             ...(eleMaxHit > 0 ? { ele: Math.round(eleMaxHit) } : {}),
-            ...(chaosMaxHit > 0 ? { chaos: Math.round(chaosMaxHit) } : {}),
+            ...(chaosImmune
+              ? { chaosImmune: true as const }
+              : chaosMaxHit > 0
+                ? { chaos: Math.round(chaosMaxHit) }
+                : {}),
           },
         }
       : {}),

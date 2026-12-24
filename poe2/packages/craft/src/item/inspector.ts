@@ -22,9 +22,13 @@ import {
   extractItemRuneSockets,
 } from "./mod_matcher.js";
 import {
+  buildResolvedBaseModPair,
   buildUniqueModPair,
   buildUnmatchedModPair,
   matchBasePoolModLine,
+  type RebalanceableModSlot,
+  rebalanceAmbiguousAffixSides,
+  resolveDocumentBase,
 } from "./mod_resolution.js";
 
 export { isOmenOfPutrefactionItem, pickBestModEntry } from "./mod_matcher.js";
@@ -32,7 +36,6 @@ export { isOmenOfPutrefactionItem, pickBestModEntry } from "./mod_matcher.js";
 import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
 import type { ModPoolEngine } from "../pool/engine.js";
 import { computeNextStepOutcomes, type NextStepOutcomesReport } from "../pool/outcomes.js";
-import { UnknownBaseError } from "../rules/errors.js";
 import {
   collectCraft10ItemAdvisories,
   collectForgemarkAdvisories,
@@ -43,7 +46,6 @@ import {
   computeOpenSlots,
   countCraftedMods,
   countDesecratedMods,
-  craftingModFromEntry,
   createCraftingState,
   hasFracturedCraftedMod,
   hasFracturedMod,
@@ -190,6 +192,7 @@ function resolveDocumentModLines(
   const unknownAffixes: InspectedMod[] = [];
   const craftMods: CraftingMod[] = [];
   const affinities: ItemAffinityModInfo[] = [];
+  const rebalanceSlots: RebalanceableModSlot[] = [];
 
   for (const impLine of doc.implicits) {
     const impDom = detectDomainAndStrip(impLine);
@@ -282,28 +285,32 @@ function resolveDocumentModLines(
         warnings.push(oorWarn);
         structuredWarnings.push({ code: "OUT_OF_RANGE", severity: "warning", message: oorWarn });
       }
-      const effCrafted = isCrafted || (!isDesecrated && attempt.chosen.isCraftedPool);
-      const effDesec = isDesecrated || attempt.chosen.sourcePool === "desecrated";
-      cm = craftingModFromEntry(attempt.chosen, {
+      const resolvedPair = buildResolvedBaseModPair(attempt.chosen, {
+        cleanMod: attempt.cleanMod,
+        matchedLookup: attempt.matchedLookup,
         fractured,
-        isCrafted: effCrafted,
-        isDesecrated: effDesec,
+        isCrafted,
+        isDesecrated,
       });
-      im = {
-        rawText: attempt.cleanMod,
-        translatedText: attempt.matchedLookup,
-        modId: attempt.chosen.modId,
-        affixSide: attempt.chosen.affixSide,
-        sourcePool: attempt.chosen.sourcePool,
-        familyId: attempt.chosen.familyId,
-        displayTier: attempt.chosen.displayTier,
-        requiredLevel: attempt.chosen.requiredLevel,
-        isCrafted: effCrafted,
-        fractured,
-        isDesecrated: effDesec,
-        resolved: true,
-        weightConfidence: attempt.chosen.weightConfidence,
-      };
+      cm = resolvedPair.cm;
+      im = resolvedPair.im;
+      if (im.affixSide === "prefix" || im.affixSide === "suffix") {
+        rebalanceSlots.push({
+          cmIndex: craftMods.length,
+          sideIndex: im.affixSide === "prefix" ? prefixes.length : suffixes.length,
+          side: im.affixSide,
+          sideHint: curLine.sideHint,
+          tierHint: curLine.tierHint,
+          nameHint: curLine.nameHint,
+          fractured,
+          isCrafted,
+          isDesecrated,
+          cleanMod: attempt.cleanMod,
+          matchedLookup: attempt.matchedLookup,
+          matchedCands: attempt.matchedCands,
+          matchedVals: attempt.matchedVals,
+        });
+      }
     } else {
       const globalSide = engine.store.getGlobalModSideMap().get(stripNumbersToPattern(lookupMod));
       const side: AffixSide =
@@ -338,53 +345,25 @@ function resolveDocumentModLines(
     idx += attempt.consumed;
   }
 
-  return { prefixes, suffixes, unknownAffixes, implicits, runeModPairs, craftMods, affinities };
-}
-
-function resolveDocumentBase(
-  doc: ItemDocument,
-  engine: ModPoolEngine,
-  baseOverride: string | undefined,
-  warnings: string[],
-  structuredWarnings: CraftStructuredWarning[],
-): {
-  readonly itemName: string;
-  readonly rawBaseStr: string;
-  readonly base: BaseItemEntry;
-  readonly staleBaseWarning: StaleBaseWarning | null;
-  readonly boundaryDisclosure: CraftBoundaryDisclosure | null;
-} {
-  let itemName: string;
-  let baseStr: string;
-  if (baseOverride !== undefined && baseOverride.trim().length > 0) {
-    baseStr = baseOverride.trim();
-    itemName = doc.headerNames[0] ?? baseStr;
-  } else if (doc.headerNames.length >= 2) {
-    itemName = doc.headerNames[0] ?? "";
-    baseStr = doc.headerNames[1] ?? "";
-  } else if (doc.headerNames.length === 1) {
-    itemName = doc.headerNames[0] ?? "";
-    baseStr = itemName;
-  } else {
-    throw new UnknownBaseError("", engine.store.l10n.suggestBases("", 5));
+  if (doc.rarity === "RARE" || doc.rarity === "MAGIC") {
+    const maxP = doc.rarity === "MAGIC" ? Math.min(1, base.maxPrefixes) : base.maxPrefixes;
+    const maxS = doc.rarity === "MAGIC" ? Math.min(1, base.maxSuffixes) : base.maxSuffixes;
+    if (prefixes.length > maxP || suffixes.length > maxS) {
+      rebalanceAmbiguousAffixSides({
+        ilvl: doc.ilvl,
+        catScalar,
+        maxP,
+        maxS,
+        prefixes,
+        suffixes,
+        craftMods,
+        slots: rebalanceSlots,
+        toInspected: (f) => f,
+      });
+    }
   }
-  const baseRes = engine.resolveBaseDetailed(baseStr, { allowUniqueOnlyBase: true });
-  const base = baseRes.base;
-  const boundaryDisclosure = buildBoundaryDisclosure(base.itemCategory);
-  appendBaseMetaWarnings(
-    baseRes.staleBaseWarning,
-    boundaryDisclosure,
-    warnings,
-    structuredWarnings,
-    true,
-  );
-  return {
-    itemName,
-    rawBaseStr: baseStr,
-    base,
-    staleBaseWarning: baseRes.staleBaseWarning,
-    boundaryDisclosure,
-  };
+
+  return { prefixes, suffixes, unknownAffixes, implicits, runeModPairs, craftMods, affinities };
 }
 
 export interface InspectItemOptions {

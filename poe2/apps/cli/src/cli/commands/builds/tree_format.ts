@@ -160,13 +160,23 @@ export function formatTreeInspectMarkdown(
     lines.push(`- ${heading} (${items.length}):`);
     for (const item of items) {
       const nm = pickLocalizedField(item, ["nameZh"], ["name"], lang, "Notable");
+      const nid = readOptionalNumber(item, "nodeId");
+      const idSuffix = nid !== undefined && nid > 0 ? ` (#${Math.trunc(nid)})` : "";
       const stats = readStringArray(item, "stats");
       const statPart = stats.length > 0 ? ` — ${stats.join("; ")}` : "";
-      lines.push(`  - ${nm}${statPart}`);
+      lines.push(`  - ${nm}${idSuffix}${statPart}`);
     }
   };
   renderNotableGroup("Ascendancy Notables", res.ascendancyNotables);
   renderNotableGroup("Keystones", res.keystones);
+  const allocIds = isUnknownArray(res.allocatedNodes)
+    ? res.allocatedNodes
+        .filter((n): n is number => typeof n === "number" && Number.isFinite(n) && n > 0)
+        .map((n) => Math.trunc(n))
+    : [];
+  if (allocIds.length > 0) {
+    lines.push(`- Allocated node IDs (${allocIds.length}): ${allocIds.join(", ")}`);
+  }
   const erNotice = readStringOr(res, "entwinedRealitiesNotice").trim();
   if (erNotice.length > 0) {
     lines.push(`- [1.0.1 preview] ${erNotice}`);

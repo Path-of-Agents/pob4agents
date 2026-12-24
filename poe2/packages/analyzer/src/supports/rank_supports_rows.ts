@@ -142,8 +142,24 @@ export function buildRankSupportWarnings(input: {
   readonly verified: boolean;
   readonly drift: readonly string[];
   readonly excludedRageNames: readonly string[];
+  readonly fullDpsGroupCount?: number | undefined;
+  readonly fullDpsScope?: string | undefined;
+  readonly baselineDpsKey?: string | undefined;
+  readonly triggerSpeedCapWarning?: string | undefined;
 }): readonly string[] {
   const warnings: string[] = [...input.offlineWarnings];
+  if (input.triggerSpeedCapWarning !== undefined && input.triggerSpeedCapWarning.length > 0) {
+    warnings.push(input.triggerSpeedCapWarning);
+  }
+  if (
+    input.fullDpsGroupCount !== undefined &&
+    input.fullDpsGroupCount >= 2 &&
+    (input.fullDpsScope === "global_multi_group" || input.baselineDpsKey === "FullDPS")
+  ) {
+    warnings.push(
+      `Global FullDPS scope: ${input.fullDpsGroupCount} skill groups have includeInFullDPS enabled; DPS deltas reflect combined FullDPS impact across all enabled FullDPS groups.`,
+    );
+  }
   if (input.excludedRageNames.length > 0) {
     warnings.push(
       `Darkness build guardrail: excluded ${input.excludedRageNames.length} Rage-gaining support(s) (${input.excludedRageNames.join(", ")}) due to PoE2 1.0 Darkness/Rage mutual exclusion; pass --include-rage to evaluate them with conflict tags.`,

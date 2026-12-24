@@ -325,6 +325,9 @@ local function build_topology_payload(tree, tree_ver, is_active_tree, active_spe
 		if unlock_constraint ~= nil then
 			entry.unlockConstraint = unlock_constraint
 		end
+		if node.noRadius == true then
+			entry.noRadius = true
+		end
 		if type(node.hash) == "string" and node.hash ~= "" then
 			entry.hash = node.hash
 		end

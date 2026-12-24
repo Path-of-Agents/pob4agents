@@ -108,21 +108,24 @@ local function rpc_direct_calc(_params)
 			if type(k) == "string" and is_scalar(v) then skill_flags[k] = scalar_out(v) end
 		end
 	end
-	local used, asc_used, sec_asc_used, sockets, ws1, ws2 = 0, 0, 0, 0, 0, 0
+	local used, asc_used, sec_asc_used, sockets, ws1, ws2, ws3 = 0, 0, 0, 0, 0, 0, 0
 	if type(spec) == "table" and type(spec.CountAllocNodes) == "function" then
-		local raw_used, au, sau, sk, u1, u2 = spec:CountAllocNodes()
-		ws1, ws2 = tonumber(u1) or 0, tonumber(u2) or 0
-		used = (tonumber(raw_used) or 0) - math.min(ws1, ws2)
+		local raw_used, au, sau, sk, u1, u2, u3 = spec:CountAllocNodes()
+		ws1, ws2, ws3 = tonumber(u1) or 0, tonumber(u2) or 0, tonumber(u3) or 0
+		local ws_shared = (ws1 + ws2 + ws3) - math.max(ws1, ws2, ws3)
+		used = (tonumber(raw_used) or 0) - ws_shared
 		asc_used, sec_asc_used, sockets = tonumber(au) or 0, tonumber(sau) or 0, tonumber(sk) or 0
 	end
+	local pts = {
+		used = used, ascUsed = asc_used, secondaryAscUsed = sec_asc_used, sockets = sockets,
+		weaponSet1Used = ws1, weaponSet2Used = ws2,
+	}
+	if ws3 > 0 then pts.weaponSet3Used = ws3 end
 	return {
 		stats = stats,
 		count = n,
 		skillFlags = skill_flags,
-		points = {
-			used = used, ascUsed = asc_used, secondaryAscUsed = sec_asc_used, sockets = sockets,
-			weaponSet1Used = ws1, weaponSet2Used = ws2,
-		},
+		points = pts,
 		outputRevision = b.outputRevision,
 	}
 end

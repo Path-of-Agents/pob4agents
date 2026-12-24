@@ -1,7 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- PoE2 S4/T3.4 Deep Audit Probe: conversion dead-mods, Tabulate attribution, ArmourRatio=10 ladder,
--- Deflection 95% illusion vs raw MaxHit, 50% Block cap, Crossbow EffectiveReloadTime, Chaos 2x ES / CI lock,
--- Pinnacle Stun/Freeze/Electrocute buildup, [PoB2未模拟] red cards, and WS1/WS2 swap audit.
+-- PoE2 Deep Audit Probe: conversion dead-mods, Tabulate attribution, ArmourRatio=10 ladder,
+-- Deflection vs raw MaxHit, 50% Block cap, Crossbow reload, Chaos 2x ES / CI, buildup, red cards, WS swap.
 local calcs = require("Modules.Calcs")
 local H = require("pob_host")
 local WS = require("weapon_set_abi")
@@ -121,7 +120,7 @@ local function scan_armour_ladder(env, output)
 	return {
 		armour = armour, armourRatio = ratio, physReductionCap = phys_cap,
 		physicalLadder = phys_ladder, hasElementalArmour = has_ele, elementalLadders = ele_ladders,
-		tooltipErrata = "CalcDefence.lua:2400 computes elemental armour against PRE-resistance raw hit with ArmourRatio=10, despite CalcDefence.lua:2433 mislabelling it 'After Resistance'.",
+		tooltipErrata = "CalcDefence.lua:2400 computes elemental armour vs PRE-resistance hit (ArmourRatio=10), mislabelled 'After Resistance' at :2433.",
 	}
 end
 
@@ -377,7 +376,9 @@ local function handle_deep_audit_probe(_params)
 	local mana, mana_unres = num(output.Mana), num(output.ManaUnreserved)
 	local mana_regen, mana_recoup = num(output.ManaRegenRecovery), num(output.ManaRecoup)
 	local mom_pct = num(output.sharedMindOverMatter)
-	local is_ci = (life <= 1 and es > 0) or (mod_db and mod_db:Flag(nil, "ChaosInoculation") or false)
+	local ch_raw = tonumber(output.ChaosMaximumHitTaken)
+	local is_ci = (life <= 1 and es > 0) or (mod_db and mod_db:Flag(nil, "ChaosInoculation") or false) or (ch_raw == math.huge)
+	local raw_chaos_hit = (not is_ci and ch_raw ~= nil and ch_raw == ch_raw and ch_raw ~= math.huge and ch_raw ~= -math.huge) and ch_raw or nil
 	local chaos_no_2x = mod_db and mod_db:Flag(nil, "ChaosNotDoubleESDamage") or false
 	local stun_es = mod_db and ((mod_db:Sum("BASE", nil, "StunThresholdFromES") or 0) > 0 or mod_db:Flag(nil, "StunThresholdUsesES") or mod_db:Flag(nil, "CannotBeStunned")) or false
 	local freeze_es = mod_db and ((mod_db:Sum("BASE", nil, "FreezeThresholdFromES") or 0) > 0 or mod_db:Flag(nil, "FreezeThresholdUsesES") or mod_db:Flag(nil, "CannotBeFrozen")) or false
@@ -432,7 +433,8 @@ local function handle_deep_audit_probe(_params)
 			totalEhp = num(output.TotalEHP),
 			rawPhysMaxHit = num(output.PhysicalMaximumHitTaken),
 			rawEleMinMaxHit = math.min(num(output.FireMaximumHitTaken), num(output.ColdMaximumHitTaken), num(output.LightningMaximumHitTaken)),
-			rawChaosMaxHit = num(output.ChaosMaximumHitTaken),
+			rawChaosMaxHit = raw_chaos_hit,
+			chaosImmune = is_ci,
 			isIllusionRisk = defl_ch > 0 and defl_ch < 100,
 		},
 		block = {
@@ -444,7 +446,7 @@ local function handle_deep_audit_probe(_params)
 			life = life, lifeUnreserved = life_unres, energyShield = es,
 			mana = mana, manaUnreserved = mana_unres,
 			manaRegenRecovery = mana_regen, manaRecoup = mana_recoup,
-			sharedMindOverMatter = mom_pct, isCI = is_ci,
+			sharedMindOverMatter = mom_pct, isCI = is_ci, chaosImmune = is_ci,
 			chaosDoubleEsDamage = (es > 0 and not is_ci and not chaos_no_2x),
 			poisonBypassesEs = (es > 0 and not is_ci),
 			ciStunFreezeLockRisk = (is_ci and (not stun_es or not freeze_es)),

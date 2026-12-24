@@ -7,6 +7,7 @@ import {
   readBooleanOr,
   readNumberOr,
   readStringOr,
+  stripPobColorCodes,
 } from "@pob4agents/core";
 import { isTwoHandBlockingOffhand, VALID_POE2_EQUIPMENT_SLOTS } from "@pob4agents/game-data";
 import {
@@ -144,7 +145,11 @@ export function formatSummaryMarkdown(
   const eleHits = [fireHit, coldHit, lightHit].filter((v): v is number => v !== null && v > 0);
   const eleHit =
     readFiniteOptional(def, "EleMaxHit") ?? (eleHits.length > 0 ? Math.min(...eleHits) : null);
+  const explicitChaosImmune =
+    readBooleanOr(def, "chaosImmune", false) ||
+    (auditEsCi !== null && readBooleanOr(auditEsCi, "chaosImmune", false));
   const chaosHit = readFiniteOptional(def, "ChaosMaximumHitTaken");
+  const showChaosImmune = explicitChaosImmune || (isCI && (chaosHit === null || chaosHit <= 0));
   const maxHitParts: string[] = [];
   if (physHit !== null && physHit > 0) {
     maxHitParts.push(`Phys ${Math.round(physHit)}`);
@@ -152,7 +157,9 @@ export function formatSummaryMarkdown(
   if (eleHit !== null && eleHit > 0) {
     maxHitParts.push(`Ele ${Math.round(eleHit)}`);
   }
-  if (chaosHit !== null && chaosHit > 0) {
+  if (showChaosImmune) {
+    maxHitParts.push(isZhDisplayLang(lang) ? "Chaos 免疫 (CI)" : "Chaos Immune (CI)");
+  } else if (chaosHit !== null && chaosHit > 0) {
     maxHitParts.push(`Chaos ${Math.round(chaosHit)}`);
   }
 
@@ -257,10 +264,13 @@ export function formatNodePowerMarkdown(raw: unknown, lang = "en"): string {
     const row = topNodes[i];
     if (!isRecord(row)) continue;
     const nid = Math.trunc(readNumberOr(row, "id", readNumberOr(row, "nodeId", 0)));
-    const name = pickLocalizedField(row, ["nameZh"], ["name", "dn"], lang, `Node_${nid}`);
-    const powerStr =
-      readStringOr(row, "powerStr").trim() || readNumberOr(row, "power", 0).toFixed(1);
-    const pathPowerStr = readStringOr(row, "pathPowerStr").trim();
+    const name = stripPobColorCodes(
+      pickLocalizedField(row, ["nameZh"], ["name", "dn"], lang, `Node_${nid}`),
+    );
+    const powerStr = stripPobColorCodes(
+      readStringOr(row, "powerStr").trim() || readNumberOr(row, "power", 0).toFixed(1),
+    );
+    const pathPowerStr = stripPobColorCodes(readStringOr(row, "pathPowerStr").trim());
     const pathDist = readFiniteOptional(row, "pathDist");
     const distPart =
       pathDist !== null && pathDist > 0

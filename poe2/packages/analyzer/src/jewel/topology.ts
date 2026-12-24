@@ -52,6 +52,7 @@ export interface TopologyNode {
   readonly y: number;
   readonly isJewelSocket: boolean;
   readonly containJewelSocket?: boolean | undefined;
+  readonly noRadius?: boolean | undefined;
   readonly isKeystone: boolean;
   readonly isNotable: boolean;
   readonly isSmall: boolean;
@@ -205,6 +206,7 @@ function buildTreeTopologyFromParts(params: {
       y,
       isJewelSocket,
       ...(raw.containJewelSocket ? { containJewelSocket: true } : {}),
+      ...(raw.noRadius ? { noRadius: true } : {}),
       isKeystone,
       isNotable,
       isSmall: !isJewelSocket && !isKeystone && !isNotable && !isClassStart && !isAscStart,
@@ -395,6 +397,7 @@ export async function discoverRuntimeTreeTopology(
             x: readFiniteNumber(rn, "x", 0),
             y: readFiniteNumber(rn, "y", 0),
             isJewelSocket,
+            ...(readBooleanOr(rn, "noRadius", false) ? { noRadius: true } : {}),
             isKeystone,
             isNotable,
             isSmall:

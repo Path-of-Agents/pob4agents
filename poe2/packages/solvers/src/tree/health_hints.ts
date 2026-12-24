@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readOptionalNumber } from "@pob4agents/core";
+import { isRecord, readOptionalNumber } from "@pob4agents/core";
 import { findLoadBearingBridgeNodes } from "./prune_red_text.js";
 import type { TreeGraph, TreeNode } from "./types.js";
 
@@ -25,14 +25,66 @@ export interface TreeHealthHintsInput {
 
 const DEFAULT_MAX_QUEST_PASSIVE_POINTS = 24;
 
+export interface WeaponSetSparePointsSummary {
+  readonly ws1Used: number;
+  readonly ws2Used: number;
+  readonly ws3Used?: number | undefined;
+  readonly ws1Spare: number;
+  readonly ws2Spare: number;
+  readonly ws3Spare?: number | undefined;
+}
+
 export interface TreeHealthHints {
   readonly hasIssues: boolean;
   readonly unallocatedPoints: number;
+  readonly weaponSetSparePoints?: WeaponSetSparePointsSummary | undefined;
   readonly emptySocketIds: readonly number[];
   readonly deadTwigIds: readonly number[];
   readonly longLeafBranchCount: number;
   readonly attributeDeficits: readonly AttributeDeficitHint[];
   readonly summaryLines: readonly string[];
+}
+
+function readWsUsed(points: Readonly<Record<string, unknown>>, idx: 1 | 2 | 3): number | undefined {
+  const flat = readOptionalNumber(points, `weaponSet${idx}Used`);
+  if (flat !== undefined) return Math.max(0, Math.trunc(flat));
+  const rawWs = points.weaponSets;
+  if (Array.isArray(rawWs)) {
+    const entry: unknown = rawWs[idx - 1];
+    if (isRecord(entry)) {
+      const u = readOptionalNumber(entry, "used");
+      if (u !== undefined) return Math.max(0, Math.trunc(u));
+    }
+  } else if (isRecord(rawWs)) {
+    const u = readOptionalNumber(rawWs, `set${idx}`) ?? readOptionalNumber(rawWs, String(idx));
+    if (u !== undefined) return Math.max(0, Math.trunc(u));
+  }
+  return undefined;
+}
+
+export function computeWeaponSetSparePoints(
+  points: Readonly<Record<string, unknown>> | undefined,
+): WeaponSetSparePointsSummary | undefined {
+  if (points === undefined) return undefined;
+  const ws1 = readWsUsed(points, 1);
+  const ws2 = readWsUsed(points, 2);
+  const ws3 = readWsUsed(points, 3);
+  if (ws1 === undefined && ws2 === undefined && ws3 === undefined) return undefined;
+  const u1 = ws1 ?? 0;
+  const u2 = ws2 ?? 0;
+  const u3 = ws3 ?? 0;
+  const mostUsed = Math.max(u1, u2, u3);
+  if (mostUsed === 0 && ws3 === undefined) {
+    return { ws1Used: 0, ws2Used: 0, ws1Spare: 0, ws2Spare: 0 };
+  }
+  return {
+    ws1Used: u1,
+    ws2Used: u2,
+    ...(ws3 !== undefined ? { ws3Used: u3 } : {}),
+    ws1Spare: Math.max(0, mostUsed - u1),
+    ws2Spare: Math.max(0, mostUsed - u2),
+    ...(ws3 !== undefined ? { ws3Spare: Math.max(0, mostUsed - u3) } : {}),
+  };
 }
 
 const CORE_RESOURCE_TWIG_RE = /\bspirit\b|\breservation\b/i;
@@ -235,10 +287,13 @@ export function computeTreeHealthHints(input: TreeHealthHintsInput): TreeHealthH
     issues.push(`attribute deficit: ${attrText}`);
   }
 
+  const weaponSetSparePoints = computeWeaponSetSparePoints(input.points);
+
   if (issues.length === 0) {
     return {
       hasIssues: false,
       unallocatedPoints: 0,
+      ...(weaponSetSparePoints !== undefined ? { weaponSetSparePoints } : {}),
       emptySocketIds: [],
       deadTwigIds: [],
       longLeafBranchCount: 0,
@@ -250,6 +305,7 @@ export function computeTreeHealthHints(input: TreeHealthHintsInput): TreeHealthH
   return {
     hasIssues: true,
     unallocatedPoints,
+    ...(weaponSetSparePoints !== undefined ? { weaponSetSparePoints } : {}),
     emptySocketIds,
     deadTwigIds,
     longLeafBranchCount,

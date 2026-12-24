@@ -589,8 +589,8 @@
         },
         {
           "name": "tree",
-          "usage": "[--tree-node <id>] [--alloc-mode 0|1|2|3] [--isolated-node] [--attribute-node <id> --attribute str|dex|int] [--apply]",
-          "summary": "Test passive tree node toggles, WS1/WS2/WS3 allocMode, or +5 attribute overrides."
+          "usage": "[--tree-node <id>] [--remove [id[,id...]]] [--alloc-mode 0|1|2|3] [--isolated-node] [--attribute-node <id> --attribute str|dex|int] [--apply]",
+          "summary": "Test passive tree node add/remove, WS1/WS2/WS3 allocMode, or +5 attribute overrides."
         },
         {
           "name": "skill",

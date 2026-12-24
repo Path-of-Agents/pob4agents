@@ -38,6 +38,9 @@ export interface LiveParetoRankingReport extends ParetoRankingReport {
   readonly shortlistedFrom?: number | undefined;
   readonly slot?: string | undefined;
   readonly itemType?: string | undefined;
+  readonly targetSocketIndex?: number | undefined;
+  readonly filledOpenSocket?: boolean | undefined;
+  readonly replacedRune?: string | undefined;
   readonly replaceableSocketCount?: number | undefined;
   readonly lockedSockets?: readonly string[] | undefined;
   readonly currentAnoint?: string | null | undefined;
@@ -120,6 +123,9 @@ async function evaluateRuneShortlistLive(params: {
   const validPairs: Array<{
     readonly entry: ScoredRuneEntry;
     readonly mutatedRaw: string;
+    readonly targetSocketIndex: number;
+    readonly filledOpenSocket: boolean;
+    readonly replacedRune?: string | undefined;
   }> = [];
   for (const entry of params.shortlist) {
     const plan = buildSingleSocketRunePlan(params.parity, entry.rune.name);
@@ -147,7 +153,16 @@ async function evaluateRuneShortlistLive(params: {
       );
       continue;
     }
-    validPairs.push({ entry, mutatedRaw: applied.value });
+    const replacedRune = !plan.filledOpenSocket
+      ? params.parity.existingRunes[plan.targetSocketIndex]
+      : undefined;
+    validPairs.push({
+      entry,
+      mutatedRaw: applied.value,
+      targetSocketIndex: plan.targetSocketIndex,
+      filledOpenSocket: plan.filledOpenSocket,
+      ...(replacedRune !== undefined ? { replacedRune } : {}),
+    });
   }
   const deltas = await evalItemRawDeltasLive(
     params.worker,
@@ -181,6 +196,9 @@ async function evaluateRuneShortlistLive(params: {
         kind: r.kind,
         reqLevel: r.reqLevel,
         isSocketBound: r.isSocketBound,
+        targetSocketIndex: pair.targetSocketIndex,
+        filledOpenSocket: pair.filledOpenSocket,
+        ...(pair.replacedRune !== undefined ? { replacedRune: pair.replacedRune } : {}),
         ...(limitInfo !== null ? { limit: limitInfo.limit } : {}),
         ...(limitInfo?.limitId !== undefined ? { limitId: limitInfo.limitId } : {}),
         effectiveMods: pair.entry.mods,
@@ -283,7 +301,10 @@ export async function evaluateRunesLive(
     );
   }
 
-  const topLive = Math.max(1, options.topLiveEval ?? 28);
+  const topLive =
+    options.topLiveEval !== undefined
+      ? Math.max(1, options.topLiveEval)
+      : Math.max(1, eligible.length);
   const scored = eligible.map(([rune, mods]) => {
     const [costEx, src] = resolveRunePriceEx(rune, options.priceBook);
     const mult = socketEffectMultiplier(parity, rune.kind);
@@ -338,6 +359,12 @@ export async function evaluateRunesLive(
   }
 
   const pf = computeParetoFrontier(candidates);
+  const targetSocketIndex = samplePlan?.targetSocketIndex;
+  const filledOpenSocket = samplePlan?.filledOpenSocket;
+  const replacedRune =
+    samplePlan !== null && !samplePlan.filledOpenSocket
+      ? parity.existingRunes[samplePlan.targetSocketIndex]
+      : undefined;
   return {
     game: GAME_ID,
     kind: "rune",
@@ -354,6 +381,9 @@ export async function evaluateRunesLive(
     shortlistedFrom: evalMode === "live_cow" ? eligible.length : undefined,
     slot: slotName,
     itemType: itemType || undefined,
+    ...(targetSocketIndex !== undefined ? { targetSocketIndex } : {}),
+    ...(filledOpenSocket !== undefined ? { filledOpenSocket } : {}),
+    ...(replacedRune !== undefined ? { replacedRune } : {}),
     ...(parity.runeSocketCount > 0 || lockedSockets.length > 0 ? { replaceableSocketCount } : {}),
     ...(lockedSockets.length > 0 ? { lockedSockets } : {}),
   };

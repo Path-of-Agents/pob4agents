@@ -7,17 +7,25 @@
 
 import { type AffinityCatalogIndex, toItemAffinityModInfo } from "@pob4agents/game-data";
 import type { ItemAffinityModInfo } from "@pob4agents/schema";
+import { buildBoundaryDisclosure } from "../catalog/base_catalog.js";
 import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
 import type { ModPoolEngine } from "../pool/engine.js";
+import { UnknownBaseError } from "../rules/errors.js";
+import { craftingModFromEntry } from "../rules/state_helpers.js";
 import type {
   AffixSide,
+  BaseItemEntry,
+  CraftBoundaryDisclosure,
   CraftingMod,
   CraftStructuredWarning,
   ItemRarity,
   ModEntry,
+  StaleBaseWarning,
+  WeightConfidence,
 } from "../types.js";
 import { detectDomainAndStrip, type ItemDocument } from "./clipboard_parser.js";
 import {
+  appendBaseMetaWarnings,
   buildUnresolvedModWarning,
   extractRollValues,
   hybridValsPlausible,
@@ -364,5 +372,184 @@ export function buildUniqueModPair(params: {
     },
     affinity: null,
     warning,
+  };
+}
+
+export interface RebalanceableModSlot {
+  cmIndex: number;
+  sideIndex: number;
+  side: "prefix" | "suffix";
+  readonly sideHint: AffixSide | null;
+  readonly tierHint: number | null;
+  readonly nameHint: string | null;
+  readonly fractured: boolean;
+  readonly isCrafted: boolean;
+  readonly isDesecrated: boolean;
+  readonly cleanMod: string;
+  readonly matchedLookup: string;
+  readonly matchedCands: readonly ModEntry[];
+  readonly matchedVals: readonly number[];
+}
+
+export interface ResolvedInspectedModFields {
+  readonly rawText: string;
+  readonly translatedText: string;
+  readonly modId: string;
+  readonly affixSide: AffixSide;
+  readonly sourcePool: string;
+  readonly familyId: string;
+  readonly displayTier: number;
+  readonly requiredLevel: number;
+  readonly isCrafted: boolean;
+  readonly fractured: boolean;
+  readonly isDesecrated: boolean;
+  readonly resolved: boolean;
+  readonly weightConfidence: WeightConfidence;
+}
+
+export function buildResolvedBaseModPair(
+  chosen: ModEntry,
+  opts: {
+    readonly cleanMod: string;
+    readonly matchedLookup: string;
+    readonly fractured: boolean;
+    readonly isCrafted: boolean;
+    readonly isDesecrated: boolean;
+  },
+): { readonly cm: CraftingMod; readonly im: ResolvedInspectedModFields } {
+  const effCrafted = opts.isCrafted || (!opts.isDesecrated && chosen.isCraftedPool);
+  const effDesec = opts.isDesecrated || chosen.sourcePool === "desecrated";
+  return {
+    cm: craftingModFromEntry(chosen, {
+      fractured: opts.fractured,
+      isCrafted: effCrafted,
+      isDesecrated: effDesec,
+    }),
+    im: {
+      rawText: opts.cleanMod,
+      translatedText: opts.matchedLookup,
+      modId: chosen.modId,
+      affixSide: chosen.affixSide,
+      sourcePool: chosen.sourcePool,
+      familyId: chosen.familyId,
+      displayTier: chosen.displayTier,
+      requiredLevel: chosen.requiredLevel,
+      isCrafted: effCrafted,
+      fractured: opts.fractured,
+      isDesecrated: effDesec,
+      resolved: true,
+      weightConfidence: chosen.weightConfidence,
+    },
+  };
+}
+
+/**
+ * Re-disambiguate patterns that exist as BOTH prefix and suffix on the same item base
+ * (e.g. `#% increased Rarity of Items found` = `Hoarder's` prefix vs `of Archaeology` suffix)
+ * when greedy line-by-line picking causes an artificial prefix/suffix overflow.
+ */
+export function rebalanceAmbiguousAffixSides<T extends ResolvedInspectedModFields>(params: {
+  readonly ilvl: number;
+  readonly catScalar: number;
+  readonly maxP: number;
+  readonly maxS: number;
+  readonly prefixes: T[];
+  readonly suffixes: T[];
+  readonly craftMods: CraftingMod[];
+  readonly slots: RebalanceableModSlot[];
+  readonly toInspected: (fields: ResolvedInspectedModFields) => T;
+}): void {
+  const flipSide = (fromSide: "prefix" | "suffix", toSide: "prefix" | "suffix"): boolean => {
+    const srcArr = fromSide === "prefix" ? params.prefixes : params.suffixes;
+    const dstArr = toSide === "prefix" ? params.prefixes : params.suffixes;
+    for (const entry of params.slots) {
+      if (entry.side !== fromSide || entry.sideHint === fromSide) continue;
+      const altPool = entry.matchedCands.filter((c) => c.affixSide === toSide);
+      if (altPool.length === 0) continue;
+      const picked = pickBestModEntry(altPool, {
+        ilvl: params.ilvl,
+        sideHint: toSide,
+        tierHint: entry.tierHint,
+        nameHint: entry.nameHint,
+        isCrafted: entry.isCrafted,
+        isDesecrated: entry.isDesecrated,
+        vals: entry.matchedVals,
+        catalystScalar: params.catScalar,
+      });
+      if (picked === null || picked.affixSide !== toSide) continue;
+      const { cm, im } = buildResolvedBaseModPair(picked, {
+        cleanMod: entry.cleanMod,
+        matchedLookup: entry.matchedLookup,
+        fractured: entry.fractured,
+        isCrafted: entry.isCrafted,
+        isDesecrated: entry.isDesecrated,
+      });
+      const removeIdx = entry.sideIndex;
+      srcArr.splice(removeIdx, 1);
+      for (const other of params.slots) {
+        if (other.side === fromSide && other.sideIndex > removeIdx) {
+          other.sideIndex -= 1;
+        }
+      }
+      entry.side = toSide;
+      entry.sideIndex = dstArr.length;
+      dstArr.push(params.toInspected(im));
+      params.craftMods[entry.cmIndex] = cm;
+      return true;
+    }
+    return false;
+  };
+
+  while (params.prefixes.length > params.maxP && params.suffixes.length < params.maxS) {
+    if (!flipSide("prefix", "suffix")) break;
+  }
+  while (params.suffixes.length > params.maxS && params.prefixes.length < params.maxP) {
+    if (!flipSide("suffix", "prefix")) break;
+  }
+}
+
+export function resolveDocumentBase(
+  doc: ItemDocument,
+  engine: ModPoolEngine,
+  baseOverride: string | undefined,
+  warnings: string[],
+  structuredWarnings: CraftStructuredWarning[],
+): {
+  readonly itemName: string;
+  readonly rawBaseStr: string;
+  readonly base: BaseItemEntry;
+  readonly staleBaseWarning: StaleBaseWarning | null;
+  readonly boundaryDisclosure: CraftBoundaryDisclosure | null;
+} {
+  let itemName: string;
+  let baseStr: string;
+  if (baseOverride !== undefined && baseOverride.trim().length > 0) {
+    baseStr = baseOverride.trim();
+    itemName = doc.headerNames[0] ?? baseStr;
+  } else if (doc.headerNames.length >= 2) {
+    itemName = doc.headerNames[0] ?? "";
+    baseStr = doc.headerNames[1] ?? "";
+  } else if (doc.headerNames.length === 1) {
+    itemName = doc.headerNames[0] ?? "";
+    baseStr = itemName;
+  } else {
+    throw new UnknownBaseError("", engine.store.l10n.suggestBases("", 5));
+  }
+  const baseRes = engine.resolveBaseDetailed(baseStr, { allowUniqueOnlyBase: true });
+  const base = baseRes.base;
+  const boundaryDisclosure = buildBoundaryDisclosure(base.itemCategory);
+  appendBaseMetaWarnings(
+    baseRes.staleBaseWarning,
+    boundaryDisclosure,
+    warnings,
+    structuredWarnings,
+    true,
+  );
+  return {
+    itemName,
+    rawBaseStr: baseStr,
+    base,
+    staleBaseWarning: baseRes.staleBaseWarning,
+    boundaryDisclosure,
   };
 }

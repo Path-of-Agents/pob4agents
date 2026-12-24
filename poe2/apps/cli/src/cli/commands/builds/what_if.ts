@@ -62,6 +62,45 @@ const LEGACY_WHATIF_FLAG_DOMAIN: Readonly<Record<string, string>> = {
 };
 
 const UNEQUIP_USE_SLOT_SENTINEL = "__USE_SLOT__";
+const REMOVE_USE_TREE_NODE_SENTINEL = "__USE_TREE_NODE__";
+
+function preprocessTreeRemoveArgs(args: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const tok = args[i];
+    if (tok === undefined) continue;
+    if (tok === "--remove") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("-")) {
+        out.push("--remove", REMOVE_USE_TREE_NODE_SENTINEL);
+        continue;
+      }
+    }
+    out.push(tok);
+  }
+  return out;
+}
+
+function parseRemoveNodeIds(raw: string): number[] {
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  if (parts.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Option '--remove' requires a positive integer node ID (or comma-separated IDs), or pair '--remove' with '--tree-node <id>'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const ids: number[] = [];
+  for (const part of parts) {
+    const id = parseIntFlag(part, "--remove", { min: 1 });
+    if (id !== undefined) ids.push(id);
+  }
+  return ids;
+}
 
 function parseBoolOption(raw: string | undefined, flagName: string): boolean | undefined {
   if (raw === undefined) {
@@ -254,16 +293,45 @@ async function handleWhatIfEquip(ctx: CliCommandContext, args: readonly string[]
 
 async function handleWhatIfTree(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
-    args,
+    preprocessTreeRemoveArgs(args),
     {
       booleans: ["--apply", "--isolated-node", "--anoint-preview"],
-      strings: ["--target", "--tree-node", "--alloc-mode", "--attribute-node", "--attribute"],
+      strings: [
+        "--target",
+        "--tree-node",
+        "--remove",
+        "--alloc-mode",
+        "--attribute-node",
+        "--attribute",
+      ],
     },
     "what-if tree",
   );
   const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
   const apply = parsed.booleans.get("--apply") === true;
-  const treeNode = parseIntFlag(parsed.strings.get("--tree-node"), "--tree-node", { min: 1 });
+  let treeNode = parseIntFlag(parsed.strings.get("--tree-node"), "--tree-node", { min: 1 });
+  const rawRemove = parsed.strings.get("--remove");
+  let treeAction: "remove" | undefined;
+  let removeNodes: number[] | undefined;
+  if (rawRemove === REMOVE_USE_TREE_NODE_SENTINEL) {
+    if (treeNode === undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "--remove requires --tree-node <id> or explicit node ID(s) (--remove <id[,id...]>).",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    treeAction = "remove";
+  } else if (rawRemove !== undefined) {
+    const ids = parseRemoveNodeIds(rawRemove);
+    if (treeNode === undefined && ids.length === 1) {
+      treeNode = ids[0];
+      treeAction = "remove";
+    } else {
+      removeNodes = ids;
+    }
+  }
   const allocMode = parseIntFlag(parsed.strings.get("--alloc-mode"), "--alloc-mode", {
     min: 0,
     max: MAX_NODE_ALLOC_MODE,
@@ -276,13 +344,20 @@ async function handleWhatIfTree(ctx: CliCommandContext, args: readonly string[])
     parsed.booleans.get("--isolated-node") === true ||
     parsed.booleans.get("--anoint-preview") === true;
 
-  if (treeNode === undefined && allocMode === undefined && attributeNode === undefined) {
+  if (
+    treeNode === undefined &&
+    removeNodes === undefined &&
+    allocMode === undefined &&
+    attributeNode === undefined
+  ) {
     throw makeNoOpError(
-      "what-if tree requires at least one of --tree-node, --alloc-mode, or --attribute-node (POE2-NO-OP).",
+      "what-if tree requires at least one of --tree-node, --remove, --alloc-mode, or --attribute-node (POE2-NO-OP).",
     );
   }
   return dispatchWhatIf(ctx, target, apply, {
     ...(treeNode !== undefined ? { tree_node: treeNode } : {}),
+    ...(treeAction !== undefined ? { tree_action: treeAction } : {}),
+    ...(removeNodes !== undefined ? { remove_nodes: removeNodes } : {}),
     ...(allocMode !== undefined ? { alloc_mode: allocMode } : {}),
     ...(anointPreview ? { anoint_preview: true } : {}),
     ...(attributeNode !== undefined ? { attribute_node: attributeNode } : {}),

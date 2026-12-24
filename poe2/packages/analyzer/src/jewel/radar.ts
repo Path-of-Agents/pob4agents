@@ -8,11 +8,13 @@ import {
   readFiniteNumber,
   readNumberArray,
   readRecord,
+  readRecordArray,
   roundTo,
   workerStampOptions,
 } from "../worker_adapter.js";
 import {
   applySocketPathPenalty,
+  buildOccupancyMeta,
   computeOverlapHotspots,
   type JewelOverlapHotspot,
   prefilterGlobalAndKeystoneJewels,
@@ -20,6 +22,7 @@ import {
   selectBoundedCandidates,
   selectStage2Indices,
 } from "./radar_cluster.js";
+import { detectSocketOccupancyFromItems, type SocketOccupancySummary } from "./socket_occupancy.js";
 import {
   buildTopologyAdjacency,
   collectLockedTopologyNodeIds,
@@ -29,6 +32,8 @@ import {
   type JEWEL_RADIUS_SIZES,
   type RuntimeTreeTopology,
   resolveJewelRadius,
+  type TopologyAdjacency,
+  type TopologyNode,
 } from "./topology.js";
 import {
   buildSecurableJewelDescriptor,
@@ -71,6 +76,9 @@ export interface SpecialJewelCandidate {
   readonly jewelFamily: SpecialJewelFamily;
   readonly socketNodeId: number | null;
   readonly allocated?: boolean | undefined;
+  readonly occupied?: boolean | undefined;
+  readonly equippedJewelName?: string | undefined;
+  readonly overwriteWarning?: string | undefined;
   readonly pathCost?: number | null | undefined;
   readonly anchorName?: string | undefined;
   readonly radiusTier?: string | undefined;
@@ -104,6 +112,7 @@ export interface SpecialJewelRadarReport extends VersionStampMeta {
   readonly game: "poe2";
   readonly topologySource: RuntimeTreeTopology["source"];
   readonly discoveredSocketCount: number;
+  readonly radiusEligibleSocketCount?: number | undefined;
   readonly discoveredSocketIds: readonly number[];
   readonly hardcodedSocketsUsed: false;
   readonly timelessSeedLutFabricated: false;
@@ -119,6 +128,127 @@ export interface SpecialJewelRadarReport extends VersionStampMeta {
 const R01_DISCLOSURE =
   "R-01 enforced: Timeless Jewel (`Undying Hate` / `Heroic Tragedy`) notable seed LUTs are NEVER fabricated; evaluate concrete user-supplied seeds via live PoB2 engine only.";
 
+function occupancyDraftFields(
+  occ: ReturnType<typeof buildOccupancyMeta>,
+): Pick<Stage1Draft, "occupied" | "equippedJewelName" | "overwriteWarning"> {
+  return {
+    ...(occ.occupied ? { occupied: true } : {}),
+    ...(occ.equippedJewelName !== undefined ? { equippedJewelName: occ.equippedJewelName } : {}),
+    ...(occ.overwriteWarning !== undefined ? { overwriteWarning: occ.overwriteWarning } : {}),
+  };
+}
+
+function prefilterRingAndHopSocket(params: {
+  readonly topology: RuntimeTreeTopology;
+  readonly sock: TopologyNode;
+  readonly allocated: boolean;
+  readonly pathCost: number | null;
+  readonly hasAllocatedTree: boolean;
+  readonly allocatedIds: ReadonlySet<number>;
+  readonly families: ReadonlySet<SpecialJewelFamily>;
+  readonly lockedNodeIds: ReadonlySet<number>;
+  readonly adjacency: TopologyAdjacency;
+  readonly occupancy: SocketOccupancySummary | null;
+  readonly skippedDuplicates: string[];
+  readonly drafts: Stage1Draft[];
+}): void {
+  const { topology, sock, allocated, pathCost, hasAllocatedTree, allocatedIds, families } = params;
+  if (families.has("Controlled Metamorphosis")) {
+    const occ = buildOccupancyMeta(
+      "Controlled Metamorphosis",
+      sock.nodeId,
+      params.occupancy,
+      params.skippedDuplicates,
+    );
+    const ringSpec = resolveJewelRadius(topology, "ring_large");
+    const ringNodes = findNodesInRadius(
+      topology,
+      sock.x,
+      sock.y,
+      ringSpec.outer,
+      ringSpec.inner,
+      params.lockedNodeIds,
+    );
+    const ringNotables = ringNodes.filter((n) => n.isNotable && !allocatedIds.has(n.nodeId));
+    if (!occ.skip && ringNotables.length > 0) {
+      params.drafts.push({
+        jewelFamily: "Controlled Metamorphosis",
+        socketNodeId: sock.nodeId,
+        allocated,
+        ...occupancyDraftFields(occ),
+        pathCost,
+        radiusTier: "ring_large",
+        prefilterScore: applySocketPathPenalty(
+          ringNotables.length * 3.5,
+          pathCost,
+          hasAllocatedTree,
+        ),
+        affectedNodeCount: ringNodes.length,
+        allocatedInRadiusCount: ringNodes.filter((n) => allocatedIds.has(n.nodeId)).length,
+        unallocatedNotablesInRadius: ringNotables
+          .slice(0, 6)
+          .map((n) => n.name || String(n.nodeId)),
+        probeNodeIds: ringNotables.slice(0, 3).map((n) => n.nodeId),
+        notes: `Controlled Metamorphosis ring at socket #${sock.nodeId} reaches ${ringNotables.length} unallocated notable(s) without pathing.`,
+        tradeQuery: buildSecurableJewelDescriptor({
+          jewelFamily: "Controlled Metamorphosis",
+          jewelKind: "controlled_metamorphosis",
+          uniqueName: "Controlled Metamorphosis",
+          baseType: "Diamond",
+          socketNodeId: sock.nodeId,
+          ringSizeOption: 6,
+          statMatchMode: "and",
+          queryMode: "special_builder",
+          statFilters: [
+            { id: "explicit.stat_3642528642|6", label: "Only affects Passives in Large Ring" },
+          ],
+        }),
+      });
+    }
+  }
+
+  if (families.has("Split Personality")) {
+    const occ = buildOccupancyMeta(
+      "Split Personality",
+      sock.nodeId,
+      params.occupancy,
+      params.skippedDuplicates,
+    );
+    const hops = computeShortestPathHops(
+      topology,
+      topology.classStartNodeIds,
+      sock.nodeId,
+      params.adjacency,
+    );
+    if (!occ.skip && hops !== null && hops > 0) {
+      params.drafts.push({
+        jewelFamily: "Split Personality",
+        socketNodeId: sock.nodeId,
+        allocated,
+        ...occupancyDraftFields(occ),
+        pathCost,
+        prefilterScore: applySocketPathPenalty(hops * 1.25, pathCost, hasAllocatedTree),
+        affectedNodeCount: 1,
+        allocatedInRadiusCount: allocated ? 1 : 0,
+        unallocatedNotablesInRadius: [],
+        probeNodeIds: [],
+        pathHopsFromStart: hops,
+        notes: `Split Personality at socket #${sock.nodeId} is ${hops} shortest-path hop(s) from class start (+${hops * 25}% scaling).`,
+        tradeQuery: buildSecurableJewelDescriptor({
+          jewelFamily: "Split Personality",
+          jewelKind: "split_personality",
+          uniqueName: "Split Personality",
+          baseType: "Diamond",
+          socketNodeId: sock.nodeId,
+          statMatchMode: "and",
+          queryMode: "unique_base_only",
+          statFilters: [],
+        }),
+      });
+    }
+  }
+}
+
 function prefilterRadiusSockets(
   topology: RuntimeTreeTopology,
   allocatedIds: ReadonlySet<number>,
@@ -126,6 +256,8 @@ function prefilterRadiusSockets(
   radiusTier: string,
   drafts: Stage1Draft[],
   lockedNodeIds: ReadonlySet<number>,
+  occupancy: SocketOccupancySummary | null,
+  skippedDuplicates: string[],
 ): void {
   const radSpec = resolveJewelRadius(topology, radiusTier);
   const radiusOpt = radiusTierToTradeOption(radiusTier);
@@ -134,6 +266,7 @@ function prefilterRadiusSockets(
   const adjacency = buildTopologyAdjacency(topology, lockedNodeIds);
 
   for (const sock of topology.jewelSockets) {
+    if (sock.noRadius === true) continue;
     const allocated = allocatedIds.has(sock.nodeId);
     const pathCost = allocated
       ? 0
@@ -154,13 +287,15 @@ function prefilterRadiusSockets(
     const unallocNotables = inRad.filter((n) => n.isNotable && !allocatedIds.has(n.nodeId));
 
     if (families.has("Time-Lost")) {
+      const occ = buildOccupancyMeta("Time-Lost", sock.nodeId, occupancy, skippedDuplicates);
       const baseScore = allocNotables.length * 4 + allocSmalls.length * 1.5;
       const score = applySocketPathPenalty(baseScore, pathCost, hasAllocatedTree);
-      if (score > 0 || inRad.length > 0) {
+      if (!occ.skip && (score > 0 || inRad.length > 0)) {
         drafts.push({
           jewelFamily: "Time-Lost",
           socketNodeId: sock.nodeId,
           allocated,
+          ...occupancyDraftFields(occ),
           pathCost,
           radiusTier,
           prefilterScore: score,
@@ -192,13 +327,20 @@ function prefilterRadiusSockets(
     }
 
     if (families.has("Against the Darkness")) {
+      const occ = buildOccupancyMeta(
+        "Against the Darkness",
+        sock.nodeId,
+        occupancy,
+        skippedDuplicates,
+      );
       const baseScore = allocNotables.length * 5 + allocSmalls.length * 1.2;
       const score = applySocketPathPenalty(baseScore, pathCost, hasAllocatedTree);
-      if (allocInRad.length > 0) {
+      if (!occ.skip && allocInRad.length > 0) {
         drafts.push({
           jewelFamily: "Against the Darkness",
           socketNodeId: sock.nodeId,
           allocated,
+          ...occupancyDraftFields(occ),
           pathCost,
           radiusTier: "large",
           prefilterScore: score,
@@ -228,87 +370,88 @@ function prefilterRadiusSockets(
       }
     }
 
-    if (families.has("Controlled Metamorphosis")) {
-      const ringSpec = resolveJewelRadius(topology, "ring_large");
-      const ringNodes = findNodesInRadius(
-        topology,
-        sock.x,
-        sock.y,
-        ringSpec.outer,
-        ringSpec.inner,
-        lockedNodeIds,
-      );
-      const ringNotables = ringNodes.filter((n) => n.isNotable && !allocatedIds.has(n.nodeId));
-      if (ringNotables.length > 0) {
-        drafts.push({
-          jewelFamily: "Controlled Metamorphosis",
-          socketNodeId: sock.nodeId,
-          allocated,
-          pathCost,
-          radiusTier: "ring_large",
-          prefilterScore: applySocketPathPenalty(
-            ringNotables.length * 3.5,
-            pathCost,
-            hasAllocatedTree,
-          ),
-          affectedNodeCount: ringNodes.length,
-          allocatedInRadiusCount: ringNodes.filter((n) => allocatedIds.has(n.nodeId)).length,
-          unallocatedNotablesInRadius: ringNotables
-            .slice(0, 6)
-            .map((n) => n.name || String(n.nodeId)),
-          probeNodeIds: ringNotables.slice(0, 3).map((n) => n.nodeId),
-          notes: `Controlled Metamorphosis ring at socket #${sock.nodeId} reaches ${ringNotables.length} unallocated notable(s) without pathing.`,
-          tradeQuery: buildSecurableJewelDescriptor({
-            jewelFamily: "Controlled Metamorphosis",
-            jewelKind: "controlled_metamorphosis",
-            uniqueName: "Controlled Metamorphosis",
-            baseType: "Diamond",
-            socketNodeId: sock.nodeId,
-            ringSizeOption: 6,
-            statMatchMode: "and",
-            queryMode: "special_builder",
-            statFilters: [
-              { id: "explicit.stat_3642528642|6", label: "Only affects Passives in Large Ring" },
-            ],
-          }),
-        });
+    prefilterRingAndHopSocket({
+      topology,
+      sock,
+      allocated,
+      pathCost,
+      hasAllocatedTree,
+      allocatedIds,
+      families,
+      lockedNodeIds,
+      adjacency,
+      occupancy,
+      skippedDuplicates,
+      drafts,
+    });
+  }
+}
+
+async function evaluateStage2Drafts(
+  worker: AnalyzerWorker,
+  drafts: readonly Stage1Draft[],
+  stage2Selected: ReadonlySet<number>,
+): Promise<{
+  readonly evaluated: Array<Omit<SpecialJewelCandidate, "rank">>;
+  readonly stage2Count: number;
+}> {
+  const evaluated: Array<Omit<SpecialJewelCandidate, "rank">> = [];
+  let stage2Count = 0;
+  for (let i = 0; i < drafts.length; i += 1) {
+    const draft = drafts[i];
+    if (draft === undefined) continue;
+    let deltaDps = 0;
+    let deltaDpsPct = 0;
+    let deltaEhp = 0;
+    let deltaEhpPct = 0;
+    let evaluatedInStage2 = false;
+
+    if (stage2Selected.has(i) && draft.probeNodeIds.length > 0) {
+      try {
+        for (const nid of draft.probeNodeIds) {
+          const iso = await worker.call("eval_isolated_node", { id: nid });
+          const d = readRecord(iso, "delta");
+          deltaDps += readFiniteNumber(d, "primaryDps", 0);
+          deltaDpsPct += readFiniteNumber(d, "primaryDpsPct", 0);
+          deltaEhp += readFiniteNumber(d, "totalEhp", 0);
+          deltaEhpPct += readFiniteNumber(d, "totalEhpPct", 0);
+        }
+        evaluatedInStage2 = true;
+        stage2Count += 1;
+      } catch {
+        evaluatedInStage2 = false;
       }
     }
 
-    if (families.has("Split Personality")) {
-      const hops = computeShortestPathHops(
-        topology,
-        topology.classStartNodeIds,
-        sock.nodeId,
-        adjacency,
-      );
-      if (hops !== null && hops > 0) {
-        drafts.push({
-          jewelFamily: "Split Personality",
-          socketNodeId: sock.nodeId,
-          allocated,
-          pathCost,
-          prefilterScore: applySocketPathPenalty(hops * 1.25, pathCost, hasAllocatedTree),
-          affectedNodeCount: 1,
-          allocatedInRadiusCount: allocated ? 1 : 0,
-          unallocatedNotablesInRadius: [],
-          probeNodeIds: [],
-          pathHopsFromStart: hops,
-          notes: `Split Personality at socket #${sock.nodeId} is ${hops} shortest-path hop(s) from class start (+${hops * 25}% scaling).`,
-          tradeQuery: buildSecurableJewelDescriptor({
-            jewelFamily: "Split Personality",
-            jewelKind: "split_personality",
-            uniqueName: "Split Personality",
-            baseType: "Diamond",
-            socketNodeId: sock.nodeId,
-            statMatchMode: "and",
-            queryMode: "unique_base_only",
-            statFilters: [],
-          }),
-        });
-      }
-    }
+    evaluated.push({
+      jewelFamily: draft.jewelFamily,
+      socketNodeId: draft.socketNodeId,
+      ...(draft.allocated !== undefined ? { allocated: draft.allocated } : {}),
+      ...(draft.occupied === true ? { occupied: true } : {}),
+      ...(draft.equippedJewelName !== undefined
+        ? { equippedJewelName: draft.equippedJewelName }
+        : {}),
+      ...(draft.overwriteWarning !== undefined ? { overwriteWarning: draft.overwriteWarning } : {}),
+      ...(draft.pathCost !== undefined ? { pathCost: draft.pathCost } : {}),
+      ...(draft.anchorName !== undefined ? { anchorName: draft.anchorName } : {}),
+      ...(draft.radiusTier !== undefined ? { radiusTier: draft.radiusTier } : {}),
+      prefilterScore: draft.prefilterScore,
+      affectedNodeCount: draft.affectedNodeCount,
+      allocatedInRadiusCount: draft.allocatedInRadiusCount,
+      unallocatedNotablesInRadius: draft.unallocatedNotablesInRadius,
+      ...(draft.pathHopsFromStart !== undefined
+        ? { pathHopsFromStart: draft.pathHopsFromStart }
+        : {}),
+      evaluatedInStage2,
+      deltaDps: roundTo(deltaDps, 2),
+      deltaDpsPct: roundTo(deltaDpsPct, 2),
+      deltaEhp: roundTo(deltaEhp, 2),
+      deltaEhpPct: roundTo(deltaEhpPct, 2),
+      notes: draft.notes,
+      tradeQuery: draft.tradeQuery,
+    });
   }
+  return { evaluated, stage2Count };
 }
 
 export async function scanSpecialJewelRadar(
@@ -363,8 +506,45 @@ export async function scanSpecialJewelRadar(
     }),
   );
 
+  let occupancy: SocketOccupancySummary | null = null;
+  try {
+    const itemsRes = await worker.call("list_items", {});
+    occupancy = detectSocketOccupancyFromItems(
+      { items: readRecordArray(itemsRes, "items"), slots: readRecordArray(itemsRes, "slots") },
+      topology,
+      [...allocatedIds],
+    );
+  } catch {
+    occupancy = null;
+  }
+
+  const radiusEligibleSockets = topology.jewelSockets.filter((s) => s.noRadius !== true);
+  const noRadiusSocketCount = topology.jewelSockets.length - radiusEligibleSockets.length;
+  if (noRadiusSocketCount > 0) {
+    warnings.push(
+      `Excluded ${noRadiusSocketCount} noRadius / alias socket(s) from radius & path-hop scoring (${radiusEligibleSockets.length} radius-eligible passive tree sockets out of ${topology.jewelSockets.length} total sockets).`,
+    );
+  }
+
+  const preferredGlobalSocketId =
+    occupancy?.allocatedEmptyIds.find((id) => topology.nodes.get(id)?.noRadius !== true) ??
+    radiusEligibleSockets.find((s) => !allocatedIds.has(s.nodeId))?.nodeId ??
+    radiusEligibleSockets[0]?.nodeId ??
+    topology.jewelSockets[0]?.nodeId ??
+    null;
+
+  const skippedDuplicates: string[] = [];
   const drafts: Stage1Draft[] = [];
-  prefilterRadiusSockets(topology, allocatedIds, activeFamilies, radiusTier, drafts, lockedNodeIds);
+  prefilterRadiusSockets(
+    topology,
+    allocatedIds,
+    activeFamilies,
+    radiusTier,
+    drafts,
+    lockedNodeIds,
+    occupancy,
+    skippedDuplicates,
+  );
   prefilterGlobalAndKeystoneJewels(
     topology,
     allocatedIds,
@@ -372,7 +552,11 @@ export async function scanSpecialJewelRadar(
     mainSkillName,
     drafts,
     lockedNodeIds,
+    preferredGlobalSocketId,
   );
+  for (const note of skippedDuplicates.slice(0, 6)) {
+    warnings.push(note);
+  }
 
   drafts.sort((a, b) => b.prefilterScore - a.prefilterScore);
   const topStage2 =
@@ -389,58 +573,7 @@ export async function scanSpecialJewelRadar(
   );
 
   // Stage 2: Exact bridge evaluation (`eval_isolated_node` on probe nodes) for family-balanced top-K drafts.
-  const evaluated: Array<Omit<SpecialJewelCandidate, "rank">> = [];
-  let stage2Count = 0;
-
-  for (let i = 0; i < drafts.length; i += 1) {
-    const draft = drafts[i];
-    if (draft === undefined) continue;
-    let deltaDps = 0;
-    let deltaDpsPct = 0;
-    let deltaEhp = 0;
-    let deltaEhpPct = 0;
-    let evaluatedInStage2 = false;
-
-    if (stage2Selected.has(i) && draft.probeNodeIds.length > 0) {
-      try {
-        for (const nid of draft.probeNodeIds) {
-          const iso = await worker.call("eval_isolated_node", { id: nid });
-          const d = readRecord(iso, "delta");
-          deltaDps += readFiniteNumber(d, "primaryDps", 0);
-          deltaDpsPct += readFiniteNumber(d, "primaryDpsPct", 0);
-          deltaEhp += readFiniteNumber(d, "totalEhp", 0);
-          deltaEhpPct += readFiniteNumber(d, "totalEhpPct", 0);
-        }
-        evaluatedInStage2 = true;
-        stage2Count += 1;
-      } catch {
-        evaluatedInStage2 = false;
-      }
-    }
-
-    evaluated.push({
-      jewelFamily: draft.jewelFamily,
-      socketNodeId: draft.socketNodeId,
-      ...(draft.allocated !== undefined ? { allocated: draft.allocated } : {}),
-      ...(draft.pathCost !== undefined ? { pathCost: draft.pathCost } : {}),
-      ...(draft.anchorName !== undefined ? { anchorName: draft.anchorName } : {}),
-      ...(draft.radiusTier !== undefined ? { radiusTier: draft.radiusTier } : {}),
-      prefilterScore: draft.prefilterScore,
-      affectedNodeCount: draft.affectedNodeCount,
-      allocatedInRadiusCount: draft.allocatedInRadiusCount,
-      unallocatedNotablesInRadius: draft.unallocatedNotablesInRadius,
-      ...(draft.pathHopsFromStart !== undefined
-        ? { pathHopsFromStart: draft.pathHopsFromStart }
-        : {}),
-      evaluatedInStage2,
-      deltaDps: roundTo(deltaDps, 2),
-      deltaDpsPct: roundTo(deltaDpsPct, 2),
-      deltaEhp: roundTo(deltaEhp, 2),
-      deltaEhpPct: roundTo(deltaEhpPct, 2),
-      notes: draft.notes,
-      tradeQuery: draft.tradeQuery,
-    });
-  }
+  const { evaluated, stage2Count } = await evaluateStage2Drafts(worker, drafts, stage2Selected);
 
   evaluated.sort(
     (a, b) =>
@@ -454,6 +587,16 @@ export async function scanSpecialJewelRadar(
     ...row,
     rank: idx + 1,
   }));
+  const occupiedTargets = candidates.filter((c) => c.occupied === true);
+  if (occupiedTargets.length > 0) {
+    const sample = occupiedTargets
+      .slice(0, 4)
+      .map((c) => `#${c.socketNodeId}(${c.equippedJewelName ?? "equipped"})`)
+      .join(", ");
+    warnings.push(
+      `Overwrite net-delta warning: ${occupiedTargets.length} candidate(s) target already-occupied jewel socket(s) [${sample}]; compare net delta against replacing the equipped jewel rather than treating as an empty socket.`,
+    );
+  }
   const tradeDescriptors: readonly JewelTradeQueryDescriptor[] = candidates.map(
     (c) => c.tradeQuery,
   );
@@ -464,6 +607,9 @@ export async function scanSpecialJewelRadar(
       game: GAME_ID,
       topologySource: topology.source,
       discoveredSocketCount: topology.jewelSockets.length,
+      ...(noRadiusSocketCount > 0
+        ? { radiusEligibleSocketCount: radiusEligibleSockets.length }
+        : {}),
       discoveredSocketIds: topology.jewelSockets.map((s) => s.nodeId),
       hardcodedSocketsUsed: false as const,
       timelessSeedLutFabricated: false as const,

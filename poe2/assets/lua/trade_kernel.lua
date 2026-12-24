@@ -4,6 +4,7 @@
 local dkjson = require("dkjson")
 local H = require("pob_host")
 local ok_wsk, WSK = pcall(require, "weighted_search_kernel")
+local ok_carry, CARRY = pcall(require, "poe2_item_skill_carry_shield")
 local json_obj, now_ms, get_build = H.json_obj, H.now_ms, H.get_build
 
 local M = { _cached_tqg = nil, _labels = nil }
@@ -499,11 +500,20 @@ local function eval_items(build, slot_name, params, gc_tick)
 		elseif not build.itemsTab:IsItemValidForSlot(item, slot_name) then
 			row.reason = "invalid_for_slot"
 		else
-			local ok_c, out = pcall(calc_func, { repSlotName = slot_name, repItem = item })
+			local ok_c, out, carried, dropped
+			if ok_carry and type(CARRY) == "table" and type(CARRY.eval_with_item_skill_carry) == "function" then
+				ok_c, out, carried, dropped = CARRY.eval_with_item_skill_carry(build, slot_name, item, function()
+					return calc_func({ repSlotName = slot_name, repItem = item })
+				end)
+			else
+				ok_c, out = pcall(calc_func, { repSlotName = slot_name, repItem = item })
+			end
 			if not ok_c or type(out) ~= "table" then
 				row.reason = "calc_failed"
 			else
 				row.valid = true
+				if carried then row.carriedGrantedSkills = carried end
+				if dropped then row.droppedGrantedSkills = dropped end
 				row.scoreDelta = weighted_ratio(build, base_out, out, stat_weights) - base_score
 				local key = dps_key(base_out)
 				row.dpsPct = pct_delta(base_out[key], out[key])

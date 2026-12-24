@@ -397,7 +397,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
         metric: readNonBlankString(params, "metric"),
         maxBudgetEx: readOptionalNumber(params, "budget"),
         limit: readOptionalNumber(params, "limit") ?? 12,
-        topLiveEval: readOptionalNumber(params, "top_live_eval") ?? 28,
+        topLiveEval: readOptionalNumber(params, "top_live_eval"),
       });
       return stampRedTextGateDecision(
         {
