@@ -218,6 +218,7 @@ async function runStartupReadinessNotices(params: {
         currentVersion: version,
         env,
         runtimeDir,
+        platform: options.platform,
         assetsDir: options.assetsDir,
       });
       if (notice !== null) {

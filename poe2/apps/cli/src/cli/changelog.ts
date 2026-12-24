@@ -17,9 +17,14 @@ import {
   RELEASES_URL,
   readOptionalString,
 } from "@pob4agents/core";
-import { isRunningAsSea, locatePoe2Assets, resolveRealExecPath } from "@pob4agents/lua-bridge";
+import {
+  isRunningAsSea,
+  locatePoe2Assets,
+  resolveEngineRoot,
+  resolveRealExecPath,
+} from "@pob4agents/lua-bridge";
 import { resolveRuntimeDir } from "@pob4agents/platform";
-import { loadUpdateState, POB2_GITCODE_RELEASES_URL } from "@pob4agents/updater";
+import { loadUpdateStateForEngine, POB2_GITCODE_RELEASES_URL } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir, resolvePackagedSsotRoot } from "../assets/ssot_assets.js";
 import { getActiveLang } from "../locale/locale_cfg.js";
 
@@ -50,6 +55,8 @@ const WATERMARK_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
 export interface ChangelogEnvOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly runtimeDir?: string | undefined;
+  readonly engineDir?: string | undefined;
+  readonly platform?: NodeJS.Platform | undefined;
   readonly assetsDir?: string | undefined;
   readonly source?: "github" | "gitcode" | undefined;
 }
@@ -73,6 +80,8 @@ function resolveChangelogReleasesUrl(options: {
   readonly source?: "github" | "gitcode" | undefined;
   readonly env: Readonly<NodeJS.ProcessEnv>;
   readonly runtimeDir?: string | undefined;
+  readonly engineDir?: string | undefined;
+  readonly platform?: NodeJS.Platform | undefined;
 }): string {
   if (options.source !== undefined) {
     return options.source === "gitcode" ? POB2_GITCODE_RELEASES_URL : RELEASES_URL;
@@ -84,7 +93,15 @@ function resolveChangelogReleasesUrl(options: {
   if (envSource === "github") {
     return RELEASES_URL;
   }
-  const saved = loadUpdateState(options.runtimeDir, options.env);
+  const explicitEngineDir = options.engineDir?.trim() ?? "";
+  const activeEngineDir =
+    explicitEngineDir.length > 0
+      ? path.resolve(explicitEngineDir)
+      : resolveEngineRoot(options.runtimeDir, { env: options.env, platform: options.platform });
+  const saved = loadUpdateStateForEngine(activeEngineDir, options.runtimeDir, {
+    env: options.env,
+    platform: options.platform,
+  });
   const persistedSource = readOptionalString(saved, "source")?.trim().toLowerCase();
   return persistedSource === "gitcode" ? POB2_GITCODE_RELEASES_URL : RELEASES_URL;
 }
@@ -315,6 +332,8 @@ export function executeChangelogCommand(
     source: parsed.source ?? options.source,
     env,
     runtimeDir: options.runtimeDir,
+    engineDir: options.engineDir,
+    platform: options.platform,
   });
   const payload = buildChangelogPayload({
     installed: currentVersion,
@@ -419,6 +438,8 @@ export function consumeStartupChangelogNotice(options: StartupChangelogOptions):
     source: options.source,
     env,
     runtimeDir,
+    engineDir: options.engineDir,
+    platform: options.platform,
   });
   const lang = options.lang ?? resolveDefaultChangelogLang(env, runtimeDir);
   const payload = buildChangelogPayload({

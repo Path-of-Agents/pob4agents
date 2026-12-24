@@ -440,7 +440,12 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
       fs.mkdirSync(sandbox.runtimeDir, { recursive: true });
       fs.writeFileSync(
         path.join(sandbox.runtimeDir, "update_state.json"),
-        `${JSON.stringify({ game: "poe2", state: "updated", source: "gitcode" })}\n`,
+        `${JSON.stringify({
+          game: "poe2",
+          state: "updated",
+          source: "gitcode",
+          engineDir: path.join(sandbox.runtimeDir, "engine"),
+        })}\n`,
         "utf8",
       );
       const persistedRes = await captureCli(
@@ -472,6 +477,58 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
       );
       assert.equal(badSource.code, 1);
       assert.match(badSource.stdout, /POE2-INVALID-ARGS/);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it("resolves changelog releasesUrl per active engineDir when another engine saved a different source last", async () => {
+    const sandbox = createSandbox(FIXTURE_CHANGELOG);
+    try {
+      const engA = path.join(sandbox.rootDir, "engine-gitcode");
+      const engB = path.join(sandbox.rootDir, "engine-github");
+      fs.mkdirSync(sandbox.runtimeDir, { recursive: true });
+      fs.mkdirSync(engA, { recursive: true });
+      fs.mkdirSync(engB, { recursive: true });
+
+      const keyA =
+        process.platform === "win32" ? path.resolve(engA).toLowerCase() : path.resolve(engA);
+      const keyB =
+        process.platform === "win32" ? path.resolve(engB).toLowerCase() : path.resolve(engB);
+      // Engine B was written last, so top-level backward-compat fields belong to B ("github"),
+      // while per-engine `engines` preserves A's "gitcode" source.
+      fs.writeFileSync(
+        path.join(sandbox.runtimeDir, "update_state.json"),
+        `${JSON.stringify({
+          game: "poe2",
+          state: "updated",
+          engineDir: engB,
+          source: "github",
+          engines: {
+            [keyA]: { game: "poe2", state: "updated", engineDir: engA, source: "gitcode" },
+            [keyB]: { game: "poe2", state: "updated", engineDir: engB, source: "github" },
+          },
+        })}\n`,
+        "utf8",
+      );
+
+      const resA = await captureCli(
+        ["changelog", "--limit", "1", "--json"],
+        { ...sandbox.env, POB2_ENGINE_DIR: engA },
+        "0.1.3",
+      );
+      assert.equal(resA.code, 0, resA.stdout + resA.stderr);
+      const envA = ChangelogCliEnvelopeSchema.parse(JSON.parse(resA.stdout));
+      assert.equal(envA.releasesUrl, POB2_GITCODE_RELEASES_URL);
+
+      const resB = await captureCli(
+        ["changelog", "--limit", "1", "--json"],
+        { ...sandbox.env, POB2_ENGINE_DIR: engB },
+        "0.1.3",
+      );
+      assert.equal(resB.code, 0, resB.stdout + resB.stderr);
+      const envB = ChangelogCliEnvelopeSchema.parse(JSON.parse(resB.stdout));
+      assert.equal(envB.releasesUrl, RELEASES_URL);
     } finally {
       sandbox.cleanup();
     }

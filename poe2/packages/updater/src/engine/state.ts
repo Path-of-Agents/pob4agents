@@ -14,8 +14,12 @@ import {
 import { isValidEngineDir, resolveDataRoot, resolveGameDir } from "@pob4agents/lua-bridge";
 import {
   atomicWriteJson,
+  createRuntimeDirPermissionError,
+  isPermissionError,
   readJsonRecord,
+  releaseFileLock,
   resolveRuntimeDir,
+  tryAcquireFileLock,
   UpdateAppError,
 } from "@pob4agents/platform";
 import {
@@ -36,6 +40,11 @@ import { ensurePosixPermissions } from "./posix_runtime.js";
 
 const VERSION_NUMBER_RE = /<Version\b[^>]*\bnumber\s*=\s*["']([^"']+)["']/i;
 const VERSION_BRANCH_RE = /<Version\b[^>]*\bbranch\s*=\s*["']([^"']+)["']/i;
+const UPDATE_STATE_LOCK_FILENAME = ".update_state.lock";
+const UPDATE_STATE_LOCK_STALE_SEC = 30;
+const UPDATE_STATE_LOCK_WAIT_MS = 5_000;
+const UPDATE_STATE_LOCK_POLL_MS = 10;
+const WIN32_ABSENT_PERM_RETRY_LIMIT = 5;
 const SLIM_ROOT_RUNTIME_NAMES: ReadonlySet<string> = new Set([
   "lua51.dll",
   "zlib1.dll",
@@ -164,6 +173,71 @@ function stripNestedEngines(record: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(record).filter(([k]) => k !== "engines"));
 }
 
+function sleepSyncMs(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Short cross-process mutex guarding read-modify-write of shared `runtimeDir/update_state.json`
+ * so concurrent updaters on distinct `engineDir` paths never drop each other's `engines` entry.
+ */
+function withUpdateStateLock<T>(filePath: string, run: () => T): T {
+  const parent = path.dirname(path.resolve(filePath));
+  try {
+    fs.mkdirSync(parent, { recursive: true });
+  } catch (err) {
+    if (isPermissionError(err)) {
+      throw createRuntimeDirPermissionError(filePath, err);
+    }
+    throw err;
+  }
+  const lockPath = path.join(parent, UPDATE_STATE_LOCK_FILENAME);
+  const deadline = Date.now() + UPDATE_STATE_LOCK_WAIT_MS;
+  let absentPermRetries = 0;
+  let token: string | null = null;
+  while (token === null) {
+    try {
+      token = tryAcquireFileLock(lockPath, UPDATE_STATE_LOCK_STALE_SEC);
+    } catch (err) {
+      const code = isRecord(err) && typeof err.code === "string" ? err.code : "";
+      const retryableWin32 =
+        process.platform === "win32" && (code === "EPERM" || code === "EACCES" || code === "EBUSY");
+      if (retryableWin32 && Date.now() < deadline) {
+        if (!fs.existsSync(lockPath)) {
+          absentPermRetries += 1;
+          if (absentPermRetries > WIN32_ABSENT_PERM_RETRY_LIMIT) {
+            throw createRuntimeDirPermissionError(lockPath, err);
+          }
+        } else {
+          absentPermRetries = 0;
+        }
+        sleepSyncMs(UPDATE_STATE_LOCK_POLL_MS);
+        continue;
+      }
+      if (isPermissionError(err)) {
+        throw createRuntimeDirPermissionError(lockPath, err);
+      }
+      throw err;
+    }
+    if (token !== null) {
+      break;
+    }
+    if (Date.now() >= deadline) {
+      throw new UpdateAppError(
+        "POE2-UPDATE-ERROR",
+        `Timed out waiting for PoB2 update state lock at ${echoPath(lockPath)}.`,
+        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+      );
+    }
+    sleepSyncMs(UPDATE_STATE_LOCK_POLL_MS);
+  }
+  try {
+    return run();
+  } finally {
+    releaseFileLock(lockPath, token);
+  }
+}
+
 export function getUpdateStatePath(
   runtimeDir?: string | null | undefined,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
@@ -231,38 +305,38 @@ export function saveUpdateState(
   const plat = options.platform ?? process.platform;
   const entry: Record<string, unknown> = { ...stripNestedEngines(state), game: "poe2" };
   const targetKey = normalizeEngineDirKey(readOptionalString(entry, "engineDir"), plat);
-  if (targetKey === null) {
-    atomicWriteJson(filePath, entry);
-    return filePath;
-  }
-  const enginesMap = new Map<string, Record<string, unknown>>();
-  const existing = readJsonRecord(filePath);
-  if (existing !== null) {
-    const existingEngines = ownValue(existing, "engines");
-    if (isRecord(existingEngines)) {
-      for (const [k, v] of Object.entries(existingEngines)) {
-        if (!isRecord(v)) {
-          continue;
-        }
-        const entryNorm =
-          normalizeEngineDirKey(readOptionalString(v, "engineDir"), plat) ??
-          normalizeEngineDirKey(k, plat);
-        if (entryNorm !== null) {
-          enginesMap.set(entryNorm, stripNestedEngines(v));
+  return withUpdateStateLock(filePath, () => {
+    const enginesMap = new Map<string, Record<string, unknown>>();
+    const existing = readJsonRecord(filePath);
+    if (existing !== null) {
+      const existingEngines = ownValue(existing, "engines");
+      if (isRecord(existingEngines)) {
+        for (const [k, v] of Object.entries(existingEngines)) {
+          if (!isRecord(v)) {
+            continue;
+          }
+          const entryNorm =
+            normalizeEngineDirKey(readOptionalString(v, "engineDir"), plat) ??
+            normalizeEngineDirKey(k, plat);
+          if (entryNorm !== null) {
+            enginesMap.set(entryNorm, stripNestedEngines(v));
+          }
         }
       }
+      const existingTopKey = normalizeEngineDirKey(readOptionalString(existing, "engineDir"), plat);
+      if (existingTopKey !== null && !enginesMap.has(existingTopKey)) {
+        enginesMap.set(existingTopKey, stripNestedEngines(existing));
+      }
     }
-    const existingTopKey = normalizeEngineDirKey(readOptionalString(existing, "engineDir"), plat);
-    if (existingTopKey !== null && !enginesMap.has(existingTopKey)) {
-      enginesMap.set(existingTopKey, stripNestedEngines(existing));
+    if (targetKey !== null) {
+      enginesMap.set(targetKey, entry);
     }
-  }
-  enginesMap.set(targetKey, entry);
-  atomicWriteJson(filePath, {
-    ...entry,
-    engines: Object.fromEntries(enginesMap),
+    atomicWriteJson(filePath, {
+      ...entry,
+      ...(enginesMap.size > 0 ? { engines: Object.fromEntries(enginesMap) } : {}),
+    });
+    return filePath;
   });
-  return filePath;
 }
 
 export function detectLocalVersions(

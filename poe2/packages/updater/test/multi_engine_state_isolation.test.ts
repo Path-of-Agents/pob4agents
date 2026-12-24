@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 import {
   bootstrapEngine,
@@ -352,19 +354,28 @@ describe("multi-engine update_state isolation and engineDir identity", () => {
         env: { POB2_RUNTIME_DIR: rtDir, POB2_ENGINE_DIR: mixedEng },
       });
 
-      // Under win32 platform, different casing resolves the same persisted engine record.
-      const winCheck = await checkAndApplyUpdates({
-        runtimeDir: rtDir,
-        source: "gitcode",
-        checkOnly: true,
-        fetcher,
-        publicKeys: [fixture.pubB64],
-        platform: "win32",
-        env: { POB2_RUNTIME_DIR: rtDir, POB2_ENGINE_DIR: lowerEng },
-      });
-      assert.equal(winCheck.state, STATE_UP_TO_DATE);
-      assert.equal(winCheck.updateAvailable, false);
-      assert.equal(winCheck.releaseTag, "poe2-v0.2.25");
+      // Under win32 platform, different casing resolves the same persisted engine record on all hosts.
+      const winLoaded = loadUpdateStateForEngine(lowerEng, rtDir, { env: {}, platform: "win32" });
+      assert.equal(winLoaded.releaseTag, "poe2-v0.2.25");
+      assert.equal(winLoaded.upstreamCommit, "e149e23ace8f0af29a50b385d0703c28b3b74701");
+      const winLocal = detectLocalVersions(lowerEng, rtDir, { env: {}, platform: "win32" });
+      assert.equal(winLocal.upstreamCommit, "e149e23ace8f0af29a50b385d0703c28b3b74701");
+
+      // Physical filesystem case-insensitive lookup via checkAndApplyUpdates requires a Windows host.
+      if (process.platform === "win32") {
+        const winCheck = await checkAndApplyUpdates({
+          runtimeDir: rtDir,
+          source: "gitcode",
+          checkOnly: true,
+          fetcher,
+          publicKeys: [fixture.pubB64],
+          platform: "win32",
+          env: { POB2_RUNTIME_DIR: rtDir, POB2_ENGINE_DIR: lowerEng },
+        });
+        assert.equal(winCheck.state, STATE_UP_TO_DATE);
+        assert.equal(winCheck.updateAvailable, false);
+        assert.equal(winCheck.releaseTag, "poe2-v0.2.25");
+      }
 
       // Under POSIX platform, different casing does NOT inherit the mixed-case entry.
       const posixLoaded = loadUpdateStateForEngine(lowerEng, rtDir, { env: {}, platform: "linux" });
@@ -454,6 +465,294 @@ describe("multi-engine update_state isolation and engineDir identity", () => {
         assert.equal(checkSnap.updateAvailable, true, c.label);
         assert.equal(checkSnap.releaseTag, null, c.label);
       }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves existing engines map when saving snapshots with missing, empty, or whitespace engineDir", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-blank-save-preserves-"));
+    try {
+      const rtDir = path.join(tmp, "rt");
+      const engA = path.join(tmp, "engine-a");
+      const engB = path.join(tmp, "engine-b");
+
+      saveUpdateState(
+        {
+          game: "poe2",
+          state: STATE_UPDATED,
+          engineDir: engA,
+          source: "gitcode",
+          releaseTag: "poe2-v0.2.25",
+          engineBundleSha256: "aaa111",
+          upstreamCommit: "aaaa1111bbbb2222",
+        },
+        rtDir,
+        {},
+        { platform: "win32" },
+      );
+      saveUpdateState(
+        {
+          game: "poe2",
+          state: STATE_UPDATED,
+          engineDir: engB,
+          source: "github",
+          releaseTag: "poe2-v0.2.26",
+          engineBundleSha256: "bbb222",
+          upstreamCommit: "cccc3333dddd4444",
+        },
+        rtDir,
+        {},
+        { platform: "win32" },
+      );
+
+      for (const blank of [undefined, "", "   \t  "] as const) {
+        saveUpdateState(
+          {
+            game: "poe2",
+            state: "bootstrap_missing",
+            ...(blank !== undefined ? { engineDir: blank } : {}),
+          },
+          rtDir,
+          {},
+          { platform: "win32" },
+        );
+      }
+
+      const loadedA = loadUpdateStateForEngine(engA, rtDir, { env: {}, platform: "win32" });
+      const loadedB = loadUpdateStateForEngine(engB, rtDir, { env: {}, platform: "win32" });
+      assert.equal(loadedA.releaseTag, "poe2-v0.2.25");
+      assert.equal(loadedA.engineBundleSha256, "aaa111");
+      assert.equal(loadedA.upstreamCommit, "aaaa1111bbbb2222");
+      assert.equal(loadedB.releaseTag, "poe2-v0.2.26");
+      assert.equal(loadedB.engineBundleSha256, "bbb222");
+      assert.equal(loadedB.upstreamCommit, "cccc3333dddd4444");
+
+      // Legacy flat snapshot (no engines key yet) is also preserved when a blank-engineDir save follows.
+      const rtLegacy = path.join(tmp, "rt-legacy");
+      fs.mkdirSync(rtLegacy, { recursive: true });
+      fs.writeFileSync(
+        path.join(rtLegacy, "update_state.json"),
+        JSON.stringify({
+          game: "poe2",
+          state: STATE_UPDATED,
+          engineDir: engA,
+          releaseTag: "poe2-v0.2.24",
+          upstreamCommit: "legacy00001111",
+        }),
+        "utf8",
+      );
+      saveUpdateState(
+        { game: "poe2", state: "bootstrap_missing", engineDir: "  " },
+        rtLegacy,
+        {},
+        {
+          platform: "win32",
+        },
+      );
+      const legacyA = loadUpdateStateForEngine(engA, rtLegacy, { env: {}, platform: "win32" });
+      assert.equal(legacyA.releaseTag, "poe2-v0.2.24");
+      assert.equal(legacyA.upstreamCommit, "legacy00001111");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("serializes concurrent multi-process saveUpdateState calls without losing either engine record", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-multiproc-state-"));
+    const stateModUrl = pathToFileURL(
+      path.resolve(import.meta.dirname, "../src/engine/state.js"),
+    ).href;
+    const childScript = [
+      'import fs from "node:fs";',
+      "const mod = await import(process.env.STATE_MODULE_URL);",
+      "const payloads = JSON.parse(process.env.PAYLOADS_JSON);",
+      "const rtDir = process.env.RUNTIME_DIR;",
+      "const readyFile = process.env.READY_FILE;",
+      "const barrierFile = process.env.BARRIER_FILE;",
+      "const sleepView = new Int32Array(new SharedArrayBuffer(4));",
+      'fs.writeFileSync(readyFile, String(process.pid), "utf8");',
+      "const deadline = Date.now() + 10_000;",
+      "while (!fs.existsSync(barrierFile)) {",
+      '  if (Date.now() > deadline) { throw new Error("barrier timeout"); }',
+      "  Atomics.wait(sleepView, 0, 0, 5);",
+      "}",
+      "for (const payload of payloads) {",
+      '  mod.saveUpdateState(payload, rtDir, {}, { platform: "win32" });',
+      "}",
+    ].join("\n");
+
+    const runConcurrentPair = async (
+      phaseTag: string,
+      rtDir: string,
+      payloadsA: readonly Readonly<Record<string, unknown>>[],
+      payloadsB: readonly Readonly<Record<string, unknown>>[],
+    ): Promise<void> => {
+      const readyA = path.join(tmp, `ready-${phaseTag}-a.txt`);
+      const readyB = path.join(tmp, `ready-${phaseTag}-b.txt`);
+      const barrier = path.join(tmp, `barrier-${phaseTag}.txt`);
+
+      const spawnChild = (
+        readyFile: string,
+        payloads: readonly Readonly<Record<string, unknown>>[],
+      ) =>
+        new Promise<void>((resolve, reject) => {
+          const child = spawn(process.execPath, ["--input-type=module", "-e", childScript], {
+            env: {
+              ...process.env,
+              STATE_MODULE_URL: stateModUrl,
+              RUNTIME_DIR: rtDir,
+              READY_FILE: readyFile,
+              BARRIER_FILE: barrier,
+              PAYLOADS_JSON: JSON.stringify(payloads),
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          let stderr = "";
+          child.stderr.on("data", (chunk: Buffer) => {
+            stderr += chunk.toString("utf8");
+          });
+          child.on("error", reject);
+          child.on("exit", (code) => {
+            if (code === 0) {
+              resolve();
+            } else {
+              reject(new Error(`child exited ${String(code)}: ${stderr}`));
+            }
+          });
+        });
+
+      const pA = spawnChild(readyA, payloadsA);
+      const pB = spawnChild(readyB, payloadsB);
+      const waitDeadline = Date.now() + 10_000;
+      const sleepView = new Int32Array(new SharedArrayBuffer(4));
+      while (!fs.existsSync(readyA) || !fs.existsSync(readyB)) {
+        if (Date.now() > waitDeadline) {
+          throw new Error(`Timed out waiting for ready markers (${phaseTag})`);
+        }
+        Atomics.wait(sleepView, 0, 0, 5);
+      }
+      fs.writeFileSync(barrier, "go\n", "utf8");
+      await Promise.all([pA, pB]);
+    };
+
+    try {
+      const rtDir = path.join(tmp, "rt");
+      const engA = path.join(tmp, "engine-a");
+      const engB = path.join(tmp, "engine-b");
+      const commitA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+      const commitB = "f0e1d2c3b4a5968778695a4b3c2d1e0f87654321";
+      const fixture = makeSignedReleaseFixture("0.28.1", commitA);
+      const engSha = sha256Hex(fixture.engineZip);
+      const zhSha = sha256Hex(fixture.zhZip);
+      writeMinimalWin32Engine(engA, "0.28.1");
+      writeMinimalWin32Engine(engB, "0.28.1");
+
+      // Phase 1: Cold first-write race (no update_state.json exists yet).
+      await runConcurrentPair(
+        "cold",
+        rtDir,
+        [
+          {
+            game: "poe2",
+            state: STATE_UPDATED,
+            engineDir: engA,
+            source: "gitcode",
+            releaseTag: "poe2-v0.2.24",
+            engineBundleSha256: "cold-sha-a",
+            zhPackBundleSha256: "cold-zh-a",
+            upstreamCommit: "cold0000aaaa",
+          },
+        ],
+        [
+          {
+            game: "poe2",
+            state: STATE_UPDATED,
+            engineDir: engB,
+            source: "gitcode",
+            releaseTag: "poe2-v0.2.24",
+            engineBundleSha256: "cold-sha-b",
+            zhPackBundleSha256: "cold-zh-b",
+            upstreamCommit: "cold0000bbbb",
+          },
+        ],
+      );
+
+      const coldA = loadUpdateStateForEngine(engA, rtDir, { env: {}, platform: "win32" });
+      const coldB = loadUpdateStateForEngine(engB, rtDir, { env: {}, platform: "win32" });
+      assert.equal(coldA.engineBundleSha256, "cold-sha-a");
+      assert.equal(coldA.upstreamCommit, "cold0000aaaa");
+      assert.equal(coldB.engineBundleSha256, "cold-sha-b");
+      assert.equal(coldB.upstreamCommit, "cold0000bbbb");
+
+      // Phase 2: Repeated concurrent updates to existing entries across two OS processes.
+      await runConcurrentPair(
+        "warm",
+        rtDir,
+        [1, 2, 3, 4].map((seq) => ({
+          game: "poe2",
+          state: STATE_UPDATED,
+          engineDir: engA,
+          source: "gitcode",
+          releaseTag: "poe2-v0.2.25",
+          engineBundleSha256: seq === 4 ? engSha : `intermediate-a-${seq}`,
+          zhPackBundleSha256: seq === 4 ? zhSha : `intermediate-zh-a-${seq}`,
+          upstreamCommit: seq === 4 ? commitA : `interA${seq}`,
+        })),
+        [1, 2, 3, 4].map((seq) => ({
+          game: "poe2",
+          state: STATE_UPDATED,
+          engineDir: engB,
+          source: "gitcode",
+          releaseTag: "poe2-v0.2.25",
+          engineBundleSha256: seq === 4 ? engSha : `intermediate-b-${seq}`,
+          zhPackBundleSha256: seq === 4 ? zhSha : `intermediate-zh-b-${seq}`,
+          upstreamCommit: seq === 4 ? commitB : `interB${seq}`,
+        })),
+      );
+
+      const warmA = loadUpdateStateForEngine(engA, rtDir, { env: {}, platform: "win32" });
+      const warmB = loadUpdateStateForEngine(engB, rtDir, { env: {}, platform: "win32" });
+      assert.equal(warmA.releaseTag, "poe2-v0.2.25");
+      assert.equal(warmA.engineBundleSha256, engSha);
+      assert.equal(warmA.zhPackBundleSha256, zhSha);
+      assert.equal(warmA.upstreamCommit, commitA);
+      assert.equal(warmB.releaseTag, "poe2-v0.2.25");
+      assert.equal(warmB.engineBundleSha256, engSha);
+      assert.equal(warmB.zhPackBundleSha256, zhSha);
+      assert.equal(warmB.upstreamCommit, commitB);
+      assert.equal(
+        fs.existsSync(path.join(rtDir, ".update_state.lock")),
+        false,
+        "state lock must be released cleanly after writes",
+      );
+
+      // Both engines now check cleanly as up_to_date with zero downloads.
+      const counts = { zipDownloads: 0 };
+      const fetcher = makeGitCodeFetcher(fixture, "0.2.25", counts);
+      const checkA = await checkAndApplyUpdates({
+        runtimeDir: rtDir,
+        source: "gitcode",
+        checkOnly: true,
+        fetcher,
+        publicKeys: [fixture.pubB64],
+        platform: "win32",
+        env: { POB2_RUNTIME_DIR: rtDir, POB2_ENGINE_DIR: engA },
+      });
+      const checkB = await checkAndApplyUpdates({
+        runtimeDir: rtDir,
+        source: "gitcode",
+        checkOnly: true,
+        fetcher,
+        publicKeys: [fixture.pubB64],
+        platform: "win32",
+        env: { POB2_RUNTIME_DIR: rtDir, POB2_ENGINE_DIR: engB },
+      });
+      assert.equal(checkA.state, STATE_UP_TO_DATE);
+      assert.equal(checkA.updateAvailable, false);
+      assert.equal(checkB.state, STATE_UP_TO_DATE);
+      assert.equal(checkB.updateAvailable, false);
+      assert.equal(counts.zipDownloads, 0);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

@@ -24,7 +24,7 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 5. **Cookbook 投稿触发**：玩家确认 PoB2 算错/未模拟机制时先问，同意后读 `references/knowledge-and-verify.md` §5 跑 `pob2 cookbook draft`。
 6. **错误码**：`rc=1` 如 `POE2-UNKNOWN-BASE`/`POE2-CROSS-GAME-BLOCK`/`POE2-NO-OP`；`rc=5` 引擎错（`status`/`stop`/`bootstrap`）。
 
-## 2. PoE2 `1.0` 铁律（PoB2 `v0.28.0` `TreeData/1_0`）
+## 2. PoE2 `1.0` 铁律（PoB2 `v0.28.1` `TreeData/1_0`）
 - **真源**：未读原文暗金/基底（`Mageblood`/`Runeforged`）只列名，禁套 PoE1。
 - **1.0 实况**：6 章、10 职业/27 升华（Duelist 3 武器套/Shadow）、6 护符、63 珠宝槽（半径 -30%）、Poison 4s、无 Volatility；常规辅助（Rapid Attacks II）同组同族限 1 可跨组，全构筑限 1 仅 Lineage Support/全局保留。
 - **共享起点与切换点**：6 组共享起点与 `isSwitchable` 出门点按职业/升华切词缀，`data tree` 暂显基节点文案，判职业以 `classId`/`className` 与 `tree` 为准。
