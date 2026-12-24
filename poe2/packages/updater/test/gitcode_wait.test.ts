@@ -598,7 +598,12 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
     try {
       fs.writeFileSync(
         path.join(rt, "update_state.json"),
-        JSON.stringify({ game: "poe2", source: "gitcode", releaseTag: "poe2-v0.5.6" }),
+        JSON.stringify({
+          game: "poe2",
+          engineDir: eng,
+          source: "gitcode",
+          releaseTag: "poe2-v0.5.6",
+        }),
       );
       const refused = plannedFetcher({
         [POB2_GITCODE_CHANNEL_JSON_URL]: [200],

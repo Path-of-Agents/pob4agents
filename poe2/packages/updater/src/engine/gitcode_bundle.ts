@@ -42,7 +42,7 @@ import {
 } from "./staging.js";
 import {
   type LocalEngineVersions,
-  loadUpdateState,
+  loadUpdateStateForEngine,
   sanitizePobEngineVersion,
   type UpdateStateSnapshot,
 } from "./state.js";
@@ -274,7 +274,10 @@ export async function bootstrapEngineFromGitCode(
   options: GitCodeInstallOptions,
 ): Promise<UpdateStateSnapshot> {
   const bundleSource = options.source ?? "gitcode";
-  const prevState = loadUpdateState(options.rtDir, options.env);
+  const prevState = loadUpdateStateForEngine(options.engDir, options.rtDir, {
+    env: options.env,
+    platform: options.platform,
+  });
   const tag = await resolveGitCodeReleaseTag(options);
   const prepared = await stageGitCodeDualBundles(tag, options);
   const gateProbe: EngineProbeFn =
@@ -292,39 +295,53 @@ export async function bootstrapEngineFromGitCode(
   });
   if (!applyRes.ok) {
     const errMsg = applyRes.error ?? "gate_result failed";
-    makeSnapshotRecord(STATE_DEGRADED_ROLLBACK, options.engDir, options.rtDir, options.env, {
-      ...preservedInstalledMeta(null, prevState),
-      remotePobVersion: prepared.pobVersion,
-      remoteReleaseTag: tag,
-      source: bundleSource,
-      networkError: errMsg,
-      rolledBack: applyRes.rolledBack,
-    });
+    makeSnapshotRecord(
+      STATE_DEGRADED_ROLLBACK,
+      options.engDir,
+      options.rtDir,
+      options.env,
+      {
+        ...preservedInstalledMeta(null, prevState),
+        remotePobVersion: prepared.pobVersion,
+        remoteReleaseTag: tag,
+        source: bundleSource,
+        networkError: errMsg,
+        rolledBack: applyRes.rolledBack,
+      },
+      { platform: options.platform },
+    );
     throw new EngineGateError(errMsg);
   }
   ensurePosixPermissions(options.engDir, options.platform);
-  return makeSnapshotRecord(STATE_UPDATED, options.engDir, options.rtDir, options.env, {
-    engineRef: POB2_DEFAULT_BRANCH,
-    localPobVersion: prepared.pobVersion,
-    remotePobVersion: prepared.pobVersion,
-    pobToolsVersion: prepared.pobToolsVersion,
-    pobToolsTag: prepared.pobToolsTag,
-    dataVersion: prepared.dataVersion,
-    source: bundleSource,
-    releaseTag: tag,
-    engineBundleSha256: prepared.engineBundleSha256,
-    zhPackBundleSha256: prepared.zhPackBundleSha256,
-    ...(prepared.upstreamCommit !== null ? { upstreamCommit: prepared.upstreamCommit } : {}),
-    ...(prepared.latestTreeVersion !== null
-      ? { latestTreeVersion: prepared.latestTreeVersion }
-      : {}),
-    updatedFilesCount: prepared.staged.size,
-    deletedFilesCount: deletedRelPaths.length,
-    signatureVerified: prepared.signatureVerified,
-    manifestSignatureVerified: prepared.manifestSignatureVerified,
-    pobToolsSignatureVerified: prepared.pobToolsSignatureVerified,
-    ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
-  });
+  return makeSnapshotRecord(
+    STATE_UPDATED,
+    options.engDir,
+    options.rtDir,
+    options.env,
+    {
+      engineRef: POB2_DEFAULT_BRANCH,
+      localPobVersion: prepared.pobVersion,
+      remotePobVersion: prepared.pobVersion,
+      pobToolsVersion: prepared.pobToolsVersion,
+      pobToolsTag: prepared.pobToolsTag,
+      dataVersion: prepared.dataVersion,
+      source: bundleSource,
+      releaseTag: tag,
+      engineBundleSha256: prepared.engineBundleSha256,
+      zhPackBundleSha256: prepared.zhPackBundleSha256,
+      ...(prepared.upstreamCommit !== null ? { upstreamCommit: prepared.upstreamCommit } : {}),
+      ...(prepared.latestTreeVersion !== null
+        ? { latestTreeVersion: prepared.latestTreeVersion }
+        : {}),
+      updatedFilesCount: prepared.staged.size,
+      deletedFilesCount: deletedRelPaths.length,
+      signatureVerified: prepared.signatureVerified,
+      manifestSignatureVerified: prepared.manifestSignatureVerified,
+      pobToolsSignatureVerified: prepared.pobToolsSignatureVerified,
+      ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
+    },
+    { platform: options.platform },
+  );
 }
 
 export async function checkAndApplyGitCodeUpdates(
@@ -365,7 +382,7 @@ export async function checkAndApplyGitCodeUpdates(
         networkError: detail,
         ...gitCodeNotReadyField(err),
       },
-      { persist },
+      { persist, platform: options.platform },
     );
   }
 
@@ -399,7 +416,7 @@ export async function checkAndApplyGitCodeUpdates(
           networkError: detail,
           ...gitCodeNotReadyField(err),
         },
-        { persist },
+        { persist, platform: options.platform },
       );
     }
   }
@@ -429,7 +446,7 @@ export async function checkAndApplyGitCodeUpdates(
         ...(backfillZhSha !== null ? { zhPackBundleSha256: backfillZhSha } : {}),
         updateAvailable: needsUpdate,
       },
-      { persist },
+      { persist, platform: options.platform },
     );
   }
 
@@ -460,40 +477,55 @@ export async function checkAndApplyGitCodeUpdates(
             networkError: applyRes.error ?? "gate_result failed",
             rolledBack: applyRes.rolledBack,
           },
+          { platform: options.platform },
         );
       }
       ensurePosixPermissions(options.engDir, options.platform);
-      return makeSnapshotRecord(STATE_UPDATED, options.engDir, options.rtDir, options.env, {
-        engineRef: POB2_DEFAULT_BRANCH,
-        localPobVersion: prepared.pobVersion,
-        remotePobVersion: prepared.pobVersion,
-        pobToolsVersion: prepared.pobToolsVersion,
-        pobToolsTag: prepared.pobToolsTag,
-        dataVersion: prepared.dataVersion,
-        source: bundleSource,
-        releaseTag: tag,
-        engineBundleSha256: prepared.engineBundleSha256,
-        zhPackBundleSha256: prepared.zhPackBundleSha256,
-        ...(prepared.upstreamCommit !== null ? { upstreamCommit: prepared.upstreamCommit } : {}),
-        ...(prepared.latestTreeVersion !== null
-          ? { latestTreeVersion: prepared.latestTreeVersion }
-          : {}),
-        updatedFilesCount: prepared.staged.size,
-        deletedFilesCount: deletedRelPaths.length,
-        signatureVerified: prepared.signatureVerified,
-        manifestSignatureVerified: prepared.manifestSignatureVerified,
-        pobToolsSignatureVerified: prepared.pobToolsSignatureVerified,
-        ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
-      });
+      return makeSnapshotRecord(
+        STATE_UPDATED,
+        options.engDir,
+        options.rtDir,
+        options.env,
+        {
+          engineRef: POB2_DEFAULT_BRANCH,
+          localPobVersion: prepared.pobVersion,
+          remotePobVersion: prepared.pobVersion,
+          pobToolsVersion: prepared.pobToolsVersion,
+          pobToolsTag: prepared.pobToolsTag,
+          dataVersion: prepared.dataVersion,
+          source: bundleSource,
+          releaseTag: tag,
+          engineBundleSha256: prepared.engineBundleSha256,
+          zhPackBundleSha256: prepared.zhPackBundleSha256,
+          ...(prepared.upstreamCommit !== null ? { upstreamCommit: prepared.upstreamCommit } : {}),
+          ...(prepared.latestTreeVersion !== null
+            ? { latestTreeVersion: prepared.latestTreeVersion }
+            : {}),
+          updatedFilesCount: prepared.staged.size,
+          deletedFilesCount: deletedRelPaths.length,
+          signatureVerified: prepared.signatureVerified,
+          manifestSignatureVerified: prepared.manifestSignatureVerified,
+          pobToolsSignatureVerified: prepared.pobToolsSignatureVerified,
+          ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
+        },
+        { platform: options.platform },
+      );
     });
   } catch (err) {
     if (err instanceof EngineLockError) {
-      return makeLockSkippedRecord(err, options.engDir, options.rtDir, options.env, {
-        ...preserved,
-        remotePobVersion: null,
-        remoteReleaseTag: tag,
-        source: bundleSource,
-      });
+      return makeLockSkippedRecord(
+        err,
+        options.engDir,
+        options.rtDir,
+        options.env,
+        {
+          ...preserved,
+          remotePobVersion: null,
+          remoteReleaseTag: tag,
+          source: bundleSource,
+        },
+        { platform: options.platform },
+      );
     }
     throw err;
   }

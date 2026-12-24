@@ -422,7 +422,10 @@ export function makeSnapshotRecord(
   rtDir: string,
   env: Readonly<NodeJS.ProcessEnv>,
   fields: Partial<UpdateStateSnapshot> = {},
-  options: { readonly persist?: boolean | undefined } = {},
+  options: {
+    readonly persist?: boolean | undefined;
+    readonly platform?: NodeJS.Platform | undefined;
+  } = {},
 ): UpdateStateSnapshot {
   // Invariant: `up_to_date` and `updateAvailable: true` must never co-exist in one snapshot.
   const effectiveState =
@@ -514,7 +517,7 @@ export function makeSnapshotRecord(
     ...(fields.probe !== undefined ? { probe: fields.probe } : {}),
   };
   if (options.persist !== false) {
-    saveUpdateState(snapshot, rtDir, env);
+    saveUpdateState(snapshot, rtDir, env, { platform: options.platform });
   }
   return snapshot;
 }
@@ -530,6 +533,7 @@ export function makeLockSkippedRecord(
   rtDir: string,
   env: Readonly<NodeJS.ProcessEnv>,
   fields: Partial<UpdateStateSnapshot>,
+  options: { readonly platform?: NodeJS.Platform | undefined } = {},
 ): UpdateStateSnapshot {
   return makeSnapshotRecord(
     STATE_UPDATE_AVAILABLE,
@@ -537,6 +541,6 @@ export function makeLockSkippedRecord(
     rtDir,
     env,
     { ...fields, updateAvailable: true, updateSkipped: err.message },
-    { persist: !isEngineLockTakeover(err) },
+    { persist: !isEngineLockTakeover(err), platform: options.platform },
   );
 }

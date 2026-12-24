@@ -38,7 +38,7 @@ export {
   resolveBundledPosixRuntimeDir,
   runtimePin,
 } from "./engine/posix_runtime.js";
-export { detectLocalVersions, loadUpdateState } from "./engine/state.js";
+export { detectLocalVersions, loadUpdateState, loadUpdateStateForEngine } from "./engine/state.js";
 export { BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING, EngineBusyError } from "./errors.js";
 export {
   createGitCodeWaiter,

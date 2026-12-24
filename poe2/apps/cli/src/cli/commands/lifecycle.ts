@@ -381,28 +381,26 @@ async function handleStatusCommand(ctx: CliCommandContext): Promise<number> {
       : engOverride !== undefined
         ? path.resolve(ctx.cwd, engOverride)
         : undefined;
-  const { detectLocalVersions, loadUpdateState } = await import("@pob4agents/updater");
-  const updateState = loadUpdateState(effectiveRtDir, ctx.env);
-  const updateStateMatchesEngine =
-    effectiveEngDir === undefined ||
-    (typeof updateState.engineDir === "string" &&
-      updateState.engineDir.trim().length > 0 &&
-      path.resolve(updateState.engineDir) === path.resolve(effectiveEngDir));
-  const localVers = detectLocalVersions(effectiveEngDir, effectiveRtDir, { env: ctx.env });
+  const { detectLocalVersions, loadUpdateStateForEngine } = await import("@pob4agents/updater");
+  const updateState = loadUpdateStateForEngine(effectiveEngDir, effectiveRtDir, {
+    env: ctx.env,
+    platform: ctx.options.platform,
+  });
+  const localVers = detectLocalVersions(effectiveEngDir, effectiveRtDir, {
+    env: ctx.env,
+    platform: ctx.options.platform,
+  });
   const upstreamCommit =
     (typeof statusPayload.upstreamCommit === "string" && statusPayload.upstreamCommit.trim()) ||
     (typeof localVers.upstreamCommit === "string" && localVers.upstreamCommit.trim()) ||
-    (updateStateMatchesEngine && typeof updateState.upstreamCommit === "string"
-      ? updateState.upstreamCommit.trim()
-      : "") ||
+    (typeof updateState.upstreamCommit === "string" ? updateState.upstreamCommit.trim() : "") ||
     "";
   const downgradeBlocked =
-    statusPayload.engineDowngradeBlocked === true ||
-    (updateStateMatchesEngine && updateState.engineDowngradeBlocked === true);
+    statusPayload.engineDowngradeBlocked === true || updateState.engineDowngradeBlocked === true;
   const skipReason =
     (typeof statusPayload.engineUpdateSkippedReason === "string" &&
       statusPayload.engineUpdateSkippedReason.trim()) ||
-    (updateStateMatchesEngine && typeof updateState.engineUpdateSkippedReason === "string"
+    (typeof updateState.engineUpdateSkippedReason === "string"
       ? updateState.engineUpdateSkippedReason.trim()
       : "") ||
     "";

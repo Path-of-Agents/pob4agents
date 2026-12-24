@@ -6,6 +6,8 @@ import {
   ENGINE_SUBDIR,
   EXIT_CODES,
   echoPath,
+  isRecord,
+  ownValue,
   readOptionalString,
   redactSecrets,
 } from "@pob4agents/core";
@@ -121,6 +123,47 @@ export function sanitizePobEngineVersion(raw: string | null | undefined): string
   return trimmed;
 }
 
+/**
+ * Single SSOT for `engineDir` identity normalization across lock keys, state lookup,
+ * multi-engine persistence, and status checks.
+ * - Trims and resolves non-empty paths; returns `null` for missing/blank paths so they
+ *   NEVER match any active engine directory.
+ * - Folds case on `win32` (using explicit `platform` for cross-platform determinism) and
+ *   preserves exact case on POSIX.
+ */
+export function normalizeEngineDirKey(
+  engineDir: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  if (typeof engineDir !== "string") {
+    return null;
+  }
+  const trimmed = engineDir.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (platform === "win32") {
+    const isWinStyle = /^[A-Za-z]:[\\/]/.test(trimmed) || /^\\\\/.test(trimmed);
+    const resolved = isWinStyle ? path.win32.resolve(trimmed) : path.resolve(trimmed);
+    return resolved.toLowerCase();
+  }
+  return trimmed.startsWith("/") ? path.posix.resolve(trimmed) : path.resolve(trimmed);
+}
+
+export function isSameEngineDir(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const ka = normalizeEngineDirKey(a, platform);
+  const kb = normalizeEngineDirKey(b, platform);
+  return ka !== null && kb !== null && ka === kb;
+}
+
+function stripNestedEngines(record: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).filter(([k]) => k !== "engines"));
+}
+
 export function getUpdateStatePath(
   runtimeDir?: string | null | undefined,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
@@ -135,13 +178,90 @@ export function loadUpdateState(
   return readJsonRecord(getUpdateStatePath(runtimeDir, env)) ?? {};
 }
 
+export function loadUpdateStateForEngine(
+  engineDir: string | null | undefined,
+  runtimeDir?: string | null | undefined,
+  options: {
+    readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+    readonly platform?: NodeJS.Platform | undefined;
+  } = {},
+): Record<string, unknown> {
+  const plat = options.platform ?? process.platform;
+  const targetKey = normalizeEngineDirKey(engineDir, plat);
+  if (targetKey === null) {
+    return {};
+  }
+  const raw = loadUpdateState(runtimeDir, options.env);
+  if (Object.keys(raw).length === 0) {
+    return {};
+  }
+  const enginesRaw = ownValue(raw, "engines");
+  if (isRecord(enginesRaw)) {
+    const direct = ownValue(enginesRaw, targetKey);
+    if (isRecord(direct)) {
+      return stripNestedEngines(direct);
+    }
+    for (const [entryKey, entryVal] of Object.entries(enginesRaw)) {
+      if (!isRecord(entryVal)) {
+        continue;
+      }
+      const entryDir = readOptionalString(entryVal, "engineDir");
+      if (
+        isSameEngineDir(entryDir, engineDir, plat) ||
+        normalizeEngineDirKey(entryKey, plat) === targetKey
+      ) {
+        return stripNestedEngines(entryVal);
+      }
+    }
+  }
+  // Legacy flat snapshot fallback: inherit ONLY when top-level `engineDir` explicitly matches.
+  if (isSameEngineDir(readOptionalString(raw, "engineDir"), engineDir, plat)) {
+    return stripNestedEngines(raw);
+  }
+  return {};
+}
+
 export function saveUpdateState(
   state: UpdateStateSnapshot | Readonly<Record<string, unknown>>,
   runtimeDir?: string | null | undefined,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
+  options: { readonly platform?: NodeJS.Platform | undefined } = {},
 ): string {
   const filePath = getUpdateStatePath(runtimeDir, env);
-  atomicWriteJson(filePath, { ...state, game: "poe2" });
+  const plat = options.platform ?? process.platform;
+  const entry: Record<string, unknown> = { ...stripNestedEngines(state), game: "poe2" };
+  const targetKey = normalizeEngineDirKey(readOptionalString(entry, "engineDir"), plat);
+  if (targetKey === null) {
+    atomicWriteJson(filePath, entry);
+    return filePath;
+  }
+  const enginesMap = new Map<string, Record<string, unknown>>();
+  const existing = readJsonRecord(filePath);
+  if (existing !== null) {
+    const existingEngines = ownValue(existing, "engines");
+    if (isRecord(existingEngines)) {
+      for (const [k, v] of Object.entries(existingEngines)) {
+        if (!isRecord(v)) {
+          continue;
+        }
+        const entryNorm =
+          normalizeEngineDirKey(readOptionalString(v, "engineDir"), plat) ??
+          normalizeEngineDirKey(k, plat);
+        if (entryNorm !== null) {
+          enginesMap.set(entryNorm, stripNestedEngines(v));
+        }
+      }
+    }
+    const existingTopKey = normalizeEngineDirKey(readOptionalString(existing, "engineDir"), plat);
+    if (existingTopKey !== null && !enginesMap.has(existingTopKey)) {
+      enginesMap.set(existingTopKey, stripNestedEngines(existing));
+    }
+  }
+  enginesMap.set(targetKey, entry);
+  atomicWriteJson(filePath, {
+    ...entry,
+    engines: Object.fromEntries(enginesMap),
+  });
   return filePath;
 }
 
@@ -151,6 +271,7 @@ export function detectLocalVersions(
   options: {
     readonly dataDir?: string | undefined;
     readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+    readonly platform?: NodeJS.Platform | undefined;
   } = {},
 ): LocalEngineVersions {
   let pobVer: string | null = null;
@@ -164,8 +285,9 @@ export function detectLocalVersions(
   let upstreamCommit: string | null = null;
   let latestTreeVersion: string | null = null;
 
-  if (engineDir) {
-    const eng = path.resolve(engineDir);
+  const trimmedEngineDir = engineDir?.trim() ?? "";
+  if (trimmedEngineDir.length > 0) {
+    const eng = path.resolve(trimmedEngineDir);
     const gameDir = resolveGameDir(eng);
     const manifestPath = path.join(gameDir, "manifest.xml");
     if (fs.existsSync(manifestPath)) {
@@ -217,11 +339,11 @@ export function detectLocalVersions(
     }
   }
 
-  const prev = loadUpdateState(runtimeDir, options.env);
-  if (
-    Object.keys(prev).length > 0 &&
-    (!engineDir || readOptionalString(prev, "engineDir") === path.resolve(engineDir))
-  ) {
+  const prev = loadUpdateStateForEngine(engineDir, runtimeDir, {
+    env: options.env,
+    platform: options.platform,
+  });
+  if (Object.keys(prev).length > 0) {
     pobVer = pobVer ?? readOptionalString(prev, "localPobVersion") ?? null;
     pobtoolsVer = pobtoolsVer ?? readOptionalString(prev, "pobToolsVersion") ?? null;
     pobtoolsTag = pobtoolsTag ?? readOptionalString(prev, "pobToolsTag") ?? null;

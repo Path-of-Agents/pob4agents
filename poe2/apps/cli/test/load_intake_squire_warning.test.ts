@@ -343,4 +343,81 @@ describe("load --intake Knight Squire 6-slot warning retention", () => {
       `Expected long d2core Squire warning to survive truncation & budget trim, got: ${JSON.stringify(d2Warns)}`,
     );
   });
+
+  it("retains Squire 6-slot warning when mid-body keyword crosses 160B and extreme daemon/CLI budgets force 80B/48B degradation", async () => {
+    const transport = buildHeavyTransport();
+    const diag = await diagnoseBuild(transport, {
+      include: DIAGNOSE_INCLUDE_SECTIONS,
+      target: "main",
+    });
+
+    // ~145B ASCII prefix places "squireGear 6-slot equipment" across the 160B UTF-8 truncation boundary.
+    const prefix145 = "d2core variant '".padEnd(145, "X");
+    const boundarySquireWarning = `${prefix145}' uses Knight Summon Squire (Esteemed Mentor), but no squireGear 6-slot equipment was provided in this variant.`;
+    assert.ok(
+      Buffer.byteLength(prefix145, "utf8") === 145,
+      "prefix must be exactly 145 ASCII bytes",
+    );
+
+    // 1. Daemon extreme overflow path (forces Step 3 160B and Step 4 120B/80B/48B/compact degradation).
+    const tightDaemonMax = 1_100;
+    const daemonExtreme = buildCompactIntakePayload({
+      loadResult: {
+        ok: true,
+        game: "poe2",
+        loaded: true,
+        target: "main",
+        sourceKind: "d2core_url",
+        sourceLabel: "https://www.d2core.com/poe2/planner?bd=extreme",
+        rev: 1,
+        warnings: [boundarySquireWarning],
+      },
+      diagnoseResult: diag,
+      redTextGate: diag.redTextGate,
+      warnings: [RED_TEXT_GATE_WARNING],
+      maxBytes: tightDaemonMax,
+    });
+    const daemonExtremeBytes = Buffer.byteLength(JSON.stringify(daemonExtreme, null, 2), "utf8");
+    assert.ok(
+      daemonExtremeBytes <= tightDaemonMax,
+      `daemon extreme intake exceeded ${tightDaemonMax}B: got ${daemonExtremeBytes}B`,
+    );
+    const daemonExtremeWarns = Array.isArray(daemonExtreme.warnings)
+      ? daemonExtreme.warnings.filter((w): w is string => typeof w === "string")
+      : [];
+    assert.ok(
+      daemonExtremeWarns.some((w) => w.startsWith("[squire-6slot-missing]")),
+      `Expected [squire-6slot-missing] to survive daemon extreme degradation, got: ${JSON.stringify(daemonExtremeWarns)}`,
+    );
+
+    // 2. CLI extreme budget path (raw un-prefixed boundary warning fed directly to enforceCliIntakeByteBudget
+    //    forcing trimIntakeWarningsForBudget -> 160B -> 120B -> 80B -> 48B -> compact degradation).
+    const cliBasePayload: Record<string, unknown> = {
+      ok: true,
+      game: "poe2",
+      redTextGate: diag.redTextGate,
+      loaded: true,
+      intake: true,
+      target: "main",
+      sourceKind: "d2core_url",
+      sourceLabel: "https://www.d2core.com/poe2/planner?bd=extreme-cli-test-long-url",
+      panel: { dpsKey: "CombinedDPS", dps: 85000, totalEhp: 42000, life: 2650 },
+      warnings: [RED_TEXT_GATE_WARNING, boundarySquireWarning, "non-pinned noise warning"],
+    };
+    // Measure compact floor and pick a budget right above compact-only size so 120B/80B/48B caps execute.
+    const tightCliMax = 700;
+    const cliExtreme = enforceCliIntakeByteBudget(cliBasePayload, tightCliMax);
+    const cliExtremeBytes = measureFinalIntakeStdoutBytes(cliExtreme);
+    assert.ok(
+      cliExtremeBytes <= tightCliMax,
+      `CLI extreme intake exceeded ${tightCliMax}B: got ${cliExtremeBytes}B`,
+    );
+    const cliExtremeWarns = Array.isArray(cliExtreme.warnings)
+      ? cliExtreme.warnings.filter((w): w is string => typeof w === "string")
+      : [];
+    assert.ok(
+      cliExtremeWarns.some((w) => w.startsWith("[squire-6slot-missing]")),
+      `Expected [squire-6slot-missing] to survive CLI 80B/48B extreme degradation, got: ${JSON.stringify(cliExtremeWarns)}`,
+    );
+  });
 });

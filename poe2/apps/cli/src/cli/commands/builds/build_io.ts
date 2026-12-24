@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   buildPoe2DbWeaponSet3Warning,
   inspectBuildXmlWeaponSets,
+  normalizePinnedIntakeWarning,
   prioritizeIntakeWarnings,
   stripWeaponSetFromBuildXml,
 } from "@pob4agents/analyzer";
@@ -78,19 +79,16 @@ export function mergePreResolvedLoadResult(
   const mergedAllWarns = Array.from(new Set([...preResolved.warnings, ...existingWarns]));
   if (intake) {
     const cleaned = Array.from(
-      new Set(mergedAllWarns.map((w) => w.trim()).filter((w) => w.length > 0)),
+      new Set(
+        mergedAllWarns
+          .map((w) => normalizePinnedIntakeWarning(w.trim()))
+          .filter((w) => w.length > 0),
+      ),
     );
     const { pinned, others } = prioritizeIntakeWarnings(cleaned);
-    const formatPinned = (w: string): string => {
-      const truncated = truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS);
-      if (prioritizeIntakeWarnings([truncated]).pinned.length === 0) {
-        return truncateWarningChars(`[squire-6slot-missing] ${w}`, CLI_INTAKE_WARNING_MAX_CHARS);
-      }
-      return truncated;
-    };
     const cappedWarns = Array.from(
       new Set([
-        ...pinned.map(formatPinned),
+        ...pinned.map((w) => truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS)),
         ...others.map((w) => truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS)),
       ]),
     )
