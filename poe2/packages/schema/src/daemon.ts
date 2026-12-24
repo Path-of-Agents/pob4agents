@@ -141,6 +141,8 @@ export const EntwinedRealitiesShieldDiagnosticSchema = z.looseObject({
   upstreamRadiusIndex: z.number().int().nullable().optional(),
   effectiveRadiusIndex: z.number().int().nullable().optional(),
   allocatedInBuild: z.boolean().optional(),
+  unallocKeystoneOrphansPruned: z.number().int().nonnegative().optional(),
+  orphanPruneGuardActive: z.boolean().optional(),
   reason: z.string().optional(),
 });
 

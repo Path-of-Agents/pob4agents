@@ -13,6 +13,7 @@ import {
 import { EngineBusyError, EngineLockError } from "../errors.js";
 import type { GitCodeWaiter } from "../net/gitcode_wait.js";
 import { safeRealpath, verifyTargetWithinManagedRoot } from "./orphan_cleanup.js";
+import { normalizeEngineDirKey } from "./state.js";
 
 export const BACKUP_DIRNAME = ".bak" as const;
 export const STAGING_DIRNAME = ".staging" as const;
@@ -28,8 +29,7 @@ const LOCK_RENEW_INTERVAL_MS = 60_000;
 const heldInProcess = new Map<string, { readonly lockPath: string; readonly token: string }>();
 
 function normalizeLockKey(engineDir: string): string {
-  const abs = path.resolve(engineDir);
-  return process.platform === "win32" ? abs.toLowerCase() : abs;
+  return normalizeEngineDirKey(engineDir) ?? path.resolve(engineDir);
 }
 
 function listFilesRecursive(rootDir: string): string[] {

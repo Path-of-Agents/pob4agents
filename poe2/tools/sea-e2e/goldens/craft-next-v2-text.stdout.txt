@@ -1,5 +1,5 @@
 ### PoE2 1.0.0 Item Inspection — Blight Crown (卡马萨冠冕, `Helmets_int`, ilvl 82)
-- Rarity: RARE | Open slots: 2P / 1S | Legal(0.5.5+): true
+- Rarity: RARE | Open slots: 2P / 1S | Legal(1.0+): true
 - Crafted: 0/1 | Desecrated: 0/1 | Fractured-Crafted lock: false
 - Prefixes:
   - [T5 normal] +82 to maximum Life

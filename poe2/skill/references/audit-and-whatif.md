@@ -14,7 +14,8 @@
   pob2 compare [REF_SLOT|REF_SOURCE] [--normalize-config] [--slot-gaps] [--ref-target ref] [--target main] | pob2 diff <source> [--target main]
   # `--normalize-config` aligns both builds under `PinnacleSustained` (`rawRatio = configInflationRatio x normalizedRatio`), runs single-session Lua CoW per-slot Top 3 gear attribution (atomic 2H/1H+Offhand pairs, `unmetRequirements` gating, item-granted skill carry, WS1/WS2/WS3 respect), and attaches the prerequisite diff card (gem levels/quality, level/passives, Spirit shortfall, missing buffs/curses, `[stale-pre-1.0-build]`).
   pob2 items [--squire] [--slot S] [--include-raw] | pob2 skills [supports ...] | pob2 tree | pob2 config | pob2 notes [<d2core_url> [--var N] [--no-comments] [--section S]]
-  pob2 export [--xml] [--share poe2db [--lang en|zh-CN|zh-TW]] [--drop-weapon-set 1|2|3]
+  pob2 export [--format code|xml|build] [--xml] [--merge-stages] [--write-game-dir] [--share poe2db [--lang en|zh-CN|zh-TW]] [--drop-weapon-set 1|2|3]
+  # Pure in-game `.build` JSON: run `pob2 export --format build --out <file.build>` WITHOUT `--json` (`--json --out` writes the CLI JSON envelope `{ok, game, ...}`, not raw `.build` JSON).
   pob2 tree weapon-set clear <1|2|3> [--apply] [--target main] # Dry-run by default (strip WS3 before poe2db.tw sharing)
   pob2 data tree --id <id1,id2,...> [--neighbors]              # <15ms daemon-free node metadata + WS eligibility + neighbors
   pob2 ground "<kw>" [--category C] [--limit 5]                # <15ms daemon-free single grounding
@@ -62,7 +63,7 @@ pob2 what-if apply (--spec '{"config":{"level":95},"tree":{"replace":{"shared":[
 pob2 fix-gaps [--overcap 20] [--chaos-target 75] [--apply]       # 5-stage attr & res cap+overcap (NEVER equalizes ele res)
 pob2 spirit [--budget 220] [--apply]                              # Spirit deficit rescue or persistent-buff knapsack
 pob2 instill rank [--metric M] [--budget N] [--limit 15] | pob2 instill lookup "<kw>" | pob2 instill bridge "<emotion>"
-pob2 rune rank --slot S [--type T] [--base B] [--shaman] | pob2 rune inspect "<name>" # --type auto-maps armour/Focus/Shield/Buckler/Quiver
+pob2 rune rank --slot S [--type T] [--base B] [--shaman] | pob2 rune inspect "<name>" # --type auto-maps armour/Focus/Shield/Tower Shield/Crest Shield/Targe/Buckler/Quiver
 pob2 tree plan [--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8] [--viz]
 pob2 tree prune [--max-cluster 14] [--protect <ids>] [--include-unsafe] [--viz] | pob2 tree rank-wheels [--metric M] [--max-points 12]
 pob2 tree steiner --targets <ids> [--from <ids|class>] [--forbid <ids>] [--weapon-set-eligible] [--spec <json|@file>] [--viz]
@@ -99,10 +100,10 @@ pob2 tree view [--last] [--diff] [--jewel <socketId>:<tier>]... [--nodes <csv>] 
 - **Resistance, Spirit & Multi Weapon Set Audit**: Cap + overcap (`--overcap 20`, Exposure `-30%`), never equalize ele res. Unreserved Spirit `< 0` cannot enter maps — check Weapon Set 1 / 2 / 3 (`set1`/`set2`/`set3`; WS3, `--ws3` & `what-if tree --alloc-mode 3` require `Master at Arms` + `#50042`), de-duplicated groups, node `allocMode 0|1|2|3`, and up to **6 Charm slots** (`Charm 1..6`, belt `+1–2`, weapon `Rune of Liberation` `+1`).
 
 ## 3.5 PoE2 `1.0` Grounding & Key Engine Boundaries
-- **Use `pob2 ground -q` for `1.0` Mechanics**: All 63 bundled fact cards (`assets/data/mechanics_facts.json`) and Mechanics Cookbook are reconciled to PoE2 `1.0.0` / PoB2 `v0.27.0` (`TreeData/1_0`). Query daemon-free (`<15 ms`) via `pob2 ground -q "<k1>" -q "<k2>"` or `pob2 knowledge show <topic>` instead of memorizing patch notes.
-- **`versionStamp` & Unmodeled Tagging**: Check `versionStamp` (`gamePatch`, `treeVersion`, `reviewStatus`); PoB2 `v0.27.0` ships native `TreeData/1_0` (`10` classes / `27` ascendancies, `63` Jewel Sockets with `-30%` radius, `3` Weapon Sets, tree-node quest rewards, and `Data/Affinities.lua`). Tag unmodeled mechanics (`Verglas`, `Verisium Manifestations`, `Glacial Bolt` 500ms overlap, `Sorcery Ward` 5,000 cap) `[PoB2未模拟]`.
+- **Use `pob2 ground -q` for `1.0` Mechanics**: All 63 bundled fact cards (`assets/data/mechanics_facts.json`) and Mechanics Cookbook are reconciled to PoE2 `1.0.0` / PoB2 `v0.28.1` (`TreeData/1_0`). Query daemon-free (`<15 ms`) via `pob2 ground -q "<k1>" -q "<k2>"` or `pob2 knowledge show <topic>` instead of memorizing patch notes.
+- **`versionStamp` & Unmodeled Tagging**: Check `versionStamp` (`gamePatch`, `treeVersion`, `reviewStatus`); PoB2 `v0.28.1` ships native `TreeData/1_0` (`10` classes / `27` ascendancies, `63` Jewel Sockets with `-30%` radius, `3` Weapon Sets, tree-node quest rewards, and `Data/Affinities.lua`). Tag unmodeled mechanics (`Verglas`, `Verisium Manifestations`, `Glacial Bolt` 500ms overlap, `Sorcery Ward` 5,000 cap) `[PoB2未模拟]`.
 - **Gem Quality 3-Way Split**: Separate `inherentQualityStats` (regular), `gemlingAltQualityStats` (Gemling `Advanced Thaumaturgy`, active only when `active === true`), and `externalQualitySources`; item quality hard cap is `50%` (`1% MORE` local).
-- **Darkness / Rage / Valour (`[PoB2未模拟]`)**: Mutually exclusive Emotion resources (unmodeled in PoB2 `v0.27.0`; auto-guarded in `diagnose`/`skills supports`/`trade`, opt in via `--include-rage`). `Inner Rage` is an intentional bridge; `Meginord's Girdle` is dormant when `Str < 200`; `Embrace the Night` (`Nightguard`) is outside this pool.
+- **Darkness / Rage / Valour (`[PoB2未模拟]`)**: Mutually exclusive Emotion resources (unmodeled in PoB2 `v0.28.1`; auto-guarded in `diagnose`/`skills supports`/`trade`, opt in via `--include-rage`). `Inner Rage` is an intentional bridge; `Meginord's Girdle` is dormant when `Str < 200`; `Embrace the Night` (`Nightguard`) is outside this pool.
 - **Knight Squire (`#52006`, Phase 1)**: `d2core` restores 6 Squire slots into non-active `[Squire]` `<ItemSet>` (`pob2 items --squire`); CN WeGame & `poe.ninja` omit Squire gear (`equipmentStatus="unavailable_from_source"`). Import-only (`phase1_import_only`).
 
 ## 4. Lifecycle, Sandbox Recovery & CN Mirror Install

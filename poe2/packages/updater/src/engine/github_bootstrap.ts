@@ -41,7 +41,11 @@ import {
   downloadManifestEntriesToStaging,
   prepareResumableStagingDir,
 } from "./staging_download.js";
-import { detectLocalVersions, loadUpdateState, type UpdateStateSnapshot } from "./state.js";
+import {
+  detectLocalVersions,
+  loadUpdateStateForEngine,
+  type UpdateStateSnapshot,
+} from "./state.js";
 
 export interface GitHubBootstrapParams {
   readonly engDir: string;
@@ -78,7 +82,10 @@ function checkBootstrapDowngradeGuard(params: {
   readonly force: boolean;
   readonly explicitEngineRef: boolean;
 }): UpdateStateSnapshot | null {
-  const localVers = detectLocalVersions(params.engDir, params.rtDir, { env: params.env });
+  const localVers = detectLocalVersions(params.engDir, params.rtDir, {
+    env: params.env,
+    platform: params.plat,
+  });
   const downgradeGuard = evaluateEngineDowngradeGuard({
     poe2Dir: params.poe2Dir,
     localPobVersion: localVers.localPobVersion,
@@ -108,7 +115,7 @@ function checkBootstrapDowngradeGuard(params: {
         ...buildDowngradeSnapshotFields(true, reason),
         updateAvailable: false,
       },
-      { persist: false },
+      { persist: false, platform: params.plat },
     );
   }
   throw new UpdateAppError("POE2-UPDATE-ERROR", reason, {
@@ -260,20 +267,27 @@ export async function bootstrapEngineFromGitHub(
   });
   if (!applyRes.ok) {
     const errMsg = applyRes.error ?? "gate_result failed";
-    const local = detectLocalVersions(engDir, rtDir, { env });
-    const previous = loadUpdateState(rtDir, env);
-    makeSnapshotRecord(STATE_DEGRADED_ROLLBACK, engDir, rtDir, env, {
-      localPobVersion: local.localPobVersion,
-      engineRef: local.installedEngineRef ?? undefined,
-      ...(local.installedEngineSource ? { source: local.installedEngineSource } : {}),
-      ...(previous.engineDir === engDir && typeof previous.pobManifestEtag === "string"
-        ? { pobManifestEtag: previous.pobManifestEtag }
-        : {}),
-      remotePobVersion: manifest.version,
-      remoteEngineRef: effEngineRef,
-      networkError: errMsg,
-      rolledBack: applyRes.rolledBack,
-    });
+    const local = detectLocalVersions(engDir, rtDir, { env, platform: plat });
+    const previous = loadUpdateStateForEngine(engDir, rtDir, { env, platform: plat });
+    makeSnapshotRecord(
+      STATE_DEGRADED_ROLLBACK,
+      engDir,
+      rtDir,
+      env,
+      {
+        localPobVersion: local.localPobVersion,
+        engineRef: local.installedEngineRef ?? undefined,
+        ...(local.installedEngineSource ? { source: local.installedEngineSource } : {}),
+        ...(typeof previous.pobManifestEtag === "string"
+          ? { pobManifestEtag: previous.pobManifestEtag }
+          : {}),
+        remotePobVersion: manifest.version,
+        remoteEngineRef: effEngineRef,
+        networkError: errMsg,
+        rolledBack: applyRes.rolledBack,
+      },
+      { platform: plat },
+    );
     throw new EngineGateError(errMsg);
   }
 
@@ -281,21 +295,28 @@ export async function bootstrapEngineFromGitHub(
   const manifestSigVerified = manifestSig.verified;
   const pobToolsSigVerified = pobToolsRes.signatureVerified === true;
   const nextLatestTree = extractManifestLatestTreeVersion(manifest);
-  return makeSnapshotRecord(STATE_UPDATED, engDir, rtDir, env, {
-    localPobVersion: manifest.version,
-    remotePobVersion: manifest.version,
-    source: "github",
-    engineRef: effEngineRef,
-    pobToolsVersion: pobToolsRes.pobToolsVersion,
-    pobToolsTag: pobToolsRes.pobToolsTag,
-    dataVersion: pobToolsRes.dataVersion,
-    pobManifestEtag: etag,
-    updatedFilesCount: staged.size,
-    deletedFilesCount: deletedRelPaths.length,
-    ...(nextLatestTree !== null ? { latestTreeVersion: nextLatestTree } : {}),
-    signatureVerified: manifestSigVerified && pobToolsSigVerified,
-    manifestSignatureVerified: manifestSigVerified,
-    pobToolsSignatureVerified: pobToolsSigVerified,
-    ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
-  });
+  return makeSnapshotRecord(
+    STATE_UPDATED,
+    engDir,
+    rtDir,
+    env,
+    {
+      localPobVersion: manifest.version,
+      remotePobVersion: manifest.version,
+      source: "github",
+      engineRef: effEngineRef,
+      pobToolsVersion: pobToolsRes.pobToolsVersion,
+      pobToolsTag: pobToolsRes.pobToolsTag,
+      dataVersion: pobToolsRes.dataVersion,
+      pobManifestEtag: etag,
+      updatedFilesCount: staged.size,
+      deletedFilesCount: deletedRelPaths.length,
+      ...(nextLatestTree !== null ? { latestTreeVersion: nextLatestTree } : {}),
+      signatureVerified: manifestSigVerified && pobToolsSigVerified,
+      manifestSignatureVerified: manifestSigVerified,
+      pobToolsSignatureVerified: pobToolsSigVerified,
+      ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
+    },
+    { platform: plat },
+  );
 }

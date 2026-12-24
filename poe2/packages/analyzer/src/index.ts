@@ -100,7 +100,9 @@ export { parseDiagnoseIncludeSections } from "./audit/intake_sections.js";
 export {
   buildCompactIntakePayload,
   compactPinnedIntakeWarning,
+  normalizePinnedIntakeWarning,
   prioritizeIntakeWarnings,
+  truncatePinnedIntakeWarning,
 } from "./audit/intake_triage.js";
 export {
   auditCampaignQuestRewards,

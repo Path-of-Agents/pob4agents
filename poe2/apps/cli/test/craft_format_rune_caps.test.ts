@@ -57,7 +57,7 @@ describe("CLI craft inspect formatting for PoE2 1.0 special rune caps", () => {
 
     const mdAstrid = formatInspectMarkdown(repAstrid);
     assert.ok(mdAstrid.includes("Crafted: 2/2"), mdAstrid);
-    assert.ok(mdAstrid.includes("Legal(0.5.5+): true"), mdAstrid);
+    assert.ok(mdAstrid.includes("Legal(1.0+): true"), mdAstrid);
 
     const serleItem = [
       "Item Class: Body Armours",
@@ -85,6 +85,6 @@ describe("CLI craft inspect formatting for PoE2 1.0 special rune caps", () => {
     const mdSerle = formatInspectMarkdown(repSerle);
     assert.ok(mdSerle.includes("Open slots: 2P / 0S"), mdSerle);
     assert.ok(mdSerle.includes("Crafted: 0/1"), mdSerle);
-    assert.ok(mdSerle.includes("Legal(0.5.5+): true"), mdSerle);
+    assert.ok(mdSerle.includes("Legal(1.0+): true"), mdSerle);
   });
 });

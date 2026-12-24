@@ -50,7 +50,8 @@ import {
 } from "./staging.js";
 import {
   detectLocalVersions,
-  loadUpdateState,
+  loadUpdateStateForEngine,
+  sanitizePobEngineVersion,
   seedFromLocalDir,
   type UpdateStateSnapshot,
 } from "./state.js";
@@ -181,6 +182,74 @@ function assertEngineRefCompatibleWithSource(
   }
 }
 
+async function bootstrapEngineFromLocalSeed(params: {
+  readonly fromDir: string;
+  readonly engDir: string;
+  readonly rtDir: string;
+  readonly env: Readonly<NodeJS.ProcessEnv>;
+  readonly plat: NodeJS.Platform;
+  readonly options: BootstrapEngineOptions;
+}): Promise<UpdateStateSnapshot> {
+  const { fromDir, engDir, rtDir, env, plat, options } = params;
+  const localSig = verifyLocalDirSignature(fromDir, {
+    publicKeys: options.publicKeys,
+    requireSignature: options.requireSignature,
+  });
+  const stagingDir = path.join(engDir, STAGING_DIRNAME);
+  fs.rmSync(stagingDir, { recursive: true, force: true });
+  fs.mkdirSync(stagingDir, { recursive: true });
+  seedFromLocalDir(fromDir, stagingDir, { env, platform: plat });
+  const staged = collectFilesMap(stagingDir);
+  let seedManifest: PobManifest | null = null;
+  const stagedManifestPath = staged.get("PoE2/manifest.xml");
+  if (stagedManifestPath !== undefined) {
+    try {
+      seedManifest = parsePobManifest(fs.readFileSync(stagedManifestPath, "utf8"), {
+        includeWin32Runtime: plat === "win32",
+        slim: true,
+      });
+    } catch {
+      seedManifest = null;
+    }
+  }
+  const deletedRelPaths = collectManagedOrphanRelPaths({
+    engDir,
+    staged,
+    newManifest: seedManifest,
+    includeWin32Runtime: plat === "win32",
+  });
+  const applyRes = await applyStagedFilesWithGate(engDir, staged, {
+    deletedRelPaths,
+    probeFn: options.probeFn,
+  });
+  if (!applyRes.ok) {
+    throw new EngineGateError(
+      `Offline PoB2 bootstrap failed gate probe: ${applyRes.error ?? "unknown"}`,
+    );
+  }
+  ensurePosixPermissions(engDir, plat);
+  const vers = detectLocalVersions(engDir, rtDir, { env, platform: plat });
+  const ver = applyRes.probe?.pobVersion ?? vers.localPobVersion;
+  return makeSnapshotRecord(
+    STATE_UPDATED,
+    engDir,
+    rtDir,
+    env,
+    {
+      localPobVersion: ver,
+      remotePobVersion: ver,
+      source: "offline-seed",
+      ...(vers.upstreamCommit ? { upstreamCommit: vers.upstreamCommit } : {}),
+      ...(vers.latestTreeVersion ? { latestTreeVersion: vers.latestTreeVersion } : {}),
+      updatedFilesCount: staged.size,
+      deletedFilesCount: deletedRelPaths.length,
+      signatureVerified: localSig.verified,
+      ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
+    },
+    { platform: plat },
+  );
+}
+
 export async function bootstrapEngine(
   options: BootstrapEngineOptions = {},
 ): Promise<UpdateStateSnapshot> {
@@ -191,61 +260,24 @@ export async function bootstrapEngine(
     checkWrite: true,
     fsOps: options.runtimeDirFsOps,
   });
-  const engDir = path.resolve(options.targetDir ?? path.join(rtDir, "engine"));
+  const explicitTargetDir = options.targetDir?.trim();
+  const engDir = path.resolve(
+    explicitTargetDir !== undefined && explicitTargetDir.length > 0
+      ? explicitTargetDir
+      : resolveEngineRoot(rtDir, { env, platform: plat }),
+  );
 
   // Every fetch below runs under the engine lock, which each GitCode wait checks.
   const gitcodeWait = renewingEngineLockOnWait(options.gitcodeWait, engDir);
   return withEngineUpdateLock(engDir, async () => {
     if (options.fromDir) {
-      const localSig = verifyLocalDirSignature(options.fromDir, {
-        publicKeys: options.publicKeys,
-        requireSignature: options.requireSignature,
-      });
-      const stagingDir = path.join(engDir, STAGING_DIRNAME);
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-      fs.mkdirSync(stagingDir, { recursive: true });
-      seedFromLocalDir(options.fromDir, stagingDir, { env, platform: plat });
-      const staged = collectFilesMap(stagingDir);
-      let seedManifest: PobManifest | null = null;
-      const stagedManifestPath = staged.get("PoE2/manifest.xml");
-      if (stagedManifestPath !== undefined) {
-        try {
-          seedManifest = parsePobManifest(fs.readFileSync(stagedManifestPath, "utf8"), {
-            includeWin32Runtime: plat === "win32",
-            slim: true,
-          });
-        } catch {
-          seedManifest = null;
-        }
-      }
-      const deletedRelPaths = collectManagedOrphanRelPaths({
+      return bootstrapEngineFromLocalSeed({
+        fromDir: options.fromDir,
         engDir,
-        staged,
-        newManifest: seedManifest,
-        includeWin32Runtime: plat === "win32",
-      });
-      const applyRes = await applyStagedFilesWithGate(engDir, staged, {
-        deletedRelPaths,
-        probeFn: options.probeFn,
-      });
-      if (!applyRes.ok) {
-        throw new EngineGateError(
-          `Offline PoB2 bootstrap failed gate probe: ${applyRes.error ?? "unknown"}`,
-        );
-      }
-      ensurePosixPermissions(engDir, plat);
-      const vers = detectLocalVersions(engDir, rtDir, { env });
-      const ver = applyRes.probe?.pobVersion ?? vers.localPobVersion;
-      return makeSnapshotRecord(STATE_UPDATED, engDir, rtDir, env, {
-        localPobVersion: ver,
-        remotePobVersion: ver,
-        source: "offline-seed",
-        ...(vers.upstreamCommit ? { upstreamCommit: vers.upstreamCommit } : {}),
-        ...(vers.latestTreeVersion ? { latestTreeVersion: vers.latestTreeVersion } : {}),
-        updatedFilesCount: staged.size,
-        deletedFilesCount: deletedRelPaths.length,
-        signatureVerified: localSig.verified,
-        ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
+        rtDir,
+        env,
+        plat,
+        options,
       });
     }
 
@@ -258,7 +290,7 @@ export async function bootstrapEngine(
       (env.POB2_SOURCE ?? "").trim().length > 0;
     const explicitRefRequested = options.engineRef !== undefined && options.engineRef !== null;
     if (!options.force && isValidEngineDir(engDir, { env, platform: plat })) {
-      const vers = detectLocalVersions(engDir, rtDir, { env });
+      const vers = detectLocalVersions(engDir, rtDir, { env, platform: plat });
       const refMatches = !explicitRefRequested || vers.installedEngineRef === effEngineRef;
       const sourceMatches =
         (!explicitSourceRequested && !explicitRefRequested) ||
@@ -276,7 +308,7 @@ export async function bootstrapEngine(
             engineRef: vers.engineRef ?? POB2_DEFAULT_BRANCH,
             source: "existing",
           },
-          { persist: false },
+          { persist: false, platform: plat },
         );
       }
     }
@@ -390,10 +422,13 @@ export async function checkAndApplyUpdates(
         checkWrite: true,
         fsOps: options.runtimeDirFsOps,
       });
+  const explicitEngineDir = options.engineDir?.trim();
   const activeDir = path.resolve(
-    options.engineDir ?? resolveEngineRoot(rtDir, { env, platform: plat }),
+    explicitEngineDir !== undefined && explicitEngineDir.length > 0
+      ? explicitEngineDir
+      : resolveEngineRoot(rtDir, { env, platform: plat }),
   );
-  const prev = loadUpdateState(rtDir, env);
+  const prev = loadUpdateStateForEngine(activeDir, rtDir, { env, platform: plat });
 
   if (!isValidEngineDir(activeDir, { env, platform: plat })) {
     if (options.offline) {
@@ -406,7 +441,7 @@ export async function checkAndApplyUpdates(
           networkError: "offline mode enabled and no valid PoB2 engine found",
           offline: true,
         },
-        { persist },
+        { persist, platform: plat },
       );
     }
     if (options.checkOnly) {
@@ -422,7 +457,7 @@ export async function checkAndApplyUpdates(
           ...(effSource === "github" ? { engineRef: effEngineRef } : {}),
           updateAvailable: true,
         },
-        { persist: false },
+        { persist: false, platform: plat },
       );
     }
     return bootstrapEngine({
@@ -462,7 +497,7 @@ export async function checkAndApplyUpdates(
     recoverIdleEngine(activeDir);
     ensurePosixPermissions(activeDir, plat);
   }
-  const localVers = detectLocalVersions(activeDir, rtDir, { env });
+  const localVers = detectLocalVersions(activeDir, rtDir, { env, platform: plat });
   if (options.offline) {
     return makeSnapshotRecord(
       STATE_UP_TO_DATE,
@@ -471,11 +506,13 @@ export async function checkAndApplyUpdates(
       env,
       {
         localPobVersion: localVers.localPobVersion,
-        remotePobVersion: readOptionalString(prev, "remotePobVersion") ?? localVers.localPobVersion,
+        remotePobVersion:
+          sanitizePobEngineVersion(readOptionalString(prev, "remotePobVersion")) ??
+          localVers.localPobVersion,
         engineRef: localVers.engineRef ?? POB2_DEFAULT_BRANCH,
         offline: true,
       },
-      { persist },
+      { persist, platform: plat },
     );
   }
 

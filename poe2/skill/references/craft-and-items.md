@@ -67,7 +67,7 @@ pob2 craft emulate <start|hover|apply|inspect> [--session path] [--base "<Base>"
 - **Jewels (`63` Sockets / `-30%` Radius) & Unpack Boundary**:
   - Passive tree has **63 Jewel Sockets** behind Notables/connectors (removed from main attribute highways; `/reclaimjewels`), and **all Radius Jewels** (including Uniques & existing copies) have **`-30%` radius** (`Against the Darkness` Notable Spirit `+6–8`).
   - Crit Chance, Poison/Bleed/Blind/Daze/Incision chance, weapon/skill-specific Crit Damage Bonus, and weapon-specific Attack Speed are removed from Jewel pools (universal Attack Speed, Crit Damage Bonus, and Crit Ailment Effect roll on all jewel types; `Ancient Potent/Ancient Liquid Contempt` `+1 Prefix/Suffix` count as Fractured; `Ancient Potent Liquid Melancholy` upgrades Time-Lost radius to Large with `25%` reduced small passive effect).
-  - **Weight-Snapshot Boundary**: PoB2 `1.0` `Data/` is unpacked in `v0.27.0`, while empirical `1.0` `ModsView` weight snapshots are not yet re-measured; `pob2 craft` applies `1.0` legality advisories over current verified weight snapshots.
+  - **Weight-Snapshot Boundary**: PoB2 `1.0` `Data/` is unpacked in `v0.28.1`, while empirical `1.0` `ModsView` weight snapshots are not yet re-measured; `pob2 craft` applies `1.0` legality advisories over current verified weight snapshots.
 - **Legacy `0.1` `stale-base` Warning**:
   - Bases carrying removed `0.1` prefixes (`Expert ...`, `Advanced ...`, e.g., `Expert Hexer's Robe`) emit a structured `stale-base` warning and must not be treated as live `1.0` bases.
 - **Tri-Realm Clipboard Parsing (`intl` / `tw` / `cn`)**:

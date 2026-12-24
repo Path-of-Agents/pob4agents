@@ -20,6 +20,7 @@ import {
   resolveEngineRef,
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
+  STATE_UPDATE_AVAILABLE,
   STATE_UPDATED,
 } from "@pob4agents/updater";
 import {
@@ -441,7 +442,7 @@ describe("@pob4agents/updater --engine-ref override", () => {
         env: {},
         pobToolsPublicKeys: [ptKp.publicKeyHex],
       });
-      assert.equal(checkBack.state, STATE_UP_TO_DATE);
+      assert.equal(checkBack.state, STATE_UPDATE_AVAILABLE);
       assert.equal(checkBack.updateAvailable, true);
       assert.equal(checkBack.engineRef, "dev");
       assert.equal(checkBack.remoteEngineRef, "master");

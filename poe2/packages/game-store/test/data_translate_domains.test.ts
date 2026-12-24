@@ -381,4 +381,42 @@ describe("pob2 data translate across 9 entity domains + stat, disambiguation, NO
     assert.equal(emptyBatch.totalCount, 0);
     assert.deepEqual(emptyBatch.results, []);
   });
+
+  it("resolves Entwined Realities bidirectionally and applies consistent default intl vs cn realm semantics across gem and passive domains", () => {
+    const enToCn = queryGameData("translate", "Entwined Realities", { store, realm: "cn" });
+    assert.equal(enToCn.count, 1);
+    assert.equal(enToCn.items[0]?.id, "asc_entwined_realities");
+    assert.equal(enToCn.items[0]?.cn, "纠缠实相");
+    assert.equal(enToCn.items[0]?.targetRealmValue, "纠缠实相");
+
+    const cnToEn = queryGameData("translate", "纠缠实相", { store, realm: "cn" });
+    assert.equal(cnToEn.count, 1);
+    assert.equal(cnToEn.items[0]?.en, "Entwined Realities");
+    assert.equal(cnToEn.items[0]?.targetRealmValue, "纠缠实相");
+
+    for (const [term, domain, expectedCn] of [
+      ["Spark", "gem", "电球"],
+      ["Pure Power", "passive", "纯粹力量"],
+      ["Entwined Realities", "passive", "纠缠实相"],
+    ] as const) {
+      const intlRes = queryGameData("translate", term, {
+        store,
+        translateDomains: [domain],
+      });
+      const cnRes = queryGameData("translate", term, {
+        store,
+        realm: "cn",
+        translateDomains: [domain],
+      });
+      assert.equal(intlRes.realm, "intl");
+      assert.equal(cnRes.realm, "cn");
+      const intlHit = intlRes.items.find((i) => i.en === term);
+      const cnHit = cnRes.items.find((i) => i.en === term);
+      assert.ok(intlHit !== undefined, `missing intl hit for ${domain}:${term}`);
+      assert.ok(cnHit !== undefined, `missing cn hit for ${domain}:${term}`);
+      assert.equal(intlHit.targetRealmValue, term);
+      assert.equal(intlHit.cn, expectedCn);
+      assert.equal(cnHit.targetRealmValue, expectedCn);
+    }
+  });
 });

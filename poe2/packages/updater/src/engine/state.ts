@@ -6,14 +6,20 @@ import {
   ENGINE_SUBDIR,
   EXIT_CODES,
   echoPath,
+  isRecord,
+  ownValue,
   readOptionalString,
   redactSecrets,
 } from "@pob4agents/core";
 import { isValidEngineDir, resolveDataRoot, resolveGameDir } from "@pob4agents/lua-bridge";
 import {
   atomicWriteJson,
+  createRuntimeDirPermissionError,
+  isPermissionError,
   readJsonRecord,
+  releaseFileLock,
   resolveRuntimeDir,
+  tryAcquireFileLock,
   UpdateAppError,
 } from "@pob4agents/platform";
 import {
@@ -34,6 +40,11 @@ import { ensurePosixPermissions } from "./posix_runtime.js";
 
 const VERSION_NUMBER_RE = /<Version\b[^>]*\bnumber\s*=\s*["']([^"']+)["']/i;
 const VERSION_BRANCH_RE = /<Version\b[^>]*\bbranch\s*=\s*["']([^"']+)["']/i;
+const UPDATE_STATE_LOCK_FILENAME = ".update_state.lock";
+const UPDATE_STATE_LOCK_STALE_SEC = 30;
+const UPDATE_STATE_LOCK_WAIT_MS = 5_000;
+const UPDATE_STATE_LOCK_POLL_MS = 10;
+const WIN32_ABSENT_PERM_RETRY_LIMIT = 5;
 const SLIM_ROOT_RUNTIME_NAMES: ReadonlySet<string> = new Set([
   "lua51.dll",
   "zlib1.dll",
@@ -109,6 +120,124 @@ export interface UpdateStateSnapshot {
   readonly probe?: Readonly<Record<string, unknown>> | undefined;
 }
 
+/** Reject CLI release tags (`poe2-vX.Y.Z`) mistakenly persisted as PoB2 engine versions. */
+export function sanitizePobEngineVersion(raw: string | null | undefined): string | null {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || /^poe2-v/i.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
+/**
+ * Single SSOT for `engineDir` identity normalization across lock keys, state lookup,
+ * multi-engine persistence, and status checks.
+ * - Trims and resolves non-empty paths; returns `null` for missing/blank paths so they
+ *   NEVER match any active engine directory.
+ * - Folds case on `win32` (using explicit `platform` for cross-platform determinism) and
+ *   preserves exact case on POSIX.
+ */
+export function normalizeEngineDirKey(
+  engineDir: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  if (typeof engineDir !== "string") {
+    return null;
+  }
+  const trimmed = engineDir.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (platform === "win32") {
+    const isWinStyle = /^[A-Za-z]:[\\/]/.test(trimmed) || /^\\\\/.test(trimmed);
+    const resolved = isWinStyle ? path.win32.resolve(trimmed) : path.resolve(trimmed);
+    return resolved.toLowerCase();
+  }
+  return trimmed.startsWith("/") ? path.posix.resolve(trimmed) : path.resolve(trimmed);
+}
+
+export function isSameEngineDir(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const ka = normalizeEngineDirKey(a, platform);
+  const kb = normalizeEngineDirKey(b, platform);
+  return ka !== null && kb !== null && ka === kb;
+}
+
+function stripNestedEngines(record: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(record).filter(([k]) => k !== "engines"));
+}
+
+function sleepSyncMs(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Short cross-process mutex guarding read-modify-write of shared `runtimeDir/update_state.json`
+ * so concurrent updaters on distinct `engineDir` paths never drop each other's `engines` entry.
+ */
+function withUpdateStateLock<T>(filePath: string, run: () => T): T {
+  const parent = path.dirname(path.resolve(filePath));
+  try {
+    fs.mkdirSync(parent, { recursive: true });
+  } catch (err) {
+    if (isPermissionError(err)) {
+      throw createRuntimeDirPermissionError(filePath, err);
+    }
+    throw err;
+  }
+  const lockPath = path.join(parent, UPDATE_STATE_LOCK_FILENAME);
+  const deadline = Date.now() + UPDATE_STATE_LOCK_WAIT_MS;
+  let absentPermRetries = 0;
+  let token: string | null = null;
+  while (token === null) {
+    try {
+      token = tryAcquireFileLock(lockPath, UPDATE_STATE_LOCK_STALE_SEC);
+    } catch (err) {
+      const code = isRecord(err) && typeof err.code === "string" ? err.code : "";
+      const retryableWin32 =
+        process.platform === "win32" && (code === "EPERM" || code === "EACCES" || code === "EBUSY");
+      if (retryableWin32 && Date.now() < deadline) {
+        if (!fs.existsSync(lockPath)) {
+          absentPermRetries += 1;
+          if (absentPermRetries > WIN32_ABSENT_PERM_RETRY_LIMIT) {
+            throw createRuntimeDirPermissionError(lockPath, err);
+          }
+        } else {
+          absentPermRetries = 0;
+        }
+        sleepSyncMs(UPDATE_STATE_LOCK_POLL_MS);
+        continue;
+      }
+      if (isPermissionError(err)) {
+        throw createRuntimeDirPermissionError(lockPath, err);
+      }
+      throw err;
+    }
+    if (token !== null) {
+      break;
+    }
+    if (Date.now() >= deadline) {
+      throw new UpdateAppError(
+        "POE2-UPDATE-ERROR",
+        `Timed out waiting for PoB2 update state lock at ${echoPath(lockPath)}.`,
+        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+      );
+    }
+    sleepSyncMs(UPDATE_STATE_LOCK_POLL_MS);
+  }
+  try {
+    return run();
+  } finally {
+    releaseFileLock(lockPath, token);
+  }
+}
+
 export function getUpdateStatePath(
   runtimeDir?: string | null | undefined,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
@@ -123,14 +252,91 @@ export function loadUpdateState(
   return readJsonRecord(getUpdateStatePath(runtimeDir, env)) ?? {};
 }
 
+export function loadUpdateStateForEngine(
+  engineDir: string | null | undefined,
+  runtimeDir?: string | null | undefined,
+  options: {
+    readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+    readonly platform?: NodeJS.Platform | undefined;
+  } = {},
+): Record<string, unknown> {
+  const plat = options.platform ?? process.platform;
+  const targetKey = normalizeEngineDirKey(engineDir, plat);
+  if (targetKey === null) {
+    return {};
+  }
+  const raw = loadUpdateState(runtimeDir, options.env);
+  if (Object.keys(raw).length === 0) {
+    return {};
+  }
+  const enginesRaw = ownValue(raw, "engines");
+  if (isRecord(enginesRaw)) {
+    const direct = ownValue(enginesRaw, targetKey);
+    if (isRecord(direct)) {
+      return stripNestedEngines(direct);
+    }
+    for (const [entryKey, entryVal] of Object.entries(enginesRaw)) {
+      if (!isRecord(entryVal)) {
+        continue;
+      }
+      const entryDir = readOptionalString(entryVal, "engineDir");
+      if (
+        isSameEngineDir(entryDir, engineDir, plat) ||
+        normalizeEngineDirKey(entryKey, plat) === targetKey
+      ) {
+        return stripNestedEngines(entryVal);
+      }
+    }
+  }
+  // Legacy flat snapshot fallback: inherit ONLY when top-level `engineDir` explicitly matches.
+  if (isSameEngineDir(readOptionalString(raw, "engineDir"), engineDir, plat)) {
+    return stripNestedEngines(raw);
+  }
+  return {};
+}
+
 export function saveUpdateState(
   state: UpdateStateSnapshot | Readonly<Record<string, unknown>>,
   runtimeDir?: string | null | undefined,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
+  options: { readonly platform?: NodeJS.Platform | undefined } = {},
 ): string {
   const filePath = getUpdateStatePath(runtimeDir, env);
-  atomicWriteJson(filePath, { ...state, game: "poe2" });
-  return filePath;
+  const plat = options.platform ?? process.platform;
+  const entry: Record<string, unknown> = { ...stripNestedEngines(state), game: "poe2" };
+  const targetKey = normalizeEngineDirKey(readOptionalString(entry, "engineDir"), plat);
+  return withUpdateStateLock(filePath, () => {
+    const enginesMap = new Map<string, Record<string, unknown>>();
+    const existing = readJsonRecord(filePath);
+    if (existing !== null) {
+      const existingEngines = ownValue(existing, "engines");
+      if (isRecord(existingEngines)) {
+        for (const [k, v] of Object.entries(existingEngines)) {
+          if (!isRecord(v)) {
+            continue;
+          }
+          const entryNorm =
+            normalizeEngineDirKey(readOptionalString(v, "engineDir"), plat) ??
+            normalizeEngineDirKey(k, plat);
+          if (entryNorm !== null) {
+            enginesMap.set(entryNorm, stripNestedEngines(v));
+          }
+        }
+      }
+      const existingTopKey = normalizeEngineDirKey(readOptionalString(existing, "engineDir"), plat);
+      if (existingTopKey !== null && !enginesMap.has(existingTopKey)) {
+        enginesMap.set(existingTopKey, stripNestedEngines(existing));
+      }
+    }
+    if (targetKey !== null) {
+      enginesMap.set(targetKey, entry);
+    }
+    atomicWriteJson(filePath, {
+      ...entry,
+      ...(enginesMap.size > 0 ? { engines: Object.fromEntries(enginesMap) } : {}),
+    });
+    return filePath;
+  });
 }
 
 export function detectLocalVersions(
@@ -139,6 +345,7 @@ export function detectLocalVersions(
   options: {
     readonly dataDir?: string | undefined;
     readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+    readonly platform?: NodeJS.Platform | undefined;
   } = {},
 ): LocalEngineVersions {
   let pobVer: string | null = null;
@@ -152,8 +359,9 @@ export function detectLocalVersions(
   let upstreamCommit: string | null = null;
   let latestTreeVersion: string | null = null;
 
-  if (engineDir) {
-    const eng = path.resolve(engineDir);
+  const trimmedEngineDir = engineDir?.trim() ?? "";
+  if (trimmedEngineDir.length > 0) {
+    const eng = path.resolve(trimmedEngineDir);
     const gameDir = resolveGameDir(eng);
     const manifestPath = path.join(gameDir, "manifest.xml");
     if (fs.existsSync(manifestPath)) {
@@ -205,11 +413,11 @@ export function detectLocalVersions(
     }
   }
 
-  const prev = loadUpdateState(runtimeDir, options.env);
-  if (
-    Object.keys(prev).length > 0 &&
-    (!engineDir || readOptionalString(prev, "engineDir") === path.resolve(engineDir))
-  ) {
+  const prev = loadUpdateStateForEngine(engineDir, runtimeDir, {
+    env: options.env,
+    platform: options.platform,
+  });
+  if (Object.keys(prev).length > 0) {
     pobVer = pobVer ?? readOptionalString(prev, "localPobVersion") ?? null;
     pobtoolsVer = pobtoolsVer ?? readOptionalString(prev, "pobToolsVersion") ?? null;
     pobtoolsTag = pobtoolsTag ?? readOptionalString(prev, "pobToolsTag") ?? null;
