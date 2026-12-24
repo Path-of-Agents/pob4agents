@@ -2,6 +2,7 @@
 import {
   type GroundBatchLookupResult,
   type GroundLookupResult,
+  MAX_GROUND_BATCH_QUERIES,
   reconcileBatchQueryStatuses,
 } from "@pob4agents/game-store";
 import { normalizeResponseLimit, sanitizeToolPayload } from "../security.js";
@@ -70,6 +71,97 @@ function buildMinimalSingleGroundFallback(
   return base;
 }
 
+function fitMissedQueryPrefixToBudget(
+  base: Readonly<Record<string, unknown>>,
+  existing: readonly string[],
+  sanitizedQuery: string,
+  budget: number,
+  allowBareSingleChar: boolean,
+): string | undefined {
+  const fullCapped = truncateUtf8Plain(sanitizedQuery, 48);
+  if (fitsUtf8Budget({ ...base, missedQueries: [...existing, fullCapped] }, budget)) {
+    return fullCapped;
+  }
+  const chars = Array.from(sanitizedQuery);
+  if (chars.length === 0) {
+    return undefined;
+  }
+  const searchWithSuffix = (suffix: string, minChars: number): string | undefined => {
+    if (chars.length < minChars) {
+      return undefined;
+    }
+    const minCandidate = `${chars.slice(0, minChars).join("")}${suffix}`;
+    if (!fitsUtf8Budget({ ...base, missedQueries: [...existing, minCandidate] }, budget)) {
+      return undefined;
+    }
+    let lo = minChars;
+    let hi = Math.min(chars.length, 48);
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const candidate = `${chars.slice(0, mid).join("")}${suffix}`;
+      if (fitsUtf8Budget({ ...base, missedQueries: [...existing, candidate] }, budget)) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return `${chars.slice(0, lo).join("")}${suffix}`;
+  };
+
+  const withEllipsis = searchWithSuffix("...", existing.length === 0 ? 1 : 2);
+  if (withEllipsis !== undefined) {
+    return withEllipsis;
+  }
+  if (allowBareSingleChar) {
+    return searchWithSuffix("", 1);
+  }
+  return undefined;
+}
+
+function attachFittingMissedQueries(
+  base: Record<string, unknown>,
+  rawMissed: readonly string[],
+  budget: number,
+): void {
+  const sanitized = rawMissed
+    .slice(0, MAX_GROUND_BATCH_QUERIES)
+    .map((q) => sanitizeStringSafe(q))
+    .filter((q) => q.length > 0);
+  if (sanitized.length === 0) {
+    tryAttachGroundField(base, "missedQueries", [], budget);
+    return;
+  }
+
+  const fullCapped = sanitized.map((q) => truncateUtf8Plain(q, 48));
+  if (tryAttachGroundField(base, "missedQueries", fullCapped, budget)) {
+    return;
+  }
+
+  const baseWithEmpty = utf8JsonBytes({ ...base, missedQueries: [] });
+  const remaining = Math.max(0, budget - baseWithEmpty);
+  const fairCap =
+    sanitized.length > 1
+      ? Math.min(48, Math.max(10, Math.floor(remaining / sanitized.length) - 3))
+      : 48;
+
+  const fitted: string[] = [];
+  for (const q of sanitized) {
+    const fairCand = truncateUtf8Plain(q, fairCap);
+    if (fitsUtf8Budget({ ...base, missedQueries: [...fitted, fairCand] }, budget)) {
+      fitted.push(fairCand);
+      continue;
+    }
+    const shrunk = fitMissedQueryPrefixToBudget(base, fitted, q, budget, fitted.length === 0);
+    if (shrunk !== undefined) {
+      fitted.push(shrunk);
+    }
+    break;
+  }
+  if (fitted.length > 0) {
+    base.missedQueries = fitted;
+  }
+}
+
 function buildMinimalBatchGroundFallback(
   result: GroundBatchLookupResult,
   budget: number,
@@ -93,6 +185,14 @@ function buildMinimalBatchGroundFallback(
       ? { referenceEntriesOmitted: result.totalUniqueReferenceEntries }
       : {}),
   };
+
+  // Prioritize `missedQueries` immediately after required core/omitted fields so 512B minimal
+  // dual-track responses (256B single track) never drop unmodeled/missed query visibility.
+  attachFittingMissedQueries(base, result.missedQueries, budget);
+
+  tryAttachGroundField(base, "missQueryCount", result.missQueryCount, budget);
+  tryAttachGroundField(base, "hitQueryCount", result.hitQueryCount, budget);
+  tryAttachGroundField(base, "queryCount", result.queryCount, budget);
   const withCounts: Record<string, unknown> = {
     ...base,
     cookbookCount: 0,
@@ -102,9 +202,6 @@ function buildMinimalBatchGroundFallback(
     base.cookbookCount = 0;
     base.referenceCount = 0;
   }
-  tryAttachGroundField(base, "hitQueryCount", result.hitQueryCount, budget);
-  tryAttachGroundField(base, "missQueryCount", result.missQueryCount, budget);
-  tryAttachGroundField(base, "queryCount", result.queryCount, budget);
   tryAttachGroundField(base, "totalUniqueCards", result.totalUniqueCards, budget);
   tryAttachGroundField(
     base,
@@ -119,19 +216,6 @@ function buildMinimalBatchGroundFallback(
     budget,
   );
   tryAttachGroundField(base, "activeEnginePatch", result.activeEnginePatch, budget);
-  if (result.missedQueries.length > 0) {
-    const fittedMissed: string[] = [];
-    for (const q of result.missedQueries) {
-      const next = [...fittedMissed, truncateUtf8Plain(sanitizeStringSafe(q), 48)];
-      if (tryAttachGroundField(base, "missedQueries", next, budget)) {
-        fittedMissed.push(next[next.length - 1] ?? q);
-      } else {
-        break;
-      }
-    }
-  } else {
-    tryAttachGroundField(base, "missedQueries", [], budget);
-  }
   tryAttachGroundField(base, "game", result.game, budget);
   tryAttachGroundField(base, "patch", result.patch, budget);
   tryAttachGroundField(base, "warnings", [], budget);

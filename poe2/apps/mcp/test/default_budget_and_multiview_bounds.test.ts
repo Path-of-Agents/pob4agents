@@ -766,10 +766,70 @@ describe("Default 24,000B budget resilience for poe2_ground, diagnose, and multi
                   Number(batch.structured.referenceEntriesOmitted ?? 0),
                 baseBatchUniqueRefs,
               );
+              assert.ok(
+                Array.isArray(batch.structured.missedQueries) &&
+                  batch.structured.missedQueries.length >= 1,
+                `Expected missedQueries retained at batch ${budget}B`,
+              );
+              const firstMissed = String(batch.structured.missedQueries[0] ?? "");
+              assert.ok(
+                "qzxv_missing_xyz".startsWith(firstMissed.replace(/\.\.\.$/, "")),
+                `Unexpected missedQueries[0] prefix '${firstMissed}' at ${budget}B`,
+              );
+              if (batch.structured.missQueryCount !== undefined) {
+                assert.equal(batch.structured.missQueryCount, 1);
+              }
             }
           }
+        } finally {
+          await server.close();
+        }
+      }
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 
-          // At 512B, a genuine 0-hit query has cards:[] and NO cardsOmitted (distinguishable from trimmed hit).
+  it("prioritizes missedQueries across mixed, all-miss, and 10-query max batches under 512B and 1,024B", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-ground-missed-"));
+    try {
+      for (const budget of [512, 1_024] as const) {
+        const server = await startMcpHttpServer({
+          config: loadMcpServerConfig(
+            {
+              host: "127.0.0.1",
+              port: 0,
+              dataDir: path.join(tmpRoot, `data-${budget}`),
+              maxResponseBytes: budget,
+            },
+            {},
+          ),
+          authenticateRequest: tenantAuthMiddleware,
+          workerFactory: (id) => createStatefulTestWorker(id),
+        });
+        try {
+          // Mixed 2-query batch retains missedQueries prefix cleanly at 512B and 1,024B.
+          const mixed = await callDualTrackRpc(server, "token-alice", "poe2_ground", {
+            queries: ["armour", "qzxv_none_1"],
+            limit: 5,
+          });
+          assert.equal(mixed.isError, false);
+          assert.ok(mixed.combinedBytes <= budget);
+          assert.equal(mixed.structured.original_bytes, undefined);
+          assert.ok(
+            Array.isArray(mixed.structured.missedQueries) &&
+              mixed.structured.missedQueries.length >= 1,
+          );
+          const mixedPrefix = String(mixed.structured.missedQueries[0] ?? "").replace(
+            /\.\.\.$/,
+            "",
+          );
+          assert.ok(mixedPrefix.length >= 1 && "qzxv_none_1".startsWith(mixedPrefix));
+          if (mixed.structured.missQueryCount !== undefined) {
+            assert.equal(mixed.structured.missQueryCount, 1);
+          }
+
+          // At 512B, verify 0-hit single, 5-item all-miss batch, and 10-query max mixed batch.
           if (budget === 512) {
             const miss = await callDualTrackRpc(server, "token-alice", "poe2_ground", {
               query: "qzxv_no_hit_token_999",
@@ -779,6 +839,67 @@ describe("Default 24,000B budget resilience for poe2_ground, diagnose, and multi
             assert.ok(Array.isArray(miss.structured.cards));
             assert.equal(miss.structured.cards.length, 0);
             assert.equal(miss.structured.cardsOmitted, undefined);
+
+            const allMissTerms = [
+              "qzxv_miss_a",
+              "qzxv_miss_b",
+              "qzxv_miss_c",
+              "qzxv_miss_d",
+              "qzxv_miss_e",
+            ];
+            const allMissBatch = await callDualTrackRpc(server, "token-alice", "poe2_ground", {
+              queries: allMissTerms,
+              limit: 3,
+            });
+            assert.equal(allMissBatch.isError, false);
+            assert.ok(allMissBatch.combinedBytes <= 512);
+            assert.equal(allMissBatch.structured.original_bytes, undefined);
+            assert.equal(allMissBatch.structured.cardsOmitted, undefined);
+            assert.equal(allMissBatch.structured.cookbookEntriesOmitted, undefined);
+            assert.equal(allMissBatch.structured.referenceEntriesOmitted, undefined);
+            assert.equal(allMissBatch.structured.totalQueries, 5);
+            assert.equal(allMissBatch.structured.resultsOmitted, 5);
+            assert.ok(
+              Array.isArray(allMissBatch.structured.missedQueries) &&
+                allMissBatch.structured.missedQueries.length >= 1,
+            );
+            if (allMissBatch.structured.missQueryCount !== undefined) {
+              assert.equal(allMissBatch.structured.missQueryCount, 5);
+            }
+
+            const maxMixedTerms = [
+              "armour",
+              "spirit",
+              "block",
+              "deflection",
+              "glacial bolt",
+              "Open Weakness",
+              "Mageblood",
+              "qzxv_max_miss_1",
+              "qzxv_max_miss_2",
+              "qzxv_max_miss_3",
+            ];
+            const maxMixed = await callDualTrackRpc(server, "token-alice", "poe2_ground", {
+              queries: maxMixedTerms,
+              limit: 5,
+            });
+            assert.equal(maxMixed.isError, false);
+            assert.ok(maxMixed.combinedBytes <= 512);
+            assert.equal(maxMixed.structured.original_bytes, undefined);
+            assert.equal(maxMixed.structured.totalQueries, 10);
+            assert.equal(maxMixed.structured.resultsOmitted, 10);
+            assert.ok(
+              Array.isArray(maxMixed.structured.missedQueries) &&
+                maxMixed.structured.missedQueries.length >= 1,
+            );
+            const maxPrefix = String(maxMixed.structured.missedQueries[0] ?? "").replace(
+              /\.\.\.$/,
+              "",
+            );
+            assert.ok(maxPrefix.length >= 1 && "qzxv_max_miss_1".startsWith(maxPrefix));
+            if (maxMixed.structured.missQueryCount !== undefined) {
+              assert.equal(maxMixed.structured.missQueryCount, 3);
+            }
           }
         } finally {
           await server.close();
