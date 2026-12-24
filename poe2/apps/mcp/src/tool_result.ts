@@ -94,6 +94,19 @@ function sliceUtf8ToBytes(text: string, maxBytes: number): string {
   return text.slice(0, cutIndex);
 }
 
+export function utf8JsonBytes(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+export function truncateUtf8Plain(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) {
+    return text;
+  }
+  const suffix = "...";
+  const budget = Math.max(0, maxBytes - suffix.length);
+  return `${sliceUtf8ToBytes(text, budget)}${suffix}`;
+}
+
 /**
  * Truncate `text` cleanly to at most `maxBytes` UTF-8 bytes without splitting multi-byte
  * Unicode characters, appending a clear truncation marker when shortened.

@@ -209,12 +209,7 @@ export function registerInspectBuildTool(server: McpServer, ctx: McpToolContext)
                 ? { slot: normalizedSlot }
                 : {}),
               ...(lang !== undefined ? { lang } : {}),
-              ...(isMultiView ||
-              requestedViews[0] === "tree" ||
-              requestedViews[0] === "skills" ||
-              requestedViews[0] === "items"
-                ? { max_bytes: singleBudget }
-                : {}),
+              max_bytes: singleBudget,
             },
           },
           () =>

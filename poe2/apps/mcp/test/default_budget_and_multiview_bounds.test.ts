@@ -398,5 +398,394 @@ describe("Default 24,000B budget resilience for poe2_ground, diagnose, and multi
     );
     assert.ok(Buffer.byteLength(JSON.stringify(singleNotes), "utf8") <= 1_000);
     assert.equal(singleNotes.notesTruncated, true);
+
+    // Direct single-view bound check on synthetic oversized summary string keeps valid bounded payload.
+    const syntheticDrivePath = ["C", ":/a"].join("");
+    const singleSummary = boundSingleInspectView(
+      "summary",
+      {
+        ok: true,
+        build_id: "bld_big_summary",
+        view: "summary",
+        primaryDps: 987_654,
+        totalEhp: 42_000,
+        hugeNarrative: `${syntheticDrivePath} `.repeat(16_000),
+      },
+      4_000,
+    );
+    assert.ok(Buffer.byteLength(JSON.stringify(singleSummary), "utf8") <= 4_000);
+    assert.equal(singleSummary.fieldsTruncated, true);
+    assert.equal(singleSummary.primaryDps, 987_654);
+    const formattedSummary = formatToolSuccess(singleSummary, 8_000);
+    assert.ok(measureDualTrackResultBytes(formattedSummary) <= 8_000);
+    assert.ok(isRecord(formattedSummary.structuredContent));
+    assert.equal(formattedSummary.structuredContent.truncated, undefined);
+  });
+
+  it("pre-sanitizes notes before budget projection so short-path redaction expansion never overflows default 24,000B", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-redact-expand-"));
+    const config = loadMcpServerConfig({ host: "127.0.0.1", port: 0, dataDir: dir }, {});
+    assert.equal(config.maxResponseBytes, DEFAULT_MCP_MAX_RESPONSE_BYTES);
+
+    const syntheticDrivePath = ["C", ":/a"].join("");
+    const pathHeavyNotesXml = buildTestXml({
+      level: 92,
+      className: "Witch",
+      ascendClassName: "Infernalist",
+      classId: 1,
+      weaponText: DOOM_BOW_TEXT,
+      notes: `${syntheticDrivePath} `.repeat(4_000),
+    });
+
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id),
+    });
+
+    try {
+      const imp = await callDualTrackRpc(server, "token-alice", "poe2_import_build", {
+        source: pathHeavyNotesXml,
+      });
+      assert.equal(imp.isError, false);
+      const buildId = String(imp.structured.build_id ?? "");
+
+      for (const lang of ["en", "zh-CN"] as const) {
+        const single = await callDualTrackRpc(server, "token-alice", "poe2_inspect_build", {
+          build_id: buildId,
+          view: "notes",
+          lang,
+        });
+        assert.equal(single.isError, false);
+        assert.ok(single.combinedBytes <= DEFAULT_MCP_MAX_RESPONSE_BYTES);
+        assert.equal(single.structured.truncated, undefined);
+        assert.equal(single.structured.notesTruncated, true);
+        assert.equal(typeof single.structured.text, "string");
+        assert.ok(String(single.structured.text).includes("<redacted-path>"));
+        assert.equal(String(single.structured.text).includes(syntheticDrivePath), false);
+
+        const multi = await callDualTrackRpc(server, "token-alice", "poe2_inspect_build", {
+          build_id: buildId,
+          views: ["notes", "summary"],
+          lang,
+        });
+        assert.equal(multi.isError, false);
+        assert.ok(multi.combinedBytes <= DEFAULT_MCP_MAX_RESPONSE_BYTES);
+        assert.equal(multi.structured.truncated, undefined);
+        assert.ok(isRecord(multi.structured.results));
+        assert.ok(isRecord(multi.structured.results.summary));
+        assert.ok(isRecord(multi.structured.results.notes));
+        assert.equal(typeof multi.structured.results.notes.text, "string");
+        assert.ok(String(multi.structured.results.notes.text).includes("<redacted-path>"));
+        assert.equal(
+          String(multi.structured.results.notes.text).includes(syntheticDrivePath),
+          false,
+        );
+      }
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("accumulates *Omitted counts accurately across multi-pass trims and pre-trimmed inspect_projection payloads", () => {
+    // 1. Tree specs trimmed across minKeep=1 then minKeep=0 down to empty must report 6 omitted (not 1).
+    const treeBound = boundSingleInspectView(
+      "tree",
+      {
+        ok: true,
+        allocatedCount: 90,
+        specs: Array.from({ length: 6 }, (_, i) => ({
+          index: i + 1,
+          title: `Detailed Passive Tree Spec #${i + 1} ${"padding ".repeat(20)}`,
+          points: 90,
+        })),
+        ascendancyNotables: Array.from({ length: 4 }, (_, i) => ({
+          nodeId: 100 + i,
+          name: `Notable #${i + 1}`,
+          stats: ["+20% increased Damage with spells and attacks"],
+        })),
+      },
+      200,
+    );
+    assert.ok(Array.isArray(treeBound.specs));
+    assert.equal(treeBound.specs.length, 0);
+    assert.equal(treeBound.specsOmitted, 6);
+
+    // 2. Skills activeSkillDetails (5) + groups (12) trimmed to empty must preserve original totals.
+    const skillsBound = boundSingleInspectView(
+      "skills",
+      {
+        ok: true,
+        mainSocketGroup: 1,
+        activeSkillDetails: Array.from({ length: 5 }, (_, i) => ({
+          groupIndex: i + 1,
+          gemIndex: 1,
+          isMainGroup: i === 0,
+          name: `Active Skill Detail #${i + 1}`,
+          description: "Long skill description payload ".repeat(10),
+        })),
+        groups: Array.from({ length: 12 }, (_, i) => ({
+          index: i + 1,
+          label: `Socket Group #${i + 1} ${"label-padding ".repeat(12)}`,
+          enabled: true,
+          gems: Array.from({ length: 4 }, (_, g) => ({
+            name: `Gem ${i + 1}-${g + 1}`,
+            level: 20,
+            quality: 20,
+            enabled: true,
+          })),
+        })),
+      },
+      220,
+    );
+    assert.ok(Array.isArray(skillsBound.activeSkillDetails));
+    assert.ok(Array.isArray(skillsBound.groups));
+    assert.equal(skillsBound.activeSkillDetails.length, 0);
+    assert.equal(skillsBound.activeSkillDetailsOmitted, 5);
+    assert.equal(skillsBound.groups.length, 0);
+    assert.equal(skillsBound.groupsOmitted, 12);
+    assert.equal(skillsBound.groupsTotal, 12);
+
+    // 3. ItemSets trimmed across minKeep=1 then minKeep=0 must report all 4 omitted when emptied.
+    const itemSetsBound = boundSingleInspectView(
+      "items",
+      {
+        ok: true,
+        activeItemSetId: 1,
+        itemSets: Array.from({ length: 4 }, (_, i) => ({
+          id: i + 1,
+          title: `Item Set Configuration #${i + 1} ${"descriptor ".repeat(18)}`,
+          active: i === 0,
+        })),
+        items: Array.from({ length: 5 }, (_, i) => ({
+          id: i + 1,
+          slot: `Weapon ${i + 1}`,
+          name: `Bow #${i + 1}`,
+          baseName: "Gemini Bow",
+        })),
+      },
+      180,
+    );
+    assert.ok(Array.isArray(itemSetsBound.itemSets));
+    assert.equal(itemSetsBound.itemSets.length, 0);
+    assert.equal(itemSetsBound.itemSetsOmitted, 4);
+    assert.ok(Array.isArray(itemSetsBound.items));
+    assert.equal(itemSetsBound.items.length + Number(itemSetsBound.itemsOmitted ?? 0), 5);
+
+    // 4. Pre-trimmed inspect_projection output entering boundSingleInspectView accumulates prior *Omitted.
+    const preTrimmedSkills = boundSingleInspectView(
+      "skills",
+      {
+        ok: true,
+        mainSocketGroup: 1,
+        groupsTotal: 12,
+        groupsOmitted: 10,
+        groups: [
+          { index: 1, label: "Main Group One With Long Label", enabled: true },
+          { index: 2, label: "Aux Group Two With Long Label", enabled: true },
+        ],
+        activeSkillDetailsOmitted: 4,
+        activeSkillDetails: [
+          { groupIndex: 1, name: "Main Skill With Very Long Name Padding", level: 20 },
+        ],
+      },
+      180,
+    );
+    assert.ok(Array.isArray(preTrimmedSkills.groups));
+    assert.ok(Array.isArray(preTrimmedSkills.activeSkillDetails));
+    assert.equal(preTrimmedSkills.groups.length + Number(preTrimmedSkills.groupsOmitted ?? 0), 12);
+    assert.equal(
+      preTrimmedSkills.activeSkillDetails.length +
+        Number(preTrimmedSkills.activeSkillDetailsOmitted ?? 0),
+      5,
+    );
+
+    const preTrimmedItems = boundSingleInspectView(
+      "items",
+      {
+        ok: true,
+        itemsTotal: 27,
+        itemsOmitted: 25,
+        items: [
+          { id: 1, slot: "Weapon 1", name: "Primary Bow Long Name", baseName: "Gemini Bow" },
+          { id: 2, slot: "Body Armour", name: "Primary Chest Long Name", baseName: "Plate" },
+        ],
+        slotsOmitted: 15,
+        slots: [
+          { name: "Weapon 1", selItemId: 1, shown: true },
+          { name: "Body Armour", selItemId: 2, shown: true },
+        ],
+      },
+      180,
+    );
+    assert.ok(Array.isArray(preTrimmedItems.items));
+    assert.ok(Array.isArray(preTrimmedItems.slots));
+    assert.equal(preTrimmedItems.items.length + Number(preTrimmedItems.itemsOmitted ?? 0), 27);
+    assert.equal(preTrimmedItems.slots.length + Number(preTrimmedItems.slotsOmitted ?? 0), 17);
+  });
+
+  it("preserves structured arrays and omitted counts on poe2_ground single & batch across 512/1024/2048/4000B", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-ground-tiny-"));
+    const batchTerms = ["armour", "spirit", "glacial bolt", "Open Weakness", "qzxv_missing_xyz"];
+
+    // Capture full baseline counts under wide budget for exact conservation assertions.
+    const baselineServer = await startMcpHttpServer({
+      config: loadMcpServerConfig(
+        {
+          host: "127.0.0.1",
+          port: 0,
+          dataDir: path.join(tmpRoot, "data-base"),
+          maxResponseBytes: 65_536,
+        },
+        {},
+      ),
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id),
+    });
+
+    let baseArmourCards = 0;
+    let baseArmourCookbook = 0;
+    let baseArmourRefs = 0;
+    let baseBatchUniqueCards = 0;
+    let baseBatchUniqueCookbook = 0;
+    let baseBatchUniqueRefs = 0;
+    try {
+      const baseSingle = await callDualTrackRpc(baselineServer, "token-alice", "poe2_ground", {
+        query: "armour",
+        lang: "en",
+      });
+      assert.equal(baseSingle.isError, false);
+      baseArmourCards = Array.isArray(baseSingle.structured.cards)
+        ? baseSingle.structured.cards.length
+        : 0;
+      baseArmourCookbook = Array.isArray(baseSingle.structured.cookbookEntries)
+        ? baseSingle.structured.cookbookEntries.length
+        : 0;
+      baseArmourRefs = Array.isArray(baseSingle.structured.referenceEntries)
+        ? baseSingle.structured.referenceEntries.length
+        : 0;
+      assert.ok(baseArmourCards >= 1);
+
+      const baseBatch = await callDualTrackRpc(baselineServer, "token-alice", "poe2_ground", {
+        queries: batchTerms,
+        limit: 5,
+        lang: "en",
+      });
+      assert.equal(baseBatch.isError, false);
+      baseBatchUniqueCards = Number(baseBatch.structured.totalUniqueCards ?? 0);
+      baseBatchUniqueCookbook = Number(baseBatch.structured.totalUniqueCookbookEntries ?? 0);
+      baseBatchUniqueRefs = Number(baseBatch.structured.totalUniqueReferenceEntries ?? 0);
+      assert.ok(baseBatchUniqueCards >= 1);
+    } finally {
+      await baselineServer.close();
+    }
+
+    try {
+      for (const budget of [512, 1_024, 2_048, 4_000] as const) {
+        const server = await startMcpHttpServer({
+          config: loadMcpServerConfig(
+            {
+              host: "127.0.0.1",
+              port: 0,
+              dataDir: path.join(tmpRoot, `data-${budget}`),
+              maxResponseBytes: budget,
+            },
+            {},
+          ),
+          authenticateRequest: tenantAuthMiddleware,
+          workerFactory: (id) => createStatefulTestWorker(id),
+        });
+        try {
+          for (const langArgs of [{}, { lang: "en" }] as const) {
+            // Single hitting query under tight/minimal budget.
+            const single = await callDualTrackRpc(server, "token-alice", "poe2_ground", {
+              query: "armour",
+              ...langArgs,
+            });
+            assert.equal(single.isError, false);
+            assert.ok(
+              single.combinedBytes <= budget,
+              `single ${budget}B exceeded: ${single.combinedBytes}B`,
+            );
+            assert.equal(single.structured.ok, true);
+            assert.equal(single.structured.original_bytes, undefined);
+            assert.ok(Array.isArray(single.structured.cards));
+            assert.ok(Array.isArray(single.structured.cookbookEntries));
+            assert.ok(Array.isArray(single.structured.referenceEntries));
+            assert.equal(single.structured.count, single.structured.cards.length);
+            assert.equal(
+              single.structured.cards.length + Number(single.structured.cardsOmitted ?? 0),
+              baseArmourCards,
+            );
+            assert.equal(
+              single.structured.cookbookEntries.length +
+                Number(single.structured.cookbookEntriesOmitted ?? 0),
+              baseArmourCookbook,
+            );
+            assert.equal(
+              single.structured.referenceEntries.length +
+                Number(single.structured.referenceEntriesOmitted ?? 0),
+              baseArmourRefs,
+            );
+
+            // Batch query under tight/minimal budget.
+            const batch = await callDualTrackRpc(server, "token-alice", "poe2_ground", {
+              queries: batchTerms,
+              limit: 5,
+              ...langArgs,
+            });
+            assert.equal(batch.isError, false);
+            assert.ok(
+              batch.combinedBytes <= budget,
+              `batch ${budget}B exceeded: ${batch.combinedBytes}B`,
+            );
+            assert.equal(batch.structured.ok, true);
+            assert.equal(batch.structured.batch, true);
+            assert.equal(batch.structured.truncated, true);
+            assert.equal(batch.structured.original_bytes, undefined);
+            assert.ok(Array.isArray(batch.structured.cards));
+            assert.ok(Array.isArray(batch.structured.cookbookEntries));
+            assert.ok(Array.isArray(batch.structured.referenceEntries));
+            assert.ok(Array.isArray(batch.structured.results));
+            assert.equal(batch.structured.count, batch.structured.cards.length);
+            if (batch.structured.results.length === 0) {
+              assert.equal(batch.structured.resultsOmitted, batchTerms.length);
+              assert.equal(batch.structured.totalQueries, batchTerms.length);
+              assert.equal(
+                batch.structured.cards.length + Number(batch.structured.cardsOmitted ?? 0),
+                baseBatchUniqueCards,
+              );
+              assert.equal(
+                batch.structured.cookbookEntries.length +
+                  Number(batch.structured.cookbookEntriesOmitted ?? 0),
+                baseBatchUniqueCookbook,
+              );
+              assert.equal(
+                batch.structured.referenceEntries.length +
+                  Number(batch.structured.referenceEntriesOmitted ?? 0),
+                baseBatchUniqueRefs,
+              );
+            }
+          }
+
+          // At 512B, a genuine 0-hit query has cards:[] and NO cardsOmitted (distinguishable from trimmed hit).
+          if (budget === 512) {
+            const miss = await callDualTrackRpc(server, "token-alice", "poe2_ground", {
+              query: "qzxv_no_hit_token_999",
+            });
+            assert.equal(miss.isError, false);
+            assert.ok(miss.combinedBytes <= 512);
+            assert.ok(Array.isArray(miss.structured.cards));
+            assert.equal(miss.structured.cards.length, 0);
+            assert.equal(miss.structured.cardsOmitted, undefined);
+          }
+        } finally {
+          await server.close();
+        }
+      }
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

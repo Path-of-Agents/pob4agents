@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, ownValue, readStringOr } from "@pob4agents/core";
 import { normalizeResponseLimit } from "../security.js";
+import { truncateUtf8Plain, utf8JsonBytes } from "../tool_result.js";
 
 const CORE_EQUIPMENT_SLOTS = new Set<string>([
   "weapon 1",
@@ -53,29 +54,6 @@ const ITEM_MOD_ARRAY_KEYS = [
   "mods",
 ] as const;
 
-function utf8JsonBytes(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), "utf8");
-}
-
-function truncateUtf8Plain(text: string, maxBytes: number): string {
-  if (Buffer.byteLength(text, "utf8") <= maxBytes) {
-    return text;
-  }
-  const suffix = "...";
-  const budget = Math.max(0, maxBytes - suffix.length);
-  let bytes = 0;
-  let cut = 0;
-  for (const ch of text) {
-    const chBytes = Buffer.byteLength(ch, "utf8");
-    if (bytes + chBytes > budget) {
-      break;
-    }
-    bytes += chBytes;
-    cut += ch.length;
-  }
-  return `${text.slice(0, cut)}${suffix}`;
-}
-
 function truncateJsonUtf8String(text: string, maxJsonBytes: number): string {
   if (utf8JsonBytes(text) <= maxJsonBytes) {
     return text;
@@ -118,6 +96,11 @@ function readPositiveInt(obj: Readonly<Record<string, unknown>>, key: string): n
     return Number.parseInt(val.trim(), 10);
   }
   return 0;
+}
+
+function readExistingOmitted(obj: Readonly<Record<string, unknown>>, key: string): number {
+  const val = ownValue(obj, key);
+  return typeof val === "number" && Number.isInteger(val) && val > 0 ? val : 0;
 }
 
 function resolveGroupIndex(group: Readonly<Record<string, unknown>>, arrayPos: number): number {
@@ -230,7 +213,7 @@ function projectSkillsView(
 
   const mainSocketGroup = readPositiveInt(candidate, "mainSocketGroup") || 1;
   if (Array.isArray(candidate.groups)) {
-    const originalTotal = candidate.groups.length;
+    const originalTotal = candidate.groups.length + readExistingOmitted(candidate, "groupsOmitted");
     let indexed = candidate.groups.map((grp, pos) => ({
       groupIndex: isRecord(grp) ? resolveGroupIndex(grp, pos) : pos + 1,
       isMain: isMainSkillGroup(grp, pos, mainSocketGroup),
@@ -307,7 +290,9 @@ function projectSkillsView(
 
     const mainOnly = details.filter((entry) => isRecord(entry) && entry.isMainGroup === true);
     if (mainOnly.length > 0 && mainOnly.length < details.length) {
-      candidate.activeSkillDetailsOmitted = details.length - mainOnly.length;
+      candidate.activeSkillDetailsOmitted =
+        readExistingOmitted(candidate, "activeSkillDetailsOmitted") +
+        (details.length - mainOnly.length);
       details = mainOnly;
       candidate.activeSkillDetails = details;
       if (utf8JsonBytes(candidate) <= limit) return candidate;
@@ -420,7 +405,8 @@ function trimNonCoreSlots(candidate: Record<string, unknown>): boolean {
     (s) => isRecord(s) && isCoreSlotName(readStringOr(s, "name")),
   );
   if (coreSlots.length < candidate.slots.length) {
-    candidate.slotsOmitted = candidate.slots.length - coreSlots.length;
+    candidate.slotsOmitted =
+      readExistingOmitted(candidate, "slotsOmitted") + (candidate.slots.length - coreSlots.length);
     candidate.slots = coreSlots;
     return true;
   }
@@ -437,7 +423,7 @@ function projectItemsView(
 
   if (Array.isArray(candidate.items)) {
     let items: unknown[] = [...candidate.items];
-    const originalTotal = items.length;
+    const originalTotal = items.length + readExistingOmitted(candidate, "itemsOmitted");
 
     // Step 1: drop unequipped items (from inactive sets/stash) when inspecting full gear.
     if (!hasSlotFilter && equippedSlotById.size > 0) {

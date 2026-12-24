@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { GAME_ID, isRecord, ownValue } from "@pob4agents/core";
-import { normalizeResponseLimit } from "../security.js";
+import { normalizeResponseLimit, sanitizeToolPayload } from "../security.js";
+import { truncateUtf8Plain, utf8JsonBytes } from "../tool_result.js";
 import { projectInspectForMcp } from "./inspect_projection.js";
 
 export interface OmittedInspectViewEntry {
@@ -8,27 +9,11 @@ export interface OmittedInspectViewEntry {
   readonly reason: string;
 }
 
-function utf8JsonBytes(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), "utf8");
-}
+const PROTECTED_SCALAR_KEYS: ReadonlySet<string> = new Set(["ok", "game", "build_id", "view"]);
 
-function truncateUtf8Plain(text: string, maxBytes: number): string {
-  if (Buffer.byteLength(text, "utf8") <= maxBytes) {
-    return text;
-  }
-  const suffix = "...";
-  const budget = Math.max(0, maxBytes - suffix.length);
-  let bytes = 0;
-  let cut = 0;
-  for (const ch of text) {
-    const chBytes = Buffer.byteLength(ch, "utf8");
-    if (bytes + chBytes > budget) {
-      break;
-    }
-    bytes += chBytes;
-    cut += ch.length;
-  }
-  return `${text.slice(0, cut)}${suffix}`;
+function sanitizeRecordForBudget(raw: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const sanitized = sanitizeToolPayload(raw);
+  return isRecord(sanitized) ? { ...sanitized } : {};
 }
 
 function truncateJsonFieldToFit(
@@ -92,14 +77,17 @@ function trimArrayFieldToFit(
 ): boolean {
   const raw = ownValue(candidate, field);
   if (!Array.isArray(raw) || raw.length <= minKeep) {
-    return false;
+    return utf8JsonBytes(candidate) <= limit;
   }
-  const origTotal = raw.length;
+  const rawPrev = ownValue(candidate, omittedField);
+  const prevOmitted =
+    typeof rawPrev === "number" && Number.isInteger(rawPrev) && rawPrev > 0 ? rawPrev : 0;
+  const totalBeforeAllPasses = prevOmitted + raw.length;
   const arr = [...raw];
   while (arr.length > minKeep && utf8JsonBytes(candidate) > limit) {
     arr.pop();
     candidate[field] = arr;
-    candidate[omittedField] = origTotal - arr.length;
+    candidate[omittedField] = totalBeforeAllPasses - arr.length;
   }
   return utf8JsonBytes(candidate) <= limit;
 }
@@ -213,20 +201,72 @@ function boundGenericViewRemainder(
   ] as const) {
     if (trimArrayFieldToFit(candidate, field, omitted, limit, 0)) return;
   }
+
+  boundOversizedStringFields(candidate, limit);
 }
 
-/**
- * Bound any single `poe2_inspect_build` view (including `notes`, `tree`, `skills`, `items`,
- * `config`, `sets`, `uniques`, `item_ablate`, `summary`) cleanly under `maxBytes` so large
- * unprojected fields cannot force the outer MCP fallback to drop `results`.
- */
-export function boundSingleInspectView(
+function boundOversizedStringFields(candidate: Record<string, unknown>, limit: number): void {
+  if (utf8JsonBytes(candidate) <= limit) {
+    return;
+  }
+  const longTopKeys = Object.entries(candidate)
+    .filter(
+      (entry): entry is [string, string] =>
+        !PROTECTED_SCALAR_KEYS.has(entry[0]) &&
+        typeof entry[1] === "string" &&
+        Buffer.byteLength(entry[1], "utf8") > 64,
+    )
+    .sort((a, b) => Buffer.byteLength(b[1], "utf8") - Buffer.byteLength(a[1], "utf8"));
+
+  if (longTopKeys.length > 1) {
+    const fairCap = Math.max(64, Math.floor(limit / (longTopKeys.length + 1)));
+    for (const [key, val] of longTopKeys) {
+      if (Buffer.byteLength(val, "utf8") > fairCap) {
+        candidate[key] = truncateUtf8Plain(val, fairCap);
+        candidate.fieldsTruncated = true;
+      }
+    }
+    if (utf8JsonBytes(candidate) <= limit) {
+      return;
+    }
+  }
+
+  for (const [key] of longTopKeys) {
+    truncateJsonFieldToFit(candidate, key, limit, "fieldsTruncated");
+    if (utf8JsonBytes(candidate) <= limit) {
+      return;
+    }
+  }
+
+  // Also cap 1-level nested oversized string values (e.g. synthetic oversized summary sub-objects).
+  for (const [key, val] of Object.entries(candidate)) {
+    if (PROTECTED_SCALAR_KEYS.has(key) || !isRecord(val)) {
+      continue;
+    }
+    let changed = false;
+    const copy: Record<string, unknown> = { ...val };
+    for (const [subKey, subVal] of Object.entries(copy)) {
+      if (typeof subVal === "string" && Buffer.byteLength(subVal, "utf8") > 128) {
+        copy[subKey] = truncateUtf8Plain(subVal, 128);
+        changed = true;
+      }
+    }
+    if (changed) {
+      candidate[key] = copy;
+      candidate.fieldsTruncated = true;
+      if (utf8JsonBytes(candidate) <= limit) {
+        return;
+      }
+    }
+  }
+}
+
+function boundPreSanitizedInspectView(
   view: string,
-  payload: Record<string, unknown>,
-  maxBytes: number,
+  sanitizedPayload: Record<string, unknown>,
+  limit: number,
 ): Record<string, unknown> {
-  const limit = normalizeResponseLimit(maxBytes);
-  const projected = projectInspectForMcp(view, payload, limit);
+  const projected = projectInspectForMcp(view, sanitizedPayload, limit);
   if (utf8JsonBytes(projected) <= limit) {
     return projected;
   }
@@ -244,10 +284,25 @@ export function boundSingleInspectView(
 }
 
 /**
+ * Bound any single `poe2_inspect_build` view (including `notes`, `tree`, `skills`, `items`,
+ * `config`, `sets`, `uniques`, `item_ablate`, `summary`) cleanly under `maxBytes`.
+ * Pre-sanitizes the payload idempotently before measuring so path/secret redaction expansion
+ * (short drive path -> `<redacted-path>`) can never overflow `formatToolSuccess` later.
+ */
+export function boundSingleInspectView(
+  view: string,
+  payload: Record<string, unknown>,
+  maxBytes: number,
+): Record<string, unknown> {
+  const limit = normalizeResponseLimit(maxBytes);
+  return boundPreSanitizedInspectView(view, sanitizeRecordForBudget(payload), limit);
+}
+
+/**
  * Assemble a multi-view `poe2_inspect_build(views[])` payload strictly within `singleBudget`.
- * Progressively bounds every requested view, then deterministically omits the largest remaining
- * view(s) into `viewsOmitted` so fitting sibling views stay intact in `results` and the outer
- * truncation fallback never wipes `results`.
+ * Pre-sanitizes all views once so byte measurements match final `formatToolSuccess` output,
+ * progressively bounds every requested view, then deterministically omits the largest remaining
+ * view(s) into `viewsOmitted` so fitting sibling views stay intact in `results`.
  */
 export function projectMultiViewInspectForMcp<TView extends string>(
   buildId: string,
@@ -256,11 +311,15 @@ export function projectMultiViewInspectForMcp<TView extends string>(
   singleBudget: number,
 ): Record<string, unknown> {
   const limit = normalizeResponseLimit(singleBudget);
+  const sanitizedByView = new Map<TView, Record<string, unknown>>();
+  for (const v of views) {
+    sanitizedByView.set(v, sanitizeRecordForBudget(rawByView.get(v) ?? {}));
+  }
   const perViewBudget = Math.max(256, Math.floor((limit - 256) / Math.max(1, views.length)));
   const projectedEntries = new Map<TView, Record<string, unknown>>();
   for (const v of views) {
-    const raw = rawByView.get(v) ?? {};
-    projectedEntries.set(v, boundSingleInspectView(v, { ...raw }, perViewBudget));
+    const sanitized = sanitizedByView.get(v) ?? {};
+    projectedEntries.set(v, boundPreSanitizedInspectView(v, { ...sanitized }, perViewBudget));
   }
 
   const omittedViews: OmittedInspectViewEntry[] = [];
@@ -298,8 +357,8 @@ export function projectMultiViewInspectForMcp<TView extends string>(
     if (nextCap >= largestBytes) {
       break;
     }
-    const raw = rawByView.get(largestView) ?? {};
-    const shrunk = boundSingleInspectView(largestView, { ...raw }, nextCap);
+    const sanitized = sanitizedByView.get(largestView) ?? {};
+    const shrunk = boundPreSanitizedInspectView(largestView, { ...sanitized }, nextCap);
     const shrunkBytes = utf8JsonBytes(shrunk);
     projectedEntries.set(largestView, shrunk);
     combined = assemble();
