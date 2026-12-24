@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 40,
+    "lua": 41,
     "data": 27,
-    "total": 67
+    "total": 68
   },
   "requiredRuntimeEntries": {
     "lua": [
