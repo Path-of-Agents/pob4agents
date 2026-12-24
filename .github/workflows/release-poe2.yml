@@ -8,8 +8,11 @@ name: Release (PoE2 Pure SEA)
 #   -> publish (draft, attest, upload, verify uploaded; promote stable poe2-v* to /releases/latest,
 #      keeping prereleases and drafts --latest=false)
 #   -> mirror-gitcode (dispatch the GitCode mirror: a GITHUB_TOKEN-published release never triggers it)
-#   -> latest-check (verify /releases/latest names a PoE2 poe2-v* release) + installer tests (Windows + POSIX)
-#   -> Scoop PR (bucket/pob2.json, gated on publish + Windows installer) -> best-effort main-branch GitCode mirror sync.
+#   -> latest-check (verify /releases/latest names a PoE2 poe2-v* release) + installer tests
+#      (Windows + POSIX; dry runs check install-poe2.sh on macOS inside build-posix instead of
+#      queuing a second macOS runner)
+#   -> Scoop PR (bucket/pob2.json, gated on publish + Windows installer, decoupled from macOS
+#      installer smoke) -> best-effort main-branch GitCode mirror sync.
 on:
   push:
     tags: ["poe2-v*"]
@@ -180,6 +183,7 @@ jobs:
   build-windows:
     name: Build windows-x64 SEA (pob2)
     needs: prepare
+    timeout-minutes: 30
     runs-on: windows-latest
     defaults:
       run:
@@ -307,13 +311,14 @@ jobs:
   build-posix:
     name: Build ${{ matrix.platform }} SEA (pob2)
     needs: prepare
+    timeout-minutes: 30
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: macos-arm64
-            runner: xcode-27
+            runner: macos-26
             live_smoke: true
           - platform: macos-x64
             runner: macos-26-intel
@@ -346,6 +351,23 @@ jobs:
           set -euo pipefail
           pnpm install --frozen-lockfile
           pnpm typecheck
+
+      # Preserve macOS unit test coverage on PRs where ci-ts.yml skips its duplicate SEA job.
+      - name: Run unit tests (macOS PR coverage)
+        if: github.event_name == 'pull_request' && matrix.platform == 'macos-arm64'
+        working-directory: poe2
+        env:
+          POB2_TEST_PERF_SLACK: "4"
+        run: pnpm test
+
+      # On dry runs, run the macOS install-poe2.sh self-test inline here so installer-posix does
+      # not queue a second macOS runner solely for bash -n / --self-test.
+      - name: Check install-poe2.sh syntax and self-test (macOS dry-run)
+        if: needs.prepare.outputs.dry_run == 'true' && matrix.platform == 'macos-arm64'
+        run: |
+          set -euo pipefail
+          bash -n install-poe2.sh
+          bash install-poe2.sh --self-test
 
       - name: Build pinned POSIX LuaJIT 2460b3f + lua-utf8 0.1.6 runtime
         run: bash poe2/apps/cli/scripts/build-posix-runtime.sh runtime-dist
@@ -747,10 +769,14 @@ jobs:
     if: >-
       always() && needs.prepare.result == 'success' &&
       (needs.publish.result == 'success' || needs.prepare.outputs.dry_run == 'true')
+    timeout-minutes: 25
+    # Tag releases run full post-publish install smoke on both Linux and macOS (macos-26);
+    # dry runs only run Ubuntu here because build-posix (macos-arm64) already runs
+    # install-poe2.sh --self-test on macos-26 without queuing a second macOS runner.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, xcode-27]
+        os: ${{ fromJSON(needs.prepare.outputs.dry_run == 'false' && '["ubuntu-latest","macos-26"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout release commit
@@ -785,6 +811,7 @@ jobs:
     if: >-
       always() && needs.prepare.result == 'success' &&
       (needs.publish.result == 'success' || needs.prepare.outputs.dry_run == 'true')
+    timeout-minutes: 25
     runs-on: windows-latest
     defaults:
       run:
@@ -816,6 +843,7 @@ jobs:
 
   scoop:
     name: Update the Scoop manifest (bucket/pob2.json)
+    # Intentionally excludes installer-posix so Scoop updates never wait on macOS install smoke.
     needs: [prepare, publish, installer]
     if: needs.prepare.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
