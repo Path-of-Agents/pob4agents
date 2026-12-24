@@ -370,10 +370,10 @@ describe("@pob4agents/updater orphan deletion and GitHub bootstrap downgrade gua
       const rtDir = path.join(tmp, "rt");
       const engDir = path.join(rtDir, "engine");
 
-      // 1. Fresh bootstrap against unadapted 0.28.0 (exceeds 0.27 ABI ceiling) is blocked unless --force.
+      // 1. Fresh bootstrap against unadapted 0.29.0 (exceeds 0.28 ABI ceiling) is blocked unless --force.
       const ceilingFetcher = makeGithubManifestFetcher(kp, {
-        version: "0.28.0",
-        launchBody: "-- launch 0.28.0\n",
+        version: "0.29.0",
+        launchBody: "-- launch 0.29.0\n",
         files: [{ rel: "TreeData/1_0/tree.lua", part: "tree", body: "return {}\n" }],
       });
       await assert.rejects(
@@ -462,8 +462,8 @@ describe("@pob4agents/updater orphan deletion and GitHub bootstrap downgrade gua
       const rtDir = path.join(tmp, "rt");
       const engDir = path.join(rtDir, "engine");
       const ceilingFetcher = makeGithubManifestFetcher(kp, {
-        version: "0.28.0",
-        launchBody: "-- launch 0.28.0\n",
+        version: "0.29.0",
+        launchBody: "-- launch 0.29.0\n",
         files: [{ rel: "TreeData/1_0/tree.lua", part: "tree", body: "return {}\n" }],
       });
 
@@ -497,7 +497,7 @@ describe("@pob4agents/updater orphan deletion and GitHub bootstrap downgrade gua
         probeFn: () => ({ ok: true }),
       });
       assert.equal(forced.state, STATE_UPDATED);
-      assert.equal(forced.localPobVersion, "0.28.0");
+      assert.equal(forced.localPobVersion, "0.29.0");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

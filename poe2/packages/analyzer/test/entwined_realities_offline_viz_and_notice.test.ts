@@ -40,6 +40,27 @@ const NODE_IN_VERY_LARGE_EDGE = 31925;
 // d = 1306.27 in (1260, 1380] -> pre-1.0 Medium (1380) would hit, 1.0.1 Very Large (1260) MUST reject
 const NODE_OUTSIDE_VERY_LARGE_PRE_1_0 = 38596;
 
+const MEDIUM_ER_STAT =
+  "Non-Keystone Passive Skills in Medium Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree";
+const VERY_LARGE_ER_STAT =
+  "Non-Keystone Passive Skills in Very Large Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree";
+
+function withVizEntwinedStat(
+  baseMap: ReturnType<typeof loadTreeVizBaseMap>,
+  statLine: string,
+  treeVersionOverride?: string,
+): ReturnType<typeof loadTreeVizBaseMap> {
+  const erNode = baseMap.nodes.get(ENTWINED_REALITIES_NODE_ID);
+  assert.ok(erNode !== undefined, "1_0 baseMap must contain #32905");
+  const nextNodes = new Map(baseMap.nodes);
+  nextNodes.set(ENTWINED_REALITIES_NODE_ID, { ...erNode, stats: [statLine] });
+  return {
+    ...baseMap,
+    ...(treeVersionOverride !== undefined ? { treeVersion: treeVersionOverride } : {}),
+    nodes: nextNodes,
+  };
+}
+
 function makeMockWorker(opts: {
   readonly allocatedNodes: readonly number[];
   readonly overrideActive: boolean;
@@ -220,14 +241,14 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
     );
   });
 
-  it("renders Entwined Realities (1.0.1 Very Large) 1260 ring in tree_viz ONLY when #32905 is allocated", () => {
+  it("renders Entwined Realities (Very Large) 1260 ring in tree_viz ONLY when #32905 is allocated", () => {
     const baseMap = loadTreeVizBaseMap({
       preferBundled: true,
       className: "Druid",
       ascendClassName: "Oracle",
     });
 
-    // With #32905 + allocated Keystone #45918 -> automatic Very Large (1260) ring + label
+    // With #32905 + allocated Keystone #45918 -> native Very Large (1260) ring + retired label
     const sceneWithEr = buildTreeScene(baseMap, {
       title: "Oracle Entwined Test",
       className: "Druid",
@@ -241,16 +262,29 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
     assert.equal(ring.keystoneNodeId, MOM_KEYSTONE_ID);
     assert.equal(ring.tier, "very_large");
     assert.equal(ring.radius, ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS);
-    assert.ok(ring.label.includes(ENTWINED_REALITIES_VIZ_LABEL));
+    assert.ok(ring.label.includes(ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL));
+    assert.equal(ring.label.includes("1.0.1"), false);
     assert.equal(ring.hitNodeIds.includes(NODE_IN_VERY_LARGE_REGEN), true);
     assert.equal(ring.hitNodeIds.includes(NODE_IN_VERY_LARGE_EDGE), true);
     assert.equal(ring.hitNodeIds.includes(NODE_OUTSIDE_VERY_LARGE_PRE_1_0), false);
 
     const svgRes = renderTreeSceneSvg(baseMap, sceneWithEr);
-    assert.ok(svgRes.svg.includes(ENTWINED_REALITIES_VIZ_LABEL));
+    assert.ok(svgRes.svg.includes(ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL));
     const htmlRes = renderTreeSceneHtml(baseMap, sceneWithEr);
     assert.ok(htmlRes.html.includes("entwined_realities"));
-    assert.ok(htmlRes.html.includes(ENTWINED_REALITIES_VIZ_LABEL));
+    assert.ok(htmlRes.html.includes(ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL));
+
+    // Legacy pre-1.0.1 Medium 1_0 baseMap still renders 1.0.1 preview label
+    const legacyMedMap = withVizEntwinedStat(baseMap, MEDIUM_ER_STAT);
+    const scenePreview = buildTreeScene(legacyMedMap, {
+      title: "Oracle 1.0.1 Preview Test",
+      className: "Druid",
+      ascendClassName: "Oracle",
+      allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+    });
+    const prevRing = scenePreview.jewels.find((j) => j.kind === "entwined_realities");
+    assert.ok(prevRing !== undefined && prevRing.kind === "entwined_realities");
+    assert.ok(prevRing.label.includes(ENTWINED_REALITIES_VIZ_LABEL));
 
     // Explicit legacy medium tier input upgrades cleanly to Very Large (1260)
     const sceneUpgraded = buildTreeScene(baseMap, {
@@ -348,8 +382,8 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
       ascendClassName: "Oracle",
     });
 
-    // Simulate 0_5 baseMap: must stay Medium (966) and NOT advertise "1.0.1 Very Large"
-    const baseMap05 = { ...baseMap10, treeVersion: "0_5" };
+    // Simulate 0_5 baseMap (native Medium): must stay Medium (966) and NOT advertise "1.0.1 Very Large"
+    const baseMap05 = withVizEntwinedStat(baseMap10, MEDIUM_ER_STAT, "0_5");
     const scene05 = buildTreeScene(baseMap05, {
       title: "Oracle 0_5 Legacy",
       className: "Druid",
@@ -372,17 +406,28 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
       "0_5 Medium (966) overlay must NOT include 1243.41 node",
     );
 
-    // Env-disabled 1_0 baseMap also stays Medium (966)
-    const sceneDisabled = buildTreeScene(baseMap10, {
-      title: "Oracle 1_0 Disabled",
+    // Env-disabled pre-1.0.1 Medium 1_0 baseMap stays Medium (966), whereas native Very Large stays 1260
+    const sceneDisabledMed = buildTreeScene(withVizEntwinedStat(baseMap10, MEDIUM_ER_STAT), {
+      title: "Oracle 1_0 Legacy Medium Disabled",
       allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
       env: { POB2_DISABLE_ENTWINED_REALITIES_SHIELD: "1" },
     });
-    const erDis = sceneDisabled.jewels.filter((j) => j.kind === "entwined_realities");
-    assert.equal(erDis.length, 1);
+    const erDisMed = sceneDisabledMed.jewels.filter((j) => j.kind === "entwined_realities");
+    assert.equal(erDisMed.length, 1);
     assert.equal(
-      erDis[0]?.kind === "entwined_realities" ? erDis[0].radius : 0,
+      erDisMed[0]?.kind === "entwined_realities" ? erDisMed[0].radius : 0,
       ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS,
+    );
+    const sceneDisabledNativeVl = buildTreeScene(baseMap10, {
+      title: "Oracle 1_0 Native Very Large Disabled",
+      allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+      env: { POB2_DISABLE_ENTWINED_REALITIES_SHIELD: "1" },
+    });
+    const erDisVl = sceneDisabledNativeVl.jewels.filter((j) => j.kind === "entwined_realities");
+    assert.equal(erDisVl.length, 1);
+    assert.equal(
+      erDisVl[0]?.kind === "entwined_realities" ? erDisVl[0].radius : 0,
+      ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
     );
 
     // Legend 14-row cap protection: diff + WS1/2/3 + 10 regular jewels + 2 paths + 2 ER keystones (> 16 rows)
@@ -415,15 +460,13 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
     assert.ok(legendIdx >= 0, "SVG must render legend group");
     const legendSlice = svgCrowded.svg.slice(legendIdx);
     assert.ok(
-      legendSlice.includes(`${ENTWINED_REALITIES_VIZ_LABEL} ×2`),
+      legendSlice.includes(`${ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL} ×2`),
       "crowded legend (>14 rows) must retain collapsed Entwined Realities ring entry",
     );
   });
 
   it("handles 4-quadrant matrix (Native Medium/Very Large x env enabled/disabled) consistently across validator, route, viz, and notice", async () => {
     const NODE_971 = 27674;
-    const VERY_LARGE_STAT =
-      "Non-Keystone Passive Skills in Very Large Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree";
 
     const loaded = loadOfflineRoutingTree();
     const erTopoNode = loaded.topology.nodes.get(ENTWINED_REALITIES_NODE_ID);
@@ -431,23 +474,22 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
     const nativeVlTopoNodes = new Map(loaded.topology.nodes);
     nativeVlTopoNodes.set(ENTWINED_REALITIES_NODE_ID, {
       ...erTopoNode,
-      stats: [VERY_LARGE_STAT],
+      stats: [VERY_LARGE_ER_STAT],
     });
     const nativeVlTopology = { ...loaded.topology, nodes: nativeVlTopoNodes };
+    const nativeMedTopoNodes = new Map(loaded.topology.nodes);
+    nativeMedTopoNodes.set(ENTWINED_REALITIES_NODE_ID, {
+      ...erTopoNode,
+      stats: [MEDIUM_ER_STAT],
+    });
+    const nativeMedTopology = { ...loaded.topology, nodes: nativeMedTopoNodes };
 
     const baseMap10 = loadTreeVizBaseMap({
       preferBundled: true,
       className: "Druid",
       ascendClassName: "Oracle",
     });
-    const erVizNode = baseMap10.nodes.get(ENTWINED_REALITIES_NODE_ID);
-    assert.ok(erVizNode !== undefined, "1_0 baseMap must contain #32905");
-    const nativeVlVizNodes = new Map(baseMap10.nodes);
-    nativeVlVizNodes.set(ENTWINED_REALITIES_NODE_ID, {
-      ...erVizNode,
-      stats: [VERY_LARGE_STAT],
-    });
-    const nativeVlBaseMap = { ...baseMap10, nodes: nativeVlVizNodes };
+    const nativeVlBaseMap = withVizEntwinedStat(baseMap10, VERY_LARGE_ER_STAT);
 
     const envEnabled: Readonly<NodeJS.ProcessEnv> = {};
     const envDisabled: Readonly<NodeJS.ProcessEnv> = {
@@ -523,7 +565,7 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
     assert.equal(sumNativeVl.entwinedRealitiesNotice, undefined);
 
     // Quadrant 3 & 4: Native Medium (v0.27.0) x env DISABLED (966, rejects d=971) vs ENABLED (1260, accepts d=971)
-    const gMedDis = topologyToTreeGraph(loaded.topology, [], undefined, envDisabled).graph;
+    const gMedDis = topologyToTreeGraph(nativeMedTopology, [], undefined, envDisabled).graph;
     assert.equal(gMedDis.entwinedRealitiesRadius, ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS);
     const valMedDis = validateTreeRoute({
       graph: gMedDis,
@@ -536,7 +578,7 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
     assert.equal(valMedDis.valid, false, "disabled + native Medium must reject d=971");
     assert.deepEqual(valMedDis.disconnectedShared, [NODE_971]);
 
-    const gMedOn = topologyToTreeGraph(loaded.topology, [], undefined, envEnabled).graph;
+    const gMedOn = topologyToTreeGraph(nativeMedTopology, [], undefined, envEnabled).graph;
     assert.equal(gMedOn.entwinedRealitiesRadius, ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS);
     const valMedOn = validateTreeRoute({
       graph: gMedOn,

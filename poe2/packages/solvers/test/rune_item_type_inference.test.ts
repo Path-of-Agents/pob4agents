@@ -412,9 +412,9 @@ describe("@pob4agents/solvers rune item-type inference", () => {
     assert.deepEqual(directTowerRes.reasons, []);
     assert.deepEqual(directTowerRes.mods, ["+100 to Armour"]);
 
-    // Rune with ONLY generic shield entry (e.g. v0.27.0 catalog or SoulCore fallback): gracefully falls back to shield.
-    const genericOnlyRune: RuneEntry = {
-      name: "Test Generic Shield Rune",
+    // SoulCore with ONLY generic shield entry gracefully falls back to shield (ItemsTab.lua:2439-2444).
+    const genericOnlySoulCore: RuneEntry = {
+      name: "Test Generic Shield SoulCore",
       zhCn: "",
       zhTw: "",
       kind: "SoulCore",
@@ -433,19 +433,51 @@ describe("@pob4agents/solvers rune item-type inference", () => {
     };
     for (const st of ["Targe", "Tower Shield", "Crest Shield", "Buckler"] as const) {
       const fbRes = resolveRuneEffectsForItem(
-        genericOnlyRune,
+        genericOnlySoulCore,
         resolveItemAugmentTypes({ itemType: st }),
       );
       assert.deepEqual(fbRes.reasons, [], st);
       assert.deepEqual(fbRes.mods, ["+30 to maximum Life"], st);
     }
+
+    // Non-SoulCore Rune with ONLY generic shield entry must NOT fall back on split shield subtypes.
+    const genericOnlyNonSoulCore: RuneEntry = {
+      name: "Test Generic Shield NonSoulCore",
+      zhCn: "",
+      zhTw: "",
+      kind: "Rune",
+      isSocketBound: false,
+      reqLevel: 1,
+      slots: {
+        shield: {
+          slotKey: "shield",
+          kind: "Rune",
+          reqLevel: 1,
+          isSocketBound: false,
+          stats: ["+30 to maximum Life"],
+          bonded: [],
+        },
+      },
+    };
+    for (const st of ["Targe", "Tower Shield", "Crest Shield", "Buckler"] as const) {
+      const rejRes = resolveRuneEffectsForItem(
+        genericOnlyNonSoulCore,
+        resolveItemAugmentTypes({ itemType: st }),
+      );
+      assert.deepEqual(rejRes.mods, [], `non-SoulCore must not match generic shield for ${st}`);
+      assert.ok(rejRes.reasons.length > 0, st);
+    }
   });
 
-  it("resolves real rune_instill_catalog.json.gz composite shield keys (Ancient Rune of Dueling, Idol of Greust) with exact stats, bonded, reqLevel, and zero cross-slot bleed", () => {
+  it("resolves real v0.28.0 rune_instill_catalog.json.gz split shield subtype slots (Ancient Rune of Dueling, Idol of Greust) with exact stats, bonded, reqLevel, and zero cross-slot bleed", () => {
     const dueling = lookupRune(catalog, "Ancient Rune of Dueling");
     assert.ok(dueling !== null, "Ancient Rune of Dueling must exist in real catalog");
+    assert.ok(Object.hasOwn(dueling.slots, "buckler") && Object.hasOwn(dueling.slots, "targe"));
     const greust = lookupRune(catalog, "Idol of Greust");
     assert.ok(greust !== null, "Idol of Greust must exist in real catalog");
+    for (const stKey of ["buckler", "targe", "tower shield", "crest shield"] as const) {
+      assert.ok(Object.hasOwn(greust.slots, stKey), `Idol of Greust must have direct ${stKey}`);
+    }
 
     // Ancient Rune of Dueling (`buckler or targe`, reqLevel=30)
     for (const st of ["Targe", "Buckler"] as const) {

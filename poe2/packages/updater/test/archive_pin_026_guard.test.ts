@@ -493,15 +493,15 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
     }
   });
 
-  it("blocks blind automatic master upgrades past max supported minor ABI (0.28.0) unless forced", async () => {
+  it("blocks blind automatic master upgrades past max supported minor ABI (0.29.0) unless forced", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-abi-ceiling-"));
     try {
       const rtDir = path.join(tmp, "rt");
       const engDir = path.join(rtDir, "engine");
       seedPinnedEngine(engDir, {
-        version: "0.27.0+dev.fe64d19f4060",
-        baseManifestVersion: "0.27.0",
-        commit: "fe64d19f40608af7595d4a737441c7651aa33e2f",
+        version: "0.28.0+dev.e149e23ace8f",
+        baseManifestVersion: "0.28.0",
+        commit: "e149e23ace8f0af29a50b385d0703c28b3b74701",
         branch: "master",
         includeDisplayMods: true,
       });
@@ -516,8 +516,8 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
         fetcher: makeRemoteFetcher(
           kp,
           {
-            version: "0.28.0",
-            launchBody: "-- official master 0.28.0\n",
+            version: "0.29.0",
+            launchBody: "-- official master 0.29.0\n",
             displayModsBody: DISPLAY_MODS_BODY,
             tree10Body: TREE_1_0_BODY,
             toolsVersion: "1.8.16",
@@ -533,15 +533,15 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
       assert.equal(blockedSnap.engineDowngradeBlocked, true);
       assert.match(
         blockedSnap.engineUpdateSkippedReason ?? "",
-        /exceeds max supported PoB2 ABI 0\.27\.x/,
+        /exceeds max supported PoB2 ABI 0\.28\.x/,
       );
-      assert.equal(blockedSnap.localPobVersion, "0.27.0+dev.fe64d19f4060");
+      assert.equal(blockedSnap.localPobVersion, "0.28.0+dev.e149e23ace8f");
       assert.equal(
         seen.some((u) => u.includes("/master/src/")),
         false,
       );
 
-      // Same-minor patch release (0.27.1) still auto-unblocks cleanly.
+      // Same-minor patch release (0.28.1) still auto-unblocks cleanly.
       seen.length = 0;
       const patchSnap = await checkAndApplyUpdates({
         engineDir: engDir,
@@ -551,8 +551,8 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
         fetcher: makeRemoteFetcher(
           kp,
           {
-            version: "0.27.1",
-            launchBody: "-- official master 0.27.1\n",
+            version: "0.28.1",
+            launchBody: "-- official master 0.28.1\n",
             displayModsBody: DISPLAY_MODS_BODY,
             tree10Body: TREE_1_0_BODY,
             toolsVersion: "1.8.16",
@@ -565,7 +565,7 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
       });
       assert.equal(patchSnap.state, STATE_UPDATED);
       assert.equal(patchSnap.engineDowngradeBlocked, undefined);
-      assert.equal(patchSnap.localPobVersion, "0.27.1");
+      assert.equal(patchSnap.localPobVersion, "0.28.1");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

@@ -1,7 +1,7 @@
 {
   "mode": "commit",
   "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
-  "ref": "fe64d19f40608af7595d4a737441c7651aa33e2f",
+  "ref": "e149e23ace8f0af29a50b385d0703c28b3b74701",
   "branch": "master",
-  "note": "PoB2 official Release v0.27.0 (fe64d19f: tree-node quest rewards replacing Data/QuestRewards.lua + 3 Expedition Logbook nodes, isOnlyWeaponSet, Data/Affinities.lua, Data/ModBloodmarked.lua, Data/CharmEmpowerments.lua, ModRunes.lua limit=1, base_deal_no_damage SkillStatMap)"
+  "note": "PoB2 official Release v0.28.0 (e149e23a: PoE2 1.0.1 tree re-export with native Entwined Realities Very Large & isQuestFlagNode, Shield/Staff base splits into Buckler/Crest Shield/Targe/Tower Shield/Quarterstaff, Data/KeywordPopups.lua, ModRunes.lua subtype slots & limit/limitId updates, ModItem.lua 1.0.1 mods)"
 }

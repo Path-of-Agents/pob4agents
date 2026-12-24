@@ -483,7 +483,7 @@ io.stdout:flush()
         assert.ok(keystones >= 35, `Expected >=35 keystones on native 1_0 tree, got ${keystones}`);
         assert.ok(ascStarts >= 26, `Expected >=26 ascStarts on native 1_0 tree, got ${ascStarts}`);
       } else {
-        assert.equal(notables, 1326);
+        assert.equal(notables, 1328);
         assert.equal(keystones, 38);
         assert.equal(ascStarts, 26);
       }

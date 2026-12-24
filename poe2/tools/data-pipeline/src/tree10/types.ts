@@ -98,6 +98,7 @@ export interface Tree10Node {
   readonly isProxy?: boolean;
   readonly isAttribute?: boolean;
   readonly isFreeAllocate?: boolean;
+  readonly isQuestFlagNode?: boolean;
   readonly isQuestReward?: boolean;
   readonly isOnlyWeaponSet?: boolean;
   readonly isHideConnection?: boolean;
