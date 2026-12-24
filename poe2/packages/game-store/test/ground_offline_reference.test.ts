@@ -318,4 +318,17 @@ describe("@pob4agents/game-store PoE2 1.0 offline reference grounding & Magebloo
       }
     }
   });
+
+  it("ships Entwined Realities (#32905) with PoE2 1.0.1 Very Large Radius (1260) and official CN 纠缠实相", () => {
+    for (const query of ["Entwined Realities", "纠缠实相"]) {
+      const res = groundQuery(query, { store, limit: 5 });
+      const card = res.referenceEntries.find((e) => e.slug === "asc_entwined_realities");
+      assert.ok(card !== undefined, `Expected asc_entwined_realities for query '${query}'`);
+      assert.equal(card.name, "Entwined Realities");
+      assert.equal(card.nameZh, "纠缠实相");
+      assert.ok(card.summary.includes("Very Large Radius"), card.summary);
+      assert.ok(card.summary.includes("1260"), card.summary);
+      assert.equal(card.summary.includes("Medium Radius"), false, card.summary);
+    }
+  });
 });

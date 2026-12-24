@@ -176,7 +176,7 @@ export function formatInspectMarkdown(
   const baseLabel = formatCraftBaseDisplay(rep.baseType, display);
   const lines: string[] = [
     `### PoE2 ${rep.patch} Item Inspection — ${rep.itemName} (${baseLabel}, \`${rep.baseSlug}\`, ilvl ${rep.ilvl})`,
-    `- Rarity: ${rep.rarity} | Open slots: ${openSlotsDisplay} | Legal(0.5.5+): ${rep.isLegal055}`,
+    `- Rarity: ${rep.rarity} | Open slots: ${openSlotsDisplay} | Legal(1.0+): ${rep.isLegal055}`,
     `- Crafted: ${rep.craftedModCount}/${rep.craftedSlot.max} | Desecrated: ${desecratedDisplay} | Fractured-Crafted lock: ${rep.fracturedCraftedLocked}`,
   ];
   if (highlights.metadataParts.length > 0) {

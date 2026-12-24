@@ -3,7 +3,7 @@
   "game": "poe2",
   "errorKind": "UnknownBase",
   "code": "POE2-UNKNOWN-BASE",
-  "error": "[POE2-UNKNOWN-BASE] Unknown PoE2 0.5.5 base item or class slug: \"Nonesuch Base\". Closest valid PoE2 bases: Vile Robe, Attuned Wand, Solar Amulet, Breach Ring, Grounding Charm",
+  "error": "[POE2-UNKNOWN-BASE] Unknown PoE2 1.0+ base item or class slug: \"Nonesuch Base\". Closest valid PoE2 bases: Vile Robe, Attuned Wand, Solar Amulet, Breach Ring, Grounding Charm",
   "details": {
     "suggestions": [
       "Vile Robe",

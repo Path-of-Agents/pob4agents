@@ -47,7 +47,7 @@ export class RemovedLeverError extends AppError {
     super(
       "POE2-REMOVED-LEVER",
       "CraftRuleViolation",
-      `${leverName}: ${reason} 0.5.5 合法替代: ${alternatives}`,
+      `${leverName}: ${reason} 1.0+ 合法替代: ${alternatives}`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
     this.name = "RemovedLeverError";
@@ -82,7 +82,7 @@ export class UnknownBaseError extends AppError {
     super(
       "POE2-UNKNOWN-BASE",
       "UnknownBase",
-      `[POE2-UNKNOWN-BASE] Unknown PoE2 0.5.5 base item or class slug: ${JSON.stringify(echoText(query))}.${sugTxt}`,
+      `[POE2-UNKNOWN-BASE] Unknown PoE2 1.0+ base item or class slug: ${JSON.stringify(echoText(query))}.${sugTxt}`,
       { exitCode: EXIT_CODES.INVALID_ARGS, ...suggestionDetails(suggestions) },
     );
     this.name = "UnknownBaseError";
