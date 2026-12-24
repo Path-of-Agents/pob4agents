@@ -54,6 +54,7 @@ Items, Crafting, Runes, Instills & Rebalance:
   spirit        PoE2 discrete Spirit knapsack solver (offline --budget packing, --build-summary, or daemon slot).
 
 Endgame Tablets, Regex, Relics & Trade2 (securable):
+  atlas         PoE2 1.0 Atlas, Genesis & Masters 565-node inspector, 47-choice live-price ranker, and BFS/Steiner router.
   tablet        Map Device Tablet tri-realm planner, Ctrl+C inspector, and <=50-char regex compressor.
   regex         Tri-realm <=50-rune regex compressor for Waystone rolling and starter vendor checks.
   relic         Tri-realm securable Trade2 links for Sekhema relics; with --pool, a 2D exact-cover board plan for your own relics.

@@ -1,0 +1,409 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "subcommand": "choices",
+  "realm": "global",
+  "league": "Conquerors of Wraeclast",
+  "subtree": "breach",
+  "offline": true,
+  "divineRateEx": 450,
+  "chaosRateEx": 12,
+  "priceSource": "offline_baseline",
+  "cacheHit": false,
+  "totalVariantNodesInAtlas": 47,
+  "economicNodesCount": 13,
+  "missingKeys": [
+    "breach_splinter",
+    "breachlord_sac",
+    "essence_of_the_breach",
+    "refined_adaptive_catalyst",
+    "refined_carapace_catalyst",
+    "refined_chayulas_catalyst",
+    "refined_eshs_catalyst",
+    "refined_flesh_catalyst",
+    "refined_neural_catalyst",
+    "refined_reaver_catalyst",
+    "refined_sibilant_catalyst",
+    "refined_skittering_catalyst",
+    "refined_tuls_catalyst",
+    "refined_uul_netols_catalyst",
+    "refined_xophs_catalyst"
+  ],
+  "warnings": [],
+  "nodes": [
+    {
+      "nodeId": 4871,
+      "key": "AtlasBreachNotable16",
+      "subtree": "breach",
+      "nameEn": "Breeding Program",
+      "nameCn": "繁育计划",
+      "statsEn": [
+        "100% increased chance to find selected Wombgifts"
+      ],
+      "statsCn": [
+        "所选孕育赠礼掉落的几率提高 100%"
+      ],
+      "mode": "scale_invariant_price",
+      "summaryCn": "裂隙孕育赠礼 4选1（关联各孕囊核心可交易裂隙通货/催化剂参考价）",
+      "summaryEn": "Breach Wombgift 4-way focus (referenced against core tradable Breach outputs)",
+      "options": [
+        {
+          "effectId": 52600,
+          "statsEn": [
+            "Lavish Wombgifts"
+          ],
+          "statsCn": [
+            "丰裕孕育赠礼"
+          ],
+          "evaluationKind": "basket",
+          "scoreEx": 220,
+          "scoreLabel": "池均价 220 E（最高 裂隙石 220 E，1/4 有价）",
+          "pitfall": false,
+          "linkedQuotes": [
+            {
+              "key": "breachlord_sac",
+              "en": "Breachlord Sac",
+              "cn": "裂隙领主圣器",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "breachstone",
+              "en": "Breachstone",
+              "cn": "裂隙石",
+              "exalted": 220,
+              "divine": 0.488889,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": false
+            },
+            {
+              "key": "essence_of_the_breach",
+              "en": "Essence of the Breach",
+              "cn": "裂隙精华",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "breach_splinter",
+              "en": "Breach Splinter",
+              "cn": "裂隙碎片",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            }
+          ],
+          "missingKeys": [
+            "breachlord_sac",
+            "essence_of_the_breach",
+            "breach_splinter"
+          ],
+          "lowConfidence": false,
+          "warnings": [
+            "缺失报价: breachlord_sac, essence_of_the_breach, breach_splinter"
+          ],
+          "note": "通货孕囊核心产出（含裂隙领主圣器/裂隙石/裂隙精华）",
+          "rank": 1
+        },
+        {
+          "effectId": 48081,
+          "statsEn": [
+            "Signet Wombgifts"
+          ],
+          "statsCn": [
+            "印戒孕育赠礼"
+          ],
+          "evaluationKind": "basket",
+          "scoreEx": null,
+          "scoreLabel": "缺失报价（池内物品均无有效实时价）",
+          "pitfall": false,
+          "linkedQuotes": [
+            {
+              "key": "refined_tuls_catalyst",
+              "en": "Refined Tul's Catalyst",
+              "cn": "精炼托沃催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "refined_eshs_catalyst",
+              "en": "Refined Esh's Catalyst",
+              "cn": "精炼艾许催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "refined_xophs_catalyst",
+              "en": "Refined Xoph's Catalyst",
+              "cn": "精炼索伏催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "refined_uul_netols_catalyst",
+              "en": "Refined Uul-Netol's Catalyst",
+              "cn": "精炼乌尔尼多催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            }
+          ],
+          "missingKeys": [
+            "refined_tuls_catalyst",
+            "refined_eshs_catalyst",
+            "refined_xophs_catalyst",
+            "refined_uul_netols_catalyst"
+          ],
+          "lowConfidence": false,
+          "warnings": [
+            "缺失报价: refined_tuls_catalyst, refined_eshs_catalyst, refined_xophs_catalyst, refined_uul_netols_catalyst"
+          ],
+          "note": "戒指孕囊关联精炼催化剂参考池",
+          "rank": 2
+        },
+        {
+          "effectId": 52614,
+          "statsEn": [
+            "Ornate Wombgifts"
+          ],
+          "statsCn": [
+            "华丽孕育赠礼"
+          ],
+          "evaluationKind": "basket",
+          "scoreEx": null,
+          "scoreLabel": "缺失报价（池内物品均无有效实时价）",
+          "pitfall": false,
+          "linkedQuotes": [
+            {
+              "key": "refined_reaver_catalyst",
+              "en": "Refined Reaver Catalyst",
+              "cn": "精炼袭击催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "refined_chayulas_catalyst",
+              "en": "Refined Chayula's Catalyst",
+              "cn": "精炼夏乌拉催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "refined_flesh_catalyst",
+              "en": "Refined Flesh Catalyst",
+              "cn": "精炼血肉催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "refined_neural_catalyst",
+              "en": "Refined Neural Catalyst",
+              "cn": "精炼神经催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            }
+          ],
+          "missingKeys": [
+            "refined_reaver_catalyst",
+            "refined_chayulas_catalyst",
+            "refined_flesh_catalyst",
+            "refined_neural_catalyst"
+          ],
+          "lowConfidence": false,
+          "warnings": [
+            "缺失报价: refined_reaver_catalyst, refined_chayulas_catalyst, refined_flesh_catalyst, refined_neural_catalyst"
+          ],
+          "note": "项链孕囊关联精炼催化剂参考池",
+          "rank": 3
+        },
+        {
+          "effectId": 57255,
+          "statsEn": [
+            "Banded Wombgifts"
+          ],
+          "statsCn": [
+            "束带孕育赠礼"
+          ],
+          "evaluationKind": "basket",
+          "scoreEx": null,
+          "scoreLabel": "缺失报价（池内物品均无有效实时价）",
+          "pitfall": false,
+          "linkedQuotes": [
+            {
+              "key": "refined_carapace_catalyst",
+              "en": "Refined Carapace Catalyst",
+              "cn": "精炼甲壳催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "refined_skittering_catalyst",
+              "en": "Refined Skittering Catalyst",
+              "cn": "精炼飞掠催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "refined_sibilant_catalyst",
+              "en": "Refined Sibilant Catalyst",
+              "cn": "精炼嘶语催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            },
+            {
+              "key": "refined_adaptive_catalyst",
+              "en": "Refined Adaptive Catalyst",
+              "cn": "精炼应变催化剂",
+              "exalted": null,
+              "divine": null,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": true
+            }
+          ],
+          "missingKeys": [
+            "refined_carapace_catalyst",
+            "refined_skittering_catalyst",
+            "refined_sibilant_catalyst",
+            "refined_adaptive_catalyst"
+          ],
+          "lowConfidence": false,
+          "warnings": [
+            "缺失报价: refined_carapace_catalyst, refined_skittering_catalyst, refined_sibilant_catalyst, refined_adaptive_catalyst"
+          ],
+          "note": "腰带孕囊关联精炼催化剂参考池",
+          "rank": 4
+        }
+      ],
+      "recommendedEffectId": 52600,
+      "pitfallEffectIds": [],
+      "missingKeys": [
+        "breachlord_sac",
+        "essence_of_the_breach",
+        "breach_splinter",
+        "refined_tuls_catalyst",
+        "refined_eshs_catalyst",
+        "refined_xophs_catalyst",
+        "refined_uul_netols_catalyst",
+        "refined_reaver_catalyst",
+        "refined_chayulas_catalyst",
+        "refined_flesh_catalyst",
+        "refined_neural_catalyst",
+        "refined_carapace_catalyst",
+        "refined_skittering_catalyst",
+        "refined_sibilant_catalyst",
+        "refined_adaptive_catalyst"
+      ]
+    },
+    {
+      "nodeId": 63846,
+      "key": "AtlasBreachNotable5",
+      "subtree": "breach",
+      "nameEn": "Tear Open the Rift",
+      "nameCn": "撕开裂隙",
+      "statsEn": [
+        "Revealing Breach Strongholds will add Modifiers to revealed Maps"
+      ],
+      "statsCn": [
+        "破解裂隙要塞时会为已破解的地图增加词缀"
+      ],
+      "mode": "opportunity_cost",
+      "summaryCn": "揭示裂隙要塞额外消耗1颗裂隙石的实时机会成本与回本线",
+      "summaryEn": "Opportunity cost of consuming an extra Breachstone on reveal",
+      "options": [
+        {
+          "effectId": 22696,
+          "statsEn": [
+            "Add a Modifier to one revealed Map"
+          ],
+          "statsCn": [
+            "为一张已破解的地图增加一个词缀"
+          ],
+          "evaluationKind": "structural",
+          "scoreEx": null,
+          "scoreLabel": "结构/机制项（无直接通货等价）",
+          "pitfall": false,
+          "linkedQuotes": [],
+          "missingKeys": [],
+          "lowConfidence": false,
+          "warnings": [],
+          "note": "零额外裂隙石成本（仅给单张揭示地图添加词缀）",
+          "rank": 1
+        },
+        {
+          "effectId": 63198,
+          "statsEn": [
+            "Consume an additional Breachstone to add Modifiers to all revealed Maps"
+          ],
+          "statsCn": [
+            "额外消耗一个裂隙石，为所有已破解的地图增加词缀"
+          ],
+          "evaluationKind": "opportunity_cost",
+          "scoreEx": -220,
+          "scoreLabel": "机会成本 -220 E（0.488889 D / 次）",
+          "pitfall": false,
+          "linkedQuotes": [
+            {
+              "key": "breachstone",
+              "en": "Breachstone",
+              "cn": "裂隙石",
+              "exalted": 220,
+              "divine": 0.488889,
+              "thinBookWarning": false,
+              "lowConfidence": false,
+              "missing": false
+            }
+          ],
+          "missingKeys": [],
+          "lowConfidence": false,
+          "warnings": [],
+          "note": "每次揭示额外消耗1颗裂隙石；若揭示K张图，每图须净增 > 裂隙石价/K 才回本",
+          "rank": 2
+        }
+      ],
+      "recommendedEffectId": 22696,
+      "pitfallEffectIds": [],
+      "missingKeys": []
+    }
+  ]
+}

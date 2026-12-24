@@ -19,6 +19,7 @@
     { "path": "../../packages/updater" },
     { "path": "../../packages/build-import" },
     { "path": "../../packages/market" },
+    { "path": "../../packages/atlas" },
     { "path": "../../packages/analyzer" }
   ]
 }

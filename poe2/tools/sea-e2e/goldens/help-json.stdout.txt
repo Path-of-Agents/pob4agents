@@ -20,6 +20,28 @@
       "usage": "[--json]"
     },
     {
+      "name": "atlas",
+      "summary": "PoE2 1.0 Atlas, Genesis & Masters 565-node inspector, 47-choice live-price ranker, and BFS/Steiner router.",
+      "usage": "<inspect|choices|route> [options]",
+      "subcommands": [
+        {
+          "name": "inspect",
+          "usage": "<query-or-id-or-url> [--tree atlas|genesis|masters] [--lang zh-CN|zh-TW|en] [--limit 20]",
+          "summary": "Inspect Atlas/Genesis/Masters nodes by ID, EN/CN name, subtree, or decode & cap-check a poe2db Atlas/Genesis URL."
+        },
+        {
+          "name": "choices",
+          "usage": "[--subtree all|main|breach|delirium|ritual|abyss|incursion|expedition] [--realm global|cn] [--offline] [--proxy <url>] [--timeout <ms>] [--price <item>=<ex>]... [--div-rate <ex>] [--all] [--lang zh-CN|zh-TW|en]",
+          "summary": "Rank economic multi-choice (variantEffects) nodes with dual-realm live prices, negative-EV red cards, and explicit missing-quote disclosure."
+        },
+        {
+          "name": "route",
+          "usage": "<targets...> [--tree atlas|genesis] [--from <ids-or-url>] [--budget <N>] [--lang zh-CN|zh-TW|en]",
+          "summary": "Solve shortest BFS/Steiner allocation path across Atlas or Genesis trees with cap checks and clickable poe2db share link."
+        }
+      ]
+    },
+    {
       "name": "audit",
       "summary": "Run PoE2 deep audit (4-dim dehydration, red-text/unsimulated triage, QuestRewards, Lineage conflicts, OOM curve, Vaal limbs).",
       "usage": "[--target main|compare] [--overcap 15] [--chaos-floor 0] [--all-red]"
@@ -64,7 +86,7 @@
         {
           "name": "inspect",
           "usage": "[--text <txt> | --file <path> | --clipboard | --base <Base> [--ilvl 82]]",
-          "summary": "Inspect trilingual item affixes, open slots, stale-base warnings, and 0.5.5+ legality."
+          "summary": "Inspect trilingual item affixes, open slots, stale-base warnings, and 1.0+ legality."
         },
         {
           "name": "odds",
@@ -119,7 +141,7 @@
         {
           "name": "verify-playbook",
           "usage": "(--file <playbook.json> | --text '<json>') [--sims 1000] [--seed 42] [--compare-v2]",
-          "summary": "Validate 0.5.5+ legality and Monte Carlo verify a custom JSON crafting flowchart with per-step cost attribution."
+          "summary": "Validate 1.0+ legality and Monte Carlo verify a custom JSON crafting flowchart with per-step cost attribution."
         },
         {
           "name": "emulate",

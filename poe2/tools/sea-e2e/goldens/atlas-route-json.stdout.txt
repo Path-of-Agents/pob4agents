@@ -1,0 +1,207 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "subcommand": "route",
+  "tree": "atlas",
+  "targetNodeIds": [
+    49430,
+    717
+  ],
+  "addedNodeIds": [
+    1963,
+    8064,
+    1621,
+    9735,
+    21512,
+    64838,
+    47897,
+    36527,
+    52081,
+    717,
+    58273,
+    13897,
+    49430
+  ],
+  "addedNodes": [
+    {
+      "id": 1963,
+      "nameEn": "Fellow Outcasts",
+      "nameCn": "流亡同道",
+      "group": "main"
+    },
+    {
+      "id": 8064,
+      "nameEn": "Dressed in Fineries",
+      "nameCn": "身着华服",
+      "group": "main"
+    },
+    {
+      "id": 1621,
+      "nameEn": "Eons of Domination",
+      "nameCn": "万古统治",
+      "group": "main"
+    },
+    {
+      "id": 9735,
+      "nameEn": "Swamp Adept",
+      "nameCn": "沼泽行家",
+      "group": "main"
+    },
+    {
+      "id": 21512,
+      "nameEn": "Mutating Monsters",
+      "nameCn": "变异怪物",
+      "group": "main"
+    },
+    {
+      "id": 64838,
+      "nameEn": "Nemesis Rising",
+      "nameCn": "宿敌崛起",
+      "group": "main"
+    },
+    {
+      "id": 47897,
+      "nameEn": "Viridi's Sacrifice",
+      "nameCn": "维里迪的牺牲",
+      "group": "main"
+    },
+    {
+      "id": 36527,
+      "nameEn": "Overlord's Influence",
+      "nameCn": "霸主影响",
+      "group": "main"
+    },
+    {
+      "id": 52081,
+      "nameEn": "Healing the Land",
+      "nameCn": "治愈大地",
+      "group": "main"
+    },
+    {
+      "id": 717,
+      "nameEn": "Grass Mastery",
+      "nameCn": "草原专精",
+      "group": "main"
+    },
+    {
+      "id": 58273,
+      "nameEn": "Environment of the Exceptional",
+      "nameCn": "卓越之境",
+      "group": "main"
+    },
+    {
+      "id": 13897,
+      "nameEn": "Cataclysm's Wake",
+      "nameCn": "灾变之后",
+      "group": "main"
+    },
+    {
+      "id": 49430,
+      "nameEn": "Swamp Mastery",
+      "nameCn": "沼泽专精",
+      "group": "main"
+    }
+  ],
+  "finalNodeIds": [
+    717,
+    1621,
+    1963,
+    8064,
+    9735,
+    13897,
+    21512,
+    36527,
+    47897,
+    49430,
+    52081,
+    58273,
+    64838
+  ],
+  "addedPoints": 13,
+  "budget": 25,
+  "remainingBudget": 12,
+  "withinBudget": true,
+  "unreachableTargets": [],
+  "byGroup": [
+    {
+      "group": "main",
+      "addedNodeIds": [
+        1963,
+        8064,
+        1621,
+        9735,
+        21512,
+        64838,
+        47897,
+        36527,
+        52081,
+        717,
+        58273,
+        13897,
+        49430
+      ],
+      "addedPoints": 13,
+      "existingPoints": 0,
+      "totalPointsAfter": 13
+    }
+  ],
+  "caps": {
+    "ok": true,
+    "totalSpent": 13,
+    "totalMax": 123,
+    "unknownNodeIds": [],
+    "entries": [
+      {
+        "id": "main",
+        "spent": 13,
+        "maxPoints": 75,
+        "remaining": 62,
+        "exceeded": false
+      },
+      {
+        "id": "ritual",
+        "spent": 0,
+        "maxPoints": 8,
+        "remaining": 8,
+        "exceeded": false
+      },
+      {
+        "id": "breach",
+        "spent": 0,
+        "maxPoints": 8,
+        "remaining": 8,
+        "exceeded": false
+      },
+      {
+        "id": "delirium",
+        "spent": 0,
+        "maxPoints": 8,
+        "remaining": 8,
+        "exceeded": false
+      },
+      {
+        "id": "abyss",
+        "spent": 0,
+        "maxPoints": 8,
+        "remaining": 8,
+        "exceeded": false
+      },
+      {
+        "id": "incursion",
+        "spent": 0,
+        "maxPoints": 8,
+        "remaining": 8,
+        "exceeded": false
+      },
+      {
+        "id": "expedition",
+        "spent": 0,
+        "maxPoints": 8,
+        "remaining": 8,
+        "exceeded": false
+      }
+    ],
+    "violations": []
+  },
+  "shareUrl": "https://poe2db.tw/cn/atlas-skill-tree/AAAABgAADQLNBlUHqx-AJgc2SVQIjq-7GcEWy3Hjof1GAAA="
+}

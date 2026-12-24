@@ -22,6 +22,7 @@ export type CommandGroupId =
   | "rune_instill"
   | "rebalance"
   | "tablet"
+  | "atlas"
   | "regex_relic"
   | "trade"
   | "ground_data"

@@ -31,6 +31,7 @@ const GROUP_LOADERS: Readonly<Record<CommandGroupId, () => Promise<GroupRegistra
   rune_instill: async () => (await import("./craft/rune_instill.js")).registerRuneInstillCommands,
   rebalance: async () => (await import("./builds/rebalance.js")).registerRebalanceCommands,
   tablet: async () => (await import("./craft/tablet.js")).registerTabletCommands,
+  atlas: async () => (await import("./atlas/index.js")).registerAtlasCommands,
   regex_relic: async () => (await import("./craft/regex_relic.js")).registerRegexAndRelicCommands,
   trade: async () => (await import("./trade/trade.js")).registerTradeCommands,
   ground_data: async () => (await import("./ground_data.js")).registerGroundAndDataCommands,

@@ -40,7 +40,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
         name: "inspect",
         usage: "[--text <txt> | --file <path> | --clipboard | --base <Base> [--ilvl 82]]",
         summary:
-          "Inspect trilingual item affixes, open slots, stale-base warnings, and 0.5.5+ legality.",
+          "Inspect trilingual item affixes, open slots, stale-base warnings, and 1.0+ legality.",
       },
       {
         name: "odds",
@@ -107,7 +107,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
         usage:
           "(--file <playbook.json> | --text '<json>') [--sims 1000] [--seed 42] [--compare-v2]",
         summary:
-          "Validate 0.5.5+ legality and Monte Carlo verify a custom JSON crafting flowchart with per-step cost attribution.",
+          "Validate 1.0+ legality and Monte Carlo verify a custom JSON crafting flowchart with per-step cost attribution.",
       },
       {
         name: "emulate",
