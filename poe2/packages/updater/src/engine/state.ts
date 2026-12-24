@@ -109,6 +109,18 @@ export interface UpdateStateSnapshot {
   readonly probe?: Readonly<Record<string, unknown>> | undefined;
 }
 
+/** Reject CLI release tags (`poe2-vX.Y.Z`) mistakenly persisted as PoB2 engine versions. */
+export function sanitizePobEngineVersion(raw: string | null | undefined): string | null {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || /^poe2-v/i.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 export function getUpdateStatePath(
   runtimeDir?: string | null | undefined,
   env: Readonly<NodeJS.ProcessEnv> = process.env,

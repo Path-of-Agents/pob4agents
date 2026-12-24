@@ -13,7 +13,7 @@
 - **1.0 词缀池对账与未测权重诚实降级（Fixes #440）**：修复 `ModItem.lua` PoE2 1.0 词缀池对账（前后缀隔离判重、全底材 0 权重退市清除、既有及单匹配 `null mod_id` 刷新与翻边权重清零）；补齐 v1 `CraftMdpSolver` 未测权重目标 `recommendation="unmeasured"` 与 `null` 成本返回（封死 `1e6` 哨兵泄漏，修正 `craft for-slot` `[UNMEASURED]` 展示）；修正 `golden-parity` 暴击词缀 ID 并增存在性门禁（#452）。
 - **远征祝福拆离、旧任务 XML 迁移与符文限额**：终局远征祝福（`LogbookQuestRune*`）拆离常规主线任务告警；旧 `poe.ninja` `<Config>` 任务 XML 自动迁移至 `v0.27.0` 任务树节点；提取 `ModRunes.lua` `limit_id` 并在求解器落地通用限额约束；校准两层「xQc 模式（公测）」定位文案（#447）。
 - **全局输出字节上限护栏（`--max-output-bytes`）**：新增全局可选 `--max-output-bytes <n>` 单次输出字节上限护栏（默认关闭），统一在 JSON / Markdown / 纯文本（含 `help` / `--help` / `--version`）按含末尾换行的精确 UTF-8 字节数校验；超限以结构化 `POE2-OUTPUT-BUDGET`（退出码 `1`）拒绝输出且不截断破坏 JSON，显式 `--out <file>` 写盘豁免，同步修复 `ground --verify` 与 `status` 退出码透传（致谢 @sdwjh）（#446）。
-- **神谕者「交织现实（Entwined Realities）」1.0.1 超大范围跳点模拟**：支持 PoE2 1.0.1 神谕者升华节点「交织现实（Entwined Realities）」新的 Very Large（1260）范围跳点模拟——在 1.0 活引擎内置自退役覆写护盾（不影响全局 `jewelRadius` 珠宝半径、上游 PoB2 实装后自动退役，支持 `POB2_DISABLE_ENTWINED_REALITIES_SHIELD=1` 关闭开关），同步对齐离线天赋树拓扑、路由、校验与可视化全链路；仅在已分配该节点且启用预览时输出 1 行透明提示，完整隔离兼容 `0_4`/`0_5` 历史版本树（#458）。
+- **神谕者「纠缠实相（Entwined Realities）」1.0.1 超大范围跳点模拟**：支持 PoE2 1.0.1 神谕者升华节点「纠缠实相（Entwined Realities）」新的 Very Large（1260）范围跳点模拟——在 1.0 活引擎内置自退役覆写护盾（不影响全局 `jewelRadius` 珠宝半径、上游 PoB2 实装后自动退役，支持 `POB2_DISABLE_ENTWINED_REALITIES_SHIELD=1` 关闭开关），同步对齐离线天赋树拓扑、路由、校验与可视化全链路；仅在已分配该节点且启用预览时输出 1 行透明提示，完整隔离兼容 `0_4`/`0_5` 历史版本树（#458）。
 - 引擎 pin、汉化包与 14 项发版资产布局不变：PoB2 `v0.27.0`（`fe64d19f`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`（Windows 无版本别名包 `pob4agents2-windows-x64.zip` 本版继续保留）。
 
 ### English

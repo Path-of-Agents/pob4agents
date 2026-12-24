@@ -11,9 +11,10 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 > 3. **禁 `;`/`&&` 串烧（只读豁免）**：碰 Daemon（含 `ground --verify`）及慢命令务必单跑；无 Daemon `ground`/`data` 可 `;` 串跑，多词用 `pob2 ground -q "a" -q "b"`。
 > 4. **禁整块回读截断文件**：落盘改 Markdown、`--fields`/`--section` 或小切片。
 > 5. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；`POE2-RUNTIME-DIR-PERMISSION` 设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
-> 6. **官译零篡改**：逐字使用 `pob2` 输出中的国服官译；未出镜专有名词先单次查 `pob2 data translate`，真无国服译名则保留英文原名，严禁意译或混用台服词。
-> 7. **做装止步**：拿到 `plan-v2`/`next-v2` 路线即答，不反查 `craft odds --outcomes`。
-> 8. **不猜 BD**：用户没说明目标时，`diagnose` 只报告面板与红字，**不替用户选定主输出或流派**；给"该改哪"的结论前先确认目标（例："提升主输出技能伤害"），多候选时列候选让用户选，命中不到就澄清，禁止用"主输出"兜底抢语义。
+> 6. **官译零篡改**：逐字沿用 `pob2` 国服官译；未出镜词先单次查 `pob2 data translate`，真无则留英文，严禁意译或混用台服词。
+> 7. **做装止步**：拿到 `plan-v2`/`next-v2` 即答，不反查 `craft odds --outcomes`。
+> 8. **不猜 BD**：未说明目标时 `diagnose` 只报面板与红字，**不替选主输出/流派**；给改动结论前先确认目标，多候选让用户选。
+> 9. **预算与 `.build`**：硬控单次输出字节加 `--max-output-bytes <n>`（超限 `POE2-OUTPUT-BUDGET`，`--out` 豁免）；导出 `.build` 用 `export --format build --out f.build`，**禁加 `--json`**（`--json --out` 写 CLI 信封）。
 
 ## 1. 四阶段流程与红线
 1. **导入**：`load` 支持 `--clipboard`/`@file`/`-`/URL/d2core/WeGame；WeGame 转述 `warnings`；缺文件 1 查停。
@@ -23,7 +24,7 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 5. **Cookbook 投稿触发**：玩家确认 PoB2 算错/未模拟机制时先问，同意后读 `references/knowledge-and-verify.md` §5 跑 `pob2 cookbook draft`。
 6. **错误码**：`rc=1` 如 `POE2-UNKNOWN-BASE`/`POE2-CROSS-GAME-BLOCK`/`POE2-NO-OP`；`rc=5` 引擎错（`status`/`stop`/`bootstrap`）。
 
-## 2. PoE2 `1.0` 铁律（PoB2 `v0.27.0` `TreeData/1_0`）
+## 2. PoE2 `1.0` 铁律（PoB2 `v0.28.0` `TreeData/1_0`）
 - **真源**：未读原文暗金/基底（`Mageblood`/`Runeforged`）只列名，禁套 PoE1。
 - **1.0 实况**：6 章、10 职业/27 升华（Duelist 3 武器套/Shadow）、6 护符、63 珠宝槽（半径 -30%）、Poison 4s、无 Volatility；常规辅助（Rapid Attacks II）同组同族限 1 可跨组，全构筑限 1 仅 Lineage Support/全局保留。
 - **共享起点与切换点**：6 组共享起点与 `isSwitchable` 出门点按职业/升华切词缀，`data tree` 暂显基节点文案，判职业以 `classId`/`className` 与 `tree` 为准。
@@ -34,7 +35,7 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 ## 3. 核心命令入口（`--target` 槽位，`--slot` 装备，`--want` 做装）
 ```powershell
 pob2 load <src> [--intake] [--target main|compare] | pob2 import <src> [--load] | pob2 compare [REF] | pob2 diff <src>
-pob2 diagnose [--include items,skills,spirit] [--all-red] [--node-power] | pob2 items [--squire] | pob2 skills [supports] | pob2 export [--share poe2db]
+pob2 diagnose [--include items,skills,spirit] [--all-red] [--node-power] | pob2 items [--squire] | pob2 skills [supports] | pob2 export [--format code|xml|build] [--share poe2db]
 pob2 tree <plan|prune|steiner|route|weapon-set|jewel-radar|view> [--viz] | pob2 what-if <equip|tree|skill|config|set|apply> [--apply]
 pob2 item <inspect|db> --slot S | pob2 instill <rank|lookup|bridge> | pob2 rune rank --slot S | pob2 rune inspect "<name>"
 pob2 fix-gaps [--apply] | pob2 spirit [--apply] | pob2 trade <link|recommend> --slot S | pob2 craft <plan-v2|next-v2> --want "<mod>"
@@ -47,5 +48,5 @@ pob2 tablet <plan|inspect|regex> | pob2 relic plan | pob2 regex waystone --avoid
 - `item`/`craft`、1.0 做装合法性与定序：`references/craft-and-items.md`、`references/craft-playbook.md`
 - `trade`/`tablet`/`relic`、`regex waystone`：`references/trade-and-tablets.md`
 - `verify`/`ablate`/`knowledge`/Cookbook §5：`references/knowledge-and-verify.md`
-- **xQc 模式（`pob2 extreme`，公测）**（「开 xqc 模式 / 极限模式 / 全面优化多档对比」直接触发；CLI 1–2 分钟只读打底仅 ~4K–7K Tokens，可选多子代理并发深挖）：`references/extreme-mode.md`
+- **xQc 模式（`pob2 extreme`，公测）**（「开 xqc / 极限模式 / 多档对比」触发；CLI 1–2m 仅 ~4K–7K Tokens）：`references/extreme-mode.md`
 - 6 章开荒/商人正则/`.build`：`references/campaign-leveling.md`

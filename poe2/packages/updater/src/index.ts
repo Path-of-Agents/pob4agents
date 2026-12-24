@@ -20,6 +20,7 @@ export {
   STATE_BOOTSTRAP_MISSING,
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
+  STATE_UPDATE_AVAILABLE,
   STATE_UPDATED,
 } from "./constants.js";
 export { bootstrapEngine, checkAndApplyUpdates, runBootstrapPrecheck } from "./engine/bootstrap.js";

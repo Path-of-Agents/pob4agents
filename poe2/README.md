@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README_EN.md)
 
-专为 AI Agent 打造的无头 Path of Building 2，当前 1.0 现网基线已全面对齐《流放之路 2：降临》**1.0《瓦尔克拉斯征服者》（*Conquerors of Wraeclast*）正式版**，内置 PoB2 正式版 **`v0.26.0`**（`3d6df1a6`，原生 `TreeData/1_0`）与 **`PobTools-zh v1.8.17 / data-30`** 汉化桥接。
+专为 AI Agent 打造的无头 Path of Building 2，当前 1.0 现网基线已全面对齐《流放之路 2：降临》**1.0《瓦尔克拉斯征服者》（*Conquerors of Wraeclast*）正式版**，内置 PoB2 正式版 **`v0.28.0`**（`e149e23a`，原生 `TreeData/1_0`）与 **`PobTools-zh v1.8.17 / data-30`** 汉化桥接。
 
 你不用自己敲任何命令，也不用折腾 Python 或 Node.js。只要在 AI 对话窗里贴一个角色或构筑链接，它就会用本地 PoB2 引擎把真实伤害、防御、精魂和装备词缀算透，再帮你挑出提升最稳的天赋路线、做装方案与市集一口价装备。
 
@@ -61,7 +61,7 @@
 >
 > **不要以「能打开 GitHub 网页或 raw 链接」去推断 GitHub Release 大包的下载速度**：小清单文件可能秒过，但几十 MB 的 Release 压缩包容易卡死超时，切到 GitCode 源通常数十秒内即可完成。
 >
-> 每次 `poe2-v*` 发版均会将两个瘦身归档同步到 GitCode Release——`pob2-engine.zip`（无头 PoB2 `v0.26.0` 引擎）与 `pob2-zh-pack.zip`（`PobTools-zh v1.8.17 / data-30` 桥接与汉化）——引擎初始化与更新全程不请求 GitHub。
+> 每次 `poe2-v*` 发版均会将两个瘦身归档同步到 GitCode Release——`pob2-engine.zip`（无头 PoB2 `v0.28.0` 引擎）与 `pob2-zh-pack.zip`（`PobTools-zh v1.8.17 / data-30` 桥接与汉化）——引擎初始化与更新全程不请求 GitHub。
 >
 > 若使用本地代理或 GitHub 反代前缀，运行前设置 `POB2_PROXY`（如 `http://127.0.0.1:7890`）或 `POB2_GITHUB_MIRROR`（切勿填入 GitCode 仓库首页地址）。
 
@@ -96,7 +96,7 @@ pob2 update --check --source gitcode  # 仅检查更新
 
 需要指定发版标签时，可设置 `POB2_RELEASE_TAG=poe2-vX.Y.Z`；需要针对特定上游分支或提交测试引擎时，可在 `pob2 stop` 后通过 `pob2 bootstrap --source github --engine-ref <ref>` 切换（重新运行不带 `--engine-ref` 的 `pob2 update` 即可切回默认稳定基线）。
 
-- **引擎与更新**：`pob2 bootstrap` 自动下载精简版 PoB2 `v0.26.0` 计算引擎与 `PobTools-zh v1.8.17 / data-30` 汉化桥接（支持 `--source gitcode`、`--proxy`、`--mirror <url>` 或 `--from-dir "<本地目录>"` 离线导入；`--target-dir <dir>` 可指定安装目录）；如默认数据目录被杀软或沙箱拦截，将 `POB2_RUNTIME_DIR` 指向当前工作区可写目录即可。**离线 seed 必须两包合并**：把 `pob2-engine.zip` 与 `pob2-zh-pack.zip` 解压到**同一个目录**，该目录要同时含 `PoE2/` 与 `Data/bridge`（缺少任一项都会以 `Offline PoE2 seed directory is invalid or incomplete` 中止），再运行 `pob2 bootstrap --from-dir <该目录>`。POSIX（Linux / macOS）离线 seed 还需 `bin/luajit`，使用 SEA 安装时会自动复用二进制旁的 `runtime/bin/luajit`。`pob2 update` 增量更新引擎与汉化包；仅确认 CLI 自身是否有新版可跑 `pob2 update --check --cli`（读 `bucket/pob2.json`，不碰引擎、不启动守护进程）。
+- **引擎与更新**：`pob2 bootstrap` 自动下载精简版 PoB2 `v0.28.0` 计算引擎与 `PobTools-zh v1.8.17 / data-30` 汉化桥接（支持 `--source gitcode`、`--proxy`、`--mirror <url>` 或 `--from-dir "<本地目录>"` 离线导入；`--target-dir <dir>` 可指定安装目录）；如默认数据目录被杀软或沙箱拦截，将 `POB2_RUNTIME_DIR` 指向当前工作区可写目录即可。**离线 seed 必须两包合并**：把 `pob2-engine.zip` 与 `pob2-zh-pack.zip` 解压到**同一个目录**，该目录要同时含 `PoE2/` 与 `Data/bridge`（缺少任一项都会以 `Offline PoE2 seed directory is invalid or incomplete` 中止），再运行 `pob2 bootstrap --from-dir <该目录>`。POSIX（Linux / macOS）离线 seed 还需 `bin/luajit`，使用 SEA 安装时会自动复用二进制旁的 `runtime/bin/luajit`。`pob2 update` 增量更新引擎与汉化包；仅确认 CLI 自身是否有新版可跑 `pob2 update --check --cli`（读 `bucket/pob2.json`，不碰引擎、不启动守护进程）。
 - **弱网与公益镜像调优**：
   - `pob2 bootstrap --mirror <mirror_url>`（或 `POB2_GITHUB_MIRROR`）默认会自动探测 `raw.githubusercontent.com` 能否直连——直连通时引擎原始文件直接走 `raw`，避免把高并发小文件打给公益镜像触发 HTTP 429；如需强制关闭直连探测，设置 `POB2_RAW_DIRECT=0`。
   - `POB2_DOWNLOAD_CONCURRENCY=<1..16>` 控制下载并发（默认 `12`）。遇 HTTP 429 时会自动解析 `Retry-After` / 指数退避并降档；中断重跑时 `.staging` 会按 SHA-1 自动断点续传，大包采用 25 秒空闲读超时。
@@ -130,7 +130,7 @@ pob2 --help
 
 三服市集检索硬锁即时一口价（`securable`），登录凭证仅从环境变量 `POB2_POESESSID`（国际/台服）或 `POB2_CN_POESESSID`（国服）读取，绝不写入命令行参数或日志。
 
-`pob2 summary` / `pob2 diagnose` 的 `versionStamp` 中，`pob2Version` 是引擎自身版本号（如 `0.26.0`），`targetGamePatch` 是该引擎模拟的目标游戏补丁（如 `1.0`）。当载入的构筑树版本与当前引擎目标补丁不一致时，文本输出末尾会附加一行 `[待复核] <reviewReason>`，与 `--json` 的 `versionStamp` 保持同一来源。
+`pob2 summary` / `pob2 diagnose` 的 `versionStamp` 中，`pob2Version` 是引擎自身版本号（如 `0.28.0`），`targetGamePatch` 是该引擎模拟的目标游戏补丁（如 `1.0`）。当载入的构筑树版本与当前引擎目标补丁不一致时，文本输出末尾会附加一行 `[待复核] <reviewReason>`，与 `--json` 的 `versionStamp` 保持同一来源。
 
 ---
 

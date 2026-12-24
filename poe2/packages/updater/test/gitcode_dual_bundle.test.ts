@@ -19,6 +19,7 @@ import {
   type HttpFetcher,
   isSignatureVerificationError,
   STATE_UP_TO_DATE,
+  STATE_UPDATE_AVAILABLE,
   STATE_UPDATED,
 } from "@pob4agents/updater";
 import {
@@ -329,11 +330,11 @@ describe("@pob4agents/updater GitCode dual-archive bootstrap and update (zero Gi
         platform: "win32",
         env: {},
       });
-      assert.equal(checkSnap.state, STATE_UP_TO_DATE);
+      assert.equal(checkSnap.state, STATE_UPDATE_AVAILABLE);
       assert.equal(checkSnap.updateAvailable, true);
       assert.equal(checkSnap.releaseTag, "poe2-v0.2.0");
       assert.equal(checkSnap.remoteReleaseTag, "poe2-v0.2.1");
-      assert.equal(checkSnap.remotePobVersion, "poe2-v0.2.1");
+      assert.equal(checkSnap.remotePobVersion, null);
 
       // 4. Apply upgrade cleanly to v2
       const updSnap = await checkAndApplyUpdates({
@@ -710,8 +711,9 @@ describe("@pob4agents/updater GitCode dual-archive bootstrap and update (zero Gi
       engineDir,
       checkOnly: true,
     });
-    assert.equal(noStateCheck.state, STATE_UP_TO_DATE);
+    assert.equal(noStateCheck.state, STATE_UPDATE_AVAILABLE);
     assert.equal(noStateCheck.updateAvailable, true);
+    assert.equal(noStateCheck.remotePobVersion, null);
     assert.equal(fs.existsSync(noStateFile), false, "checkOnly must not create update_state.json");
     setFailChannel(true);
     const noStateErrCheck = await checkAndApplyUpdates({
@@ -861,8 +863,9 @@ describe("@pob4agents/updater GitCode dual-archive bootstrap and update (zero Gi
         engineDir: snap1.engineDir,
         checkOnly: true,
       });
-      assert.equal(checkChanged.state, STATE_UP_TO_DATE);
+      assert.equal(checkChanged.state, STATE_UPDATE_AVAILABLE);
       assert.equal(checkChanged.updateAvailable, true);
+      assert.equal(checkChanged.remotePobVersion, null);
       assert.equal(checkChanged.releaseTag, "poe2-v0.2.0");
       assert.equal(
         checkChanged.engineBundleSha256,

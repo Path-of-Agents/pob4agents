@@ -12,6 +12,7 @@ import {
   STATE_DEGRADED_NETWORK,
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
+  STATE_UPDATE_AVAILABLE,
   STATE_UPDATED,
 } from "../constants.js";
 import { EngineGateError, EngineLockError } from "../errors.js";
@@ -39,7 +40,12 @@ import {
   makeLockSkippedRecord,
   makeSnapshotRecord,
 } from "./staging.js";
-import { type LocalEngineVersions, loadUpdateState, type UpdateStateSnapshot } from "./state.js";
+import {
+  type LocalEngineVersions,
+  loadUpdateState,
+  sanitizePobEngineVersion,
+  type UpdateStateSnapshot,
+} from "./state.js";
 
 export { resolveGitCodeReleaseTag, runParallelAbortable };
 
@@ -406,15 +412,15 @@ export async function checkAndApplyGitCodeUpdates(
     const backfillEngineSha = shouldBackfill ? (prevEngineSha ?? remoteEngineSha) : prevEngineSha;
     const backfillZhSha = shouldBackfill ? (prevZhSha ?? remoteZhSha) : prevZhSha;
     return makeSnapshotRecord(
-      STATE_UP_TO_DATE,
+      needsUpdate ? STATE_UPDATE_AVAILABLE : STATE_UP_TO_DATE,
       options.engDir,
       options.rtDir,
       options.env,
       {
         ...preserved,
         remotePobVersion: needsUpdate
-          ? tag
-          : (readOptionalString(options.prevState, "remotePobVersion") ??
+          ? null
+          : (sanitizePobEngineVersion(readOptionalString(options.prevState, "remotePobVersion")) ??
             options.localVers.localPobVersion),
         source: bundleSource,
         releaseTag: options.checkOnly ? prevTag : tag,
@@ -484,7 +490,7 @@ export async function checkAndApplyGitCodeUpdates(
     if (err instanceof EngineLockError) {
       return makeLockSkippedRecord(err, options.engDir, options.rtDir, options.env, {
         ...preserved,
-        remotePobVersion: options.localVers.localPobVersion,
+        remotePobVersion: null,
         remoteReleaseTag: tag,
         source: bundleSource,
       });

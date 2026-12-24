@@ -77,15 +77,25 @@ export function mergePreResolvedLoadResult(
   const mergedImportWarns = Array.from(new Set([...preResolved.warnings, ...existingImportWarns]));
   const mergedAllWarns = Array.from(new Set([...preResolved.warnings, ...existingWarns]));
   if (intake) {
-    const dedupedWarns = Array.from(
-      new Set(
-        mergedAllWarns
-          .map((w) => truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS))
-          .filter((w) => w.length > 0),
-      ),
+    const cleaned = Array.from(
+      new Set(mergedAllWarns.map((w) => w.trim()).filter((w) => w.length > 0)),
     );
-    const { pinned, others } = prioritizeIntakeWarnings(dedupedWarns);
-    const cappedWarns = [...pinned, ...others].slice(0, Math.max(6, pinned.length));
+    const { pinned, others } = prioritizeIntakeWarnings(cleaned);
+    const formatPinned = (w: string): string => {
+      const truncated = truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS);
+      if (prioritizeIntakeWarnings([truncated]).pinned.length === 0) {
+        return truncateWarningChars(`[squire-6slot-missing] ${w}`, CLI_INTAKE_WARNING_MAX_CHARS);
+      }
+      return truncated;
+    };
+    const cappedWarns = Array.from(
+      new Set([
+        ...pinned.map(formatPinned),
+        ...others.map((w) => truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS)),
+      ]),
+    )
+      .filter((w) => w.length > 0)
+      .slice(0, Math.max(6, pinned.length));
     return {
       ...rawRes,
       sourceKind: preResolved.sourceKind,

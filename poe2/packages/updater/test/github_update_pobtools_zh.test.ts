@@ -17,6 +17,7 @@ import {
   POBTOOLS_LATEST_URL,
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
+  STATE_UPDATE_AVAILABLE,
   STATE_UPDATED,
 } from "@pob4agents/updater";
 import { STATE_DEGRADED_NETWORK } from "../src/constants.js";
@@ -274,7 +275,7 @@ describe("@pob4agents/updater GitHub mode PobTools-zh localization updates", () 
         env: {},
         pobToolsPublicKeys: [kp.publicKeyHex],
       });
-      assert.equal(checkOnlySnap.state, STATE_UP_TO_DATE);
+      assert.equal(checkOnlySnap.state, STATE_UPDATE_AVAILABLE);
       assert.equal(checkOnlySnap.updateAvailable, true);
       assert.equal(checkOnlySnap.pobToolsUpdateStatus, "update_available");
       assert.equal(checkOnlySnap.remotePobToolsVersion, "1.8.16");

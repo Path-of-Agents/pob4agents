@@ -115,6 +115,7 @@ export {
   type SpiritSupportEntry,
   searchInstills,
 } from "./rune/catalog.js";
+export { resolveDefaultSlotForItemType } from "./rune/item_types.js";
 export {
   checkSocketableLimitConflict,
   getSocketableLimitInfo,

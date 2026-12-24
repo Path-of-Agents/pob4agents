@@ -20,9 +20,19 @@ const PINNED_INTAKE_WARNING_PREFIXES = [
   "[intake-degraded]",
   RED_TEXT_PROBE_DEGRADED_PREFIX,
   "[RED-TEXT-GATE",
+  "[squire-6slot-missing]",
 ] as const;
 
 const PINNED_WARNING_MIN_BYTES = 160;
+
+function isSquireEquipmentGapWarning(trimmed: string): boolean {
+  return (
+    trimmed.startsWith("[squire-6slot-missing]") ||
+    trimmed.includes("骑士侍从 6 槽装备") ||
+    trimmed.includes("Knight Squire's 6-slot equipment") ||
+    trimmed.includes("squireGear 6-slot equipment")
+  );
+}
 
 export function prioritizeIntakeWarnings(warnings: readonly string[]): {
   readonly pinned: readonly string[];
@@ -32,7 +42,10 @@ export function prioritizeIntakeWarnings(warnings: readonly string[]): {
   const others: string[] = [];
   for (const w of warnings) {
     const trimmed = w.trimStart();
-    if (PINNED_INTAKE_WARNING_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+    if (
+      PINNED_INTAKE_WARNING_PREFIXES.some((prefix) => trimmed.startsWith(prefix)) ||
+      isSquireEquipmentGapWarning(trimmed)
+    ) {
       pinned.push(w);
     } else {
       others.push(w);
@@ -54,6 +67,9 @@ export function compactPinnedIntakeWarning(warning: string): string {
   }
   if (trimmed.startsWith("[RED-TEXT-GATE")) {
     return "[RED-TEXT-GATE]";
+  }
+  if (isSquireEquipmentGapWarning(trimmed)) {
+    return "[squire-6slot-missing] Knight Squire 6-slot equipment omitted by source";
   }
   return trimmed;
 }
@@ -191,18 +207,26 @@ function compactAffinitySummary(
   };
 }
 
+function truncateIntakeWarningPreservingPin(clean: string, maxBytes: number): string {
+  const truncated = truncateUtf8Text(clean, maxBytes);
+  if (isSquireEquipmentGapWarning(clean) && !isSquireEquipmentGapWarning(truncated)) {
+    return truncateUtf8Text(`[squire-6slot-missing] ${clean}`, maxBytes);
+  }
+  return truncated;
+}
+
 function collectIntakeWarnings(
   input: CompactIntakeInput,
   summaryWarnings: readonly string[],
 ): string[] {
-  const out: string[] = [];
+  const raw: string[] = [];
   const seen = new Set<string>();
   const add = (w: unknown): void => {
     if (typeof w !== "string") return;
     const clean = w.trim();
     if (clean.length === 0 || seen.has(clean)) return;
     seen.add(clean);
-    out.push(truncateUtf8Text(clean, 180));
+    raw.push(clean);
   };
   for (const w of input.warnings ?? []) add(w);
   for (const w of input.diagnoseResult.warnings ?? []) add(w);
@@ -210,8 +234,8 @@ function collectIntakeWarnings(
   if (isUnknownArray(input.loadResult.warnings)) {
     for (const w of input.loadResult.warnings) add(w);
   }
-  const { pinned, others } = prioritizeIntakeWarnings(out);
-  return [...pinned, ...others];
+  const { pinned, others } = prioritizeIntakeWarnings(raw);
+  return [...pinned, ...others].map((w) => truncateIntakeWarningPreservingPin(w, 180));
 }
 
 function trimRecordTextField(rec: Record<string, unknown>, key: string, maxBytes: number): void {

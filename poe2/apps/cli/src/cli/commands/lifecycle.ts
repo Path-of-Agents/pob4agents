@@ -49,11 +49,14 @@ async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
   });
 
   const fromDirRaw = parsed.strings.get("--from-dir");
-  const targetDirRaw = parsed.strings.get("--target-dir");
+  const targetDirTrimmed = parsed.strings.get("--target-dir")?.trim();
 
   const snap = await bootstrapEngine({
     runtimeDir: ctx.runtimeDir,
-    targetDir: targetDirRaw !== undefined ? path.resolve(ctx.cwd, targetDirRaw) : undefined,
+    targetDir:
+      targetDirTrimmed !== undefined && targetDirTrimmed.length > 0
+        ? path.resolve(ctx.cwd, targetDirTrimmed)
+        : undefined,
     fromDir: fromDirRaw !== undefined ? path.resolve(ctx.cwd, fromDirRaw) : undefined,
     proxy: parsed.strings.get("--proxy"),
     mirror: parsed.strings.get("--mirror"),
@@ -176,6 +179,7 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
       resolveReleaseSource,
       STATE_BOOTSTRAP_MISSING,
       STATE_UP_TO_DATE,
+      STATE_UPDATE_AVAILABLE,
       waitUntilGitCodeServes,
     },
     { createCliGitCodeWaiter, retryWhileGitCodeNotReady },
@@ -185,7 +189,8 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
     import("../gitcode_wait.js"),
     import("../release_check.js"),
   ]);
-  const engineDirRaw = parsed.strings.get("--engine-dir");
+  const engineDirRaw = parsed.strings.get("--engine-dir")?.trim();
+  const hasEngineDirOverride = engineDirRaw !== undefined && engineDirRaw.length > 0;
   const engineRefRaw = parsed.strings.get("--engine-ref");
   if (engineRefRaw !== undefined) {
     resolveEngineRef(engineRefRaw);
@@ -244,10 +249,7 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
   // A running daemon has the engine loaded: let it stop its engines, swap
   // the files and drop its cached game data, as the oracle does.
   const viaDaemon =
-    !checkOnly &&
-    !isOffline &&
-    engineDirRaw === undefined &&
-    (await hasRunningDaemon(daemonOptions));
+    !checkOnly && !isOffline && !hasEngineDirOverride && (await hasRunningDaemon(daemonOptions));
   const snap: Readonly<Record<string, unknown>> = viaDaemon
     ? await retryWhileGitCodeNotReady(
         () =>
@@ -274,7 +276,7 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
     : {
         ...(await checkAndApplyUpdates({
           runtimeDir: ctx.runtimeDir,
-          engineDir: engineDirRaw !== undefined ? path.resolve(ctx.cwd, engineDirRaw) : undefined,
+          engineDir: hasEngineDirOverride ? path.resolve(ctx.cwd, engineDirRaw) : undefined,
           checkOnly,
           force,
           offline: isOffline,
@@ -299,16 +301,17 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
     snap.engineUpdateSkippedReason.trim().length > 0
       ? snap.engineUpdateSkippedReason.trim()
       : null;
-  // "up_to_date" with a pending update means nothing was installed: --check never installs, and
-  // an update that cannot take the engine lock steps aside. The state alone would hide both.
-  const updatePending = snap.state === STATE_UP_TO_DATE && snap.updateAvailable === true;
+  // An update is pending when `--check` detects a newer release or when an update stepped aside
+  // for the engine lock; `state` is `update_available` (never `up_to_date` + `updateAvailable: true`).
+  const updatePending =
+    snap.state === STATE_UPDATE_AVAILABLE ||
+    (snap.state === STATE_UP_TO_DATE && snap.updateAvailable === true);
   const updateSkipped =
     updatePending && typeof snap.updateSkipped === "string" && snap.updateSkipped.trim().length > 0
       ? snap.updateSkipped.trim()
       : null;
   const summaryLine = [
     `PoB2 update: state=${String(snap.state)}`,
-    ...(updatePending ? ["update=available"] : []),
     ...(downgradeBlocked ? ["engine=downgrade-blocked"] : []),
     `local=${String(snap.localPobVersion ?? "none")} remote=${String(snap.remotePobVersion ?? "unknown")}`,
     `engineDir=${String(snap.engineDir)}`,
@@ -351,8 +354,10 @@ async function handleStatusCommand(ctx: CliCommandContext): Promise<number> {
   );
 
   const noStart = parsed.booleans.get("--no-start") === true;
-  const rtOverride = parsed.strings.get("--runtime-dir");
-  const engOverride = parsed.strings.get("--engine-dir");
+  const rtRaw = parsed.strings.get("--runtime-dir")?.trim();
+  const engRaw = parsed.strings.get("--engine-dir")?.trim();
+  const rtOverride = rtRaw !== undefined && rtRaw.length > 0 ? rtRaw : undefined;
+  const engOverride = engRaw !== undefined && engRaw.length > 0 ? engRaw : undefined;
 
   const effectiveRtDir =
     rtOverride !== undefined ? path.resolve(ctx.cwd, rtOverride) : ctx.runtimeDir;
@@ -378,19 +383,28 @@ async function handleStatusCommand(ctx: CliCommandContext): Promise<number> {
         : undefined;
   const { detectLocalVersions, loadUpdateState } = await import("@pob4agents/updater");
   const updateState = loadUpdateState(effectiveRtDir, ctx.env);
+  const updateStateMatchesEngine =
+    effectiveEngDir === undefined ||
+    (typeof updateState.engineDir === "string" &&
+      updateState.engineDir.trim().length > 0 &&
+      path.resolve(updateState.engineDir) === path.resolve(effectiveEngDir));
   const localVers = detectLocalVersions(effectiveEngDir, effectiveRtDir, { env: ctx.env });
   const upstreamCommit =
     (typeof statusPayload.upstreamCommit === "string" && statusPayload.upstreamCommit.trim()) ||
     (typeof localVers.upstreamCommit === "string" && localVers.upstreamCommit.trim()) ||
-    (typeof updateState.upstreamCommit === "string" && updateState.upstreamCommit.trim()) ||
+    (updateStateMatchesEngine && typeof updateState.upstreamCommit === "string"
+      ? updateState.upstreamCommit.trim()
+      : "") ||
     "";
   const downgradeBlocked =
-    statusPayload.engineDowngradeBlocked === true || updateState.engineDowngradeBlocked === true;
+    statusPayload.engineDowngradeBlocked === true ||
+    (updateStateMatchesEngine && updateState.engineDowngradeBlocked === true);
   const skipReason =
     (typeof statusPayload.engineUpdateSkippedReason === "string" &&
       statusPayload.engineUpdateSkippedReason.trim()) ||
-    (typeof updateState.engineUpdateSkippedReason === "string" &&
-      updateState.engineUpdateSkippedReason.trim()) ||
+    (updateStateMatchesEngine && typeof updateState.engineUpdateSkippedReason === "string"
+      ? updateState.engineUpdateSkippedReason.trim()
+      : "") ||
     "";
   const pinLineParts: string[] = [];
   if (upstreamCommit.length > 0) {

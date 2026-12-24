@@ -51,6 +51,7 @@ import {
 import {
   detectLocalVersions,
   loadUpdateState,
+  sanitizePobEngineVersion,
   seedFromLocalDir,
   type UpdateStateSnapshot,
 } from "./state.js";
@@ -191,7 +192,12 @@ export async function bootstrapEngine(
     checkWrite: true,
     fsOps: options.runtimeDirFsOps,
   });
-  const engDir = path.resolve(options.targetDir ?? path.join(rtDir, "engine"));
+  const explicitTargetDir = options.targetDir?.trim();
+  const engDir = path.resolve(
+    explicitTargetDir !== undefined && explicitTargetDir.length > 0
+      ? explicitTargetDir
+      : resolveEngineRoot(rtDir, { env, platform: plat }),
+  );
 
   // Every fetch below runs under the engine lock, which each GitCode wait checks.
   const gitcodeWait = renewingEngineLockOnWait(options.gitcodeWait, engDir);
@@ -390,10 +396,20 @@ export async function checkAndApplyUpdates(
         checkWrite: true,
         fsOps: options.runtimeDirFsOps,
       });
+  const explicitEngineDir = options.engineDir?.trim();
   const activeDir = path.resolve(
-    options.engineDir ?? resolveEngineRoot(rtDir, { env, platform: plat }),
+    explicitEngineDir !== undefined && explicitEngineDir.length > 0
+      ? explicitEngineDir
+      : resolveEngineRoot(rtDir, { env, platform: plat }),
   );
-  const prev = loadUpdateState(rtDir, env);
+  const rawPrev = loadUpdateState(rtDir, env);
+  const prevEngineDir = readOptionalString(rawPrev, "engineDir")?.trim();
+  const prev =
+    prevEngineDir === undefined ||
+    prevEngineDir.length === 0 ||
+    path.resolve(prevEngineDir) === activeDir
+      ? rawPrev
+      : {};
 
   if (!isValidEngineDir(activeDir, { env, platform: plat })) {
     if (options.offline) {
@@ -471,7 +487,9 @@ export async function checkAndApplyUpdates(
       env,
       {
         localPobVersion: localVers.localPobVersion,
-        remotePobVersion: readOptionalString(prev, "remotePobVersion") ?? localVers.localPobVersion,
+        remotePobVersion:
+          sanitizePobEngineVersion(readOptionalString(prev, "remotePobVersion")) ??
+          localVers.localPobVersion,
         engineRef: localVers.engineRef ?? POB2_DEFAULT_BRANCH,
         offline: true,
       },

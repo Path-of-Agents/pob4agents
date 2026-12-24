@@ -19,7 +19,7 @@ import {
   POB2_MANIFEST_URL,
   POBTOOLS_DOWNLOAD_BASE,
   POBTOOLS_LATEST_URL,
-  STATE_UP_TO_DATE,
+  STATE_UPDATE_AVAILABLE,
   STATE_UPDATED,
   withEngineUpdateLock,
 } from "@pob4agents/updater";
@@ -386,7 +386,7 @@ describe("engine lock taken over before this run writes", () => {
         fetcher: release.fetcher,
         publicKeys: release.publicKeys,
       });
-      assert.equal(snap.state, STATE_UP_TO_DATE);
+      assert.equal(snap.state, STATE_UPDATE_AVAILABLE);
       assert.equal(snap.updateAvailable, true);
       assert.match(String(snap.updateSkipped), STAGED);
       assertLeftToNewHolder(eng, before, taken[0]);
@@ -445,7 +445,7 @@ describe("engine lock taken over before this run writes", () => {
         env: {},
         fetcher,
       });
-      assert.equal(snap.state, STATE_UP_TO_DATE);
+      assert.equal(snap.state, STATE_UPDATE_AVAILABLE);
       assert.equal(snap.updateAvailable, true);
       assert.match(String(snap.updateSkipped), STAGED);
       assertLeftToNewHolder(eng, before, taken[0]);
@@ -528,7 +528,7 @@ describe("engine lock taken over before this run writes", () => {
           } as const;
           if (mode === "update") {
             const snap = await checkAndApplyUpdates({ ...options, engineDir: eng });
-            assert.equal(snap.state, STATE_UP_TO_DATE, label);
+            assert.equal(snap.state, STATE_UPDATE_AVAILABLE, label);
             assert.match(String(snap.updateSkipped), STAGED);
           } else {
             await assert.rejects(bootstrapEngine({ ...options, targetDir: target }), STAGED);
@@ -574,7 +574,7 @@ describe("engine lock taken over before this run writes", () => {
         pobToolsPublicKeys: [tools.publicKeyHex],
         maxAttempts: 1,
       });
-      assert.equal(snap.state, STATE_UP_TO_DATE);
+      assert.equal(snap.state, STATE_UPDATE_AVAILABLE);
       assert.equal(snap.updateAvailable, true);
       assert.equal(snap.pobToolsUpdateStatus, "skipped");
       assert.match(String(snap.updateSkipped), STAGED);

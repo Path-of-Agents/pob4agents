@@ -13,6 +13,7 @@ import {
   STATE_DEGRADED_NETWORK,
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
+  STATE_UPDATE_AVAILABLE,
   STATE_UPDATED,
 } from "../constants.js";
 import { EngineLockError } from "../errors.js";
@@ -356,7 +357,7 @@ function buildUpToDateOrCheckSnapshot(params: {
 }): UpdateStateSnapshot {
   const { localVers, zhCheck, downgradeBlocked } = params;
   return makeSnapshotRecord(
-    STATE_UP_TO_DATE,
+    params.updateAvailable ? STATE_UPDATE_AVAILABLE : STATE_UP_TO_DATE,
     params.activeDir,
     params.rtDir,
     params.env,

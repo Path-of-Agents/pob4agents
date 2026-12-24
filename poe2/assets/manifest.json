@@ -105,8 +105,8 @@
     },
     {
       "file": "lua/poe2_entwined_realities_shield.lua",
-      "bytes": 20062,
-      "sha256": "9714fb8fc1147502703b0d835de7a42727eb0612367d2ba6bf01782ba0632842"
+      "bytes": 20349,
+      "sha256": "f109a60a07a35bdce8daa0cfc296f1b57a1d59a597586e6882d47d79ba488955"
     },
     {
       "file": "lua/poe2_item_skill_carry_shield.lua",
@@ -241,7 +241,7 @@
     {
       "file": "data/CHANGELOG.md",
       "bytes": 150924,
-      "sha256": "8c6885f6d6978c5e6185f51c086d3f06395f82a69dc9950a5d878e656f0a8eaf"
+      "sha256": "089d22c07647280450d32ce1920006703f28403d21b63b62e0c71bdce27992ff"
     },
     {
       "file": "data/craft_jackpot_whitelist.json",

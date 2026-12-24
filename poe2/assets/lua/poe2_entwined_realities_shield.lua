@@ -6,11 +6,12 @@
 --   1260 = 1500 * 0.84) via targeted per-node patching (zero mutation of global
 --   `data.jewelRadius`, `data.jewelRadii`, `PassiveTreeJewelDistanceMultiplier`,
 --   `modLib.parseMod`, or `modLib.parseModCache`).
---   Auto-retires cleanly once upstream PoB2 natively parses `Entwined Realities` to
---   `radiusIndex >= 4` (zero duplicate `AllocateFromNodeRadius`, zero extra pruning).
---   When actively enabled on `1_0`, also closes an upstream `PassiveSpec:BuildAllDependsAndPaths`
---   pruning gap where disconnected nodes inside an UNALLOCATED keystone's radius could survive
---   XML load when `#32905` is taken (never runs when disabled, retired, or non-1_0).
+--   Auto-retires its radius override cleanly once upstream PoB2 natively parses `Entwined Realities`
+--   to `radiusIndex >= 4` (zero duplicate `AllocateFromNodeRadius`, zero `[1.0.1 preview]` notice).
+--   Independently guards `1_0` builds with `#32905` allocated against upstream
+--   `PassiveSpec:BuildAllDependsAndPaths` (missing `self.allocNodes[keyNode.id]` check), pruning
+--   disconnected nodes kept alive only by an UNALLOCATED keystone's radius; auto-no-ops once
+--   upstream patches `PassiveSpec.lua` (never runs when env-disabled or on non-`1_0` trees).
 local M = {}
 
 local NODE_ID = 32905
@@ -521,13 +522,12 @@ function M.create(resolve_tab_class, host)
 		local orig_build = cls.BuildAllDependsAndPaths
 		local in_reprune = false
 		cls.BuildAllDependsAndPaths = function(self, ...)
-			local ok_sync, is_active = pcall(evaluate_and_sync, self, true)
+			local ok_sync = pcall(evaluate_and_sync, self, true)
 			local res = orig_build(self, ...)
-			if ok_sync and is_active == true and not in_reprune and type(self) == "table" then
+			if ok_sync and not in_reprune and type(self) == "table" then
 				local spec_ver = get_tree_version(self)
 				if spec_ver == TARGET_TREE_VERSION
-					and st.overrideActive == true
-					and not st.retired
+					and (st.overrideActive == true or st.retired == true)
 					and not is_truthy_env("POB2_DISABLE_ENTWINED_REALITIES_SHIELD")
 					and spec_has_entwined_allocated(self) then
 					local args, nargs = { ... }, select("#", ...)
@@ -592,6 +592,9 @@ function M.create(resolve_tab_class, host)
 				effectiveRadiusIndex = st.effectiveRadiusIndex,
 				allocatedInBuild = is_allocated_in_active_build(),
 				unallocKeystoneOrphansPruned = st.unallocKeystoneOrphansPruned,
+				orphanPruneGuardActive = (st.activeTreeVersion == TARGET_TREE_VERSION)
+					and (st.overrideActive == true or st.retired == true)
+					and not is_truthy_env("POB2_DISABLE_ENTWINED_REALITIES_SHIELD"),
 				reason = st.reason,
 			}
 		end,
