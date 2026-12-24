@@ -765,4 +765,106 @@ io.write(dkjson.encode({ ok = true }))
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("applies Charged Staff Quarterstaff added lightning damage and resolves Queen's Procession on real LuaJIT", {
+    skip: !hasRealEngine,
+  }, async () => {
+    const buildXml = (chargedEnabled: boolean): string => `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Monk" ascendClassName="Invoker" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="10" ascendClassId="1" nodes="53118"/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1">
+        <Gem nameSpec="Tempest Flurry" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="${chargedEnabled ? "true" : "false"}" mainActiveSkill="1">
+        <Gem nameSpec="Charged Staff" level="20" quality="0" enabled="${chargedEnabled ? "true" : "false"}"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Storm Pillar
+Barrier Quarterstaff
+Quality: 20
+Implicits: 0
+Adds 20 to 40 Physical Damage
+</Item>
+    <Item id="2">Rarity: RARE
+Queen Band
+Gold Ring
+Implicits: 1
+Grants Skill: Queen's Procession
++30 to maximum Life
+</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Ring 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default">
+      <Input name="usePowerCharges" boolean="true"/>
+    </ConfigSet>
+  </Config>
+</PathOfBuilding2>`;
+
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-0281-"));
+    const client = new BridgeClient({
+      engineDir: liveEngineDir,
+      runtimeDir,
+      slotName: "live-0281",
+    });
+    try {
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
+
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(buildXml(true)), mode: "replace" },
+        30_000,
+      );
+      const statsOn = await client.call("get_stats", {}, 20_000);
+      const skillsOn = await client.call("list_skills", {}, 20_000);
+      const groups = ownValue(skillsOn, "groups");
+      assert.equal(isUnknownArray(groups), true);
+      const hasQueensProcession =
+        isUnknownArray(groups) &&
+        groups.some((group) => {
+          if (!isRecord(group)) return false;
+          const gems = ownValue(group, "gems");
+          return (
+            isUnknownArray(gems) &&
+            gems.some(
+              (gem) =>
+                isRecord(gem) &&
+                readOptionalString(gem, "skillId") === "QueensProcessionReservationPlayer" &&
+                readOptionalBoolean(gem, "fromItem") === true,
+            )
+          );
+        });
+      assert.equal(hasQueensProcession, true, "expected item-granted Queen's Procession group");
+
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(buildXml(false)), mode: "replace" },
+        30_000,
+      );
+      const statsOff = await client.call("get_stats", {}, 20_000);
+      const onRecord = ownValue(statsOn, "stats");
+      const offRecord = ownValue(statsOff, "stats");
+      const dpsOn = isRecord(onRecord) ? (readOptionalNumber(onRecord, "CombinedDPS") ?? 0) : 0;
+      const dpsOff = isRecord(offRecord) ? (readOptionalNumber(offRecord, "CombinedDPS") ?? 0) : 0;
+      assert.ok(
+        dpsOn > dpsOff && dpsOff > 0,
+        `expected Charged Staff Quarterstaff buff to increase Tempest Flurry DPS (${dpsOn} > ${dpsOff})`,
+      );
+    } finally {
+      await client.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -360,8 +360,8 @@
     },
     {
       "file": "data/wegame_runes_gems.json.gz",
-      "bytes": 62562,
-      "sha256": "edf8f1e3ad8a3a065c9e68de523e924689e738f728b34041f0b21149738c286d"
+      "bytes": 62597,
+      "sha256": "5dac12798a101e13d68b0593428f9e033abeeead679ad7df95ae33d0fa4670a3"
     },
     {
       "file": "data/weights_overrides.json",
