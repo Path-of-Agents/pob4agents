@@ -27,7 +27,7 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 ## 2. PoE2 `1.0` 铁律（PoB2 `v0.28.1` `TreeData/1_0`）
 - **真源**：未读原文暗金/基底（`Mageblood`/`Runeforged`）只列名，禁套 PoE1。
 - **1.0 实况**：6 章、10 职业/27 升华（Duelist 3 武器套/Shadow）、6 护符、63 珠宝槽（半径 -30%）、Poison 4s、无 Volatility；常规辅助（Rapid Attacks II）同组同族限 1 可跨组，全构筑限 1 仅 Lineage Support/全局保留。
-- **共享起点与切换点**：6 组共享起点与 `isSwitchable` 出门点按职业/升华切词缀，`data tree` 暂显基节点文案，判职业以 `classId`/`className` 与 `tree` 为准。
+- **共享起点与切换点**：6 组共享起点与 `isSwitchable` 按职业/升华切词缀；`data tree` 支持 `--class`、默认透 `switchVariants`、起点标 `classesStart`/`shared:`，仍禁凭起点反推职业，以 `classId`/`className` 与 `tree` 为准。
 - **抗性/精魂**：满抗+溢抗（Exposure `-30%`）禁配平；未保留精魂 `<0` 先核多武器组/重复组/6 护符。
 - **做装**：`T1` 最强，品上 50%，破溃 `>=4` 可分裂词（`Desecrated` 不可分裂），限 1 `Crafted`（破裂占槽，含 `Essence of the Breach`；`Desecrated` 限 1），无重铸/改造/同化/合成器及 4 Ritual 混沌预兆；优先 `plan-v2`。
 - **市集 `securable` 铁律**：`trade`/`tablet`/`relic` 锁 `securable` 即时直购，严禁 In-Person 密语或 `--status`；Cookie 仅 `POB2_POESESSID`/`POB2_CN_POESESSID`；市集禁落盘 `.md`。
