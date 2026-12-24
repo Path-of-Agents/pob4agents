@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ownValue } from "@pob4agents/core";
+import { isTruthyEnv, ownValue, POB2_ENV_KEYS } from "@pob4agents/core";
 import {
-  ENTWINED_REALITIES_RADIUS_TIER,
-  ENTWINED_REALITIES_VIZ_LABEL,
   hasEntwinedRealitiesAllocated,
   isEntwinedRealitiesTargetEligible,
+  resolveEntwinedRealitiesRadius,
 } from "@pob4agents/game-data";
 import { describeNodeAnchors } from "./anchors.js";
 import { findBaseMapNodesInRadius, resolveBaseMapJewelRadius } from "./geometry.js";
@@ -178,6 +177,7 @@ function normalizeVariantOverrides(
 function resolveJewelOverlay(
   baseMap: TreeVizBaseMap,
   input: TreeJewelOverlayInput,
+  previewDisabled: boolean,
 ): TreeJewelOverlay | null {
   const color = sanitizeHexColor(input.color, DEFAULT_JEWEL_COLORS[input.kind]);
 
@@ -257,24 +257,24 @@ function resolveJewelOverlay(
     case "entwined_realities": {
       const ks = baseMap.nodes.get(input.keystoneNodeId);
       if (ks === undefined) return null;
-      const tier = ENTWINED_REALITIES_RADIUS_TIER;
-      const rad = resolveBaseMapJewelRadius(baseMap, tier, ENTWINED_REALITIES_RADIUS_TIER);
-      const hits = findBaseMapNodesInRadius(baseMap, ks.x, ks.y, rad.outer, 0).filter((n) =>
+      const erSpec = resolveEntwinedRealitiesRadius({
+        treeVersion: baseMap.treeVersion,
+        jewelRadii: baseMap.jewelRadii,
+        previewDisabled,
+      });
+      const hits = findBaseMapNodesInRadius(baseMap, ks.x, ks.y, erSpec.radius, 0).filter((n) =>
         isEntwinedRealitiesTargetEligible(n),
       );
       const ksLabel = ks.nameZh ?? ks.name;
-      const defaultLabel =
-        ksLabel.length > 0
-          ? `${ENTWINED_REALITIES_VIZ_LABEL} · ${ksLabel}`
-          : ENTWINED_REALITIES_VIZ_LABEL;
+      const defaultLabel = ksLabel.length > 0 ? `${erSpec.vizLabel} · ${ksLabel}` : erSpec.vizLabel;
       const overlay: EntwinedRealitiesOverlay = {
         kind: "entwined_realities",
         keystoneNodeId: ks.nodeId,
         keystoneName: ksLabel,
         centerX: ks.x,
         centerY: ks.y,
-        tier,
-        radius: rad.outer,
+        tier: erSpec.tier,
+        radius: erSpec.radius,
         hitNodeIds: hits.map((n) => n.nodeId),
         label: sanitizeSingleLineText(input.label ?? defaultLabel, MAX_CALLOUT_TEXT_CHARS),
         color,
@@ -438,12 +438,13 @@ function resolveJewelsList(
   baseMap: TreeVizBaseMap,
   inputs: readonly TreeJewelOverlayInput[] | undefined,
   allocatedIds: readonly number[],
+  previewDisabled: boolean,
 ): readonly TreeJewelOverlay[] {
   const out: TreeJewelOverlay[] = [];
   const coveredEntwinedKeystones = new Set<number>();
   if (inputs !== undefined && inputs.length > 0) {
     for (const item of inputs) {
-      const resolved = resolveJewelOverlay(baseMap, item);
+      const resolved = resolveJewelOverlay(baseMap, item, previewDisabled);
       if (resolved !== null) {
         out.push(resolved);
         if (resolved.kind === "entwined_realities") {
@@ -461,11 +462,14 @@ function resolveJewelsList(
       .sort((a, b) => a - b);
     for (const ksId of ksIds) {
       if (coveredEntwinedKeystones.has(ksId)) continue;
-      const resolved = resolveJewelOverlay(baseMap, {
-        kind: "entwined_realities",
-        keystoneNodeId: ksId,
-        tier: ENTWINED_REALITIES_RADIUS_TIER,
-      });
+      const resolved = resolveJewelOverlay(
+        baseMap,
+        {
+          kind: "entwined_realities",
+          keystoneNodeId: ksId,
+        },
+        previewDisabled,
+      );
       if (resolved !== null) {
         out.push(resolved);
         coveredEntwinedKeystones.add(ksId);
@@ -475,9 +479,14 @@ function resolveJewelsList(
   return out;
 }
 
-function resolveTab(baseMap: TreeVizBaseMap, input: TreeSceneTabInput, idx: number): TreeSceneTab {
+function resolveTab(
+  baseMap: TreeVizBaseMap,
+  input: TreeSceneTabInput,
+  idx: number,
+  previewDisabled: boolean,
+): TreeSceneTab {
   const allocated = dedupeValidIds(input.allocated, baseMap);
-  const jewels = resolveJewelsList(baseMap, input.jewels, allocated);
+  const jewels = resolveJewelsList(baseMap, input.jewels, allocated, previewDisabled);
   const diff = normalizeDiff(input.diff, baseMap);
   return {
     id: sanitizeSingleLineText(input.id, 40) || `tab-${idx + 1}`,
@@ -512,15 +521,17 @@ export function buildTreeScene(baseMap: TreeVizBaseMap, input: TreeSceneInput): 
   const weaponSets = normalizeWeaponSets(input.weaponSets, baseMap);
   const attrOverrides = normalizeAttrOverrides(input.attrOverrides, baseMap);
   const variantOverrides = normalizeVariantOverrides(input.variantOverrides, baseMap);
+  const env = input.env ?? process.env;
+  const previewDisabled = isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]);
   const anoints = dedupeValidIds(input.anoints, baseMap);
-  const jewels = resolveJewelsList(baseMap, input.jewels, allocated);
+  const jewels = resolveJewelsList(baseMap, input.jewels, allocated, previewDisabled);
   const overlapHotspots = computeCircleOverlapHotspots(baseMap, jewels);
   const paths = normalizePaths(input.paths, baseMap);
   const callouts = normalizeCallouts(input.callouts, baseMap);
   const focusNodeIds = dedupeValidIds(input.focusNodeIds, baseMap);
   const tabs = (input.tabs ?? [])
     .slice(0, MAX_TREE_VIZ_TABS)
-    .map((t, idx) => resolveTab(baseMap, t, idx));
+    .map((t, idx) => resolveTab(baseMap, t, idx, previewDisabled));
 
   const anchorTargetIds = new Set<number>([
     ...anoints,

@@ -312,7 +312,10 @@ export async function buildSummary(
       : undefined;
 
   const erShield = engineDiagnostics?.entwinedRealitiesShield;
-  const erOverrideActive = erShield?.overrideActive === true && erShield.allocatedInBuild === true;
+  const erOverrideActive =
+    treeVersion.trim() === "1_0" &&
+    erShield?.overrideActive === true &&
+    erShield.allocatedInBuild === true;
 
   const basePayload = {
     ok: true as const,

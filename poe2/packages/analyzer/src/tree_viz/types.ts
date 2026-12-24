@@ -332,6 +332,7 @@ export interface TreeSceneInput {
   readonly callouts?: readonly TreeCallout[] | undefined;
   readonly tabs?: readonly TreeSceneTabInput[] | undefined;
   readonly focusNodeIds?: readonly number[] | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
 }
 
 export interface TreeScene {

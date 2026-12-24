@@ -4,8 +4,19 @@ import fs from "node:fs";
 import path from "node:path";
 import v8 from "node:v8";
 import zlib from "node:zlib";
-import { isRecord, PACKAGE_VERSION, readOptionalString } from "@pob4agents/core";
-import { extractLuaTableBody, forEachLuaIdBlock, parseLuaIntTable } from "@pob4agents/game-data";
+import {
+  isRecord,
+  isTruthyEnv,
+  PACKAGE_VERSION,
+  POB2_ENV_KEYS,
+  readOptionalString,
+} from "@pob4agents/core";
+import {
+  extractLuaTableBody,
+  forEachLuaIdBlock,
+  parseLuaIntTable,
+  resolveEntwinedRealitiesRadius,
+} from "@pob4agents/game-data";
 import { resolveCacheDir } from "@pob4agents/platform";
 import { buildTreeGraphFromParsedParts, type TreeGraphData } from "./graph.js";
 import { readTreeLuaNodes, type TreeLuaNode } from "./nodes.js";
@@ -15,7 +26,7 @@ import {
   type RuntimeClassEntry,
 } from "./runtime.js";
 
-const TREE_CACHE_SCHEMA_VERSION = 2 as const;
+const TREE_CACHE_SCHEMA_VERSION = 3 as const;
 const MAX_TREE_LUA_BYTES = 32 * 1024 * 1024;
 const MAX_MEMORY_ENTRIES = 4;
 const WIN32_RENAME_RETRY_CODES: ReadonlySet<string> = new Set(["EBUSY", "EPERM", "EACCES"]);
@@ -114,11 +125,17 @@ export function resolveTreeGraphCachePath(
   options: TreeGraphCacheLocationOptions = {},
 ): string {
   const cacheDir = resolveEffectiveCacheDir(options);
+  const env = options.env ?? process.env;
+  const previewDisabled = isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]);
   const safeTreeVer = sanitizeKeySegment(treeVersion);
+  const erTag = previewDisabled ? ".er-off" : "";
   const safeCliVer = sanitizeKeySegment(options.cliVersion ?? PACKAGE_VERSION);
   const safeV8Ver = sanitizeKeySegment(options.v8Version ?? process.versions.v8);
   const safeHash = sanitizeKeySegment(sha256Prefix);
-  return path.join(cacheDir, `tree_${safeTreeVer}.${safeCliVer}.v8-${safeV8Ver}.${safeHash}.v8`);
+  return path.join(
+    cacheDir,
+    `tree_${safeTreeVer}${erTag}.${safeCliVer}.v8-${safeV8Ver}.${safeHash}.v8`,
+  );
 }
 
 export function clearTreeGraphMemoryCache(): void {
@@ -269,6 +286,7 @@ function parseTreeLuaIntoPayload(
   luaText: string,
   treeVersion: string,
   sha256Prefix: string,
+  previewDisabled: boolean,
 ): SerializedTreeBundlePayload | null {
   const nodes = readTreeLuaNodes(luaText);
   if (nodes.length === 0) {
@@ -278,11 +296,16 @@ function parseTreeLuaIntoPayload(
   const classSpecs = parseClassSpecsFromLua(luaText);
   const groupCoords = extractGroupCoords(luaText);
   const { orbitRadii, skillsPerOrbit, constantsLuaSnippet } = extractOrbitAndConstants(luaText);
+  const entwinedRealitiesRadius = resolveEntwinedRealitiesRadius({
+    treeVersion,
+    previewDisabled,
+  }).radius;
   const graph = buildTreeGraphFromParsedParts(nodes, classSpecs, {
     groupCoords,
     orbitRadii,
     skillsPerOrbit,
     jewelSlotIds: new Set<number>(jewelSlots.values()),
+    entwinedRealitiesRadius,
   });
   return {
     schemaVersion: TREE_CACHE_SCHEMA_VERSION,
@@ -363,7 +386,9 @@ export function loadParsedTreeFromSource(params: {
 
   const sha256Prefix = createHash("sha256").update(rawFileBuf).digest("hex").slice(0, 12);
   const cacheOpts = params.cacheOptions ?? {};
-  const memKey = `${params.filePath}::${params.source}::${params.treeVersion}::${resolveEffectiveCacheDir(cacheOpts)}::${cacheOpts.cliVersion ?? PACKAGE_VERSION}::${cacheOpts.v8Version ?? process.versions.v8}`;
+  const cacheEnv = cacheOpts.env ?? process.env;
+  const previewDisabled = isTruthyEnv(cacheEnv[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]);
+  const memKey = `${params.filePath}::${params.source}::${params.treeVersion}::${previewDisabled ? "er-off" : "er-on"}::${resolveEffectiveCacheDir(cacheOpts)}::${cacheOpts.cliVersion ?? PACKAGE_VERSION}::${cacheOpts.v8Version ?? process.versions.v8}`;
   const memHit = parsedTreeMemoryCache.get(memKey);
   if (
     memHit !== undefined &&
@@ -403,7 +428,12 @@ export function loadParsedTreeFromSource(params: {
     return null;
   }
 
-  const parsed = parseTreeLuaIntoPayload(luaText, params.treeVersion, sha256Prefix);
+  const parsed = parseTreeLuaIntoPayload(
+    luaText,
+    params.treeVersion,
+    sha256Prefix,
+    previewDisabled,
+  );
   if (parsed === null) {
     return null;
   }

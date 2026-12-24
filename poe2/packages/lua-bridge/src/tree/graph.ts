@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
+import { isTruthyEnv, POB2_ENV_KEYS } from "@pob4agents/core";
 import {
   buildEntwinedRealitiesJumpMap,
   ENTWINED_REALITIES_NODE_ID,
   extractLuaTableBody,
   forEachLuaIdBlock,
   parseLuaIntTable,
+  resolveEntwinedRealitiesRadius,
 } from "@pob4agents/game-data";
 import { readTreeLuaNodes, type TreeLuaNode } from "./nodes.js";
 import {
@@ -36,7 +38,6 @@ export interface TreeGraphData {
   readonly onlyWeaponSetNodeIds: ReadonlySet<number>;
   readonly freeAllocateNodeIds: ReadonlySet<number>;
   readonly hideConnectionNodeIds: ReadonlySet<number>;
-  readonly keystoneNodeIds?: ReadonlySet<number> | undefined;
   readonly entwinedRealitiesJumpTargetsByKeystone?:
     | ReadonlyMap<number, readonly number[]>
     | undefined;
@@ -276,7 +277,6 @@ export function buildTreeGraphFromParsedParts(
     onlyWeaponSetNodeIds,
     freeAllocateNodeIds,
     hideConnectionNodeIds,
-    ...(keystoneNodeIds.size > 0 ? { keystoneNodeIds } : {}),
     ...(entwinedRealitiesJumpTargetsByKeystone !== undefined
       ? { entwinedRealitiesJumpTargetsByKeystone }
       : {}),
@@ -286,7 +286,26 @@ export function buildTreeGraphFromParsedParts(
 const RE_GRAPH_X = /(?:\[\s*"x"\s*\]|\bx\b)\s*=\s*(-?\d+(?:\.\d+)?)/;
 const RE_GRAPH_Y = /(?:\[\s*"y"\s*\]|\by\b)\s*=\s*(-?\d+(?:\.\d+)?)/;
 
-function extractGraphGeometryFromLua(treeLuaText: string): TreeGraphGeometryInput | undefined {
+export interface ParseTreeGraphOptions {
+  readonly treeVersion?: string | undefined;
+  readonly previewDisabled?: boolean | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+}
+
+function resolveGraphEntwinedRadius(options?: ParseTreeGraphOptions | undefined): number {
+  const env = options?.env ?? process.env;
+  const previewDisabled =
+    options?.previewDisabled ?? isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]);
+  return resolveEntwinedRealitiesRadius({
+    treeVersion: options?.treeVersion,
+    previewDisabled,
+  }).radius;
+}
+
+function extractGraphGeometryFromLua(
+  treeLuaText: string,
+  options?: ParseTreeGraphOptions | undefined,
+): TreeGraphGeometryInput | undefined {
   const groupsBody = extractLuaTableBody(treeLuaText, "groups", { topLevelReturn: true });
   const constBody = extractLuaTableBody(treeLuaText, "constants", { topLevelReturn: true });
   if (groupsBody === null && constBody === null) {
@@ -315,22 +334,27 @@ function extractGraphGeometryFromLua(treeLuaText: string): TreeGraphGeometryInpu
     }
   }
   const jewelSlotIds = new Set<number>(parseJewelSlotsFromLua(treeLuaText).values());
-  return { groupCoords, orbitRadii, skillsPerOrbit, jewelSlotIds };
+  const entwinedRealitiesRadius = resolveGraphEntwinedRadius(options);
+  return { groupCoords, orbitRadii, skillsPerOrbit, jewelSlotIds, entwinedRealitiesRadius };
 }
 
 /**
  * Parse passive-tree graph adjacency, class start nodes, and ascendancy start nodes from PoB2 `tree.lua`.
  */
-export function parseTreeGraphFromLua(treeLuaText: string): TreeGraphData {
+export function parseTreeGraphFromLua(
+  treeLuaText: string,
+  options?: ParseTreeGraphOptions | undefined,
+): TreeGraphData {
   const nodes = readTreeLuaNodes(treeLuaText);
   const classSpecs = nodes.length > 0 ? parseClassSpecsFromLua(treeLuaText) : [];
-  const geometry = nodes.length > 0 ? extractGraphGeometryFromLua(treeLuaText) : undefined;
+  const geometry = nodes.length > 0 ? extractGraphGeometryFromLua(treeLuaText, options) : undefined;
   return buildTreeGraphFromParsedParts(nodes, classSpecs, geometry);
 }
 
 export function loadTreeGraphFromTree(
   engineDir: string,
   treeVersion?: string | undefined,
+  options?: Omit<ParseTreeGraphOptions, "treeVersion"> | undefined,
 ): TreeGraphData | null {
   const found = findTreeLua(engineDir, treeVersion);
   if (found === null) {
@@ -342,15 +366,23 @@ export function loadTreeGraphFromTree(
   } catch {
     return null;
   }
-  const cached = treeGraphCache.get(found.filePath);
+  const env = options?.env ?? process.env;
+  const previewDisabled =
+    options?.previewDisabled ?? isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]);
+  const cacheKey = `${found.filePath}::${found.version}::${previewDisabled ? "off" : "on"}`;
+  const cached = treeGraphCache.get(cacheKey);
   if (cached !== undefined && cached.mtimeMs === mtimeMs) {
     return cached.graph;
   }
-  const graph = parseTreeGraphFromLua(fs.readFileSync(found.filePath, "utf8"));
+  const graph = parseTreeGraphFromLua(fs.readFileSync(found.filePath, "utf8"), {
+    treeVersion: found.version,
+    previewDisabled,
+    env,
+  });
   if (graph.validNodeIds.size === 0) {
     return null;
   }
-  treeGraphCache.set(found.filePath, { mtimeMs, graph });
+  treeGraphCache.set(cacheKey, { mtimeMs, graph });
   return graph;
 }
 

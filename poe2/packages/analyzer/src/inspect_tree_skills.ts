@@ -295,8 +295,11 @@ export async function inspectAllocatedTree(
           treeLuaText: options.treeLuaText,
           graphOverride: options.graphOverride,
         });
+  const resolvedTreeVersion = readStringOr(info, "treeVersion").trim();
   const erOverrideActive =
-    state.entwinedRealitiesOverrideActive === true && hasEntwinedRealitiesAllocated(allocatedNodes);
+    resolvedTreeVersion === "1_0" &&
+    state.entwinedRealitiesOverrideActive === true &&
+    hasEntwinedRealitiesAllocated(allocatedNodes);
   return attachVersionStamp(
     {
       ok: true as const,

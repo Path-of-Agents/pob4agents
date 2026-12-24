@@ -5,7 +5,7 @@ import {
   type TreeRouteConflictEntry,
   type TreeRouteIneligibleEntry,
 } from "@pob4agents/schema";
-import { screenRouteTargets } from "./route_screen.js";
+import { screenRouteTargets, solveSharedWithUnlockFixedPoint } from "./route_screen.js";
 import {
   bfsWithinSet,
   buildRouteUnlockContext,
@@ -172,85 +172,6 @@ function solveWsBranches(params: {
   }
 
   return { best: best ?? emptyResult, bridgeCandidates: overlapping };
-}
-
-function solveSharedWithUnlockFixedPoint(params: {
-  readonly graph: TreeGraph;
-  readonly mainSeeds: readonly number[];
-  readonly ascSeeds: readonly number[];
-  readonly ascActive: boolean;
-  readonly sharedMainTargets: readonly number[];
-  readonly sharedAscTargets: readonly number[];
-  readonly mainForbid: ReadonlySet<number>;
-  readonly ascForbid: ReadonlySet<number>;
-  readonly ascKey: string;
-  readonly unlockContext: NodeUnlockContext | undefined;
-}): {
-  readonly mainAdded: readonly number[];
-  readonly ascAdded: readonly number[];
-  readonly sharedUnreachable: readonly number[];
-} {
-  let knownAllocated = new Set<number>([...params.mainSeeds, ...params.ascSeeds]);
-  let mainAdded: readonly number[] = [];
-  let ascAdded: readonly number[] = [];
-  let sharedUnreachable: readonly number[] = [];
-
-  for (let pass = 0; pass < 8; pass += 1) {
-    const unlockCtx = buildRouteUnlockContext(params.unlockContext, params.ascKey, knownAllocated);
-    const ascRes =
-      params.ascActive && params.ascSeeds.length > 0
-        ? steinerShortestPath(
-            params.graph,
-            params.ascSeeds,
-            params.sharedAscTargets,
-            undefined,
-            unlockCtx,
-            {
-              forbidNodeIds: params.ascForbid,
-            },
-          )
-        : null;
-    ascAdded = ascRes?.addedNodeIds ?? [];
-    const ascUnreach = ascRes?.unreachableTargets ?? params.sharedAscTargets;
-
-    const keystonePool =
-      pass === 0
-        ? [
-            ...params.mainSeeds,
-            ...params.sharedMainTargets.filter((id) => !params.mainForbid.has(id)),
-          ]
-        : [...params.mainSeeds, ...mainAdded];
-    const entwinedJumpTargets = resolveEntwinedRealitiesJumpTargets(
-      params.graph,
-      [...params.ascSeeds, ...ascAdded],
-      keystonePool,
-    );
-    const mainRes = steinerShortestPath(
-      params.graph,
-      params.mainSeeds,
-      params.sharedMainTargets,
-      undefined,
-      unlockCtx,
-      { forbidNodeIds: params.mainForbid, entwinedJumpTargets },
-    );
-    mainAdded = mainRes.addedNodeIds;
-
-    sharedUnreachable = sortedUniquePositiveInts([...mainRes.unreachableTargets, ...ascUnreach]);
-    const nextAllocated = new Set<number>([
-      ...params.mainSeeds,
-      ...mainAdded,
-      ...params.ascSeeds,
-      ...ascAdded,
-    ]);
-    const unchanged =
-      nextAllocated.size === knownAllocated.size &&
-      [...nextAllocated].every((id) => knownAllocated.has(id));
-    knownAllocated = nextAllocated;
-    if (unchanged || sharedUnreachable.length === 0) {
-      break;
-    }
-  }
-  return { mainAdded, ascAdded, sharedUnreachable };
 }
 
 function runIterativeRouteSolve(params: {

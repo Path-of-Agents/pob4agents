@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ENTWINED_REALITIES_RADIUS_TIER } from "@pob4agents/game-data";
+import { isTruthyEnv, POB2_ENV_KEYS } from "@pob4agents/core";
+import { resolveEntwinedRealitiesRadius } from "@pob4agents/game-data";
 import { resolveSwitchableNodeFields, type TreeNodeSwitchContext } from "@pob4agents/lua-bridge";
 import {
   buildTreeGraph,
@@ -7,7 +8,6 @@ import {
   type TreeGraph,
   type TreeNode,
 } from "@pob4agents/solvers";
-import { resolveJewelRadius } from "./radii.js";
 import type { RuntimeTreeTopology, TopologyNode } from "./topology.js";
 
 function passiveKind(node: TopologyNode): PassiveNodeKind {
@@ -25,6 +25,7 @@ export function topologyToTreeGraph(
   topology: RuntimeTreeTopology,
   goldRespecPrices: readonly number[] = [],
   switchContext?: TreeNodeSwitchContext | undefined,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): { readonly graph: TreeGraph; readonly nodes: readonly TreeNode[] } {
   const nodes: TreeNode[] = [];
   for (const tn of topology.nodes.values()) {
@@ -66,10 +67,10 @@ export function topologyToTreeGraph(
       ...(tn.unlockConstraint !== undefined ? { unlockConstraint: tn.unlockConstraint } : {}),
     });
   }
-  const entwinedRadius = resolveJewelRadius(
-    topology,
-    ENTWINED_REALITIES_RADIUS_TIER,
-    ENTWINED_REALITIES_RADIUS_TIER,
-  ).outer;
+  const entwinedRadius = resolveEntwinedRealitiesRadius({
+    treeVersion: topology.treeVersion,
+    jewelRadii: topology.jewelRadii,
+    previewDisabled: isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]),
+  }).radius;
   return { graph: buildTreeGraph(nodes, goldRespecPrices, entwinedRadius), nodes };
 }

@@ -105,8 +105,8 @@
     },
     {
       "file": "lua/poe2_entwined_realities_shield.lua",
-      "bytes": 15586,
-      "sha256": "341357a39fab5db8809909bd4b9c1c2f172dbe2215492a70b21e498f167ef7d0"
+      "bytes": 20062,
+      "sha256": "9714fb8fc1147502703b0d835de7a42727eb0612367d2ba6bf01782ba0632842"
     },
     {
       "file": "lua/poe2_item_skill_carry_shield.lua",

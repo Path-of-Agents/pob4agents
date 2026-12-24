@@ -15,6 +15,7 @@ import {
 } from "@pob4agents/analyzer";
 import { type BridgeTransport, ok } from "@pob4agents/core";
 import {
+  ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS,
   ENTWINED_REALITIES_NODE_ID,
   ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
   ENTWINED_REALITIES_VIZ_LABEL,
@@ -41,6 +42,7 @@ function makeMockWorker(opts: {
   readonly allocatedNodes: readonly number[];
   readonly overrideActive: boolean;
   readonly allocatedInBuild: boolean;
+  readonly treeVersion?: string | undefined;
   readonly lang?: string | undefined;
 }): AnalyzerWorker {
   const erDiag = {
@@ -69,7 +71,7 @@ function makeMockWorker(opts: {
           classId: 11,
           className: "Druid",
           ascendClassName: "Oracle",
-          treeVersion: "1_0",
+          treeVersion: opts.treeVersion ?? "1_0",
           points: { used: opts.allocatedNodes.length, total: 113, ascUsed: 4, ascMax: 8 },
         });
       }
@@ -320,5 +322,99 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
     const retiredTree = await inspectAllocatedTree(retiredWorker, { includeHealthHints: false });
     assert.equal(retiredTree.entwinedRealitiesOverrideActive, undefined);
     assert.equal(retiredTree.entwinedRealitiesNotice, undefined);
+
+    // Historical tree version (0_5): NEVER emits 1.0.1 notice even if stale flag were present
+    const legacy05Worker = makeMockWorker({
+      allocatedNodes: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+      overrideActive: true,
+      allocatedInBuild: true,
+      treeVersion: "0_5",
+      lang: "zh",
+    });
+    const legacy05Summary = await buildSummary(legacy05Worker);
+    assert.equal(legacy05Summary.entwinedRealitiesOverrideActive, undefined);
+    assert.equal(legacy05Summary.entwinedRealitiesNotice, undefined);
+    const legacy05Tree = await inspectAllocatedTree(legacy05Worker, { includeHealthHints: false });
+    assert.equal(legacy05Tree.entwinedRealitiesOverrideActive, undefined);
+    assert.equal(legacy05Tree.entwinedRealitiesNotice, undefined);
+  });
+
+  it("gates tree_viz Entwined Realities overlay by treeVersion (0_5 stays Medium 966) and protects legend against 14-row cap", () => {
+    const baseMap10 = loadTreeVizBaseMap({
+      preferBundled: true,
+      className: "Druid",
+      ascendClassName: "Oracle",
+    });
+
+    // Simulate 0_5 baseMap: must stay Medium (966) and NOT advertise "1.0.1 Very Large"
+    const baseMap05 = { ...baseMap10, treeVersion: "0_5" };
+    const scene05 = buildTreeScene(baseMap05, {
+      title: "Oracle 0_5 Legacy",
+      className: "Druid",
+      ascendClassName: "Oracle",
+      allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+    });
+    const er05 = scene05.jewels.filter((j) => j.kind === "entwined_realities");
+    assert.equal(er05.length, 1);
+    assert.equal(er05[0]?.kind === "entwined_realities" ? er05[0].tier : "", "medium");
+    assert.equal(
+      er05[0]?.kind === "entwined_realities" ? er05[0].radius : 0,
+      ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS,
+    );
+    assert.equal(er05[0]?.label.includes("1.0.1"), false);
+    assert.equal(
+      er05[0]?.kind === "entwined_realities"
+        ? er05[0].hitNodeIds.includes(NODE_IN_VERY_LARGE_REGEN)
+        : true,
+      false,
+      "0_5 Medium (966) overlay must NOT include 1243.41 node",
+    );
+
+    // Env-disabled 1_0 baseMap also stays Medium (966)
+    const sceneDisabled = buildTreeScene(baseMap10, {
+      title: "Oracle 1_0 Disabled",
+      allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+      env: { POB2_DISABLE_ENTWINED_REALITIES_SHIELD: "1" },
+    });
+    const erDis = sceneDisabled.jewels.filter((j) => j.kind === "entwined_realities");
+    assert.equal(erDis.length, 1);
+    assert.equal(
+      erDis[0]?.kind === "entwined_realities" ? erDis[0].radius : 0,
+      ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS,
+    );
+
+    // Legend 14-row cap protection: diff + WS1/2/3 + 10 regular jewels + 2 paths + 2 ER keystones (> 16 rows)
+    const socketIds = baseMap10.jewelSocketIds.slice(0, 10);
+    const secondKeystone = baseMap10.keystoneIds.find((id) => id !== MOM_KEYSTONE_ID);
+    assert.ok(socketIds.length >= 10, "1_0 tree must have >= 10 jewel sockets for legend test");
+    assert.ok(secondKeystone !== undefined, "1_0 tree must have a second keystone");
+    const crowdedScene = buildTreeScene(baseMap10, {
+      title: "Crowded Legend Test",
+      allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH, secondKeystone],
+      diff: { added: [NODE_IN_VERY_LARGE_REGEN], removed: [NODE_IN_VERY_LARGE_EDGE] },
+      weaponSets: {
+        ws1: [DRUID_TO_MOM_PATH[1]],
+        ws2: [DRUID_TO_MOM_PATH[2]],
+        ws3: [DRUID_TO_MOM_PATH[3]],
+      },
+      jewels: socketIds.map((sid, idx) => ({
+        kind: "time_lost" as const,
+        socketNodeId: sid,
+        tier: "large",
+        label: `Crowded Jewel #${idx + 1}`,
+      })),
+      paths: [
+        { id: "p1", label: "Path 1", nodeIds: [DRUID_TO_MOM_PATH[0], DRUID_TO_MOM_PATH[1]] },
+        { id: "p2", label: "Path 2", nodeIds: [DRUID_TO_MOM_PATH[1], DRUID_TO_MOM_PATH[2]] },
+      ],
+    });
+    const svgCrowded = renderTreeSceneSvg(baseMap10, crowdedScene);
+    const legendIdx = svgCrowded.svg.indexOf('<g id="legend">');
+    assert.ok(legendIdx >= 0, "SVG must render legend group");
+    const legendSlice = svgCrowded.svg.slice(legendIdx);
+    assert.ok(
+      legendSlice.includes(`${ENTWINED_REALITIES_VIZ_LABEL} ×2`),
+      "crowded legend (>14 rows) must retain collapsed Entwined Realities ring entry",
+    );
   });
 });

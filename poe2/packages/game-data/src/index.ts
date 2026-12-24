@@ -297,13 +297,14 @@ export { isTwoHandBlockingOffhand } from "./mechanics/weapon_occupancy.js";
 export {
   buildEntwinedRealitiesJumpMap,
   collectEntwinedRealitiesJumpableIds,
+  ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS,
   ENTWINED_REALITIES_NODE_ID,
-  ENTWINED_REALITIES_RADIUS_TIER,
   ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
   ENTWINED_REALITIES_VIZ_LABEL,
   formatEntwinedRealitiesOverrideNotice,
   hasEntwinedRealitiesAllocated,
   isEntwinedRealitiesTargetEligible,
+  resolveEntwinedRealitiesRadius,
 } from "./tree/entwined_realities.js";
 export {
   evaluateSharedAllocationEligibility,

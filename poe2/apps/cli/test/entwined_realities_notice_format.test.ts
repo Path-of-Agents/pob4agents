@@ -41,5 +41,20 @@ describe("CLI targeted Entwined Realities 1.0.1 preview notice formatting", () =
     );
     assert.equal(treeWithout.includes("1.0.1 preview"), false);
     assert.equal(treeWith, `${treeWithout}\n- [1.0.1 preview] ${notice}`);
+
+    // Traditional Chinese (zh-TW) notice formatting
+    const noticeTw = formatEntwinedRealitiesOverrideNotice("zh-TW");
+    assert.ok(noticeTw.includes("先知") && noticeTw.includes("虛實交織"));
+    const mdTw = formatSummaryMarkdown(
+      { ...baseSummary, entwinedRealitiesOverrideActive: true, entwinedRealitiesNotice: noticeTw },
+      undefined,
+      "zh-TW",
+    );
+    assert.ok(mdTw.endsWith(`\n- [1.0.1 preview] ${noticeTw}`));
+    const treeTw = formatTreeInspectMarkdown(
+      { ...baseTree, entwinedRealitiesOverrideActive: true, entwinedRealitiesNotice: noticeTw },
+      "zh-TW",
+    );
+    assert.ok(treeTw.endsWith(`\n- [1.0.1 preview] ${noticeTw}`));
   });
 });
