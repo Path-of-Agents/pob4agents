@@ -33,7 +33,7 @@ Commands:
   data rune              [<query>] [--limit 20]
   data companion         [<query>] [--tameable] [--max-spirit <N>] [--limit 20]
   data translate         [<term>] [-q|--query <term>]... [--domain gem|unique|base|passive|currency|omen|rune|keyword|affinity|stat] [--realm intl|tw|cn] [--limit 20] [--include-unobtainable] [--export [--include-stats]]
-  data tree              [<query>] [--id <id1,id2,...> [--neighbors]] [--limit 20]
+  data tree              [<query>] [--id <id1,id2,...> [--neighbors]] [--class <name>] [--limit 20]
   data supports          "<skill>" [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] | --by "<support>" [--skill "<skill>"]
   diagnose               [<source>] [--clipboard] [--target main|compare] [--overcap 15] [--chaos-floor 0] [--include items,skills,spirit] [--node-power] [--all-red] [--full]
   diff                   <other-source> [--target main|compare] [--clipboard]

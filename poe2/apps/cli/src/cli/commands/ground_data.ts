@@ -424,7 +424,7 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     {
       positionals: Number.POSITIVE_INFINITY,
       booleans: ["--tameable", "--include-unobtainable", "--neighbors"],
-      strings: ["--realm", "--limit", "--max-spirit", "--engine-dir", "--spectres-lua"],
+      strings: ["--realm", "--limit", "--max-spirit", "--engine-dir", "--spectres-lua", "--class"],
       multiples: ["--id"],
     },
     `data ${rawKind}`,
@@ -445,6 +445,15 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
       "POE2-INVALID-ARGS",
       "InvalidArgs",
       "Options '--id' and '--neighbors' are only valid for 'pob2 data tree'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const rawClass = parsed.strings.get("--class");
+  if (rawClass !== undefined && rawKind !== "tree") {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Option '--class' is only valid for 'pob2 data tree'.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -505,6 +514,7 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     tameableOnly: parsed.booleans.get("--tameable") === true,
     maxSpirit,
     includeUnobtainable,
+    ...(rawClass !== undefined ? { treeClass: rawClass } : {}),
     ...(treeNodeIds.length > 0
       ? {
           treeNodeIds,
@@ -523,8 +533,9 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     res.totalMatched !== undefined && res.totalMatched > res.count
       ? `${res.count}/${res.totalMatched}`
       : String(res.count);
+  const classPart = res.resolvedClass !== undefined ? `, class=${res.resolvedClass}` : "";
   const lines = [
-    `### PoE2 Offline Data — \`${res.kind}\` (query=\`${echoArg(res.query) || "*"}\`, realm=${res.realm}, count=${countLabel})`,
+    `### PoE2 Offline Data — \`${res.kind}\` (query=\`${echoArg(res.query) || "*"}\`, realm=${res.realm}${classPart}, count=${countLabel})`,
   ];
   const MAX_DATA_MD_CHARS = 14_000;
   let renderedChars = lines[0]?.length ?? 0;

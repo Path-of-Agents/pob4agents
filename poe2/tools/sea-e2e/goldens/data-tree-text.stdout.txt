@@ -1,4 +1,4 @@
-### PoE2 Offline Data — `tree` (query=`Chaos`, realm=intl, count=2/88)
+### PoE2 Offline Data — `tree` (query=`Chaos`, realm=intl, count=2/91)
 - **Agonising Calamity** (#43088) — 苦痛血祸
   - 40% increased Chaos Damage while affected by Herald of Plague
   - 40% increased Physical Damage while affected by Herald of Blood
@@ -6,5 +6,5 @@
   - 13% increased Fire Damage
   - 13% increased Chaos Damage
   - Remove Ignite on you when you use a Mana Flask
-- Showing 2 of 88 matches; pass `--limit <N>` or narrow your query to see more.
+- Showing 2 of 91 matches; pass `--limit <N>` or narrow your query to see more.
 [国服官译锚定] Herald of Plague=荒芜之捷 · Herald of Blood=赤血之捷
