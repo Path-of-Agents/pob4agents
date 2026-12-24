@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { compactPinnedIntakeWarning, prioritizeIntakeWarnings } from "@pob4agents/analyzer";
+import {
+  compactPinnedIntakeWarning,
+  normalizePinnedIntakeWarning,
+  prioritizeIntakeWarnings,
+  truncatePinnedIntakeWarning,
+} from "@pob4agents/analyzer";
 import {
   isRecord,
   isUnknownArray,
@@ -61,7 +66,9 @@ function trimIntakeWarningsForBudget(next: Record<string, unknown>, maxBytes: nu
   if (!isUnknownArray(next.warnings)) {
     return measureFinalIntakeStdoutBytes(next) <= maxBytes;
   }
-  const rawWarns = next.warnings.filter((w): w is string => typeof w === "string");
+  const rawWarns = next.warnings
+    .filter((w): w is string => typeof w === "string")
+    .map((w) => normalizePinnedIntakeWarning(w));
   const { pinned, others } = prioritizeIntakeWarnings(rawWarns);
   const prioritized = [...pinned, ...others];
 
@@ -75,17 +82,16 @@ function trimIntakeWarningsForBudget(next: Record<string, unknown>, maxBytes: nu
     next.warnings = prioritized
       .slice(0, keepCount)
       .map((w, idx) =>
-        truncateUtf8Bytes(
-          w,
-          idx < pinned.length ? Math.max(byteCap, PINNED_WARNING_MIN_BYTES) : byteCap,
-        ),
+        idx < pinned.length
+          ? truncatePinnedIntakeWarning(w, Math.max(byteCap, PINNED_WARNING_MIN_BYTES))
+          : truncateUtf8Bytes(w, byteCap),
       );
     if (measureFinalIntakeStdoutBytes(next) <= maxBytes) {
       return true;
     }
   }
   if (pinned.length > 0) {
-    next.warnings = pinned.map((w) => truncateUtf8Bytes(w, PINNED_WARNING_MIN_BYTES));
+    next.warnings = pinned.map((w) => truncatePinnedIntakeWarning(w, PINNED_WARNING_MIN_BYTES));
     if (measureFinalIntakeStdoutBytes(next) <= maxBytes) {
       return true;
     }
@@ -225,12 +231,14 @@ export function enforceCliIntakeByteBudget(
   if (trimIntakeWarningsForBudget(next, maxBytes)) return next;
 
   if (isUnknownArray(next.warnings)) {
-    const rawWarns = next.warnings.filter((w): w is string => typeof w === "string");
+    const rawWarns = next.warnings
+      .filter((w): w is string => typeof w === "string")
+      .map((w) => normalizePinnedIntakeWarning(w));
     const { pinned } = prioritizeIntakeWarnings(rawWarns);
     if (pinned.length === 0 && next.intakeDegraded !== true) {
       delete next.warnings;
     } else if (pinned.length > 0) {
-      next.warnings = pinned.map((w) => truncateUtf8Bytes(w, PINNED_WARNING_MIN_BYTES));
+      next.warnings = pinned.map((w) => truncatePinnedIntakeWarning(w, PINNED_WARNING_MIN_BYTES));
     }
     if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
   }
@@ -259,11 +267,13 @@ export function enforceCliIntakeByteBudget(
     }
   }
   if (isUnknownArray(next.warnings)) {
-    const rawWarns = next.warnings.filter((w): w is string => typeof w === "string");
+    const rawWarns = next.warnings
+      .filter((w): w is string => typeof w === "string")
+      .map((w) => normalizePinnedIntakeWarning(w));
     const { pinned } = prioritizeIntakeWarnings(rawWarns);
     if (pinned.length > 0) {
       for (const byteCap of [120, 80, 48] as const) {
-        next.warnings = pinned.map((w) => truncateUtf8Bytes(w, byteCap));
+        next.warnings = pinned.map((w) => truncatePinnedIntakeWarning(w, byteCap));
         if (measureFinalIntakeStdoutBytes(next) <= maxBytes) return next;
       }
       next.warnings = Array.from(new Set(pinned.map((w) => compactPinnedIntakeWarning(w))));

@@ -154,9 +154,10 @@ describe("pob2 explicit update commands wait out a GitCode HTTP 403", () => {
     );
     assert.equal(res.code, 0, res.stdout + res.stderr);
     const snap = record(res.stdout);
-    assert.equal(snap.state, "up_to_date");
+    assert.equal(snap.state, "update_available");
     assert.equal(snap.updateAvailable, true);
     assert.equal(snap.remoteReleaseTag, "poe2-v0.5.6");
+    assert.equal(snap.remotePobVersion, null);
     assert.deepEqual(lines(res.stderr), [WAIT_LINE("0:00")]);
     assert.deepEqual(slept, [20_000]);
   });

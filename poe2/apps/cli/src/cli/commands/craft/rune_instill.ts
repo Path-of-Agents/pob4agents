@@ -6,7 +6,6 @@ import {
   echoArg,
   foldHan,
   GAME_ID,
-  ownValue,
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
@@ -20,6 +19,7 @@ import {
   priceInstillRecipe,
   rankInstillationsOffline,
   rankRunesOffline,
+  resolveDefaultSlotForItemType,
   resolveRunePriceEx,
   searchInstills,
 } from "@pob4agents/solvers";
@@ -31,22 +31,6 @@ import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { registerCommandFromSpec } from "../command_specs.js";
 import { fetchLiveSlotRedTextGateWarning } from "../live_build.js";
 import { formatParetoMarkdown, tryLiveRuneInstillRpc } from "./rune_instill_helpers.js";
-
-const UNIQUE_TYPE_TO_SLOT: Readonly<Record<string, string>> = {
-  "body armour": "Body Armour",
-  "body armor": "Body Armour",
-  chest: "Body Armour",
-  helmet: "Helmet",
-  helm: "Helmet",
-  gloves: "Gloves",
-  boots: "Boots",
-  amulet: "Amulet",
-  belt: "Belt",
-  focus: "Weapon 2",
-  shield: "Weapon 2",
-  buckler: "Weapon 2",
-  quiver: "Weapon 2",
-};
 
 function handleRuneList(ctx: CliCommandContext, args: readonly string[]): number {
   const parsed = parseSubFlags(
@@ -63,9 +47,13 @@ function handleRuneList(ctx: CliCommandContext, args: readonly string[]): number
   const searchRaw = (parsed.strings.get("--search") ?? parsed.positionals.join(" ")).trim();
   const needleLow = searchRaw.toLowerCase();
   const needleFolded = foldHan(needleLow);
+  const maxLimit = Math.max(500, catalog.runes.length);
   const limit =
-    parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 300, fallback: 50 }) ??
-    50;
+    parseIntFlag(parsed.strings.get("--limit"), "--limit", {
+      min: 1,
+      max: maxLimit,
+      fallback: 50,
+    }) ?? 50;
 
   const items: Record<string, unknown>[] = [];
   for (const rune of catalog.runes) {
@@ -184,14 +172,7 @@ async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): 
   );
   const itemType = (parsed.strings.get("--type") ?? "").trim();
   const baseName = (parsed.strings.get("--base") ?? "").trim();
-  let slotRaw = parsed.strings.get("--slot");
-  if (slotRaw === undefined) {
-    if (itemType.length > 0) {
-      slotRaw = ownValue(UNIQUE_TYPE_TO_SLOT, itemType.toLowerCase()) ?? "Weapon 1";
-    } else {
-      slotRaw = "Weapon 1";
-    }
-  }
+  const slotRaw = parsed.strings.get("--slot") ?? resolveDefaultSlotForItemType(itemType);
   const canonSlot = normalizePoe2EquipmentSlot(slotRaw, { command: "rune rank" });
   const charLevel = parseIntFlag(parsed.strings.get("--level"), "--level", {
     min: 1,
@@ -345,11 +326,11 @@ function handleInstillLookup(ctx: CliCommandContext, args: readonly string[]): n
     const exact = lookupInstillByRecipe(catalog, e1, e2, e3);
     matches = exact !== null ? [exact] : [];
     if (matches.length === 0) {
-      reason = `No PoE2 0.5.5 amulet instillation matches exact ordered triplet [${e1} -> ${e2} -> ${e3}].`;
+      reason = `No PoE2 1.0 amulet instillation matches exact ordered triplet [${e1} -> ${e2} -> ${e3}].`;
       warnings.push(`[no-match] ${reason}`);
     }
   } else if (matches.length === 0) {
-    reason = `No PoE2 0.5.5 amulet instillation matched '${echoArg(query)}'.`;
+    reason = `No PoE2 1.0 amulet instillation matched '${echoArg(query)}'.`;
     warnings.push(`[no-match] ${reason}`);
   }
 

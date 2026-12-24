@@ -100,12 +100,17 @@ export const POBTOOLS_META_FILENAME = ".pobtools_poe2_version.json" as const;
 export const UPSTREAM_PIN_FILENAME = ".pob2_upstream_pin.json" as const;
 
 export const STATE_UP_TO_DATE = "up_to_date" as const;
+export const STATE_UPDATE_AVAILABLE = "update_available" as const;
 export const STATE_UPDATED = "updated" as const;
 export const STATE_DEGRADED_NETWORK = "degraded_network_error" as const;
 export const STATE_DEGRADED_ROLLBACK = "degraded_gate_rollback" as const;
 export const STATE_BOOTSTRAP_MISSING = "bootstrap_missing" as const;
 
-export const OK_STATES: ReadonlySet<string> = new Set([STATE_UP_TO_DATE, STATE_UPDATED]);
+export const OK_STATES: ReadonlySet<string> = new Set([
+  STATE_UP_TO_DATE,
+  STATE_UPDATE_AVAILABLE,
+  STATE_UPDATED,
+]);
 
 export const SEED_POE2_SUBDIRS = ["Classes", "Data", "Modules", "lua", "TreeData"] as const;
 export const SEED_DATA_SUBDIRS = ["bridge", "poe2"] as const;

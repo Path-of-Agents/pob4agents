@@ -19,7 +19,7 @@ import {
   POB2_GITCODE_CHANNEL_JSON_URL,
   runBootstrapPrecheck,
 } from "@pob4agents/updater";
-import { gitCodeFileOf, STATE_DEGRADED_NETWORK, STATE_UP_TO_DATE } from "../src/constants.js";
+import { gitCodeFileOf, STATE_DEGRADED_NETWORK, STATE_UPDATE_AVAILABLE } from "../src/constants.js";
 import { fetchWithRetry } from "../src/net/download_throttle.js";
 import {
   gitCodeNotReadyUrl,
@@ -334,8 +334,9 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
         fetcher: cold.fetcher,
         gitcodeWait: waiter,
       });
-      assert.equal(explicit.state, STATE_UP_TO_DATE);
+      assert.equal(explicit.state, STATE_UPDATE_AVAILABLE);
       assert.equal(explicit.remoteReleaseTag, "poe2-v0.5.6");
+      assert.equal(explicit.remotePobVersion, null);
       assert.equal(explicit.updateAvailable, true);
       assert.deepEqual(slept, [20_000]);
 
@@ -530,7 +531,7 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
           maxAttempts: 3,
           sleep: async () => {},
         });
-        assert.equal(snap.state, STATE_UP_TO_DATE, String(afterTakeover));
+        assert.equal(snap.state, STATE_UPDATE_AVAILABLE, String(afterTakeover));
         assert.equal(snap.updateAvailable, true);
         assert.match(String(snap.updateSkipped), /took over updating .* while this one waited/);
         assertStoppedAfterTakeover(second.eng, taken);
@@ -597,7 +598,12 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
     try {
       fs.writeFileSync(
         path.join(rt, "update_state.json"),
-        JSON.stringify({ game: "poe2", source: "gitcode", releaseTag: "poe2-v0.5.6" }),
+        JSON.stringify({
+          game: "poe2",
+          engineDir: eng,
+          source: "gitcode",
+          releaseTag: "poe2-v0.5.6",
+        }),
       );
       const refused = plannedFetcher({
         [POB2_GITCODE_CHANNEL_JSON_URL]: [200],

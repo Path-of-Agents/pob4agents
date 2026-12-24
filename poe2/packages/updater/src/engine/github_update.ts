@@ -11,9 +11,7 @@ import {
   resolveEngineRef,
   rewriteGithubUrl,
   STATE_DEGRADED_NETWORK,
-  STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
-  STATE_UPDATED,
 } from "../constants.js";
 import { EngineLockError } from "../errors.js";
 import type { SleepFn } from "../net/download_throttle.js";
@@ -24,17 +22,18 @@ import {
   evaluatePobToolsUpdate,
   fetchPobToolsLatestInfo,
   isPobToolsIntegrityError,
-  type PobToolsLatestInfo,
   type StagePobToolsResult,
   stagePobToolsAssets,
 } from "../zh_pack/zip.js";
-import {
-  buildDowngradeSnapshotFields,
-  collectDeletedEngineRelPaths,
-  evaluateEngineDowngradeGuard,
-  extractManifestLatestTreeVersion,
-} from "./downgrade_guard.js";
+import { collectDeletedEngineRelPaths, evaluateEngineDowngradeGuard } from "./downgrade_guard.js";
 import { assertEngineLockStillHeld, STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
+import {
+  buildManifestCheckErrorSnapshot,
+  buildUpToDateOrCheckSnapshot,
+  finalizeGithubUpdateSnapshot,
+  localVersionMeta,
+  type PobToolsCheckResult,
+} from "./github_update_snapshots.js";
 import { diffPobManifest, hasIncompleteLocalSlimFiles, type PobManifest } from "./manifest.js";
 import {
   applyStagedFilesWithGate,
@@ -67,14 +66,6 @@ export interface GithubIncrementalOptions {
   readonly publicKeys?: readonly string[] | undefined;
   readonly requireSignature?: boolean | undefined;
   readonly pobToolsPublicKeys?: readonly string[] | undefined;
-}
-
-interface PobToolsCheckResult {
-  readonly toolsInfo: PobToolsLatestInfo | null;
-  readonly needsZhUpdate: boolean;
-  readonly expectedDataVersion: string | null;
-  readonly status: PobToolsUpdateStatus;
-  readonly reason: string;
 }
 
 function resolveGameSubdir(activeDir: string, poe2Dir: string): string {
@@ -252,22 +243,26 @@ async function applyIncrementalManifestUpdate(params: {
       zhApplyStatus = "failed";
       zhApplyReason = detail;
       if (!needsEngineUpdate) {
-        return makeSnapshotRecord(STATE_DEGRADED_NETWORK, activeDir, rtDir, env, {
-          localPobVersion: localVers.localPobVersion,
-          remotePobVersion: remoteVer,
-          engineRef: params.prevEngineRef,
-          ...remoteRefField,
-          pobManifestEtag: params.prevStateEtag,
-          pobToolsVersion: localVers.pobToolsVersion,
-          pobToolsTag: localVers.pobToolsTag,
-          dataVersion: localVers.dataVersion,
-          remotePobToolsVersion: zhCheck.toolsInfo.version,
-          remotePobToolsTag: zhCheck.toolsInfo.tag,
-          remoteDataVersion: zhCheck.expectedDataVersion,
-          pobToolsUpdateStatus: "failed",
-          pobToolsUpdateReason: detail,
-          networkError: detail,
-        });
+        return makeSnapshotRecord(
+          STATE_DEGRADED_NETWORK,
+          activeDir,
+          rtDir,
+          env,
+          {
+            ...localVersionMeta(localVers),
+            remotePobVersion: remoteVer,
+            engineRef: params.prevEngineRef,
+            ...remoteRefField,
+            pobManifestEtag: params.prevStateEtag,
+            remotePobToolsVersion: zhCheck.toolsInfo.version,
+            remotePobToolsTag: zhCheck.toolsInfo.tag,
+            remoteDataVersion: zhCheck.expectedDataVersion,
+            pobToolsUpdateStatus: "failed",
+            pobToolsUpdateReason: detail,
+            networkError: detail,
+          },
+          { platform: params.plat },
+        );
       }
     }
   }
@@ -283,110 +278,30 @@ async function applyIncrementalManifestUpdate(params: {
     deletedRelPaths,
     probeFn: options.probeFn,
   });
-  if (!applyRes.ok) {
-    return makeSnapshotRecord(STATE_DEGRADED_ROLLBACK, activeDir, rtDir, env, {
-      localPobVersion: localVers.localPobVersion,
-      remotePobVersion: remoteVer,
-      engineRef: params.prevEngineRef,
-      ...remoteRefField,
-      pobManifestEtag: params.prevStateEtag,
-      pobToolsVersion: localVers.pobToolsVersion,
-      pobToolsTag: localVers.pobToolsTag,
-      dataVersion: localVers.dataVersion,
-      pobToolsUpdateStatus: pobToolsRes !== null ? "failed" : zhApplyStatus,
-      pobToolsUpdateReason:
-        pobToolsRes !== null ? (applyRes.error ?? "gate_result failed") : zhApplyReason,
-      networkError: applyRes.error ?? "gate_result failed",
-      rolledBack: applyRes.rolledBack,
-    });
-  }
-
-  const pobToolsSigVerified = pobToolsRes?.signatureVerified === true;
-  const combinedSigVerified =
-    needsEngineUpdate && pobToolsRes !== null
-      ? params.manifestSigVerified && pobToolsSigVerified
-      : needsEngineUpdate
-        ? params.manifestSigVerified
-        : pobToolsSigVerified;
-  const nextLatestTree =
-    needsEngineUpdate && remoteManifest !== null
-      ? extractManifestLatestTreeVersion(remoteManifest)
-      : (localVers.latestTreeVersion ?? null);
-  const nextUpstreamCommit = needsEngineUpdate ? null : (localVers.upstreamCommit ?? null);
-  return makeSnapshotRecord(STATE_UPDATED, activeDir, rtDir, env, {
-    localPobVersion: needsEngineUpdate ? remoteVer : localVers.localPobVersion,
-    remotePobVersion: remoteVer,
-    source: "github",
-    engineRef: params.downgradeBlocked ? params.prevEngineRef : params.effEngineRef,
-    pobManifestEtag: params.downgradeBlocked ? params.prevStateEtag : params.newEtag,
-    pobToolsVersion: pobToolsRes !== null ? pobToolsRes.pobToolsVersion : localVers.pobToolsVersion,
-    pobToolsTag: pobToolsRes !== null ? pobToolsRes.pobToolsTag : localVers.pobToolsTag,
-    dataVersion: pobToolsRes !== null ? pobToolsRes.dataVersion : localVers.dataVersion,
-    pobToolsUpdateStatus: zhApplyStatus,
-    pobToolsUpdateReason: zhApplyReason,
-    updatedFilesCount: staged.size,
-    deletedFilesCount: deletedRelPaths.length,
-    signatureVerified: combinedSigVerified,
-    ...(needsEngineUpdate ? { manifestSignatureVerified: params.manifestSigVerified } : {}),
-    ...(pobToolsRes !== null ? { pobToolsSignatureVerified: pobToolsSigVerified } : {}),
-    ...(nextUpstreamCommit !== null ? { upstreamCommit: nextUpstreamCommit } : {}),
-    ...(nextLatestTree !== null ? { latestTreeVersion: nextLatestTree } : {}),
-    ...buildDowngradeSnapshotFields(params.downgradeBlocked, params.downgradeReason),
-    ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
+  return finalizeGithubUpdateSnapshot({
+    activeDir,
+    rtDir,
+    env,
+    plat: params.plat,
+    localVers,
+    remoteVer,
+    prevEngineRef: params.prevEngineRef,
+    effEngineRef: params.effEngineRef,
+    remoteRefField,
+    prevStateEtag: params.prevStateEtag,
+    newEtag: params.newEtag,
+    needsEngineUpdate,
+    downgradeBlocked: params.downgradeBlocked,
+    downgradeReason: params.downgradeReason,
+    remoteManifest,
+    manifestSigVerified: params.manifestSigVerified,
+    pobToolsRes,
+    zhApplyStatus,
+    zhApplyReason,
+    stagedSize: staged.size,
+    deletedCount: deletedRelPaths.length,
+    applyRes,
   });
-}
-
-function buildUpToDateOrCheckSnapshot(params: {
-  readonly activeDir: string;
-  readonly rtDir: string;
-  readonly env: Readonly<NodeJS.ProcessEnv>;
-  readonly localVers: LocalEngineVersions;
-  readonly remoteVer: string | null;
-  readonly prevEngineRef: string;
-  readonly effEngineRef: string;
-  readonly refChanged: boolean;
-  readonly prevStateEtag: string | null;
-  readonly newEtag: string | null;
-  readonly downgradeBlocked: boolean;
-  readonly downgradeReason: string | null;
-  readonly zhCheck: PobToolsCheckResult;
-  readonly updateAvailable: boolean;
-  readonly diff: ReturnType<typeof diffPobManifest>;
-  readonly checkOnly: boolean;
-}): UpdateStateSnapshot {
-  const { localVers, zhCheck, downgradeBlocked } = params;
-  return makeSnapshotRecord(
-    STATE_UP_TO_DATE,
-    params.activeDir,
-    params.rtDir,
-    params.env,
-    {
-      localPobVersion: localVers.localPobVersion,
-      remotePobVersion: params.remoteVer,
-      engineRef: params.checkOnly || downgradeBlocked ? params.prevEngineRef : params.effEngineRef,
-      ...(params.refChanged ? { remoteEngineRef: params.effEngineRef } : {}),
-      pobManifestEtag: params.checkOnly || downgradeBlocked ? params.prevStateEtag : params.newEtag,
-      pobToolsVersion: localVers.pobToolsVersion,
-      pobToolsTag: localVers.pobToolsTag,
-      dataVersion: localVers.dataVersion,
-      ...(localVers.upstreamCommit ? { upstreamCommit: localVers.upstreamCommit } : {}),
-      ...(localVers.latestTreeVersion ? { latestTreeVersion: localVers.latestTreeVersion } : {}),
-      ...buildDowngradeSnapshotFields(downgradeBlocked, params.downgradeReason),
-      ...(zhCheck.toolsInfo !== null
-        ? {
-            remotePobToolsVersion: zhCheck.toolsInfo.version,
-            remotePobToolsTag: zhCheck.toolsInfo.tag,
-            remoteDataVersion: zhCheck.expectedDataVersion,
-          }
-        : {}),
-      pobToolsUpdateStatus: zhCheck.status,
-      pobToolsUpdateReason: zhCheck.reason,
-      updateAvailable: params.updateAvailable,
-      pobFilesChanged: params.diff.toDownload.length,
-      pobFilesDeleted: params.diff.toDelete.length,
-    },
-    { persist: !params.checkOnly },
-  );
 }
 
 export async function checkAndApplyGithubUpdates(params: {
@@ -439,33 +354,22 @@ export async function checkAndApplyGithubUpdates(params: {
     newEtag = fetched.newEtag;
     manifestSigVerified = fetched.manifestSigVerified;
   } catch (err) {
-    if (
-      isProgrammingError(err) ||
-      isSignatureVerificationError(err) ||
-      (err instanceof AppError && err.code === "POE2-INVALID-ARGS")
-    ) {
+    if (isFatalUpdateError(err)) {
       throw err;
     }
-    const detail = err instanceof Error ? err.message : String(err);
-    return makeSnapshotRecord(
-      STATE_DEGRADED_NETWORK,
+    return buildManifestCheckErrorSnapshot({
       activeDir,
       rtDir,
       env,
-      {
-        localPobVersion: localVers.localPobVersion,
-        engineRef: prevEngineRef,
-        ...(refChanged ? { remoteEngineRef: effEngineRef } : {}),
-        pobManifestEtag: prevStateEtag,
-        pobToolsVersion: localVers.pobToolsVersion,
-        pobToolsTag: localVers.pobToolsTag,
-        dataVersion: localVers.dataVersion,
-        pobToolsUpdateStatus: "skipped",
-        pobToolsUpdateReason: "skipped because PoB2 engine manifest check failed",
-        networkError: detail,
-      },
-      { persist: options.checkOnly !== true },
-    );
+      plat,
+      localVers,
+      prevEngineRef,
+      effEngineRef,
+      refChanged,
+      prevStateEtag,
+      detail: err instanceof Error ? err.message : String(err),
+      checkOnly: options.checkOnly === true,
+    });
   }
 
   const zhCheck = await checkPobToolsUpdateState({
@@ -525,22 +429,27 @@ export async function checkAndApplyGithubUpdates(params: {
       updateAvailable,
       diff,
       checkOnly: options.checkOnly === true,
+      plat,
     });
   }
 
   try {
     return await withEngineUpdateLock(activeDir, async () => {
       if (remoteManifest === null && !zhCheck.needsZhUpdate) {
-        return makeSnapshotRecord(STATE_UP_TO_DATE, activeDir, rtDir, env, {
-          localPobVersion: localVers.localPobVersion,
-          remotePobVersion: remoteVer,
-          engineRef: effEngineRef,
-          pobToolsVersion: localVers.pobToolsVersion,
-          pobToolsTag: localVers.pobToolsTag,
-          dataVersion: localVers.dataVersion,
-          pobToolsUpdateStatus: zhCheck.status,
-          pobToolsUpdateReason: zhCheck.reason,
-        });
+        return makeSnapshotRecord(
+          STATE_UP_TO_DATE,
+          activeDir,
+          rtDir,
+          env,
+          {
+            ...localVersionMeta(localVers),
+            remotePobVersion: remoteVer,
+            engineRef: effEngineRef,
+            pobToolsUpdateStatus: zhCheck.status,
+            pobToolsUpdateReason: zhCheck.reason,
+          },
+          { platform: plat },
+        );
       }
       return applyIncrementalManifestUpdate({
         activeDir,
@@ -570,18 +479,22 @@ export async function checkAndApplyGithubUpdates(params: {
     });
   } catch (err) {
     if (err instanceof EngineLockError) {
-      return makeLockSkippedRecord(err, activeDir, rtDir, env, {
-        localPobVersion: localVers.localPobVersion,
-        remotePobVersion: remoteVer,
-        engineRef: prevEngineRef,
-        ...(refChanged ? { remoteEngineRef: effEngineRef } : {}),
-        pobManifestEtag: prevStateEtag,
-        pobToolsVersion: localVers.pobToolsVersion,
-        pobToolsTag: localVers.pobToolsTag,
-        dataVersion: localVers.dataVersion,
-        pobToolsUpdateStatus: zhCheck.needsZhUpdate ? "skipped" : zhCheck.status,
-        pobToolsUpdateReason: zhCheck.needsZhUpdate ? err.message : zhCheck.reason,
-      });
+      return makeLockSkippedRecord(
+        err,
+        activeDir,
+        rtDir,
+        env,
+        {
+          ...localVersionMeta(localVers),
+          remotePobVersion: remoteVer,
+          engineRef: prevEngineRef,
+          ...(refChanged ? { remoteEngineRef: effEngineRef } : {}),
+          pobManifestEtag: prevStateEtag,
+          pobToolsUpdateStatus: zhCheck.needsZhUpdate ? "skipped" : zhCheck.status,
+          pobToolsUpdateReason: zhCheck.needsZhUpdate ? err.message : zhCheck.reason,
+        },
+        { platform: plat },
+      );
     }
     throw err;
   }

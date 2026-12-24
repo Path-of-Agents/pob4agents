@@ -758,7 +758,7 @@ describe("pob2 update --check --cli", () => {
         platform: "win32",
       });
       assert.equal(pendingCheck.code, 0, pendingCheck.stdout + pendingCheck.stderr);
-      assert.match(pendingCheck.stdout, /state=up_to_date \| update=available \|/);
+      assert.match(pendingCheck.stdout, /state=update_available \| local=/);
       assert.match(pendingCheck.stdout, /Hint: An update is available\. Run `pob2 update`/);
 
       // An update that finds the engine lock held installs nothing. Saying "run `pob2 update`"
@@ -780,7 +780,7 @@ describe("pob2 update --check --cli", () => {
       });
       fs.rmSync(heldLock, { force: true });
       assert.equal(skippedUpdate.code, 0, skippedUpdate.stdout + skippedUpdate.stderr);
-      assert.match(skippedUpdate.stdout, /state=up_to_date \| update=available \|/);
+      assert.match(skippedUpdate.stdout, /state=update_available \| local=/);
       assert.match(skippedUpdate.stdout, /\nNote: Update skipped: Another pob2 process is/);
       assert.match(skippedUpdate.stdout, /\nHint: The update was not installed\./);
       assert.doesNotMatch(skippedUpdate.stdout, /Run `pob2 update` to install it/);

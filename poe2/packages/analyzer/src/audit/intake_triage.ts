@@ -15,14 +15,38 @@ import { extractAttrDeficits, truncateUtf8Text } from "./intake_sections.js";
 import { RED_TEXT_PROBE_DEGRADED_PREFIX } from "./red_text_gate.js";
 
 export const INTAKE_MAX_JSON_BYTES = 5_500;
+export const SQUIRE_GEAR_MISSING_PREFIX = "[squire-6slot-missing]" as const;
 
 const PINNED_INTAKE_WARNING_PREFIXES = [
   "[intake-degraded]",
   RED_TEXT_PROBE_DEGRADED_PREFIX,
   "[RED-TEXT-GATE",
+  SQUIRE_GEAR_MISSING_PREFIX,
 ] as const;
 
 const PINNED_WARNING_MIN_BYTES = 160;
+
+function isSquireEquipmentGapWarning(trimmed: string): boolean {
+  return (
+    trimmed.startsWith(SQUIRE_GEAR_MISSING_PREFIX) ||
+    trimmed.includes("骑士侍从 6 槽装备") ||
+    trimmed.includes("Knight Squire's 6-slot equipment") ||
+    trimmed.includes("squireGear 6-slot equipment")
+  );
+}
+
+/**
+ * Attach a short, unlosable machine prefix (`[squire-6slot-missing]`) to Squire 6-slot gap
+ * warnings on first recognition so multi-stage UTF-8 truncations (down to 48B) never sever
+ * mid-body keywords and cause re-classification to drop the warning.
+ */
+export function normalizePinnedIntakeWarning(warning: string): string {
+  const trimmed = warning.trimStart();
+  if (isSquireEquipmentGapWarning(trimmed) && !trimmed.startsWith(SQUIRE_GEAR_MISSING_PREFIX)) {
+    return `${SQUIRE_GEAR_MISSING_PREFIX} ${trimmed}`;
+  }
+  return warning;
+}
 
 export function prioritizeIntakeWarnings(warnings: readonly string[]): {
   readonly pinned: readonly string[];
@@ -32,7 +56,10 @@ export function prioritizeIntakeWarnings(warnings: readonly string[]): {
   const others: string[] = [];
   for (const w of warnings) {
     const trimmed = w.trimStart();
-    if (PINNED_INTAKE_WARNING_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+    if (
+      PINNED_INTAKE_WARNING_PREFIXES.some((prefix) => trimmed.startsWith(prefix)) ||
+      isSquireEquipmentGapWarning(trimmed)
+    ) {
       pinned.push(w);
     } else {
       others.push(w);
@@ -55,7 +82,23 @@ export function compactPinnedIntakeWarning(warning: string): string {
   if (trimmed.startsWith("[RED-TEXT-GATE")) {
     return "[RED-TEXT-GATE]";
   }
+  if (isSquireEquipmentGapWarning(trimmed)) {
+    return SQUIRE_GEAR_MISSING_PREFIX;
+  }
   return trimmed;
+}
+
+export function truncatePinnedIntakeWarning(warning: string, maxBytes: number): string {
+  const normalized = normalizePinnedIntakeWarning(warning);
+  const truncated = truncateUtf8Text(normalized, maxBytes);
+  const compact = compactPinnedIntakeWarning(normalized);
+  if (
+    compact !== normalized.trimStart() &&
+    prioritizeIntakeWarnings([truncated]).pinned.length === 0
+  ) {
+    return compact;
+  }
+  return truncated;
 }
 
 const FINDING_RANK: Readonly<Record<string, number>> = {
@@ -195,14 +238,16 @@ function collectIntakeWarnings(
   input: CompactIntakeInput,
   summaryWarnings: readonly string[],
 ): string[] {
-  const out: string[] = [];
+  const raw: string[] = [];
   const seen = new Set<string>();
   const add = (w: unknown): void => {
     if (typeof w !== "string") return;
     const clean = w.trim();
-    if (clean.length === 0 || seen.has(clean)) return;
-    seen.add(clean);
-    out.push(truncateUtf8Text(clean, 180));
+    if (clean.length === 0) return;
+    const normalized = normalizePinnedIntakeWarning(clean);
+    if (seen.has(normalized)) return;
+    seen.add(normalized);
+    raw.push(normalized);
   };
   for (const w of input.warnings ?? []) add(w);
   for (const w of input.diagnoseResult.warnings ?? []) add(w);
@@ -210,8 +255,11 @@ function collectIntakeWarnings(
   if (isUnknownArray(input.loadResult.warnings)) {
     for (const w of input.loadResult.warnings) add(w);
   }
-  const { pinned, others } = prioritizeIntakeWarnings(out);
-  return [...pinned, ...others];
+  const { pinned, others } = prioritizeIntakeWarnings(raw);
+  return [
+    ...pinned.map((w) => truncatePinnedIntakeWarning(w, 180)),
+    ...others.map((w) => truncateUtf8Text(w, 180)),
+  ];
 }
 
 function trimRecordTextField(rec: Record<string, unknown>, key: string, maxBytes: number): void {
@@ -307,7 +355,7 @@ function applyOverflowBudgetGuard(
     if (pinned.length === 0) {
       delete next.warnings;
     } else {
-      next.warnings = pinned.map((w) => truncateUtf8Text(w, PINNED_WARNING_MIN_BYTES));
+      next.warnings = pinned.map((w) => truncatePinnedIntakeWarning(w, PINNED_WARNING_MIN_BYTES));
     }
     if (jsonBytes(next) <= targetBytes) return next;
   }
@@ -341,7 +389,7 @@ function applyOverflowBudgetGuard(
     const { pinned } = prioritizeIntakeWarnings(rawWarns);
     if (pinned.length > 0) {
       for (const byteCap of [120, 80, 48] as const) {
-        next.warnings = pinned.map((w) => truncateUtf8Text(w, byteCap));
+        next.warnings = pinned.map((w) => truncatePinnedIntakeWarning(w, byteCap));
         if (jsonBytes(next) <= targetBytes) return next;
       }
       next.warnings = Array.from(new Set(pinned.map((w) => compactPinnedIntakeWarning(w))));

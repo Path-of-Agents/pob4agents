@@ -182,6 +182,7 @@ function handleChangelogCommand(ctx: CliCommandContext): number {
   const result = executeChangelogCommand(ctx.subArgs, ctx.version, {
     env: ctx.env,
     runtimeDir: ctx.runtimeDir,
+    platform: ctx.options.platform,
     assetsDir: ctx.options.assetsDir,
   });
   return emitCommandOutput(ctx, { ...result.payload }, formatChangelogText(result.payload));

@@ -20,6 +20,7 @@ import {
   resolveReleaseSource,
   rewriteGithubUrl,
   STATE_UP_TO_DATE,
+  STATE_UPDATE_AVAILABLE,
 } from "../constants.js";
 import { createBootstrapPrecheckError, EngineLockError, isEngineLockTakeover } from "../errors.js";
 import type { GitCodeWaiter } from "../net/gitcode_wait.js";
@@ -421,8 +422,16 @@ export function makeSnapshotRecord(
   rtDir: string,
   env: Readonly<NodeJS.ProcessEnv>,
   fields: Partial<UpdateStateSnapshot> = {},
-  options: { readonly persist?: boolean | undefined } = {},
+  options: {
+    readonly persist?: boolean | undefined;
+    readonly platform?: NodeJS.Platform | undefined;
+  } = {},
 ): UpdateStateSnapshot {
+  // Invariant: `up_to_date` and `updateAvailable: true` must never co-exist in one snapshot.
+  const effectiveState =
+    stateName === STATE_UP_TO_DATE && fields.updateAvailable === true
+      ? STATE_UPDATE_AVAILABLE
+      : stateName;
   // A network error may name a host built from a pasted --mirror (#TG-TS1).
   const cleanErr = fields.networkError ? boundLongTokens(redactSecrets(fields.networkError)) : null;
   const cleanPobToolsReason =
@@ -431,7 +440,7 @@ export function makeSnapshotRecord(
       : fields.pobToolsUpdateReason;
   const snapshot: UpdateStateSnapshot = {
     game: "poe2",
-    state: stateName,
+    state: effectiveState,
     localPobVersion: fields.localPobVersion ?? null,
     remotePobVersion: fields.remotePobVersion ?? null,
     checkedAt: Date.now() / 1000,
@@ -439,7 +448,7 @@ export function makeSnapshotRecord(
     networkError: cleanErr,
     userHint:
       fields.userHint ??
-      buildUserHint(stateName, {
+      buildUserHint(effectiveState, {
         localPobVersion: fields.localPobVersion,
         networkError: cleanErr,
         rolledBack: fields.rolledBack,
@@ -508,14 +517,14 @@ export function makeSnapshotRecord(
     ...(fields.probe !== undefined ? { probe: fields.probe } : {}),
   };
   if (options.persist !== false) {
-    saveUpdateState(snapshot, rtDir, env);
+    saveUpdateState(snapshot, rtDir, env, { platform: options.platform });
   }
   return snapshot;
 }
 
 /**
- * The `up_to_date` snapshot of an update that stepped aside for another updater's lock, `fields`
- * describing what is installed. It is saved unless the lock was taken over midway
+ * The `update_available` snapshot of an update that stepped aside for another updater's lock,
+ * `fields` describing what is installed. It is saved unless the lock was taken over midway
  * (`isEngineLockTakeover`): that updater may have saved its finished update already.
  */
 export function makeLockSkippedRecord(
@@ -524,13 +533,14 @@ export function makeLockSkippedRecord(
   rtDir: string,
   env: Readonly<NodeJS.ProcessEnv>,
   fields: Partial<UpdateStateSnapshot>,
+  options: { readonly platform?: NodeJS.Platform | undefined } = {},
 ): UpdateStateSnapshot {
   return makeSnapshotRecord(
-    STATE_UP_TO_DATE,
+    STATE_UPDATE_AVAILABLE,
     engDir,
     rtDir,
     env,
     { ...fields, updateAvailable: true, updateSkipped: err.message },
-    { persist: !isEngineLockTakeover(err) },
+    { persist: !isEngineLockTakeover(err), platform: options.platform },
   );
 }
