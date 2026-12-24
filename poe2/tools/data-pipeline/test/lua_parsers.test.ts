@@ -744,4 +744,80 @@ Implicits: 3
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("maps both v0.28.0 split shield/quarterstaff base types and legacy v0.27.0 Shield/Staff types to canonical slugs", () => {
+    const splitBases = parseBasesLua(`
+      return function(itemBases)
+        itemBases["Metadata/Items/Armours/Shields/FourShieldDex1"] = {
+          name = "Leather Buckler",
+          type = "Buckler",
+          subType = "Evasion",
+          tags = { armour = true, buckler = true, default = true, dex_armour = true, dex_shield = true, shield = true },
+        }
+        itemBases["Metadata/Items/Armours/Shields/FourShieldStr1"] = {
+          name = "Splintered Tower Shield",
+          type = "Tower Shield",
+          subType = "Armour",
+          tags = { armour = true, default = true, shield = true, str_armour = true, str_shield = true },
+        }
+        itemBases["Metadata/Items/Armours/Shields/FourShieldStrDex1"] = {
+          name = "Hardwood Targe",
+          type = "Targe",
+          subType = "Armour/Evasion",
+          tags = { armour = true, default = true, shield = true, str_dex_armour = true, str_dex_shield = true, targe = true },
+        }
+        itemBases["Metadata/Items/Armours/Shields/FourShieldStrInt1"] = {
+          name = "Blazon Crest Shield",
+          type = "Crest Shield",
+          subType = "Armour/Energy Shield",
+          tags = { armour = true, crest = true, default = true, shield = true, str_int_armour = true, str_int_shield = true },
+        }
+        itemBases["Metadata/Items/Weapons/TwoHandWeapons/Staves/FourQuarterstaff1"] = {
+          name = "Wrapped Quarterstaff",
+          type = "Quarterstaff",
+          tags = { default = true, two_hand_weapon = true, twohand = true, warstaff = true, weapon = true },
+        }
+        itemBases["Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff1"] = {
+          name = "Ashen Staff",
+          type = "Staff",
+          tags = { default = true, staff = true, twohand = true },
+        }
+        itemBases["Legacy/Warstaff"] = {
+          name = "Legacy Long Quarterstaff",
+          type = "Staff",
+          subType = "Warstaff",
+          tags = { default = true, twohand = true, warstaff = true },
+        }
+        itemBases["Legacy/Tower"] = {
+          name = "Legacy Tower Shield",
+          type = "Shield",
+          subType = "Armour",
+          tags = { default = true, shield = true, str_armour = true },
+        }
+        itemBases["Legacy/Targe"] = {
+          name = "Legacy Targe",
+          type = "Shield",
+          subType = "Armour/Evasion",
+          tags = { default = true, shield = true, str_dex_armour = true },
+        }
+        itemBases["Legacy/Crest"] = {
+          name = "Legacy Crest Shield",
+          type = "Shield",
+          subType = "Armour/Energy Shield",
+          tags = { default = true, shield = true, str_int_armour = true },
+        }
+      end
+    `);
+    const slugs = new Map(splitBases.map((b) => [b.name, b.baseSlug]));
+    assert.equal(slugs.get("Leather Buckler"), "Bucklers");
+    assert.equal(slugs.get("Splintered Tower Shield"), "Shields_str");
+    assert.equal(slugs.get("Hardwood Targe"), "Shields_str_dex");
+    assert.equal(slugs.get("Blazon Crest Shield"), "Shields_str_int");
+    assert.equal(slugs.get("Wrapped Quarterstaff"), "Quarterstaves");
+    assert.equal(slugs.get("Ashen Staff"), "Staves");
+    assert.equal(slugs.get("Legacy Long Quarterstaff"), "Quarterstaves");
+    assert.equal(slugs.get("Legacy Tower Shield"), "Shields_str");
+    assert.equal(slugs.get("Legacy Targe"), "Shields_str_dex");
+    assert.equal(slugs.get("Legacy Crest Shield"), "Shields_str_int");
+  });
 });

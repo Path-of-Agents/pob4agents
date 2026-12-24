@@ -8,8 +8,10 @@ import zlib from "node:zlib";
 import {
   applyRunesToItemRaw,
   parseRuneInstillCatalog,
+  type RuneEntry,
   type RuneInstillCatalog,
   resolveItemAugmentTypes,
+  resolveRuneEffectsForItem,
 } from "@pob4agents/solvers";
 
 function loadRealCatalog(): RuneInstillCatalog {
@@ -276,5 +278,120 @@ describe("@pob4agents/solvers rune item-type inference", () => {
     assert.notEqual(solarAmulet.specificType, "helmet");
     assert.notEqual(solarAmulet.specificType, "shield");
     assert.equal(solarAmulet.baseType, null);
+  });
+
+  it("classifies split shield subtypes (targe, tower shield, crest shield, buckler) and applies shield fallback without duplication", () => {
+    const subtypeCases: ReadonlyArray<{
+      readonly label: string;
+      readonly itemType: string;
+      readonly baseName?: string;
+      readonly rawText?: string;
+      readonly expectedSpecific: string;
+    }> = [
+      { label: "explicit Targe", itemType: "Targe", expectedSpecific: "targe" },
+      {
+        label: "explicit Tower Shield",
+        itemType: "Tower Shield",
+        expectedSpecific: "tower shield",
+      },
+      {
+        label: "explicit Crest Shield",
+        itemType: "Crest Shield",
+        expectedSpecific: "crest shield",
+      },
+      { label: "explicit Buckler", itemType: "Buckler", expectedSpecific: "buckler" },
+      {
+        label: "inferred Targe from base",
+        itemType: "",
+        baseName: "Hardwood Targe",
+        rawText: "Rarity: RARE\nTest\nHardwood Targe\nSockets: S",
+        expectedSpecific: "targe",
+      },
+      {
+        label: "inferred Tower Shield from Item Class",
+        itemType: "",
+        rawText:
+          "Item Class: Tower Shields\nRarity: RARE\nTest\nSplintered Tower Shield\nSockets: S",
+        expectedSpecific: "tower shield",
+      },
+      {
+        label: "inferred Crest Shield from base",
+        itemType: "",
+        baseName: "Blazon Crest Shield",
+        rawText: "Rarity: RARE\nTest\nBlazon Crest Shield\nSockets: S",
+        expectedSpecific: "crest shield",
+      },
+    ];
+
+    for (const tc of subtypeCases) {
+      const parity = resolveItemAugmentTypes({
+        itemType: tc.itemType,
+        baseName: tc.baseName,
+        rawText: tc.rawText,
+      });
+      assert.equal(parity.baseType, "armour", tc.label);
+      assert.equal(parity.specificType, tc.expectedSpecific, tc.label);
+      assert.deepEqual(parity.acceptedKeys, ["armour", tc.expectedSpecific], tc.label);
+    }
+
+    // Rune with both direct subtype entry and generic shield entry: must use direct entry only (zero duplication).
+    const dualEntryRune: RuneEntry = {
+      name: "Test Dual Shield Rune",
+      zhCn: "",
+      zhTw: "",
+      kind: "Rune",
+      isSocketBound: false,
+      reqLevel: 1,
+      slots: {
+        targe: {
+          slotKey: "targe",
+          kind: "Rune",
+          reqLevel: 1,
+          isSocketBound: false,
+          stats: ["+20% to Block Chance (Targe)"],
+          bonded: [],
+        },
+        shield: {
+          slotKey: "shield",
+          kind: "Rune",
+          reqLevel: 1,
+          isSocketBound: false,
+          stats: ["+15% to Block Chance (Generic Shield)"],
+          bonded: [],
+        },
+      },
+    };
+    const targeParity = resolveItemAugmentTypes({ itemType: "Targe" });
+    const directRes = resolveRuneEffectsForItem(dualEntryRune, targeParity);
+    assert.deepEqual(directRes.reasons, []);
+    assert.deepEqual(directRes.mods, ["+20% to Block Chance (Targe)"]);
+
+    // Rune with ONLY generic shield entry (e.g. v0.27.0 catalog or SoulCore fallback): gracefully falls back to shield.
+    const genericOnlyRune: RuneEntry = {
+      name: "Test Generic Shield Rune",
+      zhCn: "",
+      zhTw: "",
+      kind: "SoulCore",
+      isSocketBound: false,
+      reqLevel: 1,
+      slots: {
+        shield: {
+          slotKey: "shield",
+          kind: "SoulCore",
+          reqLevel: 1,
+          isSocketBound: false,
+          stats: ["+30 to maximum Life"],
+          bonded: [],
+        },
+      },
+    };
+    for (const st of ["Targe", "Tower Shield", "Crest Shield", "Buckler"] as const) {
+      const fbRes = resolveRuneEffectsForItem(
+        genericOnlyRune,
+        resolveItemAugmentTypes({ itemType: st }),
+      );
+      assert.deepEqual(fbRes.reasons, [], st);
+      assert.deepEqual(fbRes.mods, ["+30 to maximum Life"], st);
+    }
   });
 });

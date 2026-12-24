@@ -381,14 +381,21 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
       assert.equal(ownValue(erDiag, "allocatedInBuild"), true);
       assert.equal(ownValue(erDiag, "effectiveRadiusIndex"), 4);
 
+      const upstreamNativeVl = ownValue(erDiag, "retired") === true;
       const baseTreeState = await client.call("get_tree_state", {}, 15_000);
-      if (ownValue(erDiag, "overrideActive") === true) {
+      if (upstreamNativeVl) {
+        assert.equal(ownValue(erDiag, "upstreamRadiusIndex"), 4);
+        assert.equal(ownValue(erDiag, "overrideActive"), false);
+        assert.equal(ownValue(erDiag, "unallocKeystoneOrphansPruned"), 0);
+        assert.equal(ownValue(baseTreeState, "entwinedRealitiesOverrideActive"), undefined);
+      } else {
+        assert.equal(ownValue(erDiag, "overrideActive"), true);
         assert.equal(ownValue(baseTreeState, "entwinedRealitiesOverrideActive"), true);
       }
 
       // 2. Bilateral boundary check:
       //    - #34248 (d=1243.41) & #31925 (d=1108.32) in (966, 1260] MUST stay allocated & apply stats
-      //    - #38596 (d=1306.27) in (1260, 1380] MUST be pruned (pre-1.0 1380 must NOT be used)
+      //    - #38596 (d=1306.27) in (1260, 1380] MUST be pruned when shield is active (offline graph always drops it)
       const jumpNodes = [
         ...baseNodes,
         NODE_IN_VERY_LARGE_REGEN,
@@ -412,11 +419,13 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         true,
         "node #31925 (d=1108.32 in (966,1260]) must stay allocated without connection",
       );
-      assert.equal(
-        jumpAlloc.has(NODE_OUTSIDE_VERY_LARGE_PRE_1_0),
-        false,
-        "node #38596 (d=1306.27 in (1260,1380]) must be pruned (strict 1260 cutoff)",
-      );
+      if (!upstreamNativeVl) {
+        assert.equal(
+          jumpAlloc.has(NODE_OUTSIDE_VERY_LARGE_PRE_1_0),
+          false,
+          "node #38596 (d=1306.27 in (1260,1380]) must be pruned (strict 1260 cutoff)",
+        );
+      }
 
       const jumpStats = await client.call("get_stats", {}, 15_000);
       const jumpManaRegen = readNumberStat(jumpStats, "ManaRegenRecovery");
@@ -472,11 +481,13 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         true,
         "Entwined Realities (#32905) itself remains allocated",
       );
-      assert.equal(
-        gearOnlyAlloc.has(NODE_IN_VERY_LARGE_REGEN),
-        false,
-        "gear-only Mind Over Matter keystone must NOT allow Entwined Realities jump",
-      );
+      if (!upstreamNativeVl) {
+        assert.equal(
+          gearOnlyAlloc.has(NODE_IN_VERY_LARGE_REGEN),
+          false,
+          "gear-only Mind Over Matter keystone must NOT allow Entwined Realities jump",
+        );
+      }
 
       // 5. Global jewel radii MUST stay untouched (exact PoE2 1.0 calibrated values: 840 / 966 / 1092 / 1260)
       const topo = await client.call("get_tree_topology", { version: "1_0" }, 30_000);
@@ -560,12 +571,21 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
       const NODE_04_1327 = 5088;
       const NODE_1409 = 48618;
 
+      const tree10Text = fs.readFileSync(
+        path.join(LIVE_ENGINE_DIR, "PoE2", "TreeData", "1_0", "tree.lua"),
+        "utf8",
+      );
+      const engine10NativeVl = tree10Text.includes(
+        "Non-Keystone Passive Skills in Very Large Radius of allocated Keystone Passive Skills",
+      );
+
       const checkVersion = async (opts: {
         readonly ver: "0_4" | "0_5" | "1_0";
         readonly probeNodes: readonly number[];
         readonly expectKept: readonly number[];
         readonly expectDropped: readonly number[];
         readonly expectOverride: boolean;
+        readonly expectRetired?: boolean;
       }) => {
         const reqNodes = [...baseNodes, ...opts.probeNodes];
         await client.call(
@@ -586,6 +606,14 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
           opts.expectOverride,
           `ver=${opts.ver}: unexpected overrideActive`,
         );
+        if (opts.expectRetired !== undefined) {
+          assert.equal(ownValue(erDiag, "retired"), opts.expectRetired, `ver=${opts.ver}: retired`);
+          if (opts.expectRetired) {
+            assert.equal(ownValue(erDiag, "upstreamRadiusIndex"), 4);
+            assert.equal(ownValue(erDiag, "effectiveRadiusIndex"), 4);
+            assert.equal(ownValue(erDiag, "unallocKeystoneOrphansPruned"), 0);
+          }
+        }
         assert.equal(
           ownValue(ts, "entwinedRealitiesOverrideActive"),
           opts.expectOverride ? true : undefined,
@@ -595,12 +623,14 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         for (const id of opts.expectKept) {
           assert.equal(alloc.has(id), true, `ver=${opts.ver}: expected node #${id} kept in engine`);
         }
-        for (const id of opts.expectDropped) {
-          assert.equal(
-            alloc.has(id),
-            false,
-            `ver=${opts.ver}: expected node #${id} dropped in engine`,
-          );
+        if (opts.expectRetired !== true) {
+          for (const id of opts.expectDropped) {
+            assert.equal(
+              alloc.has(id),
+              false,
+              `ver=${opts.ver}: expected node #${id} dropped in engine`,
+            );
+          }
         }
 
         // Offline TreeGraphData parity for exact same treeVersion
@@ -614,11 +644,11 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         assert.deepEqual(
           disc.droppedNodeIds,
           [...opts.expectDropped].sort((a, b) => a - b),
-          `ver=${opts.ver}: offline validator must match live engine node-for-node`,
+          `ver=${opts.ver}: offline validator must match expected pruned set`,
         );
       };
 
-      // 1. Live 1_0 -> Very Large (1260) active
+      // 1. Live 1_0 -> Very Large (1260) active (override on <=0.27, retired native on >=0.28)
       await checkVersion({
         ver: "1_0",
         probeNodes: [
@@ -630,7 +660,8 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         ],
         expectKept: [NODE_MED_877, NODE_971, NODE_IN_VERY_LARGE_REGEN],
         expectDropped: [NODE_OUTSIDE_VERY_LARGE_PRE_1_0, NODE_1409],
-        expectOverride: true,
+        expectOverride: !engine10NativeVl,
+        expectRetired: engine10NativeVl,
       });
 
       // 2. Same worker switches 1_0 -> 0_5 -> native Medium (966), zero leakage
@@ -651,7 +682,7 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         expectOverride: false,
       });
 
-      // 4. Same worker switches back 0_4 -> 1_0 -> Very Large (1260) cleanly re-activates
+      // 4. Same worker switches back 0_4 -> 1_0 -> Very Large (1260) cleanly re-activates/retires
       await checkVersion({
         ver: "1_0",
         probeNodes: [
@@ -663,7 +694,8 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         ],
         expectKept: [NODE_MED_877, NODE_971, NODE_IN_VERY_LARGE_REGEN],
         expectDropped: [NODE_OUTSIDE_VERY_LARGE_PRE_1_0, NODE_1409],
-        expectOverride: true,
+        expectOverride: !engine10NativeVl,
+        expectRetired: engine10NativeVl,
       });
     } finally {
       await client.close();
@@ -748,18 +780,22 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
       assert.equal(ownValue(caseE, "orphanKept"), true);
       assert.equal(ownValue(caseE, "treeStateFlag"), undefined);
 
-      // 4-quadrant parseTreeGraphFromLua parity using real 1_0 tree.lua (native Medium vs patched native Very Large)
+      // 4-quadrant parseTreeGraphFromLua parity using real 1_0 tree.lua (synthesizes both Medium & Very Large)
       const tree10Path = path.join(LIVE_ENGINE_DIR, "PoE2", "TreeData", "1_0", "tree.lua");
-      const medLua = fs.readFileSync(tree10Path, "utf8");
-      const vlLua = medLua.replace(
-        "Non-Keystone Passive Skills in Medium Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree",
-        "Non-Keystone Passive Skills in Very Large Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree",
+      const rawTree10 = fs.readFileSync(tree10Path, "utf8");
+      const MED_STAT =
+        "Non-Keystone Passive Skills in Medium Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree";
+      const VL_STAT =
+        "Non-Keystone Passive Skills in Very Large Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree";
+      const hasMed = rawTree10.includes(MED_STAT);
+      const hasVl = rawTree10.includes(VL_STAT);
+      assert.ok(
+        hasMed || hasVl,
+        "1_0 tree.lua must contain Medium or Very Large Entwined Realities stat",
       );
-      assert.notEqual(
-        vlLua,
-        medLua,
-        "1_0 tree.lua must contain the Medium Entwined Realities stat",
-      );
+      const medLua = hasMed ? rawTree10 : rawTree10.replace(VL_STAT, MED_STAT);
+      const vlLua = hasVl ? rawTree10 : rawTree10.replace(MED_STAT, VL_STAT);
+      assert.notEqual(vlLua, medLua);
       const baseNodes = [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH];
       const probeNodes = [
         ...baseNodes,

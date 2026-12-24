@@ -301,6 +301,13 @@ export function resolveItemAugmentTypes(opts: ResolveAugmentTypesOptions): Socke
   };
 }
 
+const SHIELD_SUBTYPE_KEYS: ReadonlySet<string> = new Set([
+  "tower shield",
+  "crest shield",
+  "targe",
+  "buckler",
+]);
+
 export function resolveRuneEffectsForItem(
   rune: RuneEntry,
   parity: SocketParityResult,
@@ -312,6 +319,18 @@ export function resolveRuneEffectsForItem(
     const eff = rune.slots[key];
     if (eff !== undefined && !matchedSlots.includes(eff)) {
       matchedSlots.push(eff);
+    }
+  }
+  // Mirror PoB2 v0.28.0 ItemsTab.lua:2426-2450: prefer a direct shield-subtype entry
+  // ("tower shield" / "crest shield" / "targe" / "buckler") and fall back to generic
+  // "shield" only when the rune lacks a direct entry for that subtype (no duplication).
+  if (
+    SHIELD_SUBTYPE_KEYS.has(parity.specificType) &&
+    rune.slots[parity.specificType] === undefined
+  ) {
+    const fallbackShield = rune.slots.shield;
+    if (fallbackShield !== undefined && !matchedSlots.includes(fallbackShield)) {
+      matchedSlots.push(fallbackShield);
     }
   }
   if (matchedSlots.length === 0) {

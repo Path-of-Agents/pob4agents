@@ -22,6 +22,7 @@ export function deriveBaseSlug(
   const lowerSub = (subType ?? "").toLowerCase();
   if (cleanType === "Focus") return "Foci";
   if (cleanType === "TrapTool") return "Traps";
+  if (cleanType === "Quarterstaff") return "Quarterstaves";
   if (cleanType === "Staff") {
     return lowerSub === "warstaff" || tags.includes("warstaff") ? "Quarterstaves" : "Staves";
   }
@@ -31,6 +32,10 @@ export function deriveBaseSlug(
   if (cleanType === "Jewel") {
     return lowerSub === "timeless" ? "Diamond" : name.trim().replace(/\s+/g, "_");
   }
+  if (cleanType === "Buckler") return "Bucklers";
+  if (cleanType === "Tower Shield") return "Shields_str";
+  if (cleanType === "Targe") return "Shields_str_dex";
+  if (cleanType === "Crest Shield") return "Shields_str_int";
   if (cleanType === "Shield" && (lowerSub === "evasion" || tags.includes("buckler"))) {
     return "Bucklers";
   }
