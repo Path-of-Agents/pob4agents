@@ -20,7 +20,7 @@ import {
   sanitizeToolPayload,
 } from "../security.js";
 import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA, type McpLang } from "../term_glossary.js";
-import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
+import { registerDualTrackTool, wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
 export const COOKBOOK_PUBLIC_SUBMIT_URL = "https://cookbook.moulei.win/submit" as const;
@@ -414,7 +414,8 @@ async function handleSubmitCookbookTool(
 }
 
 export function registerCookbookSubmitTool(server: McpServer, ctx: McpToolContext): void {
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_submit_cookbook",
     {
       title: "Submit PoE2 Empirical Mechanic to Cookbook v2",
@@ -427,6 +428,7 @@ export function registerCookbookSubmitTool(server: McpServer, ctx: McpToolContex
         idempotentHint: false,
         openWorldHint: false,
       },
+      maxResponseBytes: ctx.services.config.maxResponseBytes,
     },
     (args) => handleSubmitCookbookTool(args, ctx),
   );

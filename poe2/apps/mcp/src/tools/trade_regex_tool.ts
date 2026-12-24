@@ -33,7 +33,11 @@ import {
   McpGuardError,
 } from "../security.js";
 import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA } from "../term_glossary.js";
-import { assertAllowedBranchKeys, wrapDualGeminiInputSchema } from "./schema_compat.js";
+import {
+  assertAllowedBranchKeys,
+  registerDualTrackTool,
+  wrapDualGeminiInputSchema,
+} from "./schema_compat.js";
 import {
   type McpToolContext,
   resolveMcpTrade2MetaDir,
@@ -447,7 +451,8 @@ async function executeTradeAndRegex(
 export function registerTradeAndRegexTool(server: McpServer, ctx: McpToolContext): void {
   const { config } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_trade_and_regex",
     {
       title: "PoE2 1.0 Trade2 Links & <=50-Rune Regex",
@@ -460,6 +465,7 @@ export function registerTradeAndRegexTool(server: McpServer, ctx: McpToolContext
         idempotentHint: true,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async (args) => {
       try {

@@ -30,6 +30,7 @@ import {
   type CraftAndItemArgs,
   validateCraftAndItemArgs,
 } from "./craft_tool_schema.js";
+import { registerDualTrackTool } from "./schema_compat.js";
 import { type McpToolContext, resolveMcpAssetsDataDir } from "./types.js";
 
 type LiveRankArgs = Extract<CraftAndItemArgs, { mode: "instill_rank" | "rune_rank" }>;
@@ -297,7 +298,8 @@ async function executeCraftAndItem(
 export function registerCraftAndItemTool(server: McpServer, ctx: McpToolContext): void {
   const { config } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_craft_and_item",
     {
       title: "PoE2 1.0 Crafting v2 & Augment Optimizer",
@@ -310,6 +312,7 @@ export function registerCraftAndItemTool(server: McpServer, ctx: McpToolContext)
         idempotentHint: true,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async (rawArgs) => {
       try {

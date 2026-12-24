@@ -28,7 +28,7 @@ import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA, type McpLang } from "../term_glo
 import { projectDiagnoseForMcp } from "./diagnose_projection.js";
 import { MCP_COMPACT_AGENT_RULES } from "./guide_tool.js";
 import { registerInspectBuildTool } from "./inspect_build_tool.js";
-import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
+import { registerDualTrackTool, wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
 const CORE_EQUIPMENT_SLOTS = [
@@ -109,7 +109,8 @@ function buildLocalizedSummaryLine(
 function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache, enginePool } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_import_build",
     {
       title: "Import PoE2 1.0 Build",
@@ -122,6 +123,7 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
         idempotentHint: false,
         openWorldHint: true,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async ({ source, lang }) => {
       try {
@@ -214,7 +216,8 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
 function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache, enginePool, resultCache, cacheVersion } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_diagnose_build",
     {
       title: "Diagnose PoE2 1.0 Build",
@@ -227,6 +230,7 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
         idempotentHint: true,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async ({ build_id, overcap, chaos_floor, node_power, lang }) => {
       try {

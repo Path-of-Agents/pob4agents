@@ -237,6 +237,32 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
       assert.equal(tightSingle.isError, false);
       assert.ok(Buffer.byteLength(JSON.stringify(tightSingle.payload), "utf8") <= 8_000);
       assert.ok(Number(tightSingle.payload.count) >= 1);
+
+      // Default 24,000B config (no maxResponseBytes override) keeps cards on poe2_ground({query:'armour'}).
+      const prodDefaultServer = await startMcpHttpServer({
+        config: loadMcpServerConfig(
+          {
+            host: "127.0.0.1",
+            port: 0,
+            dataDir: path.join(tmpRoot, "data-prod-default"),
+            engineDir: mockEngineDir,
+          },
+          {},
+        ),
+        authenticateRequest: tenantAuthMiddleware,
+        workerFactory: (id) => createStatefulTestWorker(id),
+      });
+      try {
+        const armourRes = await callModernTool(prodDefaultServer, "token-alice", "poe2_ground", {
+          query: "armour",
+        });
+        assert.equal(armourRes.isError, false);
+        assert.ok(Array.isArray(armourRes.payload.cards) && armourRes.payload.cards.length >= 1);
+        assert.equal(armourRes.payload.count, armourRes.payload.cards.length);
+        assert.ok(Buffer.byteLength(JSON.stringify(armourRes.payload), "utf8") <= 12_000);
+      } finally {
+        await prodDefaultServer.close();
+      }
     } finally {
       await tightServer.close();
       fs.rmSync(tmpRoot, { recursive: true, force: true });

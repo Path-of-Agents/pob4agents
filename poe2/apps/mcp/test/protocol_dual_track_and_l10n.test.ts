@@ -36,8 +36,8 @@ interface RawToolCallReceipt {
   readonly status: number;
   readonly isError: boolean;
   readonly text: string;
-  readonly parsedText: Record<string, unknown> | null;
-  readonly structuredContent: Record<string, unknown> | null;
+  readonly parsedText: Record<string, unknown>;
+  readonly structuredContent: Record<string, unknown>;
   readonly combinedBytes: number;
 }
 
@@ -47,7 +47,6 @@ async function postToolCall(
   token: string,
   name: string,
   args: Record<string, unknown>,
-  options: { readonly allowSdkSchemaErrorText?: boolean | undefined } = {},
 ): Promise<RawToolCallReceipt> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -81,17 +80,6 @@ async function postToolCall(
   const text = String(result.content[0].text);
   const isError = result.isError === true;
 
-  if (isError && options.allowSdkSchemaErrorText === true && text.startsWith("Input validation")) {
-    return {
-      status: res.status,
-      isError: true,
-      text,
-      parsedText: null,
-      structuredContent: null,
-      combinedBytes: Buffer.byteLength(text, "utf8"),
-    };
-  }
-
   const parsedText: unknown = JSON.parse(text);
   assert.ok(isRecord(parsedText), `Expected JSON object in content[0].text for ${name}`);
 
@@ -113,8 +101,7 @@ async function postToolCall(
   };
 }
 
-function requireStructured(receipt: RawToolCallReceipt, label: string): Record<string, unknown> {
-  assert.ok(receipt.structuredContent !== null, `${label}: expected structuredContent object`);
+function requireStructured(receipt: RawToolCallReceipt, _label: string): Record<string, unknown> {
   return receipt.structuredContent;
 }
 
@@ -488,21 +475,28 @@ describe("MCP protocol contract over real @modelcontextprotocol/server (dual-tra
         assert.ok(isRecord(errSc.error) && errSc.error.code === "POE2-INVALID-ARGS");
       }
 
-      // Schema-level validation errors reject empty/oversized/unknown views[] with isError: true.
-      for (const badSchemaArgs of [
-        { build_id: buildId, views: [] },
-        { build_id: buildId, views: ["summary", "items", "skills", "tree"] },
-        { build_id: buildId, views: ["not_a_real_view"] },
-      ]) {
-        const res = await postToolCall(
-          server,
-          "modern",
-          "token-alice",
-          "poe2_inspect_build",
-          badSchemaArgs,
-          { allowSdkSchemaErrorText: true },
-        );
-        assert.equal(res.isError, true);
+      // Schema-level validation errors return unified dual-track structuredContent + isError: true in BOTH eras.
+      for (const era of ["modern", "legacy"] as const) {
+        for (const badSchemaArgs of [
+          { build_id: buildId, views: [] },
+          { build_id: buildId, views: ["summary", "items", "skills", "tree"] },
+          { build_id: buildId, views: ["not_a_real_view"] },
+        ]) {
+          const res = await postToolCall(
+            server,
+            era,
+            "token-alice",
+            "poe2_inspect_build",
+            badSchemaArgs,
+          );
+          assert.equal(res.isError, true);
+          assert.ok(res.combinedBytes <= config.maxResponseBytes);
+          assert.equal(res.structuredContent.ok, false);
+          assert.ok(
+            isRecord(res.structuredContent.error) &&
+              res.structuredContent.error.code === "POE2-INVALID-ARGS",
+          );
+        }
       }
     } finally {
       await server.close();
@@ -633,19 +627,20 @@ describe("MCP protocol contract over real @modelcontextprotocol/server (dual-tra
         "USER_CONFIRMATION_REQUIRED",
       );
 
-      // Invalid lang value rejected cleanly with isError: true across tools.
-      const badLangGround = await postToolCall(
-        server,
-        "modern",
-        "token-alice",
-        "poe2_ground",
-        {
+      // Invalid lang value returns unified dual-track structuredContent + isError: true in BOTH eras.
+      for (const era of ["modern", "legacy"] as const) {
+        const badLangGround = await postToolCall(server, era, "token-alice", "poe2_ground", {
           query: "armour",
           lang: "fr",
-        },
-        { allowSdkSchemaErrorText: true },
-      );
-      assert.equal(badLangGround.isError, true);
+        });
+        assert.equal(badLangGround.isError, true);
+        assert.ok(badLangGround.combinedBytes <= config.maxResponseBytes);
+        assert.equal(badLangGround.structuredContent.ok, false);
+        assert.ok(
+          isRecord(badLangGround.structuredContent.error) &&
+            badLangGround.structuredContent.error.code === "POE2-INVALID-ARGS",
+        );
+      }
     } finally {
       await server.close();
       fs.rmSync(dir, { recursive: true, force: true });

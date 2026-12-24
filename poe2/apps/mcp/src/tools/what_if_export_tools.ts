@@ -26,6 +26,7 @@ import {
   sanitizeToolPayload,
 } from "../security.js";
 import { registerExportBuildTool } from "./export_build_tool.js";
+import { registerDualTrackTool } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 import {
   type ParsedWhatIfCommand,
@@ -293,7 +294,8 @@ async function executeCommittedWhatIf(
 function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache, enginePool } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_what_if",
     {
       title: "PoE2 What-If Simulation & Commit",
@@ -306,6 +308,7 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
         idempotentHint: false,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async (args) => {
       try {

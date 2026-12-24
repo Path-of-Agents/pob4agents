@@ -13,7 +13,6 @@ import {
   RED_TEXT_PROBE_DEGRADED_PREFIX,
   rankUniquesForBuild,
 } from "@pob4agents/analyzer";
-import { GAME_ID } from "@pob4agents/core";
 import { z } from "zod";
 import {
   computeDualTrackSingleBudget,
@@ -22,9 +21,14 @@ import {
   McpGuardError,
 } from "../security.js";
 import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA, type McpLang } from "../term_glossary.js";
-import { projectInspectForMcp } from "./inspect_projection.js";
-import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
+import {
+  boundSingleInspectView,
+  projectMultiViewInspectForMcp,
+} from "./inspect_multi_projection.js";
+import { registerDualTrackTool, wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
+
+export { projectMultiViewInspectForMcp };
 
 export const INSPECT_VIEW_VALUES = [
   "summary",
@@ -134,61 +138,11 @@ async function runSingleInspectView(
   }
 }
 
-export function projectMultiViewInspectForMcp(
-  buildId: string,
-  views: readonly InspectViewName[],
-  rawByView: ReadonlyMap<InspectViewName, Readonly<Record<string, unknown>>>,
-  singleBudget: number,
-): Record<string, unknown> {
-  const perViewBudget = Math.max(256, Math.floor((singleBudget - 256) / Math.max(1, views.length)));
-  const projectedEntries = new Map<InspectViewName, Record<string, unknown>>();
-  for (const v of views) {
-    const raw = rawByView.get(v) ?? {};
-    projectedEntries.set(v, projectInspectForMcp(v, { ...raw }, perViewBudget));
-  }
-
-  const assemble = (): Record<string, unknown> => ({
-    ok: true,
-    game: GAME_ID,
-    build_id: buildId,
-    views: [...views],
-    results: Object.fromEntries(projectedEntries),
-  });
-
-  let combined = assemble();
-  const trimmableViews = views.filter((v) => v === "items" || v === "skills" || v === "tree");
-  for (
-    let pass = 0;
-    pass < 3 && Buffer.byteLength(JSON.stringify(combined), "utf8") > singleBudget;
-    pass += 1
-  ) {
-    const excess = Buffer.byteLength(JSON.stringify(combined), "utf8") - singleBudget;
-    let largestView: InspectViewName | undefined;
-    let largestBytes = 0;
-    for (const v of trimmableViews) {
-      const entry = projectedEntries.get(v);
-      if (entry === undefined) continue;
-      const sz = Buffer.byteLength(JSON.stringify(entry), "utf8");
-      if (sz > largestBytes) {
-        largestBytes = sz;
-        largestView = v;
-      }
-    }
-    if (largestView === undefined || largestBytes <= 256) {
-      break;
-    }
-    const nextCap = Math.max(256, largestBytes - excess - 64);
-    const raw = rawByView.get(largestView) ?? {};
-    projectedEntries.set(largestView, projectInspectForMcp(largestView, { ...raw }, nextCap));
-    combined = assemble();
-  }
-  return combined;
-}
-
 export function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache, enginePool, resultCache, cacheVersion } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_inspect_build",
     {
       title: "Inspect PoE2 1.0 Build",
@@ -201,6 +155,7 @@ export function registerInspectBuildTool(server: McpServer, ctx: McpToolContext)
         idempotentHint: true,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async ({ build_id, view, views, slot, lang }) => {
       try {
@@ -283,7 +238,7 @@ export function registerInspectBuildTool(server: McpServer, ctx: McpToolContext)
                 if ("warnings" in result && hasDegradedWarning(result.warnings)) {
                   cacheable = false;
                 }
-                return projectInspectForMcp(
+                return boundSingleInspectView(
                   singleView,
                   { build_id: cached.buildId, view: singleView, ...result },
                   singleBudget,

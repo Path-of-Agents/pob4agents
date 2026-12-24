@@ -4,7 +4,7 @@ import { GAME_ID } from "@pob4agents/core";
 import { z } from "zod";
 import { formatToolError, formatToolSuccess } from "../security.js";
 import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA } from "../term_glossary.js";
-import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
+import { registerDualTrackTool, wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
 export const MCP_GUIDE_TOPICS = ["core", "audit", "craft", "trade", "mechanics"] as const;
@@ -186,7 +186,8 @@ const GET_GUIDE_SCHEMA = z
 export function registerGuideToolAndResources(server: McpServer, ctx: McpToolContext): void {
   const { config } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_get_guide",
     {
       title: "Get PoE2 1.0 MCP Rules & Guide",
@@ -199,6 +200,7 @@ export function registerGuideToolAndResources(server: McpServer, ctx: McpToolCon
         idempotentHint: true,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async ({ topic, lang }) => {
       try {

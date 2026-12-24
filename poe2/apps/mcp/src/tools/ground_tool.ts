@@ -19,7 +19,7 @@ import {
   normalizeResponseLimit,
 } from "../security.js";
 import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA } from "../term_glossary.js";
-import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
+import { registerDualTrackTool, wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
 const MCP_BATCH_MAX_CARDS = 20 as const;
@@ -70,31 +70,141 @@ function fitsUtf8Budget(payload: unknown, budget: number): boolean {
   return Buffer.byteLength(JSON.stringify(payload), "utf8") <= budget;
 }
 
+function truncateUtf8Plain(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) {
+    return text;
+  }
+  const suffix = "...";
+  const budget = Math.max(0, maxBytes - suffix.length);
+  let bytes = 0;
+  let cut = 0;
+  for (const ch of text) {
+    const chBytes = Buffer.byteLength(ch, "utf8");
+    if (bytes + chBytes > budget) {
+      break;
+    }
+    bytes += chBytes;
+    cut += ch.length;
+  }
+  return `${text.slice(0, cut)}${suffix}`;
+}
+
+function compactSingleCardForTightBudget<TCard extends GroundLookupResult["cards"][number]>(
+  card: TCard,
+  maxFieldBytes: number,
+): TCard {
+  const compactEntries: Array<[string, unknown]> = [];
+  for (const [k, v] of Object.entries(card)) {
+    if (typeof v === "string" && Buffer.byteLength(v, "utf8") > maxFieldBytes) {
+      compactEntries.push([k, truncateUtf8Plain(v, maxFieldBytes)]);
+    } else if (Array.isArray(v) && v.length > 3 && v.every((x) => typeof x === "string")) {
+      compactEntries.push([
+        k,
+        v.slice(0, 3).map((line) => truncateUtf8Plain(String(line), maxFieldBytes)),
+      ]);
+    } else {
+      compactEntries.push([k, v]);
+    }
+  }
+  return Object.assign({}, card, Object.fromEntries(compactEntries));
+}
+
 function shrinkSingleResultToBudget<T extends GroundLookupResult>(
   result: T,
   maxResponseBytes: number,
-): T {
+): T & {
+  readonly truncated?: true | undefined;
+  readonly referenceEntriesOmitted?: number | undefined;
+  readonly cookbookEntriesOmitted?: number | undefined;
+  readonly cardsOmitted?: number | undefined;
+} {
   const budget = normalizeResponseLimit(maxResponseBytes);
-  if (fitsUtf8Budget(result, budget) || result.referenceEntries.length === 0) {
+  if (fitsUtf8Budget(result, budget)) {
     return result;
   }
+
+  const origRefCount = result.referenceEntries.length;
+  const origCookbookCount = result.cookbookEntries.length;
+  const origCardCount = result.cards.length;
   const referenceEntries = [...result.referenceEntries];
-  while (referenceEntries.length > 0) {
-    referenceEntries.pop();
-    const candidate: T = {
+  const cookbookEntries = [...result.cookbookEntries];
+  const cards = [...result.cards];
+  let warnings = result.warnings;
+
+  const assemble = (): T & {
+    readonly truncated: true;
+    readonly referenceEntriesOmitted?: number | undefined;
+    readonly cookbookEntriesOmitted?: number | undefined;
+    readonly cardsOmitted?: number | undefined;
+  } => {
+    const refOmitted = origRefCount - referenceEntries.length;
+    const cbOmitted = origCookbookCount - cookbookEntries.length;
+    const cardOmitted = origCardCount - cards.length;
+    return {
       ...result,
+      count: cards.length,
+      cards,
+      cookbookCount: cookbookEntries.length,
+      cookbookEntries,
       referenceCount: referenceEntries.length,
       referenceEntries,
+      warnings,
+      truncated: true,
+      ...(refOmitted > 0 ? { referenceEntriesOmitted: refOmitted } : {}),
+      ...(cbOmitted > 0 ? { cookbookEntriesOmitted: cbOmitted } : {}),
+      ...(cardOmitted > 0 ? { cardsOmitted: cardOmitted } : {}),
     };
-    if (fitsUtf8Budget(candidate, budget)) {
-      return candidate;
+  };
+
+  // Phase 0: shed lower-priority offline reference entries first.
+  while (referenceEntries.length > 0) {
+    referenceEntries.pop();
+    const cand = assemble();
+    if (fitsUtf8Budget(cand, budget)) {
+      return cand;
     }
   }
-  return {
-    ...result,
-    referenceCount: 0,
-    referenceEntries: [],
-  };
+
+  // Phase 1: shed cookbook entries from the tail while preserving top fact cards.
+  while (cookbookEntries.length > 0) {
+    cookbookEntries.pop();
+    const cand = assemble();
+    if (fitsUtf8Budget(cand, budget)) {
+      return cand;
+    }
+  }
+
+  // Phase 2: shed lower-rank fact cards from the tail, keeping at least the top card when possible.
+  while (cards.length > 1) {
+    cards.pop();
+    const cand = assemble();
+    if (fitsUtf8Budget(cand, budget)) {
+      return cand;
+    }
+  }
+
+  // Phase 3: shed auxiliary warnings, then compact the sole surviving top card if tight.
+  if (warnings.length > 0) {
+    warnings = [];
+    const cand = assemble();
+    if (fitsUtf8Budget(cand, budget)) {
+      return cand;
+    }
+  }
+
+  const headCard = cards[0];
+  if (headCard !== undefined) {
+    for (const fieldCap of [320, 160, 80] as const) {
+      cards[0] = compactSingleCardForTightBudget(headCard, fieldCap);
+      const cand = assemble();
+      if (fitsUtf8Budget(cand, budget)) {
+        return cand;
+      }
+    }
+    cards.pop();
+  }
+
+  return assemble();
 }
 
 function findLastIndexMatching<T>(items: readonly T[], predicate: (item: T) => boolean): number {
@@ -297,7 +407,8 @@ function shrinkBatchResultToBudget(
 export function registerGroundTool(server: McpServer, ctx: McpToolContext): void {
   const { config } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_ground",
     {
       title: "Query PoE2 1.0 Grounding Facts",
@@ -310,6 +421,7 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
         idempotentHint: true,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async ({ query, queries, category, limit, verify, lang }) => {
       try {

@@ -24,7 +24,7 @@ import {
   redactSecretsForXml,
 } from "../security.js";
 import { MCP_LANG_SCHEMA } from "../term_glossary.js";
-import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
+import { registerDualTrackTool, wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
 const EXPORT_BUILD_SCHEMA = wrapGeminiCompatibleInputSchema(
@@ -193,7 +193,8 @@ async function captureLockedExportSnapshot(
 export function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_export_build",
     {
       title: "Export PoE2 Build",
@@ -206,6 +207,7 @@ export function registerExportBuildTool(server: McpServer, ctx: McpToolContext):
         idempotentHint: false,
         openWorldHint: true,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async ({ build_id, format, share, lang, drop_weapon_set }) => {
       try {
