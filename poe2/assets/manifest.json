@@ -295,8 +295,8 @@
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 75226,
-      "sha256": "0701b0239831fbd37e6b6f6222ca015ecfcf5070bcd4d9c99e63a7b58788f362"
+      "bytes": 75213,
+      "sha256": "34950460f5a2020635824220bc24fb567b30d05a20946f3c1462b7a223fd1bc2"
     },
     {
       "file": "data/trade2_meta/cn_items.json",

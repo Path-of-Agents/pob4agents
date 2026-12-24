@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { TRI_REALM_TABLET_RELIC_DICT } from "../common/tablet_relic_dict.js";
 import { isDntItem } from "../guards.js";
-import type { Trade2StatsDoc } from "../types.js";
 import {
   alignGroupUniques,
   buildInitialClaimedCnMap,
   type SingletonAlignedUniquePair,
 } from "./cn_unique_alignment.js";
+
+export {
+  type AlignTrade2InstillsOptions,
+  alignTrade2InstillsCnNames,
+  type InstillDuplicateCnGroup,
+  type InstillsCnAlignmentResult,
+  type PreviousInstillRecord,
+  resolveInstillCnFromPrevious,
+} from "./cn_instill_alignment.js";
 
 export interface Trade2ItemsInput {
   readonly result: ReadonlyArray<{
@@ -22,7 +30,6 @@ export interface Trade2ItemsInput {
 }
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
-const ALLOCATES_PREFIX_RE = /^配置\s*/;
 const PLACEHOLDER_UNIQUE_NAMES: ReadonlySet<string> = new Set(["INCOMPLETE", "未完成"]);
 
 export interface Trade2StaticEntry {
@@ -85,18 +92,6 @@ export interface ItemsCnAlignmentResult {
   readonly unmatchedCnUniqueCount: number;
   readonly ambiguousUniqueCount: number;
   readonly skippedPlaceholderCount: number;
-}
-
-export interface InstillDuplicateCnGroup {
-  readonly zhCn: string;
-  readonly names: readonly string[];
-  readonly nodeIds: readonly number[];
-}
-
-export interface InstillsCnAlignmentResult {
-  readonly nodeIdToCn: ReadonlyMap<number, string>;
-  readonly alignedCount: number;
-  readonly duplicateZhCn: readonly InstillDuplicateCnGroup[];
 }
 
 export function normalizeStaticLookupKey(name: string): string {
@@ -483,59 +478,4 @@ export function alignTrade2ItemsCnNames(
     ambiguousUniqueCount,
     skippedPlaceholderCount,
   };
-}
-
-/**
- * Aligns PoE2 instill notable CN names via official Trade2 `enchant.stat_2954116742|<nodeId>`
- * (with `explicit.` fallback) and explicitly reports official CN duplicate notable names.
- */
-export function alignTrade2InstillsCnNames(
-  cnStats: Trade2StatsDoc,
-  instills: ReadonlyArray<{ readonly nodeId: number; readonly name: string }>,
-): InstillsCnAlignmentResult {
-  const enchantByNode = new Map<number, string>();
-  const explicitByNode = new Map<number, string>();
-
-  for (const group of cnStats.result) {
-    for (const entry of group.entries) {
-      const pipeIdx = entry.id.indexOf("stat_2954116742|");
-      if (pipeIdx < 0) continue;
-      const idStr = entry.id.slice(pipeIdx + "stat_2954116742|".length);
-      const nodeId = Number.parseInt(idStr, 10);
-      if (!Number.isInteger(nodeId) || nodeId < 0) continue;
-      const stripped = entry.text.trim().replace(ALLOCATES_PREFIX_RE, "").trim();
-      if (stripped.length === 0 || !CJK_CHAR_RE.test(stripped)) continue;
-      if (group.id === "enchant") enchantByNode.set(nodeId, stripped);
-      else explicitByNode.set(nodeId, stripped);
-    }
-  }
-
-  const nodeIdToCn = new Map<number, string>();
-  const byZhCn = new Map<string, { names: Set<string>; nodeIds: number[] }>();
-  let alignedCount = 0;
-
-  for (const ins of instills) {
-    const cn = enchantByNode.get(ins.nodeId) ?? explicitByNode.get(ins.nodeId);
-    if (cn === undefined) continue;
-    nodeIdToCn.set(ins.nodeId, cn);
-    alignedCount += 1;
-    const bucket = byZhCn.get(cn) ?? { names: new Set<string>(), nodeIds: [] };
-    bucket.names.add(ins.name.trim());
-    bucket.nodeIds.push(ins.nodeId);
-    byZhCn.set(cn, bucket);
-  }
-
-  const duplicateZhCn: InstillDuplicateCnGroup[] = [];
-  for (const [zhCn, bucket] of byZhCn) {
-    if (bucket.names.size > 1) {
-      duplicateZhCn.push({
-        zhCn,
-        names: [...bucket.names].sort(),
-        nodeIds: [...bucket.nodeIds].sort((a, b) => a - b),
-      });
-    }
-  }
-  duplicateZhCn.sort((a, b) => (a.zhCn < b.zhCn ? -1 : a.zhCn > b.zhCn ? 1 : 0));
-
-  return { nodeIdToCn, alignedCount, duplicateZhCn };
 }

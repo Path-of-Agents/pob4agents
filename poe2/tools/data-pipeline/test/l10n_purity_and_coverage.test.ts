@@ -188,9 +188,9 @@ function findBlacklistHits(text: string): string[] {
  */
 const PENDING_1_0_1_CN_RUNES: ReadonlySet<string> = new Set(["Bat Idol"]);
 const PENDING_1_0_1_CN_INSTILLS: ReadonlySet<string> = new Set([
+  "Explosives Expert",
   "Harmony of Elements",
   "Infinite Incantation",
-  "Prospero's Pact",
 ]);
 const PENDING_1_0_1_CN_BASES: ReadonlySet<string> = new Set([
   "Enriched Bloodstone Amulet",

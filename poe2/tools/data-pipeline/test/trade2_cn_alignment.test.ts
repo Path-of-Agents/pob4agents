@@ -248,6 +248,105 @@ describe("Trade2 CN dual-source alignment (static, items, instills, and 0/1-# st
     );
   });
 
+  it("guards instill CN alignment against stale node_id reuse and migrates translations by stable English entity name", () => {
+    const staleIntlStats: Trade2StatsDoc = {
+      result: [
+        {
+          id: "enchant",
+          label: "Enchant",
+          entries: [
+            {
+              id: "enchant.stat_2954116742|27417",
+              text: "Allocates Prospero's Pact",
+              type: "enchant",
+            },
+            {
+              id: "enchant.stat_2954116742|60878",
+              text: "Allocates Lightning Storm",
+              type: "enchant",
+            },
+          ],
+        },
+      ],
+    };
+    const staleCnStats: Trade2StatsDoc = {
+      result: [
+        {
+          id: "enchant",
+          label: "Enchant",
+          entries: [
+            { id: "enchant.stat_2954116742|27417", text: "配置 普洛斯彼罗契约", type: "enchant" },
+            { id: "enchant.stat_2954116742|60878", text: "配置 闪电风暴", type: "enchant" },
+          ],
+        },
+      ],
+    };
+
+    const aligned = alignTrade2InstillsCnNames(
+      staleCnStats,
+      [
+        { nodeId: 27417, name: "Explosives Expert" },
+        { nodeId: 9609, name: "Prospero's Pact" },
+        { nodeId: 60878, name: "Lightning Storm" },
+      ],
+      {
+        intlStats: staleIntlStats,
+        previousInstills: [
+          { nodeId: 27417, name: "Prospero's Pact", zhCn: "普洛斯彼罗契约" },
+          { nodeId: 60878, name: "Lightning Storm", zhCn: "闪电风暴" },
+        ],
+      },
+    );
+
+    assert.equal(aligned.nodeIdToCn.get(27417), undefined);
+    assert.equal(aligned.rejectedStaleCnByNodeId.get(27417), "普洛斯彼罗契约");
+    assert.equal(aligned.nodeIdToCn.get(9609), "普洛斯彼罗契约");
+    assert.equal(aligned.enNameToCn.get("Prospero's Pact"), "普洛斯彼罗契约");
+    assert.equal(aligned.nodeIdToCn.get(60878), "闪电风暴");
+    assert.equal(aligned.alignedCount, 2);
+
+    // End-to-end compileSsotArtifacts entity-name migration (even without Trade2 CN overlay)
+    const compiled = compileSsotArtifacts({
+      patch: "1.0.0",
+      generatedAt: "2026-01-01T00:00:00Z",
+      bases: [],
+      runes: [],
+      gems: [],
+      emotions: [],
+      excludedJewelEmotions: [],
+      spiritSupports: [],
+      misc: null,
+      tree: {
+        treeVersion: "1_0",
+        classes: [],
+        jewelSlots: [],
+        instills: [
+          {
+            nodeId: 27417,
+            name: "Explosives Expert",
+            recipe: ["Isolation", "Envy", "Envy"],
+            stats: ["15% increased Area of Effect"],
+          },
+          {
+            nodeId: 9609,
+            name: "Prospero's Pact",
+            recipe: ["Disgust", "Disgust", "Guilt"],
+            stats: ["Traps Triggered by breaking Stealth grant 10% of Maximum Life"],
+          },
+        ],
+      },
+      questRewards: [],
+      spectres: [],
+      previousInstills: [{ nodeId: 27417, name: "Prospero's Pact", zhCn: "普洛斯彼罗契约" }],
+    });
+    const out27417 = compiled.runeInstillCatalog.instills.find((i) => i.node_id === 27417);
+    const out9609 = compiled.runeInstillCatalog.instills.find((i) => i.node_id === 9609);
+    assert.equal(out27417?.name, "Explosives Expert");
+    assert.equal(out27417?.zh_cn, "");
+    assert.equal(out9609?.name, "Prospero's Pact");
+    assert.equal(out9609?.zh_cn, "普洛斯彼罗契约");
+  });
+
   it("hard-rejects >=2 # templates (reversed-slot red line), literal shadows, pseudo stats, and contradictions while keeping 0/1-# multiline", () => {
     const intlStats: Trade2StatsDoc = {
       result: [

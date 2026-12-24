@@ -166,7 +166,12 @@ function buildUpdatedCatalogAndRunes(
   let instillsAfter = 0;
   const nextCatalogInstills = curCatalog.instills.map((ins) => {
     if (ins.zh_cn.trim().length > 0) instillsBefore += 1;
-    const resolved = instillsCn.nodeIdToCn.get(ins.node_id) ?? ins.zh_cn;
+    const staleCn = instillsCn.rejectedStaleCnByNodeId.get(ins.node_id);
+    const preservedZh = staleCn !== undefined && ins.zh_cn === staleCn ? "" : ins.zh_cn;
+    const resolved =
+      instillsCn.nodeIdToCn.get(ins.node_id) ??
+      instillsCn.enNameToCn.get(ins.name.trim()) ??
+      preservedZh;
     if (resolved.trim().length > 0) instillsAfter += 1;
     return { ...ins, zh_cn: resolved };
   });
@@ -386,6 +391,14 @@ export function applyCnTrade2L10nRefresh(
   const instillsCn = alignTrade2InstillsCnNames(
     options.docs.cnStats,
     curCatalog.instills.map((ins) => ({ nodeId: ins.node_id, name: ins.name })),
+    {
+      intlStats: options.docs.intlStats,
+      previousInstills: curCatalog.instills.map((ins) => ({
+        nodeId: ins.node_id,
+        name: ins.name,
+        zhCn: ins.zh_cn,
+      })),
+    },
   );
   const mergedStats = mergeTemplatesNonRegressively(
     statPatch.templates,

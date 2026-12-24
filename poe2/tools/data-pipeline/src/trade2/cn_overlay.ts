@@ -19,6 +19,7 @@ import {
   type InstillsCnAlignmentResult,
   type ItemsCnAlignmentResult,
   type KnownAnchorMap,
+  type PreviousInstillRecord,
   type StaticCnAlignmentResult,
   type Trade2StaticDoc,
   type Trade2StaticEntry,
@@ -97,6 +98,7 @@ export function loadTrade2CnOverlayDir(
     readonly instills?:
       | ReadonlyArray<{ readonly nodeId: number; readonly name: string }>
       | undefined;
+    readonly previousInstills?: readonly PreviousInstillRecord[] | undefined;
   } = {},
 ): Trade2CnOverlay {
   const absDir = path.resolve(trade2CnDir);
@@ -152,7 +154,10 @@ export function loadTrade2CnOverlayDir(
   );
   const instillsCn: InstillsCnAlignmentResult | undefined =
     options.instills !== undefined && options.instills.length > 0
-      ? alignTrade2InstillsCnNames(cnStats, options.instills)
+      ? alignTrade2InstillsCnNames(cnStats, options.instills, {
+          intlStats,
+          previousInstills: options.previousInstills,
+        })
       : undefined;
   const statPatch: Trade2CnStatPatchResult = buildTrade2CnStatPatch(intlStats, cnStats);
 

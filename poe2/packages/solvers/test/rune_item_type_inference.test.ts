@@ -13,7 +13,9 @@ import {
   type RuneInstillCatalog,
   resolveItemAugmentTypes,
   resolveRuneEffectsForItem,
+  searchInstills,
 } from "@pob4agents/solvers";
+import { lookupInstill } from "../src/rune/catalog.js";
 
 function loadRealCatalog(): RuneInstillCatalog {
   let dir = path.dirname(fileURLToPath(import.meta.url));
@@ -555,5 +557,32 @@ describe("@pob4agents/solvers rune item-type inference", () => {
         tc.itemType,
       );
     }
+  });
+
+  it("maps 9609 Prospero's Pact to 普洛斯彼罗契约 without cross-binding 27417 Explosives Expert in real rune_instill_catalog.json.gz", () => {
+    const node9609 = lookupInstill(catalog, "9609");
+    assert.ok(node9609 !== null, "node 9609 (Prospero's Pact) must exist in real catalog");
+    assert.equal(node9609.name, "Prospero's Pact");
+    assert.equal(node9609.zhCn, "普洛斯彼罗契约");
+    assert.deepEqual(node9609.recipe, ["Disgust", "Disgust", "Guilt"]);
+
+    const node27417 = lookupInstill(catalog, "27417");
+    assert.ok(node27417 !== null, "node 27417 (Explosives Expert) must exist in real catalog");
+    assert.equal(node27417.name, "Explosives Expert");
+    assert.equal(node27417.zhCn, "");
+    assert.notEqual(node27417.zhCn, "普洛斯彼罗契约");
+    assert.deepEqual(node27417.recipe, ["Isolation", "Envy", "Envy"]);
+
+    const byCnExact = lookupInstill(catalog, "普洛斯彼罗契约");
+    assert.ok(byCnExact !== null, "Chinese lookup for 普洛斯彼罗契约 must resolve");
+    assert.equal(byCnExact.nodeId, 9609);
+    assert.equal(byCnExact.name, "Prospero's Pact");
+    assert.deepEqual(byCnExact.recipe, ["Disgust", "Disgust", "Guilt"]);
+
+    const searchHits = searchInstills(catalog, "普洛斯彼罗契约", 10);
+    assert.deepEqual(
+      searchHits.map((h) => h.nodeId),
+      [9609],
+    );
   });
 });
