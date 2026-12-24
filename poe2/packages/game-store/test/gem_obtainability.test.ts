@@ -579,6 +579,7 @@ describe("@pob4agents/game-store PoE2 1.0 gem obtainability classification and f
         "Rakiata's Flow",
         "Bhatair's Vengeance",
         "Lundara's Gale",
+        "Queen's Procession",
         "Zarokh's Revolt",
         "Spark",
       ]) {
@@ -589,6 +590,10 @@ describe("@pob4agents/game-store PoE2 1.0 gem obtainability classification and f
           `real engine must keep live gem ${alive}`,
         );
       }
+      assert.equal(
+        realStore.getRenamedBases()["Runemastered Torment Jacket"],
+        "Runemastered Reckoner Jacket",
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

@@ -499,9 +499,9 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
       const rtDir = path.join(tmp, "rt");
       const engDir = path.join(rtDir, "engine");
       seedPinnedEngine(engDir, {
-        version: "0.28.0+dev.e149e23ace8f",
-        baseManifestVersion: "0.28.0",
-        commit: "e149e23ace8f0af29a50b385d0703c28b3b74701",
+        version: "0.28.1+dev.60e8e7c4b761",
+        baseManifestVersion: "0.28.1",
+        commit: "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
         branch: "master",
         includeDisplayMods: true,
       });
@@ -535,13 +535,13 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
         blockedSnap.engineUpdateSkippedReason ?? "",
         /exceeds max supported PoB2 ABI 0\.28\.x/,
       );
-      assert.equal(blockedSnap.localPobVersion, "0.28.0+dev.e149e23ace8f");
+      assert.equal(blockedSnap.localPobVersion, "0.28.1+dev.60e8e7c4b761");
       assert.equal(
         seen.some((u) => u.includes("/master/src/")),
         false,
       );
 
-      // Same-minor patch release (0.28.1) still auto-unblocks cleanly.
+      // Same-minor patch release (0.28.2) still auto-unblocks cleanly.
       seen.length = 0;
       const patchSnap = await checkAndApplyUpdates({
         engineDir: engDir,
@@ -551,8 +551,8 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
         fetcher: makeRemoteFetcher(
           kp,
           {
-            version: "0.28.1",
-            launchBody: "-- official master 0.28.1\n",
+            version: "0.28.2",
+            launchBody: "-- official master 0.28.2\n",
             displayModsBody: DISPLAY_MODS_BODY,
             tree10Body: TREE_1_0_BODY,
             toolsVersion: "1.8.16",
@@ -565,7 +565,7 @@ describe("0.26.0 archive pin protection and manifest compatibility", () => {
       });
       assert.equal(patchSnap.state, STATE_UPDATED);
       assert.equal(patchSnap.engineDowngradeBlocked, undefined);
-      assert.equal(patchSnap.localPobVersion, "0.28.1");
+      assert.equal(patchSnap.localPobVersion, "0.28.2");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
