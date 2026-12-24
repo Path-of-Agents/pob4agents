@@ -22,7 +22,7 @@ const VALID_PROFILES: ReadonlySet<string> = new Set([
 
 type CliSubcommand = "regenerate" | "sync" | "build" | "verify" | "accept-baseline";
 
-interface ParsedCliArgs {
+export interface ParsedCliArgs {
   readonly help: boolean;
   readonly command: CliSubcommand;
   readonly json: boolean;
@@ -33,7 +33,7 @@ function isPipelineProfile(val: string): val is PipelineProfile {
   return VALID_PROFILES.has(val);
 }
 
-function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
+export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   let command: CliSubcommand = "regenerate";
   let metaDir = resolveDefaultTrade2MetaDir();
   let luaDataDir: string | undefined;
@@ -53,6 +53,7 @@ function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   let reason: string | undefined;
   let writeGz = false;
   let emitSsot = false;
+  let previousInstillsTrusted = false;
   let json = false;
   let help = false;
 
@@ -90,6 +91,8 @@ function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       offline = true;
     } else if (arg === "--accept-drift") {
       acceptDrift = true;
+    } else if (arg === "--previous-instills-trusted") {
+      previousInstillsTrusted = true;
     } else if (arg === "--profile" && argv[i + 1] !== undefined) {
       const next = argv[i + 1] ?? "";
       if (!isPipelineProfile(next)) {
@@ -169,6 +172,7 @@ function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       ...(ee2Dir !== undefined ? { ee2Dir } : {}),
       ...(baselineFingerprintsPath !== undefined ? { baselineFingerprintsPath } : {}),
       ...(outDir !== undefined ? { outDir } : {}),
+      ...(previousInstillsTrusted ? { previousInstillsTrusted: true } : {}),
     },
   };
 }
@@ -249,6 +253,9 @@ export function runRegenerateCli(argv: readonly string[]): number {
         "  --modsview <file> --overrides <file> --facts <file> --ee2-dir <dir>",
         "  --baseline-fp <file> --out-dir <dir> --patch <ver>",
         "  --accept-drift --reason <text> [--write-gz] [--emit-ssot] [--write-ssot (default: poe2/assets/data)] [--json]",
+        "  --previous-instills-trusted",
+        "    (use only when existing rune_instill_catalog.json.gz in --out-dir is verified clean;",
+        "     migrates instill zh_cn by English name when --trade2-cn-dir is absent and zhPassives lacks an entry)",
       ].join("\n"),
     );
     return 0;

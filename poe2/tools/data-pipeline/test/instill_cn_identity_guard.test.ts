@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { loadExistingCatalogState } from "../src/assets/soul_cores_metadata.js";
+import { parseCliArgs, runRegenerateCli } from "../src/cli.js";
 import {
   alignTrade2InstillsCnNames,
   applyCnTrade2L10nRefresh,
@@ -425,6 +426,170 @@ describe("instill CN identity guard, cross-directory catalog state, and rollback
       assert.equal(outInstills.find((i) => i.node_id === 9609)?.zh_cn, "普洛斯彼罗契约");
       assert.equal(outInstills.find((i) => i.node_id === 64525)?.zh_cn, "活靶子");
       assert.equal(outInstills.find((i) => i.node_id === 12906)?.zh_cn, "活靶子");
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("exposes --previous-instills-trusted through real CLI parsing and execution without changing default conservative behavior", () => {
+    const defaultParsed = parseCliArgs(["--profile", "engine-only", "--offline"]);
+    assert.equal(defaultParsed.options.previousInstillsTrusted, undefined);
+
+    const trustedParsed = parseCliArgs([
+      "--profile",
+      "engine-only",
+      "--offline",
+      "--previous-instills-trusted",
+    ]);
+    assert.equal(trustedParsed.options.previousInstillsTrusted, true);
+
+    const readOutInstills = (dir: string): ReadonlyArray<{ node_id: number; zh_cn: string }> => {
+      const parsed: unknown = JSON.parse(
+        zlib
+          .gunzipSync(fs.readFileSync(path.join(dir, "rune_instill_catalog.json.gz")))
+          .toString("utf8"),
+      );
+      assert.ok(typeof parsed === "object" && parsed !== null);
+      const rows: unknown = Reflect.get(parsed, "instills");
+      assert.ok(Array.isArray(rows));
+      return rows.map((row) => {
+        assert.ok(typeof row === "object" && row !== null);
+        const nodeId: unknown = Reflect.get(row, "node_id");
+        const zhCn: unknown = Reflect.get(row, "zh_cn");
+        assert.equal(typeof nodeId, "number");
+        assert.equal(typeof zhCn, "string");
+        return { node_id: Number(nodeId), zh_cn: String(zhCn) };
+      });
+    };
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-prev-trusted-"));
+    try {
+      const { poe2Root, luaDataDir } = seedMinimalTree10Root(tmpRoot);
+      const baseArgs = (dir: string): string[] => [
+        "--profile",
+        "engine-only",
+        "--offline",
+        "--meta-dir",
+        DEFAULT_META_DIR,
+        "--lua-dir",
+        luaDataDir,
+        "--pob2-dir",
+        poe2Root,
+        "--out-dir",
+        dir,
+        "--emit-ssot",
+        "--json",
+      ];
+
+      // (a) Poisoned catalog without --previous-instills-trusted: refuses stale CN writeback
+      const outPoison = path.join(tmpRoot, "out-poison");
+      writeGzJson(
+        path.join(outPoison, "rune_instill_catalog.json.gz"),
+        makeCatalogJson({
+          instills: [
+            {
+              node_id: 27417,
+              name: "Explosives Expert",
+              zh_cn: "普洛斯彼罗契约",
+              recipe: ["Isolation", "Envy", "Envy"],
+            },
+            {
+              node_id: 9609,
+              name: "Prospero's Pact",
+              zh_cn: "",
+              recipe: ["Disgust", "Disgust", "Guilt"],
+            },
+          ],
+        }),
+      );
+      assert.equal(runRegenerateCli(baseArgs(outPoison)), 0);
+      const poisonRows = readOutInstills(outPoison);
+      assert.equal(poisonRows.find((r) => r.node_id === 27417)?.zh_cn, "");
+      assert.equal(poisonRows.find((r) => r.node_id === 9609)?.zh_cn, "");
+
+      // (b) Clean catalog without --previous-instills-trusted: stays conservative (no auto-trust)
+      const outCleanDefault = path.join(tmpRoot, "out-clean-default");
+      writeGzJson(
+        path.join(outCleanDefault, "rune_instill_catalog.json.gz"),
+        makeCatalogJson({
+          instills: [
+            {
+              node_id: 27417,
+              name: "Prospero's Pact",
+              zh_cn: "普洛斯彼罗契约",
+              recipe: ["Disgust", "Disgust", "Guilt"],
+            },
+          ],
+        }),
+      );
+      assert.equal(runRegenerateCli(baseArgs(outCleanDefault)), 0);
+      const cleanDefaultRows = readOutInstills(outCleanDefault);
+      assert.equal(cleanDefaultRows.find((r) => r.node_id === 27417)?.zh_cn, "");
+      assert.equal(cleanDefaultRows.find((r) => r.node_id === 9609)?.zh_cn, "");
+
+      // (c) Clean catalog with explicit --previous-instills-trusted: migrates 9609 by English name
+      const outCleanTrusted = path.join(tmpRoot, "out-clean-trusted");
+      writeGzJson(
+        path.join(outCleanTrusted, "rune_instill_catalog.json.gz"),
+        makeCatalogJson({
+          instills: [
+            {
+              node_id: 27417,
+              name: "Prospero's Pact",
+              zh_cn: "普洛斯彼罗契约",
+              recipe: ["Disgust", "Disgust", "Guilt"],
+            },
+          ],
+        }),
+      );
+      assert.equal(
+        runRegenerateCli([...baseArgs(outCleanTrusted), "--previous-instills-trusted"]),
+        0,
+      );
+      const cleanTrustedRows = readOutInstills(outCleanTrusted);
+      assert.equal(cleanTrustedRows.find((r) => r.node_id === 27417)?.zh_cn, "");
+      assert.equal(cleanTrustedRows.find((r) => r.node_id === 9609)?.zh_cn, "普洛斯彼罗契约");
+
+      // (d) Even with --previous-instills-trusted, non-empty zhPassive strictly beats history
+      const outZhPriority = path.join(tmpRoot, "out-zh-priority");
+      const zhDir = path.join(tmpRoot, "zh");
+      fs.mkdirSync(path.join(zhDir, "zh-rCN"), { recursive: true });
+      fs.writeFileSync(
+        path.join(zhDir, "zh-rCN", "passives.json"),
+        JSON.stringify({ "Explosives Expert": "爆破专家", "Prospero's Pact": "普洛斯彼罗契约" }),
+        "utf8",
+      );
+      writeGzJson(
+        path.join(outZhPriority, "rune_instill_catalog.json.gz"),
+        makeCatalogJson({
+          instills: [
+            {
+              node_id: 27417,
+              name: "Explosives Expert",
+              zh_cn: "旧错译",
+              recipe: ["Isolation", "Envy", "Envy"],
+            },
+            {
+              node_id: 9609,
+              name: "Prospero's Pact",
+              zh_cn: "旧契约译名",
+              recipe: ["Disgust", "Disgust", "Guilt"],
+            },
+          ],
+        }),
+      );
+      assert.equal(
+        runRegenerateCli([
+          ...baseArgs(outZhPriority),
+          "--zh-dir",
+          zhDir,
+          "--previous-instills-trusted",
+        ]),
+        0,
+      );
+      const zhPriorityRows = readOutInstills(outZhPriority);
+      assert.equal(zhPriorityRows.find((r) => r.node_id === 27417)?.zh_cn, "爆破专家");
+      assert.equal(zhPriorityRows.find((r) => r.node_id === 9609)?.zh_cn, "普洛斯彼罗契约");
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
