@@ -18,6 +18,7 @@ import {
 import {
   BUNDLED_COMMON_BASES,
   BUNDLED_COMMON_UNIQUES,
+  GEM_CN_OVERRIDES,
   RUNE_CN_OVERRIDES,
   RUNE_CN_TO_TW_BRIDGES,
 } from "./tables.js";
@@ -331,6 +332,19 @@ export class WeGameTranslator {
       const alias = ownValue(POE1_ZH_TO_POE2_ALIAS, normWeGameKey(cleaned));
       if (alias !== undefined) {
         cands = this.gemsByKey.get(this.gemKey(alias[0], isSupport)) ?? [];
+      }
+    }
+    if (cands.length === 0) {
+      // ★ CN 1.0 renamed some gems while GGG's CN list kept the old name, so
+      //   the shipped bundle gives two gems the same CN name and the new one
+      //   matches nothing. The hand-kept override table resolves it.
+      const override =
+        ownValue(GEM_CN_OVERRIDES, cleaned) ?? ownValue(GEM_CN_OVERRIDES, normWeGameKey(cleaned));
+      if (override !== undefined) {
+        cands =
+          this.gemsByKey.get(this.gemKey(override, isSupport)) ??
+          this.gemsByKey.get(this.gemKey(normWeGameKey(override), isSupport)) ??
+          [];
       }
     }
     if (cands.length === 0) {

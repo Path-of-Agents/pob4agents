@@ -12,6 +12,46 @@ import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetc
 import { WeGameTranslator } from "../src/build_import/wegame/translate.js";
 
 describe("WeGame gem gameId fidelity, signed remainder direction, and blank baseType fallback", () => {
+  it("resolves the CN 1.0 gem rename 末日迫近 through GEM_CN_OVERRIDES", () => {
+    // GGG's CN list still names both gems 末日将至, so the shipped bundle
+    // gives two support gems the same CN name and the CN 1.0 name
+    // (末日迫近) matches nothing at all.
+    const translator = new WeGameTranslator({
+      gems: [
+        {
+          name: "Impending Doom",
+          isSupport: true,
+          gemId: "Metadata/Items/Gems/SupportGemImpendingDoom",
+          skillId: "ViciousHexSupportPlayer",
+          variantId: "ImpendingDoomSupport",
+          isItemGranted: false,
+          zhCn: "末日将至",
+        },
+        {
+          name: "Imminent Doom",
+          isSupport: true,
+          gemId: "Metadata/Items/Gems/SupportGemImpendingDoomTwo",
+          skillId: "SupportImpendingDoomTwoPlayer",
+          variantId: "ImpendingDoomTwoSupport",
+          isItemGranted: false,
+          zhCn: "末日将至",
+        },
+      ],
+    });
+
+    // The CN 1.0 name resolves to the right gem instead of "Unknown gem".
+    const renamed = translator.translateGem("末日迫近", true);
+    assert.equal(renamed.candidate?.name, "Impending Doom");
+    assert.equal(renamed.candidate?.skillId, "ViciousHexSupportPlayer");
+    assert.equal(renamed.warning, null);
+
+    // The pre-1.0 name is ambiguous and must still be reported as such,
+    // rather than silently resolved to one of the two.
+    const legacy = translator.translateGem("末日将至", true);
+    assert.equal(legacy.ambiguous, true);
+    assert.equal(legacy.candidate, null);
+  });
+
   it("parses gem.gameId from Data/Gems.lua and emits real gameId on <Gem> for ambiguous item-granted skills", () => {
     const parsedGems = parseGemsLuaText(`return {
       ["Metadata/Items/Gems/SkillGemLightningBolt"] = {

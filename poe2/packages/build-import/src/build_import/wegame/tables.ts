@@ -206,6 +206,28 @@ export const CATALYST_ZH_TO_EN: Readonly<Record<string, string>> = {
   召唤: "Minion",
 };
 
+/**
+ * Gem / support-gem CN names that GGG's own CN list has not caught up with.
+ *
+ * The CN realm renamed gems in 1.0 while GGG's CN stat list still carries the
+ * pre-1.0 name, so the shipped `wegame_runes_gems.json.gz` gives two
+ * different gems the same CN name:
+ *
+ *   gems[605] = ["Imminent Doom", 1, "…/SupportGemImpendingDoomTwo", …, "末日将至", "緊迫厄運"]
+ *   gems[613] = ["Impending Doom",  1, "…/SupportGemImpendingDoom",    …, "末日将至", "末日厄運"]
+ *
+ * The CN realm actually calls them 末日将至 (Imminent Doom) and 末日迫近
+ * (Impending Doom), so a CN character carrying 末日迫近 cannot be matched by
+ * name and imports as an unknown support gem.
+ *
+ * This mirrors RUNE_CN_OVERRIDES below: a hand-kept CN name -> EN name map
+ * for the cases a scrape cannot recover.
+ */
+export const GEM_CN_OVERRIDES: Readonly<Record<string, string>> = {
+  // Impending Doom (SupportGemImpendingDoom) — CN 1.0 rename; GGG still says 末日将至.
+  末日迫近: "Impending Doom",
+};
+
 export const RUNE_CN_OVERRIDES: Readonly<Record<string, string>> = {
   高级冰川符文: "Greater Glacial Rune",
   低级冰川符文: "Lesser Glacial Rune",
