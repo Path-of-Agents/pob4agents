@@ -5,8 +5,8 @@
   "assetRoot": "assets",
   "counts": {
     "lua": 41,
-    "data": 27,
-    "total": 68
+    "data": 31,
+    "total": 72
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -239,6 +239,16 @@
       "sha256": "c3892e23c09e907f8745ef501e87c2ef05ddd7112356b4ccde646de5ae058c29"
     },
     {
+      "file": "data/atlas_1_0.json.gz",
+      "bytes": 29309,
+      "sha256": "88ffd6fe6e15c8a727180b9a390ac3702404a0c9516f754de7e5ad44a2935a0a"
+    },
+    {
+      "file": "data/atlas_masters_1_0.json.gz",
+      "bytes": 4420,
+      "sha256": "2dccea9a822b90f71ee1be626f1d2492d303086e5e80c6e83777786c3fe8e8bd"
+    },
+    {
       "file": "data/CHANGELOG.md",
       "bytes": 150924,
       "sha256": "089d22c07647280450d32ce1920006703f28403d21b63b62e0c71bdce27992ff"
@@ -247,6 +257,16 @@
       "file": "data/craft_jackpot_whitelist.json",
       "bytes": 4423,
       "sha256": "c614e0be0bc267ab72e3aac39f9ea82071edf355ac56db89ffc1dc184782645b"
+    },
+    {
+      "file": "data/cx_catalog_1_0.json.gz",
+      "bytes": 19613,
+      "sha256": "d0e70815da98da230533a1d0015c8822e9a9fd7f8abc2a5da87129b63e3b5ee4"
+    },
+    {
+      "file": "data/genesis_1_0.json.gz",
+      "bytes": 10732,
+      "sha256": "37007744650da508e285f71150e04e3c5498d164c6688c32de5140a6efa71e4d"
     },
     {
       "file": "data/han_fold.json",

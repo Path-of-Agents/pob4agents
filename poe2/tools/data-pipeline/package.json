@@ -24,6 +24,7 @@
     "sync-poe2db-l10n": "node dist/src/poe2db/fetch_l10n.js",
     "sync-soul-cores": "node dist/src/sync_soul_cores.js",
     "sync-affinity-catalog": "node dist/src/sync_affinity_catalog.js",
+    "sync-atlas": "node dist/src/atlas/sync_atlas_cli.js",
     "canary:upstream-delta": "node dist/src/canary/upstream_delta.js",
     "canary:corpus-diff": "node dist/src/canary/corpus_diff.js",
     "canary:external-probes": "node dist/src/canary/external_probes.js",
