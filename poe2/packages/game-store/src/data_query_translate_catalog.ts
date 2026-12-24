@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { hasStrictTraditionalHan, isPrototypePollutionKey } from "@pob4agents/core";
+import {
+  buildUniqueTitleLookupList,
+  hasStrictTraditionalHan,
+  indexUniqueZhCandidates,
+  isPrototypePollutionKey,
+  resolveCanonicalUniqueTitle,
+  selectCanonicalUniqueCn,
+} from "@pob4agents/core";
 import {
   classifyGemObtainability,
   POE2_BASE_RENAME_PAIRS,
@@ -54,13 +61,50 @@ function cleanTwValue(raw: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function slugifyId(prefix: string, name: string): string {
-  const slug = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return `${prefix}:${slug || name.trim().toLowerCase()}`;
+/**
+ * Build a deterministic, linear-time (`O(n)`) identifier slug without anchored `+` trim regexes.
+ * Equivalent to `.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "")`.
+ */
+export function slugifyTranslateId(prefix: string, name: string): string {
+  const lowered = name.trim().toLowerCase();
+  let slug = "";
+  let prevSep = false;
+  for (let i = 0; i < lowered.length; i += 1) {
+    const code = lowered.charCodeAt(i);
+    const isAlnum = (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+    if (isAlnum) {
+      if (prevSep && slug.length > 0) {
+        slug += "_";
+      }
+      slug += lowered[i] ?? "";
+      prevSep = false;
+    } else {
+      prevSep = true;
+    }
+  }
+  return `${prefix}:${slug.length > 0 ? slug : lowered}`;
+}
+
+function dedupeStrings(
+  values: readonly (string | null | undefined)[],
+  exclude: readonly (string | null | undefined)[] = [],
+): readonly string[] | undefined {
+  const excludeSet = new Set<string>();
+  for (const item of exclude) {
+    const trimmed = item?.trim() ?? "";
+    if (trimmed.length > 0) excludeSet.add(trimmed.toLowerCase());
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of values) {
+    const trimmed = raw?.trim() ?? "";
+    if (trimmed.length === 0) continue;
+    const low = trimmed.toLowerCase();
+    if (excludeSet.has(low) || seen.has(low)) continue;
+    seen.add(low);
+    out.push(trimmed);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 function buildRenameAliasMap(
@@ -92,7 +136,8 @@ function appendGemEntries(store: GameDataStore, out: TranslateCatalogEntry[]): v
       isSupport: gem.isSupport,
       hasLoadedEngineGems: false,
     });
-    const id = gem.skillId.length > 0 ? gem.skillId : gem.gemId || slugifyId("gem", gem.name);
+    const id =
+      gem.skillId.length > 0 ? gem.skillId : gem.gemId || slugifyTranslateId("gem", gem.name);
     const dedupeKey = `${gem.name.toLowerCase()}|${id.toLowerCase()}`;
     if (!seen.has(dedupeKey)) {
       seen.add(dedupeKey);
@@ -144,30 +189,15 @@ function appendGemEntries(store: GameDataStore, out: TranslateCatalogEntry[]): v
 
 function appendUniqueEntries(store: GameDataStore, out: TranslateCatalogEntry[]): void {
   const patch = store.getWegameCnStatPatch();
-  const patchZhByEn = new Map<string, { cn: string | null; tw: string | null; en: string }>();
-  for (const [zh, en] of Object.entries(patch.zhToUnique)) {
-    const cleanEn = en.trim();
-    const cleanZh = zh.trim();
-    if (cleanEn.length === 0 || cleanZh.length === 0 || isPrototypePollutionKey(cleanEn)) continue;
-    const low = cleanEn.toLowerCase();
-    let bucket = patchZhByEn.get(low);
-    if (bucket === undefined) {
-      bucket = { cn: null, tw: null, en: cleanEn };
-      patchZhByEn.set(low, bucket);
-    }
-    if (hasStrictTraditionalHan(cleanZh)) {
-      if (bucket.tw === null) bucket.tw = cleanZh;
-    } else if (bucket.cn === null) {
-      bucket.cn = cleanZh;
-    }
-  }
+  const patchZhByEn = indexUniqueZhCandidates(patch.zhToUnique);
+  const knownTitlesByLength = buildUniqueTitleLookupList(patch.zhToUnique);
 
   const seenEnLow = new Set<string>();
   for (const tu of TABLET_UNIQUES) {
     seenEnLow.add(tu.canonicalEn.toLowerCase());
     out.push({
       domain: "unique",
-      id: slugifyId("unique", tu.canonicalEn),
+      id: slugifyTranslateId("unique", tu.canonicalEn),
       disambiguation: "unique:tablet",
       kind: "tablet_unique",
       en: tu.canonicalEn,
@@ -181,37 +211,55 @@ function appendUniqueEntries(store: GameDataStore, out: TranslateCatalogEntry[])
   for (const indexed of store.getReferenceIndex().entries) {
     const ref = indexed.entry;
     if (ref.kind !== "unique") continue;
-    const low = ref.name.trim().toLowerCase();
+    const canonicalTitle = resolveCanonicalUniqueTitle(ref.name, knownTitlesByLength);
+    const low = canonicalTitle.toLowerCase();
     if (seenEnLow.has(low)) continue;
     seenEnLow.add(low);
     const bucket = patchZhByEn.get(low);
-    const cn = cleanCnValue(ref.nameZh) ?? bucket?.cn ?? null;
+    const { cn, secondaryCn } = selectCanonicalUniqueCn(ref.nameZh, bucket);
     const tw =
       bucket?.tw ?? ref.aliases?.find((a) => hasStrictTraditionalHan(a.trim()))?.trim() ?? null;
+    const officialAliases = [...(OFFICIAL_UNIQUE_ALIASES.get(canonicalTitle) ?? [])];
+    const searchAliases = dedupeStrings(
+      [
+        ref.name !== canonicalTitle ? ref.name : undefined,
+        ...(ref.aliases ?? []),
+        ...secondaryCn,
+        ...(bucket?.extraTw ?? []),
+      ],
+      [canonicalTitle, cn, tw, ...officialAliases],
+    );
     out.push({
       domain: "unique",
       id: ref.slug,
       disambiguation: "unique",
-      en: ref.name,
+      en: canonicalTitle,
       cn,
       tw,
       obtainable: true,
-      officialAliases: [...(OFFICIAL_UNIQUE_ALIASES.get(ref.name) ?? [])],
+      officialAliases,
+      ...(searchAliases !== undefined ? { searchAliases } : {}),
     });
   }
 
   for (const [low, bucket] of patchZhByEn) {
     if (seenEnLow.has(low)) continue;
     seenEnLow.add(low);
+    const officialAliases = [...(OFFICIAL_UNIQUE_ALIASES.get(bucket.en) ?? [])];
+    const searchAliases = dedupeStrings(
+      [...bucket.extraCn, ...bucket.extraTw],
+      [bucket.en, bucket.cn, bucket.tw, ...officialAliases],
+    );
     out.push({
       domain: "unique",
-      id: slugifyId("unique", bucket.en),
+      id: slugifyTranslateId("unique", bucket.en),
       disambiguation: "unique",
       en: bucket.en,
       cn: bucket.cn,
       tw: bucket.tw,
       obtainable: true,
-      officialAliases: [...(OFFICIAL_UNIQUE_ALIASES.get(bucket.en) ?? [])],
+      officialAliases,
+      ...(searchAliases !== undefined ? { searchAliases } : {}),
     });
   }
 }
@@ -278,7 +326,7 @@ function appendBaseEntries(store: GameDataStore, out: TranslateCatalogEntry[]): 
       id:
         slug !== undefined && slug.length > 0
           ? `base:${slug}:${cleanEn}`
-          : slugifyId("base", cleanEn),
+          : slugifyTranslateId("base", cleanEn),
       disambiguation: slug !== undefined && slug.length > 0 ? `base (${slug})` : "base",
       en: cleanEn,
       cn: patchCn ?? cnCands[0] ?? null,
@@ -294,16 +342,20 @@ function appendPassiveEntries(store: GameDataStore, out: TranslateCatalogEntry[]
   const seen = new Set<string>();
   for (const cls of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
     seen.add(`${cls.kind}|${cls.en.toLowerCase()}`);
+    const cn = cleanCnValue(cls.cn);
+    const tw = cleanTwValue(cls.tw);
+    const searchAliases = dedupeStrings(cls.aliases, [cls.en, cn, tw]);
     out.push({
       domain: "passive",
       id: `${cls.kind}:${cls.en}`,
       disambiguation: `passive:${cls.kind}`,
       kind: cls.kind,
       en: cls.en,
-      cn: cleanCnValue(cls.cn),
-      tw: cleanTwValue(cls.tw),
+      cn,
+      tw,
       obtainable: true,
       officialAliases: [],
+      ...(searchAliases !== undefined ? { searchAliases } : {}),
       extra: { className: cls.className },
     });
   }
@@ -315,16 +367,19 @@ function appendPassiveEntries(store: GameDataStore, out: TranslateCatalogEntry[]
     const key = `${subkind}|${ref.name.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const cn = cleanCnValue(ref.nameZh);
+    const searchAliases = dedupeStrings(ref.aliases ?? [], [ref.name, cn]);
     out.push({
       domain: "passive",
       id: ref.slug,
       disambiguation: `passive:${subkind}`,
       kind: subkind,
       en: ref.name,
-      cn: cleanCnValue(ref.nameZh),
+      cn,
       tw: null,
       obtainable: true,
       officialAliases: [],
+      ...(searchAliases !== undefined ? { searchAliases } : {}),
     });
   }
 
@@ -361,7 +416,7 @@ function appendRemainingEntityEntries(store: GameDataStore, out: TranslateCatalo
       seenOmen.add(low);
       out.push({
         domain: "omen",
-        id: slugifyId("omen", cleanEn),
+        id: slugifyTranslateId("omen", cleanEn),
         disambiguation: "omen",
         en: cleanEn,
         cn,
@@ -374,7 +429,7 @@ function appendRemainingEntityEntries(store: GameDataStore, out: TranslateCatalo
       seenCurrency.add(low);
       out.push({
         domain: "currency",
-        id: slugifyId("currency", cleanEn),
+        id: slugifyTranslateId("currency", cleanEn),
         disambiguation: "currency",
         en: cleanEn,
         cn,
@@ -392,7 +447,7 @@ function appendRemainingEntityEntries(store: GameDataStore, out: TranslateCatalo
     seenCurrency.add(low);
     out.push({
       domain: "currency",
-      id: slugifyId("emotion", em.liveName),
+      id: slugifyTranslateId("emotion", em.liveName),
       disambiguation: "currency:emotion",
       kind: "emotion",
       en: em.liveName,
@@ -411,7 +466,7 @@ function appendRemainingEntityEntries(store: GameDataStore, out: TranslateCatalo
     seenRune.add(low);
     out.push({
       domain: "rune",
-      id: slugifyId("rune", rune.name),
+      id: slugifyTranslateId("rune", rune.name),
       disambiguation: `rune:${rune.kind.toLowerCase()}`,
       kind: rune.kind.toLowerCase(),
       en: rune.name,
@@ -425,15 +480,18 @@ function appendRemainingEntityEntries(store: GameDataStore, out: TranslateCatalo
   for (const indexed of store.getReferenceIndex().entries) {
     const ref = indexed.entry;
     if (ref.kind !== "keyword") continue;
+    const cn = cleanCnValue(ref.nameZh);
+    const searchAliases = dedupeStrings(ref.aliases ?? [], [ref.name, cn]);
     out.push({
       domain: "keyword",
       id: ref.slug,
       disambiguation: "keyword",
       en: ref.name,
-      cn: cleanCnValue(ref.nameZh),
+      cn,
       tw: null,
       obtainable: true,
       officialAliases: [],
+      ...(searchAliases !== undefined ? { searchAliases } : {}),
     });
   }
 
@@ -441,15 +499,22 @@ function appendRemainingEntityEntries(store: GameDataStore, out: TranslateCatalo
   if (fs.existsSync(affinityPath)) {
     const affinityIdx = loadAffinityCatalogFromDir(store.dataDir);
     for (const entry of affinityIdx.catalog.entries) {
+      const cn = entry.nameCn !== entry.nameEn ? cleanCnValue(entry.nameCn) : null;
+      const tw = entry.nameTw !== entry.nameEn ? cleanTwValue(entry.nameTw) : null;
+      const searchFields = dedupeStrings(
+        [entry.statId, entry.grantTextEn, entry.grantTextCn, entry.grantTextTw],
+        [entry.nameEn, cn, tw],
+      );
       out.push({
         domain: "affinity",
         id: entry.statId,
         disambiguation: `affinity:${entry.tier}`,
         en: entry.nameEn,
-        cn: entry.nameCn !== entry.nameEn ? cleanCnValue(entry.nameCn) : null,
-        tw: entry.nameTw !== entry.nameEn ? cleanTwValue(entry.nameTw) : null,
+        cn,
+        tw,
         obtainable: true,
         officialAliases: [],
+        ...(searchFields !== undefined ? { searchFields } : {}),
         extra: { statId: entry.statId, tier: entry.tier },
       });
     }
@@ -493,7 +558,7 @@ function buildStatEntries(store: GameDataStore): TranslateCatalogEntry[] {
   for (const bucket of byEn.values()) {
     out.push({
       domain: "stat",
-      id: slugifyId("stat", bucket.en),
+      id: slugifyTranslateId("stat", bucket.en),
       disambiguation: "stat",
       en: bucket.en,
       cn: bucket.cn,

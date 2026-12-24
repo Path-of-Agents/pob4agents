@@ -45,6 +45,10 @@ export interface TranslateCatalogEntry {
   readonly obtainabilityLabel?: string | undefined;
   readonly unobtainableNote?: string | undefined;
   readonly officialAliases: readonly string[];
+  /** Search-only aliases (community/legacy/full-title/secondary zh) — NEVER exported as officialAliases. */
+  readonly searchAliases?: readonly string[] | undefined;
+  /** Search-only structured fields (e.g. affinity statId & grantText*) — NEVER exported as officialAliases. */
+  readonly searchFields?: readonly string[] | undefined;
   readonly extra?: Readonly<Record<string, unknown>> | undefined;
 }
 

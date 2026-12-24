@@ -18,10 +18,8 @@ import type { GameDataStore, MissingTranslationEntry } from "./store.js";
 export {
   ALL_TRANSLATE_DOMAINS,
   buildTranslateExport,
-  getTranslateCatalog,
   parseTranslateDomains,
   TRANSLATE_ENTITY_DOMAINS,
-  type TranslateCatalogEntry,
   type TranslateDomain,
   type TranslateEntityDomain,
   type TranslateExportEntry,
@@ -68,11 +66,20 @@ export interface QueryTranslateBatchResult {
 
 type MatchTier = 0 | 1 | 2 | 3;
 
+type TranslateMatchedVia = "tw_cross_realm" | "cn_cross_realm" | "search_alias" | "search_field";
+
 interface ScoredTranslateMatch {
   readonly entry: TranslateCatalogEntry;
   readonly tier: MatchTier;
   readonly isStat: boolean;
-  readonly matchedVia?: "tw_cross_realm" | "cn_cross_realm" | undefined;
+  readonly matchedVia?: TranslateMatchedVia | undefined;
+}
+
+const AFFINITY_GRANT_PREFIX_RE = /^(?:grants\s+|获得\s*|赋予\s*|赋有\s*)/i;
+
+function stripAffinityGrantPrefix(needleLow: string): string | null {
+  const stripped = needleLow.replace(AFFINITY_GRANT_PREFIX_RE, "").trim();
+  return stripped.length > 0 && stripped !== needleLow ? stripped : null;
 }
 
 function normalizeExact(value: string): string {
@@ -99,13 +106,23 @@ function scoreEntryMatch(
   const aliasExact = entry.officialAliases.some((a) => isExactMatch(a, needleLow, needleFolded));
   const cnExact = isExactMatch(entry.cn, needleLow, needleFolded);
   const twExact = isExactMatch(entry.tw, needleLow, needleFolded);
+  const fieldExact =
+    entry.searchFields?.some((f) => isExactMatch(f, needleLow, needleFolded)) === true;
+  const searchAliasExact =
+    entry.searchAliases?.some((a) => isExactMatch(a, needleLow, needleFolded)) === true;
 
-  // Tier 0: exact in-realm / canonical EN / official alias match
+  // Tier 0: exact in-realm / canonical EN / official alias / structured search field match
   if (enExact || aliasExact) {
     return { entry, tier: 0, isStat: entry.domain === "stat" };
   }
+  if (fieldExact) {
+    return { entry, tier: 0, isStat: entry.domain === "stat", matchedVia: "search_field" };
+  }
   if (realm === "cn") {
     if (cnExact) return { entry, tier: 0, isStat: entry.domain === "stat" };
+    if (searchAliasExact) {
+      return { entry, tier: 1, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
     if (twExact) {
       return {
         entry,
@@ -116,6 +133,9 @@ function scoreEntryMatch(
     }
   } else if (realm === "tw") {
     if (twExact) return { entry, tier: 0, isStat: entry.domain === "stat" };
+    if (searchAliasExact) {
+      return { entry, tier: 1, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
     if (cnExact) {
       return {
         entry,
@@ -125,23 +145,58 @@ function scoreEntryMatch(
       };
     }
   } else {
-    // realm === "intl": prefer script-matching exact hit, allow both CN & TW
+    // realm === "intl": allow canonical EN/CN/TW exact hits first, then search aliases
     if (cnExact || twExact) {
       return { entry, tier: 0, isStat: entry.domain === "stat" };
     }
+    if (searchAliasExact) {
+      return { entry, tier: 1, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
   }
 
-  // Substring matching (Tier 2 in-realm; Tier 3 cross-realm only for intl or explicit Trad query)
+  // Affinity grant-prefix normalization (e.g. "赋有低阶熔火亲和" / "赋予低阶熔火亲和" / "获得 ...")
+  if (entry.domain === "affinity") {
+    const strippedLow = stripAffinityGrantPrefix(needleLow);
+    if (strippedLow !== null) {
+      const strippedFolded = foldHan(strippedLow);
+      if (
+        isExactMatch(entry.en, strippedLow, strippedFolded) ||
+        isExactMatch(entry.cn, strippedLow, strippedFolded) ||
+        isExactMatch(entry.tw, strippedLow, strippedFolded)
+      ) {
+        return { entry, tier: 1, isStat: false, matchedVia: "search_field" };
+      }
+      if (
+        matchesNeedle(entry.en, strippedLow, strippedFolded) ||
+        (entry.cn !== null && matchesNeedle(entry.cn, strippedLow, strippedFolded)) ||
+        (entry.tw !== null && matchesNeedle(entry.tw, strippedLow, strippedFolded))
+      ) {
+        return { entry, tier: 2, isStat: false, matchedVia: "search_field" };
+      }
+    }
+  }
+
+  // Substring matching (Tier 2 in-realm / searchAliases / searchFields; Tier 3 cross-realm Trad)
   const enSub = matchesNeedle(entry.en, needleLow, needleFolded);
   const aliasSub = entry.officialAliases.some((a) => matchesNeedle(a, needleLow, needleFolded));
+  const fieldSub =
+    entry.searchFields?.some((f) => matchesNeedle(f, needleLow, needleFolded)) === true;
+  const searchAliasSub =
+    entry.searchAliases?.some((a) => matchesNeedle(a, needleLow, needleFolded)) === true;
   const cnSub = entry.cn !== null && matchesNeedle(entry.cn, needleLow, needleFolded);
   const twSub = entry.tw !== null && matchesNeedle(entry.tw, needleLow, needleFolded);
 
   if (enSub || aliasSub) {
     return { entry, tier: 2, isStat: entry.domain === "stat" };
   }
+  if (fieldSub) {
+    return { entry, tier: 2, isStat: entry.domain === "stat", matchedVia: "search_field" };
+  }
   if (realm === "cn") {
     if (cnSub) return { entry, tier: 2, isStat: entry.domain === "stat" };
+    if (searchAliasSub) {
+      return { entry, tier: 2, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
     if (twSub && needleHasStrictTrad) {
       return {
         entry,
@@ -154,10 +209,16 @@ function scoreEntryMatch(
   }
   if (realm === "tw") {
     if (twSub) return { entry, tier: 2, isStat: entry.domain === "stat" };
+    if (searchAliasSub) {
+      return { entry, tier: 2, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
     return null;
   }
   if (cnSub || twSub) {
     return { entry, tier: 2, isStat: entry.domain === "stat" };
+  }
+  if (searchAliasSub) {
+    return { entry, tier: 2, isStat: entry.domain === "stat", matchedVia: "search_alias" };
   }
   return null;
 }
@@ -165,7 +226,7 @@ function scoreEntryMatch(
 function formatTranslateItem(
   entry: TranslateCatalogEntry,
   realm: Trade2Realm,
-  matchedVia?: "tw_cross_realm" | "cn_cross_realm" | undefined,
+  matchedVia?: TranslateMatchedVia | undefined,
 ): Record<string, unknown> {
   const cnStatus = entry.cn !== null ? "OK" : "NO_CN";
   const targetVal =
@@ -405,8 +466,7 @@ export function queryTranslateData(
 
   const missingTranslations: MissingTranslationEntry[] = [];
   const hasAnyCn = items.some((it) => it.cnStatus === "OK");
-  const cnStatus: "OK" | "NO_CN" =
-    items.length > 0 && (realm !== "cn" || hasAnyCn) ? "OK" : "NO_CN";
+  const cnStatus: "OK" | "NO_CN" = items.length > 0 && hasAnyCn ? "OK" : "NO_CN";
 
   if (items.length === 0 && realm !== "intl" && rawQuery.trim().length > 0) {
     missingTranslations.push({

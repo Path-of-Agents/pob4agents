@@ -3,10 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import {
+  buildUniqueTitleLookupList,
   hasStrictTraditionalHan,
+  indexUniqueZhCandidates,
   isPrototypePollutionKey,
   isRecord,
   readOptionalString,
+  resolveCanonicalUniqueTitle,
+  selectCanonicalUniqueCn,
 } from "@pob4agents/core";
 import { currentLang } from "../locale/locale_cfg.js";
 import { GAME_TEXT_FIELD_KEYS, GENERIC_SKIP_TERMS } from "./glossary_stopwords.js";
@@ -196,20 +200,30 @@ function resolveGlossaryDataDir(options?: {
   return found;
 }
 
+function readStringRecord(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = Object.assign(Object.create(null), {});
+  if (!isRecord(raw)) {
+    return out;
+  }
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "string" && !isPrototypePollutionKey(k)) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 function populateTrieFromDataDir(root: TrieNode, dataDir: string): void {
   const patch = readOptionalGzJson(path.join(dataDir, "wegame_cn_stat_patch.json.gz"));
+  const zhToUnique = isRecord(patch) ? readStringRecord(patch.zh_to_unique) : {};
+  const uniqueZhBuckets = indexUniqueZhCandidates(zhToUnique);
+  const knownUniqueTitlesByLength = buildUniqueTitleLookupList(zhToUnique);
+
   if (isRecord(patch)) {
     if (isRecord(patch.static_en_to_cn)) {
       for (const [en, cn] of Object.entries(patch.static_en_to_cn)) {
         if (typeof cn === "string") {
           insertGlossaryTerm(root, en, cn, en.startsWith("Omen of ") ? 1 : 2, false);
-        }
-      }
-    }
-    if (isRecord(patch.zh_to_unique)) {
-      for (const [zh, en] of Object.entries(patch.zh_to_unique)) {
-        if (typeof en === "string") {
-          insertGlossaryTerm(root, en, zh, 3, true);
         }
       }
     }
@@ -270,6 +284,7 @@ function populateTrieFromDataDir(root: TrieNode, dataDir: string): void {
     }
   }
 
+  const refUniqueCnByLow = new Map<string, string>();
   const ref = readOptionalGzJson(path.join(dataDir, "poe2db_reference.json.gz"));
   if (isRecord(ref) && Array.isArray(ref.entries)) {
     for (const item of ref.entries) {
@@ -278,12 +293,28 @@ function populateTrieFromDataDir(root: TrieNode, dataDir: string): void {
       const name = readOptionalString(item, "name") ?? "";
       const nameZh = readOptionalString(item, "nameZh") ?? "";
       if (kind === "unique") {
-        insertGlossaryTerm(root, name, nameZh, 3, true);
+        const title = resolveCanonicalUniqueTitle(name, knownUniqueTitlesByLength);
+        const { cn } = selectCanonicalUniqueCn(nameZh, uniqueZhBuckets.get(title.toLowerCase()));
+        if (cn !== null) {
+          refUniqueCnByLow.set(title.toLowerCase(), cn);
+          insertGlossaryTerm(root, title, cn, 2, true);
+          if (title !== name) {
+            insertGlossaryTerm(root, name, cn, 2, true);
+          }
+        }
       } else if (kind === "keystone" || kind === "ascendancy") {
         insertGlossaryTerm(root, name, nameZh, 4, true);
       } else if (kind === "keyword") {
         insertGlossaryTerm(root, name, nameZh, 9, false);
       }
+    }
+  }
+
+  // Deterministic unique fallback from zh_to_unique (never depends on Object.entries key order)
+  for (const [low, bucket] of uniqueZhBuckets) {
+    const { cn } = selectCanonicalUniqueCn(refUniqueCnByLow.get(low), bucket);
+    if (cn !== null) {
+      insertGlossaryTerm(root, bucket.en, cn, 3, true);
     }
   }
 
@@ -302,18 +333,15 @@ function populateTrieFromDataDir(root: TrieNode, dataDir: string): void {
   }
 }
 
-function getCompiledGlossaryTrie(dataDir: string | undefined): CompiledGlossaryTrie {
-  const cacheKey = dataDir ?? "__missing__";
-  const cached = TRIE_CACHE.get(cacheKey);
+function getCompiledGlossaryTrie(dataDir: string): CompiledGlossaryTrie {
+  const cached = TRIE_CACHE.get(dataDir);
   if (cached !== undefined) {
     return cached;
   }
   const root: TrieNode = { children: new Map() };
-  if (dataDir !== undefined) {
-    populateTrieFromDataDir(root, dataDir);
-  }
+  populateTrieFromDataDir(root, dataDir);
   const compiled: CompiledGlossaryTrie = { root };
-  TRIE_CACHE.set(cacheKey, compiled);
+  TRIE_CACHE.set(dataDir, compiled);
   return compiled;
 }
 
@@ -378,6 +406,9 @@ export function extractContextualGlossaryTerms(
     return [];
   }
   const dataDir = resolveGlossaryDataDir({ assetsDir });
+  if (dataDir === undefined) {
+    return [];
+  }
   const trie = getCompiledGlossaryTrie(dataDir);
   if (trie.root.children.size === 0) {
     return [];
@@ -472,6 +503,9 @@ export function maybeAppendGlossaryFooter(
     cwd: ctx.cwd,
     env: ctx.env,
   });
+  if (dataDir === undefined) {
+    return markdownText;
+  }
   const hits = extractContextualGlossaryTerms(payload, markdownText, dataDir);
   if (hits.length === 0) {
     return markdownText;

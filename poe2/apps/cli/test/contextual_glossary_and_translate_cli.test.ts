@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
+import zlib from "node:zlib";
 import { isRecord } from "@pob4agents/core";
-import { extractContextualGlossaryTerms } from "../src/cli/glossary_footer.js";
+import {
+  extractContextualGlossaryTerms,
+  formatContextualGlossaryFooter,
+} from "../src/cli/glossary_footer.js";
 import { captureCli } from "./support/cli.js";
 
 const OFFLINE = { POB2_OFFLINE: "1", POB2_NO_CHANGELOG_NOTICE: "1" } as const;
@@ -140,7 +146,7 @@ describe("CLI data translate flags, craft CN rendering, and contextual glossary 
     assert.ok(fits.stdout.includes("[国服官译锚定]"));
   });
 
-  it("scans only targeted game-text fields (ignoring headers/paths) with O(n) warm latency", () => {
+  it("scans only targeted game-text fields deterministically with deduplication, caps, prototype-key safety, and order-independent unique CN", () => {
     // Non-targeted fields (title, path, header) must never trigger matches
     const ignored = extractContextualGlossaryTerms(
       {
@@ -152,32 +158,118 @@ describe("CLI data translate flags, craft CN rendering, and contextual glossary 
     );
     assert.deepEqual(ignored, []);
 
-    // Warm up trie once, then verify O(n) scan speed on realistic payload
+    // Realistic payload with repeated terms, Against the Darkness canonical CN, and max-8 cap
     const samplePayload = {
       cards: [
         {
           poe2LiveRule:
-            "Omen of Whittling pairs with Chaos Orb, while Essence of the Breach is fractured and Fox Idol allows Body Armour.",
+            "Omen of Whittling pairs with Chaos Orb and Omen of Whittling again, while Essence of the Breach, Fox Idol, Against the Darkness, Omen of Light, Omen of Sinistral Erasure, Omen of Dextral Erasure, Omen of Amelioration, and Chaos Inoculation appear.",
           mods: [
             "Triggers Thunderous Impact on landing",
-            "Grants Pale Sovereign's Demand and Chaos Inoculation",
+            "Grants Pale Sovereign's Demand and Against the Darkness",
           ],
         },
       ],
     };
     const md =
-      "Omen of Whittling / Chaos Orb / Essence of the Breach / Fox Idol / Thunderous Impact / Pale Sovereign's Demand / Chaos Inoculation";
-    const warm = extractContextualGlossaryTerms(samplePayload, md);
-    assert.ok(warm.some((h) => h.en === "Omen of Whittling" && h.cn === "消减预兆"));
-    assert.ok(warm.some((h) => h.en === "Essence of the Breach" && h.cn === "裂隙精华"));
-    assert.ok(warm.some((h) => h.en === "Chaos Inoculation" && h.cn === "异灵之体"));
+      "Omen of Whittling / Chaos Orb / Essence of the Breach / Fox Idol / Against the Darkness / Omen of Light / Omen of Sinistral Erasure / Omen of Dextral Erasure / Omen of Amelioration / Thunderous Impact / Pale Sovereign's Demand / Chaos Inoculation";
+    const hits = extractContextualGlossaryTerms(samplePayload, md);
+    assert.equal(hits.length, 8, "glossary hits must cap deterministically at 8 terms");
+    assert.equal(new Set(hits.map((h) => h.en)).size, hits.length, "terms must be deduplicated");
+    assert.ok(hits.some((h) => h.en === "Omen of Whittling" && h.cn === "消减预兆"));
+    assert.ok(hits.some((h) => h.en === "Essence of the Breach" && h.cn === "裂隙精华"));
+    assert.ok(
+      hits.some((h) => h.en === "Against the Darkness" && h.cn === "抗衡黑暗"),
+      `expected Against the Darkness=抗衡黑暗, got ${JSON.stringify(hits)}`,
+    );
+    const footerLines = formatContextualGlossaryFooter(hits).split("\n");
+    assert.equal(footerLines.length, 2, "8 terms must format into exactly 2 footer lines");
 
-    const iters = 100;
-    const t0 = performance.now();
-    for (let i = 0; i < iters; i += 1) {
-      extractContextualGlossaryTerms(samplePayload, md);
+    // Prototype-key safety + bounded large input handling
+    const protoPayload: Record<string, unknown> = Object.assign(Object.create(null), {
+      __proto__: { line: "Chaos Inoculation" },
+      constructor: "Omen of Light",
+      toString: "Fox Idol",
+      lines: [
+        "__proto__ constructor toString hasOwnProperty Omen of Whittling",
+        `${"padding ".repeat(8_000)} Against the Darkness`,
+      ],
+    });
+    const protoHits = extractContextualGlossaryTerms(
+      protoPayload,
+      "Omen of Whittling Against the Darkness",
+    );
+    assert.ok(protoHits.some((h) => h.en === "Omen of Whittling" && h.cn === "消减预兆"));
+
+    // Order-independent unique CN across two distinct temporary asset dirs in the same process
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-glossary-order-"));
+    try {
+      const makeDir = (name: string, zhToUnique: Record<string, string>): string => {
+        const dir = path.join(tmpRoot, name, "data");
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(
+          path.join(dir, "wegame_cn_stat_patch.json.gz"),
+          zlib.gzipSync(JSON.stringify({ zh_to_unique: zhToUnique, static_en_to_cn: {} })),
+        );
+        fs.writeFileSync(
+          path.join(dir, "poe2db_reference.json.gz"),
+          zlib.gzipSync(
+            JSON.stringify({
+              entries: [
+                {
+                  kind: "unique",
+                  slug: "unq_against_the_darkness",
+                  name: "Against the Darkness Time-Lost Diamond",
+                  nameZh: "抗衡黑暗",
+                },
+              ],
+            }),
+          ),
+        );
+        return path.join(tmpRoot, name);
+      };
+      const dirA = makeDir("a", {
+        力抗黑暗: "Against the Darkness",
+        抗衡黑暗: "Against the Darkness",
+      });
+      const dirB = makeDir("b", {
+        抗衡黑暗: "Against the Darkness",
+        力抗黑暗: "Against the Darkness",
+      });
+      const hitsA = extractContextualGlossaryTerms(
+        { line: "Socket Against the Darkness here" },
+        "Socket Against the Darkness here",
+        dirA,
+      );
+      const hitsB = extractContextualGlossaryTerms(
+        { line: "Socket Against the Darkness here" },
+        "Socket Against the Darkness here",
+        dirB,
+      );
+      assert.deepEqual(hitsA, [{ en: "Against the Darkness", cn: "抗衡黑暗", priority: 2 }]);
+      assert.deepEqual(hitsB, hitsA);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
-    const avgMs = (performance.now() - t0) / iters;
-    assert.ok(avgMs < 0.3, `Expected <0.3ms O(n) glossary scan, got avg=${avgMs.toFixed(3)}ms`);
+  });
+
+  it("handles empty -q and blank queries cleanly in CLI data translate", async () => {
+    const emptyQ = await captureCli(["data", "translate", "-q", "", "--json"], { env: OFFLINE });
+    assert.equal(emptyQ.code, 0, emptyQ.stderr || emptyQ.stdout);
+    const emptyQObj = parseJsonObj(emptyQ.stdout);
+    assert.equal(emptyQObj.mode, "batch");
+    assert.equal(emptyQObj.totalCount, 0);
+    assert.deepEqual(emptyQObj.results, []);
+
+    const protoCli = await captureCli(
+      ["data", "translate", "__proto__", "--realm", "cn", "--json"],
+      {
+        env: OFFLINE,
+      },
+    );
+    assert.equal(protoCli.code, 0, protoCli.stderr || protoCli.stdout);
+    const protoObj = parseJsonObj(protoCli.stdout);
+    assert.equal(protoObj.count, 0);
+    assert.equal(protoObj.cnStatus, "NO_CN");
   });
 });

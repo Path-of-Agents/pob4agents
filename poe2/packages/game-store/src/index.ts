@@ -5,12 +5,10 @@ export { querySupportsForward, querySupportsReverse } from "./data_query_support
 export {
   ALL_TRANSLATE_DOMAINS,
   exportTranslateCatalog,
-  getTranslateCatalog,
   parseTranslateDomains,
   type QueryTranslateBatchResult,
   queryTranslateBatch,
   TRANSLATE_ENTITY_DOMAINS,
-  type TranslateCatalogEntry,
   type TranslateDomain,
   type TranslateEntityDomain,
   type TranslateExportEntry,

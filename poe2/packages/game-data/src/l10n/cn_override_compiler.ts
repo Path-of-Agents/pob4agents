@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   buildHanScriptSets,
+  buildUniqueTitleLookupList,
   type HanScriptSets,
   hasStrictTraditionalHan,
   isPrototypePollutionKey,
   isRecord,
   readOptionalString,
+  resolveCanonicalUniqueTitle,
 } from "@pob4agents/core";
 import {
   parseGemsFromWegamePayload,
@@ -142,18 +144,6 @@ function toSortedNullProtoRecord(
   return out;
 }
 
-function resolveUniqueTitle(
-  entryName: string,
-  knownUniqueTitlesByLength: readonly string[],
-): string {
-  for (const title of knownUniqueTitlesByLength) {
-    if (entryName === title || entryName.startsWith(`${title} `)) {
-      return title;
-    }
-  }
-  return entryName;
-}
-
 function ingestWegameRunesGems(
   raw: unknown,
   gems: Map<string, string>,
@@ -238,7 +228,7 @@ function ingestPoe2dbReference(
     if (kind === "keystone" || kind === "ascendancy") {
       putSafe(passives, "passives", name, nameZh, scriptSets);
     } else if (kind === "unique") {
-      const title = resolveUniqueTitle(name, knownUniqueTitlesByLength);
+      const title = resolveCanonicalUniqueTitle(name, knownUniqueTitlesByLength);
       putSafe(uniques, "uniques", title, nameZh, scriptSets);
       if (title !== name) {
         putSafe(uniques, "uniques", name, nameZh, scriptSets, false);
@@ -272,7 +262,7 @@ export function compileOfficialCnOverrideTable(
   }
 
   // 2. wegame_cn_stat_patch (explicit EN->CN bases & static currencies/omens/essences + unique titles)
-  const knownUniqueTitleSet = new Set<string>();
+  let knownUniqueTitlesByLength: readonly string[] = [];
   if (isRecord(sources.wegameCnStatPatchRaw)) {
     const statPatch = parseWegameCnStatPatchJson(sources.wegameCnStatPatchRaw);
     for (const [en, cn] of Object.entries(statPatch.baseEnToCn)) {
@@ -281,16 +271,8 @@ export function compileOfficialCnOverrideTable(
     for (const [en, cn] of Object.entries(statPatch.staticEnToCn)) {
       putSafe(items, "items", en, cn, scriptSets);
     }
-    for (const enUnique of Object.values(statPatch.zhToUnique)) {
-      const trimmed = enUnique.trim();
-      if (trimmed.length > 0) {
-        knownUniqueTitleSet.add(trimmed);
-      }
-    }
+    knownUniqueTitlesByLength = buildUniqueTitleLookupList(statPatch.zhToUnique);
   }
-  const knownUniqueTitlesByLength = [...knownUniqueTitleSet].sort(
-    (a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0),
-  );
 
   // 3. rune_instill_catalog (960 instills, 33 spirit supports, 318 runes, 13 emotions)
   ingestRuneInstill(sources.runeInstillRaw, gems, gemIds, passives, items, scriptSets);

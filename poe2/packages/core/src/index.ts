@@ -81,6 +81,13 @@ export {
   hasStrictSimplifiedHan,
   hasStrictTraditionalHan,
 } from "./i18n/han_script.js";
+export {
+  buildUniqueTitleLookupList,
+  indexUniqueZhCandidates,
+  type ResolvedUniqueZhBucket,
+  resolveCanonicalUniqueTitle,
+  selectCanonicalUniqueCn,
+} from "./i18n/unique_l10n.js";
 export { checkInlineInputGuard, MAX_INLINE_INPUT_CHARS } from "./io/input_guard.js";
 export {
   applyTextOutputValve,
