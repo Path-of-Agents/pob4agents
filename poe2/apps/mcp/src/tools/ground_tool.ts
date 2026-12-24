@@ -12,11 +12,13 @@ import {
 import { z } from "zod";
 import {
   assertNoCookiesOrSecrets,
+  computeDualTrackSingleBudget,
   formatToolError,
   formatToolSuccess,
   McpGuardError,
   normalizeResponseLimit,
 } from "../security.js";
+import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA } from "../term_glossary.js";
 import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
@@ -60,6 +62,7 @@ const GROUND_SCHEMA = z
       .describe(
         "Also verify matched fact cards against installed PoB2 engine data (native 1.0 TreeData/1_0 & Data/* probes; supported only with single `query`, not batch `queries`).",
       ),
+    lang: MCP_LANG_SCHEMA.optional().describe(MCP_LANG_DESCRIPTION),
   })
   .strict();
 
@@ -308,7 +311,7 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
         openWorldHint: false,
       },
     },
-    async ({ query, queries, category, limit, verify }) => {
+    async ({ query, queries, category, limit, verify, lang }) => {
       try {
         const hasQuery = query !== undefined;
         const hasQueries = queries !== undefined;
@@ -320,6 +323,8 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
               : "Either 'query' or 'queries' is required for poe2_ground.",
           );
         }
+        const singleBudget = computeDualTrackSingleBudget(config.maxResponseBytes);
+        const fmtOpts = { lang, assetsDir: config.assetsDir } as const;
 
         if (queries !== undefined) {
           if (verify === true) {
@@ -343,8 +348,8 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
             maxTotalCookbookEntries: MCP_BATCH_MAX_COOKBOOK,
             maxTotalReferenceEntries: MCP_BATCH_MAX_REFERENCE,
           });
-          const fitted = shrinkBatchResultToBudget(batchLookup, config.maxResponseBytes);
-          return formatToolSuccess(fitted, config.maxResponseBytes);
+          const fitted = shrinkBatchResultToBudget(batchLookup, singleBudget);
+          return formatToolSuccess(fitted, config.maxResponseBytes, fmtOpts);
         }
 
         if (query === undefined || query.trim().length === 0) {
@@ -369,15 +374,13 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
             slugs: slugs.length > 0 ? slugs : undefined,
             category,
           });
-          const fitted = shrinkSingleResultToBudget(
-            { ...lookup, verification },
-            config.maxResponseBytes,
-          );
-          return formatToolSuccess(fitted, config.maxResponseBytes);
+          const fitted = shrinkSingleResultToBudget({ ...lookup, verification }, singleBudget);
+          return formatToolSuccess(fitted, config.maxResponseBytes, fmtOpts);
         }
         return formatToolSuccess(
-          shrinkSingleResultToBudget(lookup, config.maxResponseBytes),
+          shrinkSingleResultToBudget(lookup, singleBudget),
           config.maxResponseBytes,
+          fmtOpts,
         );
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);

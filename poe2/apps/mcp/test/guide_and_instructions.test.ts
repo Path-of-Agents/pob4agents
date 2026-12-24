@@ -94,13 +94,16 @@ describe("MCP anti-hallucination injection, poe2_get_guide, and read-only guide 
     const instrBytes = Buffer.byteLength(MCP_SERVER_INSTRUCTIONS, "utf8");
     const agentRulesBytes = Buffer.byteLength(MCP_COMPACT_AGENT_RULES, "utf8");
     assert.ok(
-      instrBytes >= 1000 && instrBytes <= 1800,
+      instrBytes >= 1000 && instrBytes <= 1900,
       `Unexpected instructions size: ${instrBytes}B`,
     );
     assert.ok(
-      agentRulesBytes >= 300 && agentRulesBytes <= 500,
+      agentRulesBytes >= 400 && agentRulesBytes <= 650,
       `Unexpected agent_rules size: ${agentRulesBytes}B`,
     );
+    assert.ok(MCP_COMPACT_AGENT_RULES.includes("termGlossary"));
+    assert.ok(MCP_COMPACT_AGENT_RULES.includes("translate"));
+    assert.ok(MCP_COMPACT_AGENT_RULES.includes("台服"));
     for (const cliNoise of ["--json", "--fields", "/tmp/", "pob2 load", "PowerShell"]) {
       assert.ok(!MCP_SERVER_INSTRUCTIONS.includes(cliNoise), `CLI noise leaked: ${cliNoise}`);
       assert.ok(!MCP_COMPACT_AGENT_RULES.includes(cliNoise), `CLI noise leaked: ${cliNoise}`);
@@ -199,11 +202,15 @@ describe("MCP anti-hallucination injection, poe2_get_guide, and read-only guide 
       assert.ok(!mechGuide.includes("8 职业"));
       assert.ok(mechGuide.includes("Poison 基础 **4s**"));
       assert.ok(mechGuide.includes("63 珠宝槽"));
+      assert.ok(mechGuide.includes("偏转（Deflection）"));
+      assert.ok(!mechGuide.includes("偏斜"));
 
       const craftGuide = getMcpGuideContent("craft");
       assert.ok(craftGuide.includes("50%"));
       assert.ok(craftGuide.includes("Fracturing Orb"));
       assert.ok(craftGuide.includes("Forgemaster's Bench"));
+      assert.ok(craftGuide.includes("分裂词缀"));
+      assert.ok(!craftGuide.includes("破裂"));
 
       const tradeGuide = getMcpGuideContent("trade");
       assert.ok(!tradeGuide.includes("`want`"));
@@ -215,6 +222,8 @@ describe("MCP anti-hallucination injection, poe2_get_guide, and read-only guide 
       assert.ok(tradeGuide.includes("75 点"));
       assert.ok(tradeGuide.includes("`.md`"));
       assert.ok(tradeGuide.includes("重新实时查询"));
+      assert.ok(tradeGuide.includes("石板"));
+      assert.ok(!tradeGuide.includes("碑牌"));
 
       const auditGuide = getMcpGuideContent("audit");
       assert.ok(auditGuide.includes("findingsOmitted"));

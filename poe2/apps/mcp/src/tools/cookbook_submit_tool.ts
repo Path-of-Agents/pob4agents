@@ -11,12 +11,15 @@ import {
 import { z } from "zod";
 import {
   assertNoCookiesOrSecrets,
+  buildDualTrackCallToolResult,
+  computeDualTrackSingleBudget,
   formatToolError,
   formatToolSuccess,
-  normalizeResponseLimit,
+  normalizeStructuredObject,
   sanitizeErrorMessage,
   sanitizeToolPayload,
 } from "../security.js";
+import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA, type McpLang } from "../term_glossary.js";
 import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
@@ -108,6 +111,7 @@ const SUBMIT_COOKBOOK_SCHEMA = z
         "HTTPS evidence URL (<=500 chars); required for video/wiki_reddit; secondary guide-farm domains rejected.",
       ),
     contributor: z.string().optional().describe("Optional contributor display name (<=32 chars)."),
+    lang: MCP_LANG_SCHEMA.optional().describe(MCP_LANG_DESCRIPTION),
   })
   .strict();
 
@@ -115,25 +119,25 @@ function formatStructuredToolError(
   payload: Readonly<Record<string, unknown>>,
   maxResponseBytes: number,
 ): CallToolResult {
-  const sanitized = sanitizeToolPayload({ ok: false, game: GAME_ID, ...payload });
-  const raw = JSON.stringify(sanitized);
-  const limit = normalizeResponseLimit(maxResponseBytes);
-  const text =
-    Buffer.byteLength(raw, "utf8") <= limit
-      ? raw
-      : JSON.stringify({
-          ok: false,
-          game: GAME_ID,
-          code: typeof payload.code === "string" ? payload.code : "POE2-INVALID-ARGS",
-          message:
-            typeof payload.message === "string"
-              ? payload.message.slice(0, 240)
-              : "Submission error.",
-        });
-  return {
-    content: [{ type: "text", text }],
-    isError: true,
+  const sanitizedObj = normalizeStructuredObject(
+    sanitizeToolPayload({ ok: false, game: GAME_ID, ...payload }),
+  );
+  const raw = JSON.stringify(sanitizedObj);
+  const singleLimit = computeDualTrackSingleBudget(maxResponseBytes);
+  if (Buffer.byteLength(raw, "utf8") <= singleLimit) {
+    return buildDualTrackCallToolResult(sanitizedObj, true);
+  }
+  const fallbackObj: Record<string, unknown> = {
+    ok: false,
+    game: GAME_ID,
+    code: typeof payload.code === "string" ? payload.code : "POE2-INVALID-ARGS",
+    message:
+      typeof payload.message === "string" ? payload.message.slice(0, 240) : "Submission error.",
   };
+  if (Buffer.byteLength(JSON.stringify(fallbackObj), "utf8") <= singleLimit) {
+    return buildDualTrackCallToolResult(fallbackObj, true);
+  }
+  return buildDualTrackCallToolResult({ ok: false }, true);
 }
 
 function assertLoopbackInternalTarget(rawUrl: string): string | null {
@@ -167,7 +171,7 @@ function isTimeoutError(err: unknown): boolean {
 function buildSubmissionPayloadFromArgs(
   args: z.infer<typeof SUBMIT_COOKBOOK_SCHEMA>,
 ): Record<string, unknown> {
-  const { user_confirmed: _ignored, ...rest } = args;
+  const { user_confirmed: _ignored, lang: _ignoredLang, ...rest } = args;
   const out: Record<string, unknown> = Object.create(null);
   for (const [key, value] of Object.entries(rest)) {
     if (value !== undefined) {
@@ -184,6 +188,8 @@ async function deliverToInternalCookbook(
   body: unknown,
   timeoutMs: number,
   maxResponseBytes: number,
+  lang?: McpLang | undefined,
+  assetsDir?: string | undefined,
 ): Promise<CallToolResult> {
   let response: Response;
   try {
@@ -260,6 +266,7 @@ async function deliverToInternalCookbook(
         ...(issueUrl !== undefined ? { issueUrl } : {}),
       },
       maxResponseBytes,
+      { lang, assetsDir },
     );
   }
 
@@ -398,6 +405,8 @@ async function handleSubmitCookbookTool(
       validated.data,
       config.cookbookTimeoutMs,
       config.maxResponseBytes,
+      args.lang,
+      config.assetsDir,
     );
   } catch (err) {
     return formatToolError(err, config.maxResponseBytes);

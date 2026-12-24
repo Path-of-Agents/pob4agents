@@ -313,7 +313,7 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
     );
 
     const config = loadMcpServerConfig(
-      { host: "127.0.0.1", port: 0, dataDir, engineDir: mockEngineDir, maxResponseBytes: 12_000 },
+      { host: "127.0.0.1", port: 0, dataDir, engineDir: mockEngineDir, maxResponseBytes: 24_000 },
       {},
     );
     const server = await startMcpHttpServer({
@@ -333,7 +333,7 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
       assert.equal(res.payload.activeEnginePatch, "0.5");
       assert.equal(res.payload.truncated, true);
       assert.ok(Buffer.byteLength(JSON.stringify(res.payload), "utf8") <= 12_000);
-      assertBatchReferentialIntegrity(res.payload, "12000B");
+      assertBatchReferentialIntegrity(res.payload, "24000B-dual");
 
       assert.ok(Array.isArray(res.payload.cards));
       assert.ok(Array.isArray(res.payload.cookbookEntries));
@@ -390,7 +390,7 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
     );
 
     const config = loadMcpServerConfig(
-      { host: "127.0.0.1", port: 0, dataDir, engineDir: mockEngineDir, maxResponseBytes: 1_024 },
+      { host: "127.0.0.1", port: 0, dataDir, engineDir: mockEngineDir, maxResponseBytes: 2_048 },
       {},
     );
     const server = await startMcpHttpServer({
@@ -413,7 +413,7 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
       assert.equal(tight.payload.missQueryCount, 1);
       assert.deepEqual(tight.payload.missedQueries, ["qzxv_missing_xyz"]);
       assert.ok(Buffer.byteLength(JSON.stringify(tight.payload), "utf8") <= 1_024);
-      assertBatchReferentialIntegrity(tight.payload, "1024B");
+      assertBatchReferentialIntegrity(tight.payload, "2048B-dual");
 
       // Direct security.ts hard-truncation fallback also preserves activeEnginePatch and missedQueries.
       const fallbackRes = formatToolSuccess(
@@ -454,7 +454,7 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
     );
 
     try {
-      for (const budget of [4_096, 2_048] as const) {
+      for (const budget of [8_192, 4_096] as const) {
         const dataDir = path.join(tmpRoot, `data-${budget}`);
         const config = loadMcpServerConfig(
           {
@@ -492,8 +492,8 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
           assert.equal(res.payload.missQueryCount, 1);
           assert.deepEqual(res.payload.missedQueries, ["qzxv_missing_xyz"]);
           assert.ok(Array.isArray(res.payload.results) && res.payload.results.length === 6);
-          assert.ok(Buffer.byteLength(JSON.stringify(res.payload), "utf8") <= budget);
-          assertBatchReferentialIntegrity(res.payload, `${budget}B`);
+          assert.ok(Buffer.byteLength(JSON.stringify(res.payload), "utf8") <= budget / 2);
+          assertBatchReferentialIntegrity(res.payload, `${budget}B-dual`);
 
           const omittedQueries = res.payload.results.filter(
             (r): r is Record<string, unknown> =>

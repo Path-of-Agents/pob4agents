@@ -315,7 +315,10 @@ export function registerCraftAndItemTool(server: McpServer, ctx: McpToolContext)
       try {
         const args = validateCraftAndItemArgs(rawArgs);
         const payload = await executeCraftAndItem(args, ctx);
-        return formatToolSuccess(payload, config.maxResponseBytes);
+        return formatToolSuccess(payload, config.maxResponseBytes, {
+          lang: args.lang,
+          assetsDir: config.assetsDir,
+        });
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
       }

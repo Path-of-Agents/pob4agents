@@ -4,6 +4,7 @@ import { isPrototypePollutionKey, isRecord } from "@pob4agents/core";
 import { MAX_GEM_LEVEL, MAX_GEM_QUALITY, MAX_NODE_ALLOC_MODE } from "@pob4agents/schema";
 import { z } from "zod";
 import { assertNoCookiesOrSecrets, assertSafeTextInput, McpGuardError } from "../security.js";
+import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA } from "../term_glossary.js";
 import {
   assertAllowedBranchKeys,
   requireNonEmptyParam,
@@ -145,6 +146,7 @@ const WHAT_IF_JSON_FIELDS = {
     .describe(
       "Target ConfigSet ID to switch to (action='switch_set'; numeric string or ID from view='sets').",
     ),
+  lang: MCP_LANG_SCHEMA.optional().describe(MCP_LANG_DESCRIPTION),
 } as const;
 
 const WHAT_IF_JSON_SCHEMA = z.object(WHAT_IF_JSON_FIELDS).strict();
@@ -239,7 +241,7 @@ export const WHAT_IF_TOOL_INPUT_SCHEMA = wrapDualGeminiInputSchema(
   WHAT_IF_RUNTIME_SCHEMA,
 );
 
-const COMMON_KEYS: readonly string[] = ["action", "build_id", "commit", "red_text_ack"];
+const COMMON_KEYS: readonly string[] = ["action", "build_id", "commit", "red_text_ack", "lang"];
 const ALLOWED_KEYS_BY_ACTION: Readonly<Record<WhatIfAction, ReadonlySet<string>>> = {
   equip: new Set([...COMMON_KEYS, "slot", "item_text"]),
   tree: new Set([...COMMON_KEYS, "add_nodes", "remove_nodes", "alloc_mode"]),

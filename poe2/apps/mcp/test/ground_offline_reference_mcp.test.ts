@@ -117,7 +117,8 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
           port: 0,
           dataDir: path.join(tmpRoot, "data-default"),
           engineDir: mockEngineDir,
-          maxResponseBytes: 24_576,
+          // Dual-track (content + structuredContent) budget calibrated to preserve 24 KiB per track.
+          maxResponseBytes: 49_152,
         },
         {},
       ),
@@ -187,7 +188,7 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
       await defaultServer.close();
     }
 
-    // 3. Tight 8,000B budget sheds referenceEntries before touching verified cards/cookbookEntries.
+    // 3. Tight 16,000B dual-track budget (8,000B per track) sheds referenceEntries before touching verified cards/cookbookEntries.
     const tightServer = await startMcpHttpServer({
       config: loadMcpServerConfig(
         {
@@ -195,7 +196,7 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
           port: 0,
           dataDir: path.join(tmpRoot, "data-tight"),
           engineDir: mockEngineDir,
-          maxResponseBytes: 8_000,
+          maxResponseBytes: 16_000,
         },
         {},
       ),
