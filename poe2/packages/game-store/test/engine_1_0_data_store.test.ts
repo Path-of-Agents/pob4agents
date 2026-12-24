@@ -11,6 +11,7 @@ import {
   parseRenamedBasesLuaText,
 } from "@pob4agents/game-data";
 import { GameDataStore } from "@pob4agents/game-store";
+import { loadEngineRenamedBases } from "../src/engine_data_loaders.js";
 
 const SAMPLE_MOD_BLOODMARKED_LUA = `
 -- Auto-generated sample
@@ -47,6 +48,7 @@ const SAMPLE_RENAMED_BASES_LUA = `
 return {
   -- ["Arcane Raiment"] = "Enlightened Robe", -- reused
   ["Armoured Vest"] = "Adorned Coat",
+  ["Runemastered Torment Jacket"] = "Runemastered Reckoner Jacket",
   ["Sword Spear"] = "Bladed Spear",
   ["__proto__"] = "BlockedProto",
 }
@@ -126,6 +128,7 @@ describe("@pob4agents/game-store dual-ABI quest rewards and 1.0 Lua data loaders
 
     const renamed = parseRenamedBasesLuaText(SAMPLE_RENAMED_BASES_LUA);
     assert.equal(renamed["Armoured Vest"], "Adorned Coat");
+    assert.equal(renamed["Runemastered Torment Jacket"], "Runemastered Reckoner Jacket");
     assert.equal(renamed["Sword Spear"], "Bladed Spear");
     assert.equal(Object.hasOwn(renamed, "Arcane Raiment"), false);
     assert.equal(Object.hasOwn(renamed, "__proto__"), false);
@@ -167,10 +170,19 @@ describe("@pob4agents/game-store dual-ABI quest rewards and 1.0 Lua data loaders
       fs.mkdirSync(dataDir, { recursive: true });
       fs.writeFileSync(
         path.join(dataDir, "poe2_en_bases.json.gz"),
-        zlib.gzipSync(JSON.stringify({ "Adorned Coat": "Body_Armours_str_dex" })),
+        zlib.gzipSync(
+          JSON.stringify({
+            "Adorned Coat": "Body_Armours_str_dex",
+            "Runemastered Reckoner Jacket": "Body_Armours_dex_int",
+          }),
+        ),
       );
 
-      const store = new GameDataStore({ engineDir: path.join(tmp, "eng"), dataDir });
+      const engDir = path.join(tmp, "eng");
+      const loadedRenamed = loadEngineRenamedBases(engDir);
+      assert.equal(loadedRenamed["Runemastered Torment Jacket"], "Runemastered Reckoner Jacket");
+
+      const store = new GameDataStore({ engineDir: engDir, dataDir });
       const quests = store.getQuestRewards();
       assert.equal(quests.length, 5);
       assert.equal(
@@ -188,7 +200,12 @@ describe("@pob4agents/game-store dual-ABI quest rewards and 1.0 Lua data loaders
 
       assert.equal(store.getBloodmarkedMods().length, 2);
       assert.equal(store.getRenamedBases()["Armoured Vest"], "Adorned Coat");
+      assert.equal(
+        store.getRenamedBases()["Runemastered Torment Jacket"],
+        "Runemastered Reckoner Jacket",
+      );
       assert.equal(store.getEnBases()["Armoured Vest"], "Body_Armours_str_dex");
+      assert.equal(store.getEnBases()["Runemastered Torment Jacket"], "Body_Armours_dex_int");
       assert.equal(store.getCharmEmpowerments().length, 2);
       assert.deepEqual(store.lookupCharmEmpowerment("Ruby Charm")?.stats, [
         "+20% to Fire Resistance",
@@ -205,6 +222,14 @@ describe("@pob4agents/game-store dual-ABI quest rewards and 1.0 Lua data loaders
 
       const defaultStore = new GameDataStore();
       assert.equal(defaultStore.getQuestRewards().length, 19);
+      const queensProcession = defaultStore
+        .getGems()
+        .find((g) => g.skillId === "QueensProcessionReservationPlayer");
+      assert.ok(queensProcession !== undefined);
+      assert.equal(queensProcession.name, "Queen's Procession");
+      assert.equal(queensProcession.isItemGranted, true);
+      assert.equal(queensProcession.zhCn, "女王冲锋");
+      assert.equal(queensProcession.zhTw, "女王進軍");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

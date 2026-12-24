@@ -1,7 +1,7 @@
 {
   "mode": "commit",
   "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
-  "ref": "e149e23ace8f0af29a50b385d0703c28b3b74701",
+  "ref": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "branch": "master",
-  "note": "PoB2 official Release v0.28.0 (e149e23a: PoE2 1.0.1 tree re-export with native Entwined Realities Very Large & isQuestFlagNode, Shield/Staff base splits into Buckler/Crest Shield/Targe/Tower Shield/Quarterstaff, Data/KeywordPopups.lua, ModRunes.lua subtype slots & limit/limitId updates, ModItem.lua 1.0.1 mods)"
+  "note": "PoB2 official Release v0.28.1 (60e8e7c4: ChargedStaff ModFlag.Quarterstaff fix, CalcActiveSkill/CalcDefence/CalcSetup crash & RAM fixes, lightning_storm_hit_prevention_duration_ms div=1000, QueensProcessionReservationPlayer granted skill, Runemastered Torment Jacket -> Runemastered Reckoner Jacket rename)"
 }
