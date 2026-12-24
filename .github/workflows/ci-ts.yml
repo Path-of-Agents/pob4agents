@@ -53,6 +53,7 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -84,8 +85,31 @@ jobs:
           fi
 
           matched=()
+          release_dry_run_matched=()
+          ci_workflow_changed=false
           while IFS= read -r path; do
             [ -n "$path" ] || continue
+            # Mirror release-poe2.yml's pull_request.paths (target branch: main) so a PR
+            # that already triggers the 5-platform release dry run does not grab a second
+            # macOS runner in ci-ts.yml unless ci-ts.yml itself changed.
+            case "$path" in
+              .github/workflows/ci-ts.yml)
+                ci_workflow_changed=true
+                ;;
+            esac
+            case "$path" in
+              .github/workflows/release-poe2.yml|\
+              poe2/apps/cli/scripts/*|\
+              poe2/apps/cli/engine-upstream.json|\
+              poe2/apps/cli/release-assets.json|\
+              poe2/apps/cli/sea-assets.json|\
+              poe2/tools/sea-e2e/*|\
+              poe2/tools/golden-parity/fixtures/workloads/*|\
+              install-poe2.ps1|\
+              install-poe2.sh)
+                release_dry_run_matched+=("$path")
+                ;;
+            esac
             case "$path" in
               .github/workflows/ci-ts.yml|\
               .github/workflows/release-poe2.yml|\
@@ -115,7 +139,11 @@ jobs:
             esac
           done <<< "$changed"
 
-          if [ "${#matched[@]}" -gt 0 ]; then
+          if [ "$BASE_REF" = "main" ] && [ "$ci_workflow_changed" = false ] && [ "${#release_dry_run_matched[@]}" -gt 0 ]; then
+            echo "run_sea=false" >> "$GITHUB_OUTPUT"
+            printf 'PR targeting main triggers release-poe2.yml (%d matching path(s)); skipping duplicate SEA + macOS matrix in ci-ts.yml:\n' "${#release_dry_run_matched[@]}"
+            printf '  - %s\n' "${release_dry_run_matched[@]}"
+          elif [ "${#matched[@]}" -gt 0 ]; then
             echo "run_sea=true" >> "$GITHUB_OUTPUT"
             printf 'SEA/installer/runtime changes detected (%d):\n' "${#matched[@]}"
             printf '  - %s\n' "${matched[@]}"
@@ -209,12 +237,13 @@ jobs:
 
   # Full 3-OS SEA packaging, the sea-e2e black-box suite, installer checks, and macOS unit tests.
   # Runs unconditionally on push/workflow_dispatch, and on PRs that touch what the binary is built
-  # from or checked with: CLI and package sources, assets, the skill, the changelog and notices it
-  # ships, SEA scripts, the sea-e2e suite and the relic pool fixture it reads, installers, deps.
+  # from or checked with — except PRs to main that already trigger release-poe2.yml (unless
+  # ci-ts.yml itself changed), so a single PR never grabs duplicate macOS runners.
   sea:
     name: TS SEA + macOS (${{ matrix.label }})
     needs: static
     if: needs.static.outputs.run_sea == 'true'
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -227,7 +256,7 @@ jobs:
             label: Linux-x64, Node 26
           - os: windows-latest
             label: Windows-x64, Node 26
-          - os: xcode-27
+          - os: macos-26
             label: macOS-arm64, Node 26
     steps:
       - name: Checkout repository
