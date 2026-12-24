@@ -280,7 +280,7 @@ describe("pob2 tree weapon-set clear, 3-WS tree display, and Unique Desecrated i
       env: { POB2_NO_CHANGELOG_NOTICE: "1" },
     });
     assert.equal(res.code, 0, res.stderr);
-    assert.ok(res.stdout.includes("Legal(0.5.5+): true"), res.stdout);
+    assert.ok(res.stdout.includes("Legal(1.0+): true"), res.stdout);
     assert.ok(res.stdout.includes("Desecrated: 4 (unique intrinsic)"), res.stdout);
     assert.ok(!res.stdout.includes("Desecrated: 4/1"), res.stdout);
     assert.ok(!res.stdout.includes("[Legality]"), res.stdout);
@@ -309,7 +309,7 @@ describe("pob2 tree weapon-set clear, 3-WS tree display, and Unique Desecrated i
       env: { POB2_NO_CHANGELOG_NOTICE: "1" },
     });
     assert.equal(res.code, 0, res.stderr);
-    assert.ok(res.stdout.includes("Legal(0.5.5+): true"), res.stdout);
+    assert.ok(res.stdout.includes("Legal(1.0+): true"), res.stdout);
     assert.ok(res.stdout.includes("Crafted: 0/1"), res.stdout);
     assert.ok(res.stdout.includes("Desecrated: 6/6 (Omen of Putrefaction)"), res.stdout);
     assert.ok(!res.stdout.includes("Runic Ward: 254"), res.stdout);

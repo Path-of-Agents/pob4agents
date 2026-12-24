@@ -290,8 +290,8 @@
     },
     {
       "file": "data/poe2db_reference.json.gz",
-      "bytes": 106984,
-      "sha256": "f3ea80f8e687847b3b4de112a4c557002c0ac8f1cadb6cc55d7ffc53d91bb707"
+      "bytes": 106991,
+      "sha256": "ccda0896efdf941f9e1eaff0256cf756d17ebd2ea4d5889da447e5d8d83dd60f"
     },
     {
       "file": "data/rune_instill_catalog.json.gz",

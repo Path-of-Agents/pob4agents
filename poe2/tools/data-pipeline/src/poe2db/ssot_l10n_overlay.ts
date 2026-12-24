@@ -350,6 +350,20 @@ function parseTreeSpecialNodes(treeLuaText: string): TreeSpecialNode[] {
   return out;
 }
 
+const ENTWINED_REALITIES_SLUG = "asc_entwined_realities";
+
+function normalizeTreeReferenceSummary(node: TreeSpecialNode, summary: string): string {
+  if (
+    node.kind === "ascendancy" &&
+    node.name.toLowerCase() === "entwined realities" &&
+    summary.includes("Very Large Radius") &&
+    !summary.includes("(1260)")
+  ) {
+    return summary.replace("Very Large Radius", "Very Large Radius (1260)");
+  }
+  return summary;
+}
+
 function buildHygieneSafeNodeSummary(node: TreeSpecialNode): string {
   const joined = node.stats
     .join("; ")
@@ -357,7 +371,7 @@ function buildHygieneSafeNodeSummary(node: TreeSpecialNode): string {
     .replace(/\s+/g, " ")
     .trim();
   if (joined.length >= 12 && !joined.endsWith(":")) {
-    return joined;
+    return normalizeTreeReferenceSummary(node, joined);
   }
   if (node.kind === "ascendancy") {
     const groupLabel = node.group ?? "Ascendancy";
@@ -370,7 +384,8 @@ function buildHygieneSafeNodeSummary(node: TreeSpecialNode): string {
 
 /**
  * Appends any 1.0 `tree_1_0.lua.gz` ascendancy notables or keystones absent from
- * `poe2db_reference.json.gz` whenever `poe2db.tw/cn` supplies a verified CN `nameZh`.
+ * `poe2db_reference.json.gz` whenever `poe2db.tw/cn` supplies a verified CN `nameZh`,
+ * and refreshes stale 1.0.0 `Medium Radius` wording on `asc_entwined_realities` from `tree_1_0.lua.gz`.
  */
 export function appendMissingTreeNodesToReferenceBundle(
   bundle: Poe2ReferenceBundleDoc,
@@ -385,14 +400,33 @@ export function appendMissingTreeNodesToReferenceBundle(
   }
   const treeLuaText = gunzipSync(fs.readFileSync(treePath)).toString("utf8");
   const scriptSets = buildHanScriptSets(hanFoldMap);
+  const parsedNodes = parseTreeSpecialNodes(treeLuaText);
 
-  const existingSlugs = new Set(bundle.entries.map((e) => e.slug.toLowerCase()));
-  const existingNamesByKind = new Set(
-    bundle.entries.map((e) => `${e.kind}::${e.name.toLowerCase()}`),
+  const entwinedTreeNode = parsedNodes.find(
+    (n) => n.kind === "ascendancy" && n.name.toLowerCase() === "entwined realities",
   );
+  let refreshedStale = false;
+  const baseEntries: Poe2ReferenceEntryDoc[] = bundle.entries.map((entry) => {
+    if (
+      entry.slug === ENTWINED_REALITIES_SLUG &&
+      entry.source === "pob2_tree_1_0" &&
+      entry.summary.includes("Medium Radius") &&
+      entwinedTreeNode !== undefined
+    ) {
+      const nextSummary = buildHygieneSafeNodeSummary(entwinedTreeNode);
+      if (nextSummary.includes("Very Large Radius")) {
+        refreshedStale = true;
+        return { ...entry, summary: nextSummary };
+      }
+    }
+    return entry;
+  });
+
+  const existingSlugs = new Set(baseEntries.map((e) => e.slug.toLowerCase()));
+  const existingNamesByKind = new Set(baseEntries.map((e) => `${e.kind}::${e.name.toLowerCase()}`));
 
   const additions: Poe2ReferenceEntryDoc[] = [];
-  for (const node of parseTreeSpecialNodes(treeLuaText)) {
+  for (const node of parsedNodes) {
     const kindKey = `${node.kind}::${node.name.toLowerCase()}`;
     if (existingNamesByKind.has(kindKey)) continue;
     const slugKey = normalizePoe2dbSlugKey(node.name);
@@ -418,14 +452,14 @@ export function appendMissingTreeNodesToReferenceBundle(
     });
   }
 
-  if (additions.length === 0) {
+  if (additions.length === 0 && !refreshedStale) {
     return { bundle, addedCount: 0 };
   }
   additions.sort((a, b) => a.slug.localeCompare(b.slug));
   const nextBundle = Poe2ReferenceBundleDocSchema.parse({
     schemaVersion: bundle.schemaVersion,
     patch: bundle.patch,
-    entries: [...bundle.entries, ...additions],
+    entries: [...baseEntries, ...additions],
   });
   return { bundle: nextBundle, addedCount: additions.length };
 }
