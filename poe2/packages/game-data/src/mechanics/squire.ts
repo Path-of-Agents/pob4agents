@@ -40,8 +40,8 @@ const SQUIRE_GEM_IDS_LOWER: ReadonlySet<string> = new Set([
   "metadata/items/gem/skillgemsquirecompanion",
 ]);
 
-const SHIELD_ITEM_TYPES: ReadonlySet<string> = new Set(["shield"]);
-const PARRY_ITEM_TYPES: ReadonlySet<string> = new Set(["buckler"]);
+const SHIELD_ITEM_TYPES: ReadonlySet<string> = new Set(["shield", "tower shield", "crest shield"]);
+const PARRY_ITEM_TYPES: ReadonlySet<string> = new Set(["buckler", "targe"]);
 const GRANTS_SKILL_PREFIX = "grants skill:";
 const GRANTS_RAISE_SHIELD_SUFFIX = "raise shield";
 const GRANTS_PARRY_SUFFIXES: readonly string[] = ["parry", "off-hand parry", "offhand parry"];
@@ -266,15 +266,16 @@ export function classifySquireDefensiveOffhandItem(item: {
     }
   }
 
-  if (PARRY_ITEM_TYPES.has(typeLow) || baseLow.endsWith(" buckler") || baseLow === "buckler") {
+  if (
+    PARRY_ITEM_TYPES.has(typeLow) ||
+    baseLow.endsWith(" buckler") ||
+    baseLow === "buckler" ||
+    baseLow.endsWith(" targe") ||
+    baseLow === "targe"
+  ) {
     return "parry";
   }
-  if (
-    SHIELD_ITEM_TYPES.has(typeLow) ||
-    baseLow.endsWith(" shield") ||
-    baseLow.endsWith(" targe") ||
-    baseLow === "shield"
-  ) {
+  if (SHIELD_ITEM_TYPES.has(typeLow) || baseLow.endsWith(" shield") || baseLow === "shield") {
     return "shield";
   }
   return undefined;

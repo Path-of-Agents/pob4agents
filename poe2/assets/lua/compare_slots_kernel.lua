@@ -76,7 +76,7 @@ local function classify_engine_hand_kind(item)
 	if type(b.tags) == "table" and b.tags.twohand == true then return "2h" end
 	local wt = data and type(data.weaponTypeInfo) == "table" and data.weaponTypeInfo[tp] or nil
 	if type(wt) == "table" then return wt.oneHand and "1h" or "2h" end
-	if tp == "Shield" or tp == "Buckler" or tp == "Focus" or tp == "Quiver" then return "offhand" end
+	if tp == "Shield" or tp == "Buckler" or tp == "Tower Shield" or tp == "Crest Shield" or tp == "Targe" or tp == "Focus" or tp == "Quiver" then return "offhand" end
 	if tp == "Sceptre" or tp == "Wand" then return "1h" end
 	return "unknown"
 end

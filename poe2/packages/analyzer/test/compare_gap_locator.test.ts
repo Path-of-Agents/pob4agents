@@ -718,4 +718,60 @@ Implicits: 0
     assert.equal(missingMap.has("Archmage"), false);
     assert.equal(prereq.staleBuild.anyStale, false);
   });
+
+  it("classifies split shield subtypes (Targe, Tower Shield, Crest Shield, Buckler) and Quarterstaff via Item Class and base lookup", () => {
+    assert.equal(
+      classifyWeaponHandKind(
+        "Item Class: Targes\nRarity: RARE\nTest\nHardwood Targe",
+        "Hardwood Targe",
+      ),
+      "offhand",
+    );
+    assert.equal(
+      classifyWeaponHandKind(
+        "Item Class: Tower Shields\nRarity: RARE\nTest\nSplintered Tower Shield",
+        "Splintered Tower Shield",
+      ),
+      "offhand",
+    );
+    assert.equal(
+      classifyWeaponHandKind(
+        "Item Class: Crest Shields\nRarity: RARE\nTest\nBlazon Crest Shield",
+        "Blazon Crest Shield",
+      ),
+      "offhand",
+    );
+    assert.equal(
+      classifyWeaponHandKind(
+        "Item Class: Bucklers\nRarity: RARE\nTest\nLeather Buckler",
+        "Leather Buckler",
+      ),
+      "offhand",
+    );
+    assert.equal(
+      classifyWeaponHandKind(
+        "Item Class: Quarterstaves\nRarity: RARE\nTest\nWrapped Quarterstaff",
+        "Wrapped Quarterstaff",
+      ),
+      "2h",
+    );
+    assert.equal(
+      classifyWeaponHandKind("Rarity: RARE\nTest\nHardwood Targe\nImplicits: 0", "Hardwood Targe"),
+      "offhand",
+    );
+    assert.equal(
+      classifyWeaponHandKind(
+        "Rarity: RARE\nTest\nSplintered Tower Shield\nImplicits: 0",
+        "Splintered Tower Shield",
+      ),
+      "offhand",
+    );
+    assert.equal(
+      classifyWeaponHandKind(
+        "Rarity: RARE\nTest\nBlazon Crest Shield\nImplicits: 0",
+        "Blazon Crest Shield",
+      ),
+      "offhand",
+    );
+  });
 });

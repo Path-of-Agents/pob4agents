@@ -24,7 +24,7 @@ const TWO_HAND_CLASS_RE =
 const BOW_CLASS_RE = /\bbows?\b/i;
 const ONE_HAND_CLASS_RE =
   /\b(?:wands?|sceptres?|daggers?|claws?|spears?|flails?|one hand|one-hand)\b/i;
-const OFFHAND_CLASS_RE = /\b(?:shields?|bucklers?|foci|focus|quivers?)\b/i;
+const OFFHAND_CLASS_RE = /\b(?:shields?|bucklers?|targes?|foci|focus|quivers?)\b/i;
 
 const SLUG_TO_HAND_KIND: Readonly<Record<string, WeaponHandKind>> = {
   Bows: "bow",

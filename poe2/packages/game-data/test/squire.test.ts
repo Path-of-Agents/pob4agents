@@ -127,6 +127,38 @@ describe("game-data/squire primitives", () => {
       }),
       "parry",
     );
+    // Split PoB2 v0.28.0 shield subtypes: Tower Shield / Crest Shield -> shield; Targe -> parry.
+    assert.equal(
+      classifySquireDefensiveOffhandItem({
+        slot: "Weapon 2",
+        itemType: "Tower Shield",
+        baseName: "Splintered Tower Shield",
+      }),
+      "shield",
+    );
+    assert.equal(
+      classifySquireDefensiveOffhandItem({
+        slot: "Weapon 2",
+        itemType: "Crest Shield",
+        baseName: "Blazon Crest Shield",
+      }),
+      "shield",
+    );
+    assert.equal(
+      classifySquireDefensiveOffhandItem({
+        slot: "Weapon 2",
+        itemType: "Targe",
+        baseName: "Hardwood Targe",
+      }),
+      "parry",
+    );
+    assert.equal(
+      classifySquireDefensiveOffhandItem({
+        slot: "Weapon 2",
+        baseName: "Hardwood Targe",
+      }),
+      "parry",
+    );
     // 1H Sword in Weapon 2 grants Parry (OnlyGrantedFromOffhand=true).
     assert.equal(
       classifySquireDefensiveOffhandItem({

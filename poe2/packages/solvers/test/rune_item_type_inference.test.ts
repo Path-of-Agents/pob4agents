@@ -7,9 +7,12 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import {
   applyRunesToItemRaw,
+  lookupRune,
   parseRuneInstillCatalog,
+  type RuneEntry,
   type RuneInstillCatalog,
   resolveItemAugmentTypes,
+  resolveRuneEffectsForItem,
 } from "@pob4agents/solvers";
 
 function loadRealCatalog(): RuneInstillCatalog {
@@ -276,5 +279,249 @@ describe("@pob4agents/solvers rune item-type inference", () => {
     assert.notEqual(solarAmulet.specificType, "helmet");
     assert.notEqual(solarAmulet.specificType, "shield");
     assert.equal(solarAmulet.baseType, null);
+  });
+
+  it("classifies split shield subtypes (targe, tower shield, crest shield, buckler) and applies shield fallback without duplication", () => {
+    const subtypeCases: ReadonlyArray<{
+      readonly label: string;
+      readonly itemType: string;
+      readonly baseName?: string;
+      readonly rawText?: string;
+      readonly expectedSpecific: string;
+    }> = [
+      { label: "explicit Targe", itemType: "Targe", expectedSpecific: "targe" },
+      {
+        label: "explicit Tower Shield",
+        itemType: "Tower Shield",
+        expectedSpecific: "tower shield",
+      },
+      {
+        label: "explicit Crest Shield",
+        itemType: "Crest Shield",
+        expectedSpecific: "crest shield",
+      },
+      { label: "explicit Buckler", itemType: "Buckler", expectedSpecific: "buckler" },
+      {
+        label: "inferred Targe from base",
+        itemType: "",
+        baseName: "Hardwood Targe",
+        rawText: "Rarity: RARE\nTest\nHardwood Targe\nSockets: S",
+        expectedSpecific: "targe",
+      },
+      {
+        label: "inferred Tower Shield from Item Class",
+        itemType: "",
+        rawText:
+          "Item Class: Tower Shields\nRarity: RARE\nTest\nSplintered Tower Shield\nSockets: S",
+        expectedSpecific: "tower shield",
+      },
+      {
+        label: "inferred Crest Shield from base",
+        itemType: "",
+        baseName: "Blazon Crest Shield",
+        rawText: "Rarity: RARE\nTest\nBlazon Crest Shield\nSockets: S",
+        expectedSpecific: "crest shield",
+      },
+    ];
+
+    for (const tc of subtypeCases) {
+      const parity = resolveItemAugmentTypes({
+        itemType: tc.itemType,
+        baseName: tc.baseName,
+        rawText: tc.rawText,
+      });
+      assert.equal(parity.baseType, "armour", tc.label);
+      assert.equal(parity.specificType, tc.expectedSpecific, tc.label);
+      assert.deepEqual(parity.acceptedKeys, ["armour", tc.expectedSpecific], tc.label);
+    }
+
+    // Rune with direct + composite + generic shield entries: must pick direct only (no stacking).
+    const triEntryRune: RuneEntry = {
+      name: "Test Priority Shield Rune",
+      zhCn: "",
+      zhTw: "",
+      kind: "Rune",
+      isSocketBound: false,
+      reqLevel: 1,
+      slots: {
+        targe: {
+          slotKey: "targe",
+          kind: "Rune",
+          reqLevel: 1,
+          isSocketBound: false,
+          stats: ["+20% to Block Chance (Direct Targe)"],
+          bonded: [],
+        },
+        "buckler or targe": {
+          slotKey: "buckler or targe",
+          kind: "Rune",
+          reqLevel: 1,
+          isSocketBound: false,
+          stats: ["+18% to Block Chance (Composite)"],
+          bonded: [],
+        },
+        shield: {
+          slotKey: "shield",
+          kind: "Rune",
+          reqLevel: 1,
+          isSocketBound: false,
+          stats: ["+15% to Block Chance (Generic Shield)"],
+          bonded: [],
+        },
+      },
+    };
+    const directRes = resolveRuneEffectsForItem(
+      triEntryRune,
+      resolveItemAugmentTypes({ itemType: "Targe" }),
+    );
+    assert.deepEqual(directRes.reasons, []);
+    assert.deepEqual(directRes.mods, ["+20% to Block Chance (Direct Targe)"]);
+
+    // Composite + generic without direct: must pick composite only (no generic stacking).
+    const bucklerRes = resolveRuneEffectsForItem(
+      triEntryRune,
+      resolveItemAugmentTypes({ itemType: "Buckler" }),
+    );
+    assert.deepEqual(bucklerRes.reasons, []);
+    assert.deepEqual(bucklerRes.mods, ["+18% to Block Chance (Composite)"]);
+
+    // Direct-only v0.28.0-style catalog entry matches cleanly without composite/generic keys.
+    const directOnlyRune: RuneEntry = {
+      name: "Test Direct Tower Rune",
+      zhCn: "",
+      zhTw: "",
+      kind: "Rune",
+      isSocketBound: false,
+      reqLevel: 40,
+      slots: {
+        "tower shield": {
+          slotKey: "tower shield",
+          kind: "Rune",
+          reqLevel: 40,
+          isSocketBound: false,
+          stats: ["+100 to Armour"],
+          bonded: [],
+        },
+      },
+    };
+    const directTowerRes = resolveRuneEffectsForItem(
+      directOnlyRune,
+      resolveItemAugmentTypes({ itemType: "Tower Shield" }),
+      40,
+    );
+    assert.deepEqual(directTowerRes.reasons, []);
+    assert.deepEqual(directTowerRes.mods, ["+100 to Armour"]);
+
+    // Rune with ONLY generic shield entry (e.g. v0.27.0 catalog or SoulCore fallback): gracefully falls back to shield.
+    const genericOnlyRune: RuneEntry = {
+      name: "Test Generic Shield Rune",
+      zhCn: "",
+      zhTw: "",
+      kind: "SoulCore",
+      isSocketBound: false,
+      reqLevel: 1,
+      slots: {
+        shield: {
+          slotKey: "shield",
+          kind: "SoulCore",
+          reqLevel: 1,
+          isSocketBound: false,
+          stats: ["+30 to maximum Life"],
+          bonded: [],
+        },
+      },
+    };
+    for (const st of ["Targe", "Tower Shield", "Crest Shield", "Buckler"] as const) {
+      const fbRes = resolveRuneEffectsForItem(
+        genericOnlyRune,
+        resolveItemAugmentTypes({ itemType: st }),
+      );
+      assert.deepEqual(fbRes.reasons, [], st);
+      assert.deepEqual(fbRes.mods, ["+30 to maximum Life"], st);
+    }
+  });
+
+  it("resolves real rune_instill_catalog.json.gz composite shield keys (Ancient Rune of Dueling, Idol of Greust) with exact stats, bonded, reqLevel, and zero cross-slot bleed", () => {
+    const dueling = lookupRune(catalog, "Ancient Rune of Dueling");
+    assert.ok(dueling !== null, "Ancient Rune of Dueling must exist in real catalog");
+    const greust = lookupRune(catalog, "Idol of Greust");
+    assert.ok(greust !== null, "Idol of Greust must exist in real catalog");
+
+    // Ancient Rune of Dueling (`buckler or targe`, reqLevel=30)
+    for (const st of ["Targe", "Buckler"] as const) {
+      const parity = resolveItemAugmentTypes({ itemType: st });
+      const lowLvl = resolveRuneEffectsForItem(dueling, parity, 29, false);
+      assert.equal(lowLvl.mods.length, 0, `${st} reqLevel<30 must fail`);
+      assert.ok(lowLvl.reasons[0]?.includes("requires level 30"), st);
+
+      const base = resolveRuneEffectsForItem(dueling, parity, 30, false);
+      assert.deepEqual(base.reasons, [], st);
+      assert.deepEqual(base.mods, ["30% increased Parried Debuff Magnitude"], st);
+
+      const shaman = resolveRuneEffectsForItem(dueling, parity, 30, true);
+      assert.deepEqual(shaman.reasons, [], st);
+      assert.deepEqual(
+        shaman.mods,
+        ["30% increased Parried Debuff Magnitude", "15% increased Block chance"],
+        st,
+      );
+    }
+    for (const nonParry of ["Tower Shield", "Crest Shield"] as const) {
+      const rejected = resolveRuneEffectsForItem(
+        dueling,
+        resolveItemAugmentTypes({ itemType: nonParry }),
+        100,
+        true,
+      );
+      assert.equal(rejected.mods.length, 0, `${nonParry} must not match buckler or targe`);
+      assert.ok(rejected.reasons.length > 0, nonParry);
+    }
+
+    // Idol of Greust (`buckler or targe` vs `non-parrying shields`, reqLevel=50)
+    const greustCases: ReadonlyArray<{
+      readonly itemType: "Targe" | "Buckler" | "Tower Shield" | "Crest Shield";
+      readonly expectedStat: string;
+      readonly forbiddenStat: string;
+    }> = [
+      {
+        itemType: "Targe",
+        expectedStat: "Gain Deflection Rating equal to 20% of Evasion Rating",
+        forbiddenStat: "+25% of Armour also applies to Elemental Damage",
+      },
+      {
+        itemType: "Buckler",
+        expectedStat: "Gain Deflection Rating equal to 20% of Evasion Rating",
+        forbiddenStat: "+25% of Armour also applies to Elemental Damage",
+      },
+      {
+        itemType: "Tower Shield",
+        expectedStat: "+25% of Armour also applies to Elemental Damage",
+        forbiddenStat: "Gain Deflection Rating equal to 20% of Evasion Rating",
+      },
+      {
+        itemType: "Crest Shield",
+        expectedStat: "+25% of Armour also applies to Elemental Damage",
+        forbiddenStat: "Gain Deflection Rating equal to 20% of Evasion Rating",
+      },
+    ];
+    for (const tc of greustCases) {
+      const parity = resolveItemAugmentTypes({ itemType: tc.itemType });
+      const lowLvl = resolveRuneEffectsForItem(greust, parity, 49, false);
+      assert.equal(lowLvl.mods.length, 0, `${tc.itemType} reqLevel<50 must fail`);
+      assert.ok(lowLvl.reasons[0]?.includes("requires level 50"), tc.itemType);
+
+      const base = resolveRuneEffectsForItem(greust, parity, 50, false);
+      assert.deepEqual(base.reasons, [], tc.itemType);
+      assert.deepEqual(base.mods, [tc.expectedStat], tc.itemType);
+      assert.equal(base.mods.includes(tc.forbiddenStat), false, tc.itemType);
+
+      const shaman = resolveRuneEffectsForItem(greust, parity, 50, true);
+      assert.deepEqual(shaman.reasons, [], tc.itemType);
+      assert.deepEqual(
+        shaman.mods,
+        [tc.expectedStat, "12% increased Damage for each type of Elemental Ailment on Enemy"],
+        tc.itemType,
+      );
+    }
   });
 });
