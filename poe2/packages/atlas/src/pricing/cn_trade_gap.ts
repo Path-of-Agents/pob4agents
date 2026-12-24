@@ -12,7 +12,7 @@ import {
   type Trade2AuthProvider,
   type Trade2Client,
 } from "@pob4agents/market";
-import type { NetHttpClient } from "@pob4agents/platform";
+import { createNetHttpClient, isOfflineEnv, type NetHttpClient } from "@pob4agents/platform";
 import type { AtlasStore } from "../types.js";
 import type { AtlasPriceQuote } from "./types.js";
 
@@ -27,6 +27,9 @@ export interface FillCnTradeGapsOptions {
   readonly authProvider?: Trade2AuthProvider | undefined;
   readonly tradeClient?: Trade2Client | undefined;
   readonly httpClient?: NetHttpClient | undefined;
+  readonly cacheDir?: string | undefined;
+  readonly proxy?: string | undefined;
+  readonly timeoutMs?: number | undefined;
   readonly env?: NodeJS.ProcessEnv | undefined;
   readonly offline?: boolean | undefined;
   readonly maxItems?: number | undefined;
@@ -71,7 +74,8 @@ function median(values: readonly number[]): number {
 
 /**
  * Query `poe.game.qq.com/api/trade2` ONLY for explicitly missing CN items when CN auth is active.
- * Never caches live listings on disk.
+ * Respects `offline` / custom `env.POB2_OFFLINE`, forwards `proxy`/`timeoutMs`/`cacheDir`/`env`,
+ * and NEVER caches live listings on disk.
  */
 export async function fillCnMissingPricesViaTrade2(
   options: FillCnTradeGapsOptions,
@@ -79,22 +83,35 @@ export async function fillCnMissingPricesViaTrade2(
   const filledQuotes = new Map<string, AtlasPriceQuote>();
   const warnings: string[] = [];
 
-  if (options.offline === true || options.missingKeys.length === 0) {
+  const env = options.env ?? process.env;
+  const offline =
+    options.offline === true || isOfflineEnv(env) || options.httpClient?.offline === true;
+  if (offline || options.missingKeys.length === 0) {
     return { filledQuotes, warnings, attemptedCount: 0 };
   }
 
-  const env = options.env ?? process.env;
   const authProvider = options.authProvider ?? createTrade2AuthProvider({ env });
   const authCtx = authProvider.getAuthContext("cn");
   if (authCtx.authTier !== "auth") {
     return { filledQuotes, warnings, attemptedCount: 0 };
   }
 
+  const httpClient =
+    options.httpClient ??
+    createNetHttpClient({
+      env,
+      offline,
+      proxy: options.proxy,
+      cacheDir: options.cacheDir,
+      defaultTimeoutMs: options.timeoutMs,
+    });
+
   const client =
     options.tradeClient ??
     createTrade2Client({
       authProvider,
-      ...(options.httpClient !== undefined ? { httpClient: options.httpClient } : {}),
+      httpClient,
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     });
 
   const cap = Math.max(1, Math.min(MAX_GAP_FILL_ITEMS, options.maxItems ?? MAX_GAP_FILL_ITEMS));
@@ -112,6 +129,7 @@ export async function fillCnMissingPricesViaTrade2(
       realm: "cn",
       league: options.league,
       fetchLimit: 8,
+      offline,
       queryBody: {
         query: {
           status: { option: "securable" },

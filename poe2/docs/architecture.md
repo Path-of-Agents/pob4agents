@@ -22,7 +22,7 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 
 ## Packages and layers
 
-`poe2/` is a pnpm workspace of 12 libraries (`packages/*`), 3 apps (`apps/cli`, `apps/mcp`, `apps/cookbook`) and 4 tools (`tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity`, `tools/sea-e2e`); `tools/patch-notes` is a script, not a workspace package. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
+`poe2/` is a pnpm workspace of 13 libraries (`packages/*`), 3 apps (`apps/cli`, `apps/mcp`, `apps/cookbook`) and 4 tools (`tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity`, `tools/sea-e2e`); `tools/patch-notes` is a script, not a workspace package. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
 
 | Layer | Package | Allowed workspace deps | Role |
 |---|---|---|---|
@@ -37,6 +37,7 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 | L1 | `updater` | `core`, `game-data`, `platform`, `lua-bridge` | Engine bootstrap and update, the release channel and its signature checks, the download client and GitHub mirror rewriting |
 | L2 | `build-import` | `schema`, `core`, `game-data`, `game-store`, `platform`, `lua-bridge` | Build import and export (`build_import/`: share codes, XML, pobb.in, poe2db, poe.ninja, Solved Exile, d2core, WeGame, local `Builds/`, post-load fixups; `build_export/`: PoE2DB share); `./pure` is an isomorphic subpath |
 | L2 | `market` | `schema`, `core`, `game-data`, `game-store`, `platform`, `lua-bridge` | Currency and unique prices (`prices/`), Trade2 with its rate limits and metadata (`trade/`); `./pure` is an isomorphic subpath |
+| L2 | `atlas` | `core`, `platform`, `lua-bridge`, `market` | PoE2 1.0 endgame trees (565 nodes: Atlas, Genesis, Masters) and 707-item CX catalog store, BFS/Steiner shortest-path routing and dynamic point-cap validation, `poe2db` `base64url` bidirectional codec, dual-realm live pricing (`global` GGG CX / `cn` `poecurrency.top` with 1 h cache and OCR guardrails), and 47-variant multi-choice ranking |
 | L2 | `analyzer` | `schema`, `core`, `game-data`, `game-store`, `craft`, `solvers`, `lua-bridge`, `build-import`, `market` | Engine-backed analysis: inspect, deep audit, compare, tree diff, what-if, `verify` expectation maths, `ablate` ranking, live evaluation, jewel radar, the craft orchestrator |
 | L3+L4 | `apps/cli` (`@pob4agents/pob2-cli`) | `packages/*` only | CLI, daemon, clipboard, the display language config, `setup`, SEA build |
 
@@ -99,6 +100,7 @@ Only `POB2_*` names (and the standard proxy and OS variables); never `POB_*`.
 | `POB2_NO_PREWARM` | Disables daemon worker pre-warming (`warmMainWorker`, background startup prewarm, and overlap prewarm on `load`) |
 | `POB2_DISABLE_ENTWINED_REALITIES_SHIELD` | Disables the self-retiring PoE2 1.0.1 preview shield (`assets/lua/poe2_entwined_realities_shield.lua`) that upgrades Oracle `Entwined Realities` (`#32905`) on `treeVersion == "1_0"` from Medium (`radiusIndex = 2`) to Very Large (`radiusIndex = 4` / `1260`) without mutating global `jewelRadius`; auto-retires once upstream PoB2 updates |
 | `POB2_POESESSID` / `POB2_POE_COOKIE` / `POB2_CN_POESESSID` / `POB2_CN_TRADE_BASE_URL` | Trade2 sessions and the loopback cn test URL; read only by `auth_guard.ts` (the CLI also checks `POB2_CN_TRADE_BASE_URL` for the loopback test URL) and removed from the environment at once (see [guides/trade.md](guides/trade.md)) |
+| `POB2_CN_POECURRENCY_TOKEN` | Optional token for CN `poecurrency.top` `/api/summary_validate` endpoint in `@pob4agents/atlas`; both raw and URL-encoded forms are redacted from all diagnostics |
 | `POB2_TEST_PERF_SLACK` | Timing multiplier for performance-sensitive CLI tests (default `1`) |
 | `POB2_DEBUG` | Debug output from the bridge guards |
 

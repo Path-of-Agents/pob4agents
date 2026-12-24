@@ -53,19 +53,86 @@ export function decodeHtmlEntitiesSafe(raw: string): string {
   });
 }
 
+function isAsciiTagOpener(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 47 || // /
+    code === 33 || // !
+    code === 63 // ?
+  );
+}
+
+function isHtmlBreakTagAt(raw: string, openIdx: number): boolean {
+  if (openIdx + 2 >= raw.length) {
+    return false;
+  }
+  const c1 = raw.charCodeAt(openIdx + 1);
+  const c2 = raw.charCodeAt(openIdx + 2);
+  if ((c1 !== 98 && c1 !== 66) || (c2 !== 114 && c2 !== 82)) {
+    return false;
+  }
+  if (openIdx + 3 >= raw.length) {
+    return true;
+  }
+  const c3 = raw.charCodeAt(openIdx + 3);
+  return c3 === 62 || c3 === 47 || c3 === 32 || c3 === 9 || c3 === 10 || c3 === 13;
+}
+
+/**
+ * Single O(n) character-state-machine pass stripping HTML tags (`<tag...>`, `</tag>`, `<!--...-->`,
+ * unclosed `<script`) while preserving mathematical comparisons such as `< 50%`.
+ */
+function stripHtmlTagsPass(raw: string): string {
+  let out = "";
+  let inTag = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === undefined) continue;
+    if (!inTag) {
+      if (ch === "<" && i + 1 < raw.length && isAsciiTagOpener(raw.charCodeAt(i + 1))) {
+        if (isHtmlBreakTagAt(raw, i)) {
+          out += "\n";
+        }
+        inTag = true;
+      } else {
+        out += ch;
+      }
+    } else if (ch === ">") {
+      inTag = false;
+    }
+  }
+  return out;
+}
+
+/**
+ * Strip nested/malformed HTML tags to fixed point without regex sanitization pitfalls
+ * (eliminates residual `<script` fragments while preserving legitimate `< 50%` comparisons).
+ */
+export function stripHtmlTagsToFixedPoint(raw: string): string {
+  let prev = raw;
+  for (let pass = 0; pass < 16; pass += 1) {
+    const next = stripHtmlTagsPass(prev);
+    if (next === prev) {
+      return next;
+    }
+    prev = next;
+  }
+  return prev;
+}
+
 /**
  * Normalize poe2db tree/master stat line:
- * - Convert `<br>` / `<br/>` to newline separators
- * - Strip HTML tags (`<span class="mod-value">...</span>`, keyword tooltips)
- * - Decode HTML entities
+ * - Convert `<br>` / `<br/>` to newline separators and strip HTML tags to fixed point
+ * - Decode HTML entities and re-strip any decoded HTML tag fragments (preserving math `< 50%`)
  * - Convert `[Keyword|Display Text]` -> `Display Text` and `[Keyword]` -> `Keyword`
  * - Collapse redundant whitespace
  */
 export function cleanPoe2dbStatText(raw: string): string {
-  const withBreaks = raw.replace(/<br\s*\/?>/gi, "\n");
-  const strippedHtml = withBreaks.replace(/<[^>]+>/g, "");
+  const strippedHtml = stripHtmlTagsToFixedPoint(raw);
   const decoded = decodeHtmlEntitiesSafe(strippedHtml);
-  const unwrapped = decoded
+  const resanitized = stripHtmlTagsToFixedPoint(decoded);
+  const unwrapped = resanitized
     .replace(/\[([^\]|]+)\|([^\]]+)\]/g, "$2")
     .replace(/\[([^\]]+)\]/g, "$1");
   return unwrapped

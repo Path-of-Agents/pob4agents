@@ -15,11 +15,13 @@ import zlib from "node:zlib";
 import {
   isRecord,
   isUnknownArray,
+  POB2_ENV_KEYS,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
   redactSecrets,
   roundDecimals,
+  trimOuterChars,
 } from "@pob4agents/core";
 import {
   atomicWriteFile,
@@ -117,13 +119,15 @@ export function buildPoeCurrencyRequestUrl(options: {
 }
 
 function canonicalizeNameFallback(enName: string): string {
-  return enName
-    .trim()
-    .toLowerCase()
-    .replaceAll("'", "")
-    .replaceAll("’", "")
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  return trimOuterChars(
+    enName
+      .trim()
+      .toLowerCase()
+      .replaceAll("'", "")
+      .replaceAll("’", "")
+      .replace(/[^a-z0-9]+/g, "_"),
+    "_",
+  );
 }
 
 function resolveCatalogKey(
@@ -433,7 +437,8 @@ export async function fetchCnPoeCurrencyBook(
   const hourBucketTs = computeCnHourBucketTs(nowMs);
   const offline = options.offline === true || isOfflineEnv(env);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const token = (options.token ?? env.POB2_CN_POECURRENCY_TOKEN ?? "").trim();
+  const token = (options.token ?? env[POB2_ENV_KEYS.CN_POECURRENCY_TOKEN] ?? "").trim();
+  const tokenSecrets = token.length > 0 ? [...new Set([token, encodeURIComponent(token)])] : [];
   const { url, usedValidatedEndpoint } = buildPoeCurrencyRequestUrl({
     token,
     summaryUrl: options.summaryUrl,
@@ -447,6 +452,7 @@ export async function fetchCnPoeCurrencyBook(
       offline,
       env,
       proxy: options.proxy,
+      extraSecretsToRedact: tokenSecrets,
     });
   const effectiveOffline = offline || client.offline;
   const cacheDir = safeResolveCacheDir(options, client, env);
@@ -508,7 +514,8 @@ export async function fetchCnPoeCurrencyBook(
     };
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
-    const safeMsg = redactSecrets(client.redact(rawMsg), token.length > 0 ? [token] : []);
+    const queryStripped = rawMsg.replace(/([?&]token=)[^&\s'"`)]+/gi, "$1[REDACTED]");
+    const safeMsg = redactSecrets(client.redact(queryStripped), tokenSecrets);
     return {
       divineRateEx: null,
       chaosRateEx: null,

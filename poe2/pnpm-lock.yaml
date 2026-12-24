@@ -386,9 +386,6 @@ importers:
       '@pob4agents/platform':
         specifier: workspace:*
         version: link:../platform
-      '@pob4agents/schema':
-        specifier: workspace:*
-        version: link:../schema
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

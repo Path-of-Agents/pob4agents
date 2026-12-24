@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isPrototypePollutionKey, ownValue, roundDecimals } from "@pob4agents/core";
+import { isPrototypePollutionKey, ownValue, roundDecimals, trimOuterChars } from "@pob4agents/core";
 import {
   type CxPriceBook,
   MIN_TRUSTED_VOLUME_DIV,
@@ -7,7 +7,7 @@ import {
   type Trade2AuthProvider,
   type Trade2Client,
 } from "@pob4agents/market";
-import type { NetHttpClient } from "@pob4agents/platform";
+import { isOfflineEnv, type NetHttpClient } from "@pob4agents/platform";
 import { buildCxMetadataKeyMap } from "../store.js";
 import type { AtlasStore } from "../types.js";
 import { fillCnMissingPricesViaTrade2 } from "./cn_trade_gap.js";
@@ -55,11 +55,13 @@ function resolveOverrideKey(rawKey: string, store: AtlasStore): string | null {
   if (byEn !== undefined) return byEn.key;
   const byCn = store.cxByCn.get(trimmed);
   if (byCn !== undefined) return byCn.key;
-  const slug = low
-    .replaceAll("'", "")
-    .replaceAll("’", "")
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  const slug = trimOuterChars(
+    low
+      .replaceAll("'", "")
+      .replaceAll("’", "")
+      .replace(/[^a-z0-9]+/g, "_"),
+    "_",
+  );
   return slug.length > 0 && !isPrototypePollutionKey(slug) ? slug : null;
 }
 
@@ -178,6 +180,7 @@ export async function resolveAtlasPriceBook(
   const realm: AtlasPricingRealm = options.realm ?? "global";
   const league = options.league ?? "Conquerors of Wraeclast";
   const env = options.env ?? process.env;
+  const offline = options.offline === true || isOfflineEnv(env);
 
   if (realm === "global") {
     const cxBook =
@@ -188,7 +191,7 @@ export async function resolveAtlasPriceBook(
         client: options.client,
         cacheDir: options.cacheDir,
         nowMs: options.nowMs,
-        offline: options.offline,
+        offline,
         env,
         proxy: options.proxy,
         timeoutMs: options.timeoutMs,
@@ -238,7 +241,7 @@ export async function resolveAtlasPriceBook(
     validateBaseUrl: options.cnValidateBaseUrl,
     token: options.cnToken,
     nowMs: options.nowMs,
-    offline: options.offline,
+    offline,
     env,
     proxy: options.proxy,
     timeoutMs: options.timeoutMs,
@@ -255,7 +258,7 @@ export async function resolveAtlasPriceBook(
   let rates = applyOverrides(quotes, options.store, cnBook.divineRateEx, options.overrides);
   let missingKeys = collectMissingKeys(quotes, options.requestedKeys);
 
-  if (options.enableCnTradeGapFill !== false && missingKeys.length > 0) {
+  if (options.enableCnTradeGapFill !== false && !offline && missingKeys.length > 0) {
     const gapRes = await fillCnMissingPricesViaTrade2({
       store: options.store,
       missingKeys,
@@ -265,8 +268,11 @@ export async function resolveAtlasPriceBook(
       authProvider: options.cnAuthProvider,
       tradeClient: options.cnTradeClient,
       httpClient: options.client,
+      cacheDir: options.cacheDir,
+      proxy: options.proxy,
+      timeoutMs: options.timeoutMs,
       env,
-      offline: options.offline,
+      offline,
     });
     if (gapRes.filledQuotes.size > 0) {
       for (const [k, q] of gapRes.filledQuotes.entries()) {

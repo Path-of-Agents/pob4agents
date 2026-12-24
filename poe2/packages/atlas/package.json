@@ -18,8 +18,7 @@
     "@pob4agents/core": "workspace:*",
     "@pob4agents/lua-bridge": "workspace:*",
     "@pob4agents/market": "workspace:*",
-    "@pob4agents/platform": "workspace:*",
-    "@pob4agents/schema": "workspace:*"
+    "@pob4agents/platform": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:"

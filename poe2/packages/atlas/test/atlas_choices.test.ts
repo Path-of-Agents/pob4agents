@@ -112,10 +112,14 @@ describe("@pob4agents/atlas 47 variantEffects multi-choice live-price ranker", (
     assert.equal(desert?.recommendedEffectId, 2700);
     assert.deepEqual(desert?.pitfallEffectIds, [57465]);
 
-    // Tear Open the Rift: opportunity cost = -177.58 E
+    // Tear Open the Rift: opportunity cost (-177.58 E) ranks below recommended structural option (22696)
     const rift = ranked.nodes.find((n) => n.nodeId === 63846);
-    const riftConsume = rift?.options.find((o) => o.effectId === 63198);
-    assert.equal(riftConsume?.scoreEx, -177.58);
+    assert.equal(rift?.recommendedEffectId, 22696);
+    assert.equal(rift?.options[0]?.effectId, 22696);
+    assert.equal(rift?.options[0]?.rank, 1);
+    assert.equal(rift?.options[1]?.effectId, 63198);
+    assert.equal(rift?.options[1]?.rank, 2);
+    assert.equal(rift?.options[1]?.scoreEx, -177.58);
 
     // Gift of the Cleansed: 5% Fracturing Orb = +9.0 E
     const cleansed = ranked.nodes.find((n) => n.nodeId === 35272);

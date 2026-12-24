@@ -422,6 +422,13 @@ function evaluateOption(
   }
 }
 
+function optionSortTier(opt: UnrankedOption): number {
+  if (opt.pitfall) return 3;
+  if (opt.scoreEx !== null && opt.scoreEx > 0) return 0;
+  if (opt.scoreEx === null || opt.scoreEx === 0) return 1;
+  return 2; // negative opportunity cost / negative non-pitfall score ranks below neutral structural
+}
+
 function rankNodeChoices(
   node: AtlasNode,
   store: AtlasStore,
@@ -438,13 +445,10 @@ function rankNodeChoices(
   });
 
   const sorted = [...rawEvaluated].sort((a, b) => {
-    if (a.pitfall !== b.pitfall) return a.pitfall ? 1 : -1;
-    if (a.scoreEx !== null && b.scoreEx !== null) {
-      if (b.scoreEx !== a.scoreEx) return b.scoreEx - a.scoreEx;
-    } else if (a.scoreEx !== null) {
-      return -1;
-    } else if (b.scoreEx !== null) {
-      return 1;
+    const tierDiff = optionSortTier(a) - optionSortTier(b);
+    if (tierDiff !== 0) return tierDiff;
+    if (a.scoreEx !== null && b.scoreEx !== null && b.scoreEx !== a.scoreEx) {
+      return b.scoreEx - a.scoreEx;
     }
     return a.effectId - b.effectId;
   });

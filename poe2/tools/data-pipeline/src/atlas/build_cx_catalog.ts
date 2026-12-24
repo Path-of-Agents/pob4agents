@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type HanScriptSets, isRecord, isUnknownArray, readOptionalString } from "@pob4agents/core";
+import {
+  type HanScriptSets,
+  isRecord,
+  isUnknownArray,
+  readOptionalString,
+  trimOuterChars,
+} from "@pob4agents/core";
 import { sanitizeOfficialCn } from "./clean_text.js";
 import { type CxCatalogAssetDoc, CxCatalogAssetDocSchema } from "./types.js";
 
@@ -43,13 +49,15 @@ export function canonicalizeCxItemKey(enName: string, metadata?: string): string
       return override;
     }
   }
-  return enName
-    .trim()
-    .toLowerCase()
-    .replaceAll("'", "")
-    .replaceAll("’", "")
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  return trimOuterChars(
+    enName
+      .trim()
+      .toLowerCase()
+      .replaceAll("'", "")
+      .replaceAll("’", "")
+      .replace(/[^a-z0-9]+/g, "_"),
+    "_",
+  );
 }
 
 function extractCxMetadataSet(cxSnapshot: unknown): Set<string> {

@@ -39,13 +39,31 @@ function readGz(fileName: string): unknown {
 describe("Atlas data-pipeline pure offline transforms", () => {
   const scriptSets = buildHanScriptSets(loadHanFoldMap(DATA_DIR));
 
-  it("cleans poe2db stat HTML/keywords and decodes entities safely", () => {
+  it("cleans poe2db stat HTML/keywords, strips nested/malformed tags, and preserves math comparisons", () => {
     const cleaned = cleanPoe2dbStatText(
       "Explosives wait for <span class='mod-value'>50</span>% of [Runic|Runic Monsters]<br>and drop &amp; [Waystone] &#99999999;",
     );
     assert.equal(
       cleaned,
       "Explosives wait for 50% of Runic Monsters / and drop & Waystone &#99999999;",
+    );
+
+    // Nested & malformed tags leave zero `<script` or residual tag openers
+    const nested = cleanPoe2dbStatText("<scr<script>ipt>alert(1)</script><<script>script>ok");
+    assert.ok(!nested.toLowerCase().includes("<script"));
+    assert.ok(nested.includes("ok"));
+
+    const unclosed = cleanPoe2dbStatText("Safe text <script src='evil'");
+    assert.equal(unclosed, "Safe text");
+
+    const encodedTag = cleanPoe2dbStatText("&lt;script&gt;bad&lt;/script&gt; &amp; &lt; 50%");
+    assert.ok(!encodedTag.toLowerCase().includes("<script"));
+    assert.ok(encodedTag.includes("& < 50%"));
+
+    // Legitimate math comparisons must stay intact
+    assert.equal(
+      cleanPoe2dbStatText("Hits against Enemies with < 50% Life<br/>deal +20% Damage"),
+      "Hits against Enemies with < 50% Life / deal +20% Damage",
     );
   });
 

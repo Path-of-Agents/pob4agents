@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -19,6 +20,14 @@ import {
   parsePoeCurrencySummary,
   resolveAtlasPriceBook,
 } from "../src/index.js";
+
+function getLoopbackPort(server: http.Server): number {
+  const addr = server.address();
+  if (addr === null || typeof addr === "string") {
+    throw new Error("Expected TCP loopback server address");
+  }
+  return addr.port;
+}
 
 function withTempDir<T>(fn: (dir: string) => Promise<T> | T): Promise<T> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob4agents-atlas-pricing-"));
@@ -336,5 +345,148 @@ describe("@pob4agents/atlas poecurrency.top OCR cleaning, caching, and realm iso
     assert.equal(book.divineRateEx, 338.84);
     assert.equal(book.quotesByKey.get("chaos_orb")?.thinBookWarning, false);
     assert.equal(book.quotesByKey.get("breachstone")?.thinBookWarning, true);
+  });
+
+  it("blocks CN Trade2 gap-fill with 0 HTTP requests when custom env sets POB2_OFFLINE=1 without mutating caller env", async () => {
+    await withTempDir(async (cacheDir) => {
+      let tradeHits = 0;
+      const server = http.createServer((_req, res) => {
+        tradeHits += 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: "should-never-run", total: 0, result: [] }));
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const port = getLoopbackPort(server);
+      try {
+        const callerEnv: NodeJS.ProcessEnv = {
+          POB2_OFFLINE: "1",
+          POB2_CN_POESESSID: "unit_test_cn_cookie_offline_guard",
+          POB2_CN_TRADE_BASE_URL: `http://127.0.0.1:${port}`,
+        };
+
+        const book = await resolveAtlasPriceBook({
+          store,
+          realm: "cn",
+          requestedKeys: ["breachlord_sac"],
+          cacheDir,
+          nowMs: Date.UTC(2026, 11, 24, 17, 0, 0),
+          env: callerEnv,
+        });
+
+        assert.equal(tradeHits, 0);
+        assert.deepEqual(book.missingKeys, ["breachlord_sac"]);
+        assert.equal(callerEnv.POB2_CN_POESESSID, "unit_test_cn_cookie_offline_guard");
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+  });
+
+  it("forwards custom env, proxy, and timeoutMs into CN Trade2 gap-fill client when httpClient is omitted", async () => {
+    await withTempDir(async (cacheDir) => {
+      let receivedCookie = "";
+      let searchHits = 0;
+      const server = http.createServer((req, res) => {
+        if (req.url?.includes("/api/trade2/search/poe2/")) {
+          searchHits += 1;
+          receivedCookie = req.headers.cookie ?? "";
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ id: "q_loop", total: 1, result: ["l1"] }));
+          return;
+        }
+        if (req.url?.includes("/api/trade2/fetch/")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              result: [
+                {
+                  id: "l1",
+                  listing: {
+                    account: { name: "a1" },
+                    price: { amount: 1500, currency: "exalted" },
+                  },
+                  item: { typeLine: "裂隙领主圣器", name: "", ilvl: 80 },
+                },
+              ],
+            }),
+          );
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(makeSamplePoeCurrencyPayload()));
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const port = getLoopbackPort(server);
+      const baseUrl = `http://127.0.0.1:${port}`;
+      try {
+        // 1. Custom env (without explicit httpClient) reaches loopback Trade2 server and uses custom timeoutMs
+        const book = await resolveAtlasPriceBook({
+          store,
+          realm: "cn",
+          requestedKeys: ["breachlord_sac"],
+          cacheDir,
+          cnSummaryUrl: `${baseUrl}/api/summary?version=2`,
+          nowMs: Date.UTC(2026, 11, 24, 18, 0, 0),
+          timeoutMs: 5_000,
+          proxy: "http://127.0.0.1:1", // loopback bypasses proxy while validating proxy option forwarding
+          env: {
+            POB2_CN_POESESSID: "unit_test_cn_cookie_live",
+            POB2_CN_TRADE_BASE_URL: baseUrl,
+          },
+        });
+        assert.equal(searchHits, 1);
+        assert.equal(receivedCookie, "POESESSID=unit_test_cn_cookie_live");
+        assert.equal(book.quotesByKey.get("breachlord_sac")?.exalted, 1500);
+        assert.deepEqual(book.missingKeys, []);
+
+        // 2. Unsupported socks5 proxy passed to resolveAtlasPriceBook is rejected by Trade2 gap-fill NetHttpClient
+        await assert.rejects(
+          () =>
+            resolveAtlasPriceBook({
+              store,
+              realm: "cn",
+              requestedKeys: ["breachlord_sac"],
+              cacheDir,
+              cnSummaryUrl: `${baseUrl}/api/summary?version=2`,
+              nowMs: Date.UTC(2026, 11, 24, 18, 5, 0),
+              proxy: "socks5://127.0.0.1:1080",
+              env: {
+                POB2_CN_POESESSID: "unit_test_cn_cookie_socks",
+                POB2_CN_TRADE_BASE_URL: baseUrl,
+              },
+            }),
+          /proxy|socks/i,
+        );
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+  });
+
+  it("redacts both raw and URL-encoded POB2_CN_POECURRENCY_TOKEN containing + / = % from transport warnings", async () => {
+    await withTempDir(async (cacheDir) => {
+      const specialToken = "tok+slash/eq=pct%2Fsecret";
+      const encodedToken = encodeURIComponent(specialToken);
+      const failingClient = createNetHttpClient({
+        cacheDir,
+        transport: async (spec: HttpRequestSpec): Promise<HttpResponsePayload> => {
+          throw new Error(`connect ECONNREFUSED for ${spec.url} (raw=${specialToken})`);
+        },
+      });
+
+      const res = await fetchCnPoeCurrencyBook({
+        store,
+        client: failingClient,
+        cacheDir,
+        nowMs: Date.UTC(2026, 11, 24, 19, 0, 0),
+        env: { POB2_CN_POECURRENCY_TOKEN: specialToken },
+      });
+
+      assert.ok(res.warnings.length > 0);
+      const joined = res.warnings.join("\n");
+      assert.equal(joined.includes(specialToken), false);
+      assert.equal(joined.includes(encodedToken), false);
+      assert.ok(joined.includes("token=[REDACTED]") || joined.includes("[REDACTED]"));
+    });
   });
 });
