@@ -535,8 +535,6 @@ export function runRegeneratePipeline(options: RegenerateOptions): RegenerateRes
     options.previousInstills !== undefined
       ? options.previousInstills
       : (existingCatalog?.previousInstills ?? null);
-  const previousInstillsTrusted =
-    options.previousInstillsTrusted ?? options.previousInstills !== undefined;
   const trade2CnOverlay =
     options.trade2CnDir !== undefined
       ? loadTrade2CnOverlayDir(options.trade2CnDir, {
@@ -546,6 +544,10 @@ export function runRegeneratePipeline(options: RegenerateOptions): RegenerateRes
           previousInstills: previousInstills ?? undefined,
         })
       : null;
+  const previousInstillsTrusted =
+    trade2CnOverlay !== null
+      ? false
+      : (options.previousInstillsTrusted ?? options.previousInstills !== undefined);
 
   const ssotArtifacts = compileSsotArtifacts({
     patch: poe2Patch,

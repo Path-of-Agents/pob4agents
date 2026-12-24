@@ -254,8 +254,8 @@ export function runRegenerateCli(argv: readonly string[]): number {
         "  --baseline-fp <file> --out-dir <dir> --patch <ver>",
         "  --accept-drift --reason <text> [--write-gz] [--emit-ssot] [--write-ssot (default: poe2/assets/data)] [--json]",
         "  --previous-instills-trusted",
-        "    (use only when existing rune_instill_catalog.json.gz in --out-dir is verified clean;",
-        "     migrates instill zh_cn by English name when --trade2-cn-dir is absent and zhPassives lacks an entry)",
+        "    (no-overlay only, ignored when --trade2-cn-dir is set; use only when existing",
+        "     rune_instill_catalog.json.gz in --out-dir is verified clean to migrate instill zh_cn by English name when zhPassives lacks an entry)",
       ].join("\n"),
     );
     return 0;

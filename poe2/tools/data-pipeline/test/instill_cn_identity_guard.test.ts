@@ -594,4 +594,160 @@ describe("instill CN identity guard, cross-directory catalog state, and rollback
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("scopes --previous-instills-trusted strictly to overlay-free CLI runs so --trade2-cn-dir ignores it", () => {
+    const readOutInstills = (dir: string): ReadonlyArray<{ node_id: number; zh_cn: string }> => {
+      const parsed: unknown = JSON.parse(
+        zlib
+          .gunzipSync(fs.readFileSync(path.join(dir, "rune_instill_catalog.json.gz")))
+          .toString("utf8"),
+      );
+      assert.ok(typeof parsed === "object" && parsed !== null);
+      const rows: unknown = Reflect.get(parsed, "instills");
+      assert.ok(Array.isArray(rows));
+      return rows.map((row) => {
+        assert.ok(typeof row === "object" && row !== null);
+        const nodeId: unknown = Reflect.get(row, "node_id");
+        const zhCn: unknown = Reflect.get(row, "zh_cn");
+        assert.equal(typeof nodeId, "number");
+        assert.equal(typeof zhCn, "string");
+        return { node_id: Number(nodeId), zh_cn: String(zhCn) };
+      });
+    };
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-overlay-scope-"));
+    try {
+      const { poe2Root, luaDataDir } = seedMinimalTree10Root(tmpRoot);
+      const trade2CnDir = path.join(tmpRoot, "trade2-cn");
+      fs.mkdirSync(trade2CnDir, { recursive: true });
+      const empty = { result: [] };
+      fs.writeFileSync(path.join(trade2CnDir, "intl_static.json"), JSON.stringify(empty), "utf8");
+      fs.writeFileSync(path.join(trade2CnDir, "cn_static.json"), JSON.stringify(empty), "utf8");
+      fs.writeFileSync(path.join(trade2CnDir, "intl_items.json"), JSON.stringify(empty), "utf8");
+      fs.writeFileSync(path.join(trade2CnDir, "cn_items.json"), JSON.stringify(empty), "utf8");
+      // Valid Trade2 CN overlay omitting target node 27417
+      fs.writeFileSync(
+        path.join(trade2CnDir, "intl_stats.json"),
+        JSON.stringify({
+          result: [
+            {
+              id: "enchant",
+              label: "Enchant",
+              entries: [
+                {
+                  id: "enchant.stat_2954116742|60878",
+                  text: "Allocates Lightning Storm",
+                  type: "enchant",
+                },
+              ],
+            },
+          ],
+        }),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(trade2CnDir, "cn_stats.json"),
+        JSON.stringify({
+          result: [
+            {
+              id: "enchant",
+              label: "附魔",
+              entries: [
+                {
+                  id: "enchant.stat_2954116742|60878",
+                  text: "配置 闪电风暴",
+                  type: "enchant",
+                },
+              ],
+            },
+          ],
+        }),
+        "utf8",
+      );
+
+      const zhDir = path.join(tmpRoot, "zh");
+      fs.mkdirSync(path.join(zhDir, "zh-rCN"), { recursive: true });
+      fs.writeFileSync(
+        path.join(zhDir, "zh-rCN", "passives.json"),
+        JSON.stringify({ "Explosives Expert": "爆破专家" }),
+        "utf8",
+      );
+
+      // Ambiguous historical entries leave 27417 absent from instillsCn.nodeIdToCn while
+      // prevLookup(27417, "Explosives Expert") still resolves by node_id if trusted leaks.
+      const seedAmbiguousHistory = (dir: string): void => {
+        writeGzJson(
+          path.join(dir, "rune_instill_catalog.json.gz"),
+          makeCatalogJson({
+            instills: [
+              {
+                node_id: 27417,
+                name: "Explosives Expert",
+                zh_cn: "旧历史译名甲",
+                recipe: ["Isolation", "Envy", "Envy"],
+              },
+              {
+                node_id: 88888,
+                name: "Explosives Expert",
+                zh_cn: "旧历史译名乙",
+                recipe: ["Isolation", "Envy", "Envy"],
+              },
+            ],
+          }),
+        );
+      };
+
+      const overlayArgs = (dir: string, extra: readonly string[]): string[] => [
+        "--profile",
+        "engine-only",
+        "--offline",
+        "--meta-dir",
+        DEFAULT_META_DIR,
+        "--lua-dir",
+        luaDataDir,
+        "--pob2-dir",
+        poe2Root,
+        "--trade2-cn-dir",
+        trade2CnDir,
+        "--out-dir",
+        dir,
+        "--emit-ssot",
+        "--json",
+        ...extra,
+      ];
+
+      // With --zh-dir + --trade2-cn-dir: both default and --previous-instills-trusted return zhPassive
+      const outWithZhDefault = path.join(tmpRoot, "out-zh-default");
+      seedAmbiguousHistory(outWithZhDefault);
+      assert.equal(runRegenerateCli(overlayArgs(outWithZhDefault, ["--zh-dir", zhDir])), 0);
+      assert.equal(
+        readOutInstills(outWithZhDefault).find((r) => r.node_id === 27417)?.zh_cn,
+        "爆破专家",
+      );
+
+      const outWithZhTrusted = path.join(tmpRoot, "out-zh-trusted");
+      seedAmbiguousHistory(outWithZhTrusted);
+      assert.equal(
+        runRegenerateCli(
+          overlayArgs(outWithZhTrusted, ["--zh-dir", zhDir, "--previous-instills-trusted"]),
+        ),
+        0,
+      );
+      assert.equal(
+        readOutInstills(outWithZhTrusted).find((r) => r.node_id === 27417)?.zh_cn,
+        "爆破专家",
+      );
+
+      // Without --zh-dir: passing --previous-instills-trusted under --trade2-cn-dir must NOT recover unverified history
+      const outNoZhTrusted = path.join(tmpRoot, "out-no-zh-trusted");
+      seedAmbiguousHistory(outNoZhTrusted);
+      assert.equal(
+        runRegenerateCli(overlayArgs(outNoZhTrusted, ["--previous-instills-trusted"])),
+        0,
+      );
+      assert.equal(readOutInstills(outNoZhTrusted).find((r) => r.node_id === 27417)?.zh_cn, "");
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });
