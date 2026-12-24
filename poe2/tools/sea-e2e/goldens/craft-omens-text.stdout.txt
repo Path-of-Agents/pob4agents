@@ -1,33 +1,33 @@
 ### PoE2 Craft Omens (32 total, 18 modelled, 14 not modelled)
-- Omen of Abyssal Echoes: modelled; 55 ex
-- Omen of Catalysing Exaltation: modelled; 16 ex
-- Omen of Chaotic Effectiveness: NOT MODELLED (waystone-only); price n/a
-- Omen of Chaotic Monsters: NOT MODELLED (waystone-only); price n/a
-- Omen of Chaotic Quantity: NOT MODELLED (waystone-only); price n/a
-- Omen of Chaotic Rarity: NOT MODELLED (waystone-only); price n/a
-- Omen of Corruption: NOT MODELLED (not-modelled); price n/a
+- 深渊回响预兆: modelled; 55 ex
+- 催化崇高预兆: modelled; 16 ex
+- 混沌效能预兆: NOT MODELLED (waystone-only); price n/a
+- 混沌怪物预兆: NOT MODELLED (waystone-only); price n/a
+- 混沌数量预兆: NOT MODELLED (waystone-only); price n/a
+- 混沌稀有预兆: NOT MODELLED (waystone-only); price n/a
+- 腐化预兆: NOT MODELLED (not-modelled); price n/a
 - Omen of Dextral Alchemy: NOT MODELLED (not-modelled); price n/a
-- Omen of Dextral Annulment: modelled; 40 ex
+- 右旋剥离预兆: modelled; 40 ex
 - Omen of Dextral Coronation: NOT MODELLED (not-modelled); price n/a
-- Omen of Dextral Crystallisation: modelled; 32 ex
-- Omen of Dextral Erasure: modelled; 35 ex
-- Omen of Dextral Exaltation: modelled; 14 ex
-- Omen of Dextral Necromancy: modelled; 18 ex
+- 右旋结晶预兆: modelled; 32 ex
+- 右旋消抹预兆: modelled; 35 ex
+- 右旋崇高预兆: modelled; 14 ex
+- 右旋死灵预兆: modelled; 18 ex
 - Omen of Greater Annulment: NOT MODELLED (not-modelled); price n/a
-- Omen of Greater Exaltation: modelled; 22 ex
-- Omen of Homogenising Coronation: NOT MODELLED (not-modelled); price n/a
-- Omen of Homogenising Exaltation: NOT MODELLED (not-modelled); price n/a
-- Omen of Light: modelled; 45 ex
+- 强效崇高预兆: modelled; 22 ex
+- 同质化加冕预兆: NOT MODELLED (not-modelled); price n/a
+- 同质化崇高预兆: NOT MODELLED (not-modelled); price n/a
+- 光明预兆: modelled; 45 ex
 - Omen of Recombination: NOT MODELLED (not-modelled); price n/a
-- Omen of Sanctification: NOT MODELLED (requires-divine); 90 ex
+- 神圣预兆: NOT MODELLED (requires-divine); 90 ex
 - Omen of Sinistral Alchemy: NOT MODELLED (not-modelled); price n/a
-- Omen of Sinistral Annulment: modelled; 40 ex
+- 左旋剥离预兆: modelled; 40 ex
 - Omen of Sinistral Coronation: NOT MODELLED (not-modelled); price n/a
-- Omen of Sinistral Crystallisation: modelled; 32 ex
-- Omen of Sinistral Erasure: modelled; 35 ex
-- Omen of Sinistral Exaltation: modelled; 14 ex
-- Omen of Sinistral Necromancy: modelled; 18 ex
-- Omen of the Blackblooded: modelled; 65 ex
-- Omen of the Liege: modelled; 65 ex
-- Omen of the Sovereign: modelled; 65 ex
-- Omen of Whittling: modelled; 140 ex
+- 左旋结晶预兆: modelled; 32 ex
+- 左旋消抹预兆: modelled; 35 ex
+- 左旋崇高预兆: modelled; 14 ex
+- 左旋死灵预兆: modelled; 18 ex
+- 黑血预兆: modelled; 65 ex
+- 领主预兆: modelled; 65 ex
+- 至高预兆: modelled; 65 ex
+- 消减预兆: modelled; 140 ex

@@ -228,7 +228,11 @@ export function formatDataItemLines(
 
   if (kind === "translate") {
     const en = readStringOr(item, "en") || readStringOr(item, "name") || "term";
-    const domain = readStringOr(item, "kind") || readStringOr(item, "domain");
+    const domain = readStringOr(item, "domain");
+    const disamb = readStringOr(item, "disambiguation");
+    const id = readStringOr(item, "id");
+    const tag = disamb || domain;
+    const idSuffix = id.length > 0 && !tag.includes(id) ? ` · \`${id}\`` : "";
     const targetVal =
       readStringOr(item, "targetRealmValue") ||
       readStringOr(item, "localized") ||
@@ -236,8 +240,27 @@ export function formatDataItemLines(
       readStringOr(item, "tw");
     const cn = readStringOr(item, "cn");
     const tw = readStringOr(item, "tw");
-    const detail = cn && tw && cn !== tw ? `${targetVal} (CN: ${cn} | TW: ${tw})` : targetVal || en;
-    return [`- ${en}${domain ? ` [${domain}]` : ""} — ${detail}`];
+    const cnStatus = readStringOr(item, "cnStatus");
+    const matchedVia = readStringOr(item, "matchedVia");
+    const unobtainableTag =
+      item.obtainable === false
+        ? ` ${readStringOr(item, "obtainabilityLabel") || UNOBTAINABLE_1_0_LABEL}`
+        : "";
+    const crossRealmTag =
+      matchedVia === "tw_cross_realm" && cn.length > 0
+        ? ` [TW名命中，国服官译: ${cn}]`
+        : matchedVia === "cn_cross_realm" && tw.length > 0
+          ? ` [CN名命中，台服官译: ${tw}]`
+          : "";
+    const detail =
+      targetVal === "NO_CN" || (cnStatus === "NO_CN" && cn.length === 0 && targetVal === "NO_CN")
+        ? `NO_CN (无国服官译，保留英文${tw ? ` | TW: ${tw}` : ""})`
+        : cn && tw && cn !== tw
+          ? `${targetVal} (CN: ${cn} | TW: ${tw})`
+          : targetVal || en;
+    return [
+      `- ${en}${tag ? ` [${tag}${idSuffix}]` : ""}${unobtainableTag} — ${detail}${crossRealmTag}`,
+    ];
   }
 
   const label =

@@ -6,6 +6,7 @@ import { TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { registerCommandFromSpec } from "../command_specs.js";
@@ -161,11 +162,12 @@ async function handleCraftPlan(ctx: CliCommandContext, args: readonly string[]):
         fracturedQuote: bvc.fracturedQuote,
         ...stale,
       },
-      formatCraftPlanMarkdown(bvc.normalPlan, "PoE2 Crafting MDP Plan (Buy-vs-Craft)", [
-        ...staleNotes,
-        ...autoTargetWarnings,
-        ...tradeWarnings,
-      ]),
+      formatCraftPlanMarkdown(
+        bvc.normalPlan,
+        "PoE2 Crafting MDP Plan (Buy-vs-Craft)",
+        [...staleNotes, ...autoTargetWarnings, ...tradeWarnings],
+        { engine, lang: resolveDisplayLang(ctx) },
+      ),
     );
   }
 
@@ -184,7 +186,10 @@ async function handleCraftPlan(ctx: CliCommandContext, args: readonly string[]):
   return emitCommandOutput(
     ctx,
     { ...plan, warnings: mergedWarnings, cxSource: cxBook.sourceSummary, ...stale },
-    formatCraftPlanMarkdown(plan, "PoE2 Crafting MDP Plan", [...staleNotes, ...mergedWarnings]),
+    formatCraftPlanMarkdown(plan, "PoE2 Crafting MDP Plan", [...staleNotes, ...mergedWarnings], {
+      engine,
+      lang: resolveDisplayLang(ctx),
+    }),
   );
 }
 
@@ -290,7 +295,8 @@ async function handleCraftNext(ctx: CliCommandContext, args: readonly string[]):
   });
 
   const mergedWarnings = mergeDeduplicatedWarnings(plan.warnings, tradeWarnings);
-  const md = `${formatInspectMarkdown(rep)}\n\n${formatCraftPlanMarkdown(plan, "PoE2 Next-Step Craft Evaluation", tradeWarnings)}`;
+  const display = { engine, lang: resolveDisplayLang(ctx) };
+  const md = `${formatInspectMarkdown(rep, undefined, display)}\n\n${formatCraftPlanMarkdown(plan, "PoE2 Next-Step Craft Evaluation", tradeWarnings, display)}`;
   return emitCommandOutput(
     ctx,
     {

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
+import { foldHan } from "@pob4agents/core";
 import { absorbWegameRunesGems } from "../src/assets/zh_pack_merge.js";
 import {
   buildHanScriptSets,
@@ -64,21 +65,6 @@ interface SourceBlacklistAllowlistEntry {
  * transitional entries are deleted as soon as they are cleaned up.
  */
 const SOURCE_BLACKLIST_ALLOWLIST: readonly SourceBlacklistAllowlistEntry[] = [
-  // Transitional golden-bound craft outputs pending coordinated golden refresh
-  {
-    relPath: "packages/craft/src/pool/engine.ts",
-    token: "削切预兆",
-    exactSubstring: "削切预兆锁定最低需求等级 req_lvl=",
-    expectedCount: 1,
-    reason: "Transitional golden-bound whittling summary pending golden refresh",
-  },
-  {
-    relPath: "packages/craft/src/ssp_v2/fractured_buyout.ts",
-    token: "废亵渎",
-    exactSubstring: "精确追踪任意破裂目标位、深渊领主之印与可剥离废亵渎位",
-    expectedCount: 1,
-    reason: "Transitional golden-bound ssp_v2 disclaimer pending golden refresh",
-  },
   // Legitimate TW user-input alias tables and TW client text parsers (not CN outputs)
   {
     relPath: "packages/craft/src/pool/target_resolver.ts",
@@ -129,14 +115,14 @@ function readShippedGzJson(fileName: string): unknown {
   return JSON.parse(zlib.gunzipSync(fs.readFileSync(abs)).toString("utf8"));
 }
 
-function collectTsFiles(absDir: string, out: string[]): void {
+function collectFilesByExt(absDir: string, exts: readonly string[], out: string[]): void {
   if (!fs.existsSync(absDir)) return;
   for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
     const abs = path.join(absDir, entry.name);
     if (entry.isDirectory()) {
       if (entry.name === "node_modules" || entry.name === "dist") continue;
-      collectTsFiles(abs, out);
-    } else if (entry.isFile() && entry.name.endsWith(".ts")) {
+      collectFilesByExt(abs, exts, out);
+    } else if (entry.isFile() && exts.some((ext) => entry.name.endsWith(ext))) {
       out.push(abs);
     }
   }
@@ -276,7 +262,7 @@ describe("PoE2 1.0 official zh-CN coverage ratchets and verified truth anchors",
     );
     const coveredAsc = [...treeNodes.ascendancyNotables].filter((n) => refAscNames.has(n)).length;
     assert.ok(
-      coveredAsc >= 255 && coveredAsc / treeNodes.ascendancyNotables.size >= 0.98,
+      coveredAsc === treeNodes.ascendancyNotables.size && coveredAsc >= 259,
       `Ascendancy notable zh-CN coverage regressed: ${coveredAsc}/${treeNodes.ascendancyNotables.size}`,
     );
 
@@ -358,14 +344,14 @@ describe("PoE2 1.0 official zh-CN coverage ratchets and verified truth anchors",
       }
     }
     assert.ok(
-      cnUniqueEns.size >= 420,
-      `Unique zh-CN coverage regressed: ${cnUniqueEns.size} < 420`,
+      cnUniqueEns.size >= 500,
+      `Unique zh-CN coverage regressed: ${cnUniqueEns.size} < 500`,
     );
 
     const staticCn = patch.static_en_to_cn ?? {};
     assert.ok(
-      Object.keys(staticCn).length >= 380,
-      `static_en_to_cn coverage regressed: ${Object.keys(staticCn).length} < 380`,
+      Object.keys(staticCn).length >= 395,
+      `static_en_to_cn coverage regressed: ${Object.keys(staticCn).length} < 395`,
     );
     const coreCraftAnchors: ReadonlyArray<readonly [string, string]> = [
       ["Omen of Whittling", "消减预兆"],
@@ -418,27 +404,14 @@ describe("PoE2 zh-CN and zh-TW script purity and high-risk Taiwanese blacklist g
       ["wegame_runes_gems:gem.cn::Mantra of Destruction", "毁灭之兆"],
     ]);
     const matchedCnExceptions = new Set<string>();
-    // Shrinking exact-match allowlist for 4 reference keywords pinned in SEA E2E `ground-*`
-    // goldens or locked `game-store` tests; must be removed once goldens/locked tests refresh.
-    const goldenLockedTradRefKeys = new Map<string, string>([
-      ["poe2db_reference:keyword::kw_spirit-influenced", "魂靈掌控"],
-      ["poe2db_reference:keyword::kw_spirit_of_the_owl", "貓頭鷹之魂"],
-      ["poe2db_reference:keyword::kw_crimson_assault", "緋紅突擊"],
-      ["poe2db_reference:keyword::kw_hollow_palm_technique", "空掌之術"],
-    ]);
-    const matchedGoldenLockedTradRefs = new Set<string>();
 
     const checkCnValue = (source: string, key: string, value: string): void => {
       const exKey = `${source}::${key}`;
       const tradHits = findStrictTraditionalChars(value, scriptSets);
       if (tradHits.length > 0) {
-        if (goldenLockedTradRefKeys.get(exKey) === value) {
-          matchedGoldenLockedTradRefs.add(exKey);
-        } else {
-          violations.push(
-            `${source}['${key}']=${value} contains strict-Traditional: ${tradHits.join("")}`,
-          );
-        }
+        violations.push(
+          `${source}['${key}']=${value} contains strict-Traditional: ${tradHits.join("")}`,
+        );
       }
       const blHits = findBlacklistHits(value);
       if (blHits.length > 0) {
@@ -501,11 +474,6 @@ describe("PoE2 zh-CN and zh-TW script purity and high-risk Taiwanese blacklist g
       legitimateCnBlacklistKeys.size,
       "Stale legitimateCnBlacklistKeys entry detected",
     );
-    assert.equal(
-      matchedGoldenLockedTradRefs.size,
-      goldenLockedTradRefKeys.size,
-      "Stale goldenLockedTradRefKeys entry detected — remove retired transitional entry",
-    );
   });
 
   it("enforces zero strict-Simplified Han contamination across all zh-TW fields in wegame_runes_gems and rune_instill_catalog", () => {
@@ -544,19 +512,21 @@ describe("PoE2 zh-CN and zh-TW script purity and high-risk Taiwanese blacklist g
     );
   });
 
-  it("blocks high-risk Taiwanese blacklist leaks in non-TW source code with a strict shrinking exact-match allowlist", () => {
+  it("blocks high-risk Taiwanese blacklist leaks in non-TW source code, data-pipeline, and skill docs with a strict shrinking exact-match allowlist", () => {
     const srcFiles: string[] = [];
     for (const topDir of ["packages", "apps"]) {
       const absTop = path.join(POE2_ROOT, topDir);
       if (!fs.existsSync(absTop)) continue;
       for (const pkgEntry of fs.readdirSync(absTop, { withFileTypes: true })) {
         if (!pkgEntry.isDirectory()) continue;
-        collectTsFiles(path.join(absTop, pkgEntry.name, "src"), srcFiles);
+        collectFilesByExt(path.join(absTop, pkgEntry.name, "src"), [".ts"], srcFiles);
       }
     }
+    collectFilesByExt(path.join(POE2_ROOT, "tools", "data-pipeline", "src"), [".ts"], srcFiles);
+    collectFilesByExt(path.join(POE2_ROOT, "skill"), [".md"], srcFiles);
     assert.ok(
-      srcFiles.length >= 50,
-      `Expected >=50 workspace source files, got ${srcFiles.length}`,
+      srcFiles.length >= 60,
+      `Expected >=60 workspace source + data-pipeline + skill files, got ${srcFiles.length}`,
     );
 
     const allowlistHits = new Map<number, number>();
@@ -644,6 +614,13 @@ describe("PoE2 zh-CN and zh-TW script purity and high-risk Taiwanese blacklist g
     const compactTradChars = loadTraditionalHanCharSet(DATA_DIR);
     assert.equal(compactTradChars.has("覆"), false);
     assert.equal(compactTradChars.has("鎧"), true);
+
+    // HAN_FOLD_MAP folds 甕 -> 瓮 and buildHanScriptSets falls back to built-in table for empty `{}`
+    assert.equal(foldHan("古甕聖物"), "古瓮圣物");
+    const emptyFallbackSets = buildHanScriptSets(new Map());
+    assert.equal(hasStrictTraditionalHan("物理傷害", emptyFallbackSets), true);
+    assert.equal(hasStrictTraditionalHan("覆颜面具", emptyFallbackSets), false);
+    assert.equal(hasStrictSimplifiedHan("雷霆衝击", emptyFallbackSets), true);
   });
 
   it("rejects cross-script candidates unconditionally even when target CN/TW slots are empty", () => {

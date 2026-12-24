@@ -12,7 +12,7 @@ import {
 } from "@pob4agents/game-data";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
-import { queryTranslateData } from "./data_query_translate.js";
+import { queryTranslateData, type TranslateDomain } from "./data_query_translate.js";
 import { queryTreeData } from "./data_query_tree.js";
 import { queryTreeDataByIds } from "./data_query_tree_by_id.js";
 import { queryUniquesData } from "./data_query_uniques.js";
@@ -40,6 +40,7 @@ export interface DataQueryOptions extends GameDataStoreOptions {
   readonly tameableOnly?: boolean | undefined;
   readonly maxSpirit?: number | undefined;
   readonly includeUnobtainable?: boolean | undefined;
+  readonly translateDomains?: readonly TranslateDomain[] | undefined;
   readonly treeNodeIds?: readonly number[] | undefined;
   readonly includeNeighbors?: boolean | undefined;
   readonly preferBundledTree?: boolean | undefined;
@@ -54,6 +55,7 @@ export interface DataQueryResult {
   readonly realm: Trade2Realm;
   readonly count: number;
   readonly totalMatched?: number | undefined;
+  readonly cnStatus?: "OK" | "NO_CN" | undefined;
   readonly missingNodeIds?: readonly number[] | undefined;
   readonly items: readonly Record<string, unknown>[];
   readonly warnings: readonly string[];
@@ -420,11 +422,22 @@ export function queryGameData(
       return { ...baseEnvelope, count: items.length, items };
     }
     case "translate": {
-      const res = queryTranslateData(store, query, realm, limit);
+      const res = queryTranslateData(store, query, realm, limit, {
+        domains: options.translateDomains,
+        includeUnobtainable: options.includeUnobtainable,
+      });
       return {
         ...baseEnvelope,
         count: res.items.length,
+        ...(res.totalMatched > res.items.length ? { totalMatched: res.totalMatched } : {}),
+        cnStatus: res.cnStatus,
         items: res.items,
+        ...(res.filteredUnobtainableCount > 0
+          ? {
+              filteredUnobtainableCount: res.filteredUnobtainableCount,
+              filteredUnobtainable: res.filteredUnobtainable,
+            }
+          : {}),
         missingTranslations: res.missingTranslations,
       };
     }

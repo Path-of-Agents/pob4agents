@@ -13,6 +13,7 @@ import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import { loadCraftEngine, parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import { fetchLiveSlotRedTextGateWarning, isNoBuildError } from "../live_build.js";
@@ -102,7 +103,11 @@ export function runCraftSweetspotCommand(ctx: CliCommandContext, args: readonly 
     ...(omens !== undefined ? { omens } : {}),
   });
 
-  return emitCommandOutput(ctx, { ...report }, formatSweetspotMarkdown(report));
+  return emitCommandOutput(
+    ctx,
+    { ...report },
+    formatSweetspotMarkdown(report, { engine, lang: resolveDisplayLang(ctx) }),
+  );
 }
 
 function formatBuyVsCraftMarkdown(

@@ -250,8 +250,8 @@
     },
     {
       "file": "data/han_fold.json",
-      "bytes": 45094,
-      "sha256": "aa2c3995b818811d5db3830de9d4fea3b505422423af378ba3c75835a5ed2823"
+      "bytes": 50735,
+      "sha256": "29e2cdfed46bd17afebad07f44357b070c56d9b57e3ac914bb38fa935ea32a30"
     },
     {
       "file": "data/live_currency_catalog.json",
@@ -290,8 +290,8 @@
     },
     {
       "file": "data/poe2db_reference.json.gz",
-      "bytes": 106985,
-      "sha256": "3ae535003fb223f428b349b7648cd0a33c21368f3c32c73848a43dc593ac890e"
+      "bytes": 106984,
+      "sha256": "f3ea80f8e687847b3b4de112a4c557002c0ac8f1cadb6cc55d7ffc53d91bb707"
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
@@ -355,8 +355,8 @@
     },
     {
       "file": "data/wegame_cn_stat_patch.json.gz",
-      "bytes": 100514,
-      "sha256": "8c9e00ffeac1fdcf98684dd5f7b5f4a4ad72316a8a39c2614950d971bd0f9d8f"
+      "bytes": 100448,
+      "sha256": "c98374718cc3545cad88ad2932368e6b194c848f145c92ece2f443a1d6733ecb"
     },
     {
       "file": "data/wegame_runes_gems.json.gz",

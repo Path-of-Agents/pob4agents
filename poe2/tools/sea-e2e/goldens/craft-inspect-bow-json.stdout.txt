@@ -118,6 +118,6 @@
     "collateralRisk": 0,
     "isTied": false,
     "collateralAlert": false,
-    "summary": "削切预兆锁定最低需求等级 req_lvl=30: (14-16)% increased Attack Speed [T2, req_lvl=30]"
+    "summary": "消减预兆锁定最低需求等级 req_lvl=30: (14-16)% increased Attack Speed [T2, req_lvl=30]"
   }
 }

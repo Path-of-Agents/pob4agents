@@ -3,11 +3,17 @@ import type { V1ComparisonSnapshot } from "@pob4agents/analyzer";
 import type {
   BuyVsCraftOption,
   FracturedComparisonInfo,
+  ModPoolEngine,
   SspV2PlanReport,
   SspV2ProfileId,
   SspV2RoutePlan,
 } from "@pob4agents/craft";
 import { isZhDisplayLang } from "../../display_lang.js";
+import {
+  formatCraftActionProse,
+  formatCraftBaseDisplay,
+  formatCraftTermDisplay,
+} from "./craft_l10n.js";
 
 function formatRiskTags(route: SspV2RoutePlan, isZh: boolean): string {
   if (route.riskSummary.length === 0) {
@@ -201,11 +207,14 @@ export function formatCraftV2Markdown(
     readonly extraWarnings?: readonly string[];
     readonly v1Comparison?: V1ComparisonSnapshot | null;
     readonly lang?: string | undefined;
+    readonly engine?: ModPoolEngine | undefined;
   },
 ): string {
   const isZh = options?.lang === undefined || isZhDisplayLang(options.lang);
+  const display = { engine: options?.engine, lang: options?.lang };
+  const baseLabel = formatCraftBaseDisplay(report.baseType, display);
   const lines: string[] = [
-    `### ${title} [PoE2 ${report.patch} · engine=\`ssp_v2\`] — ${report.baseType} (\`${report.baseSlug}\`, ilvl ${report.ilvl})`,
+    `### ${title} [PoE2 ${report.patch} · engine=\`ssp_v2\`] — ${baseLabel} (\`${report.baseSlug}\`, ilvl ${report.ilvl})`,
   ];
   if (report.mustHaveTargets.length > 0) {
     lines.push(
@@ -305,20 +314,25 @@ export function formatCraftV2Markdown(
       );
     }
     for (const s of r.policySteps) {
-      const om = s.omens.length > 0 ? ` + ${s.omens.join(" + ")}` : "";
+      const actionLabel = formatCraftTermDisplay(s.action, display);
+      const om =
+        s.omens.length > 0
+          ? ` + ${s.omens.map((o) => formatCraftTermDisplay(o, display)).join(" + ")}`
+          : "";
       const badges =
         s.riskBadges.length > 0
           ? ` ⚠️ ${s.riskBadges.map((b) => `[${b.code}: ${b.message}]`).join(" ")}`
           : "";
       const missPrefix = isZh ? "失手" : "On miss";
+      const onMissLabel = formatCraftActionProse(s.onMiss, display);
       lines.push(
-        `  ${s.stepIndex}. [${s.stage}] ${s.action}${om} (${s.stepCostEx.toFixed(2)} Ex, ${(s.hitProbability * 100).toFixed(2)}%) — ${s.goal} | ${missPrefix}: ${s.onMiss}${badges}`,
+        `  ${s.stepIndex}. [${s.stage}] ${actionLabel}${om} (${s.stepCostEx.toFixed(2)} Ex, ${(s.hitProbability * 100).toFixed(2)}%) — ${s.goal} | ${missPrefix}: ${onMissLabel}${badges}`,
       );
       if (s.missBranches !== undefined && s.missBranches.length > 1) {
         const treeItems = s.missBranches
           .map(
             (b) =>
-              `${b.outcomeStage} (${(b.probability * 100).toFixed(1)}%) -> ${b.recoveryAction}`,
+              `${b.outcomeStage} (${(b.probability * 100).toFixed(1)}%) -> ${formatCraftActionProse(b.recoveryAction, display)}`,
           )
           .join(" | ");
         lines.push(

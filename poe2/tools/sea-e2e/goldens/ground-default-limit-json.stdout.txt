@@ -195,7 +195,7 @@
       "kind": "keyword",
       "slug": "kw_spirit-influenced",
       "name": "Spirit-Influenced",
-      "nameZh": "魂靈掌控",
+      "nameZh": "鬼灵影响",
       "summary": "A Spirit-Influenced monster is a Normal or Magic monster that has been passed through by an Azmeri Spirit. These monsters are empowered by the Spirit and gain bonuses depending on the type of Spirit that passed through them. Defeating Spirit-Influenced monsters makes the resulting Possessed monster more rewarding.",
       "source": "poe2db_1_0"
     },
@@ -203,7 +203,7 @@
       "kind": "keyword",
       "slug": "kw_spirit_of_the_owl",
       "name": "Spirit Of The Owl",
-      "nameZh": "貓頭鷹之魂",
+      "nameZh": "枭之灵",
       "summary": "Players possessed by the Spirit Of The Owl have 25% increased Energy Shield Recharge Rate, 30% increased Damage and Gain 20% of Damage as Extra Cold Damage. Players will also periodically summon a spiritual Owl that conjures a Cold tornado.",
       "source": "poe2db_1_0"
     },

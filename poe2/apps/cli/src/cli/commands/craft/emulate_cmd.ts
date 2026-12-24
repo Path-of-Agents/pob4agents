@@ -15,6 +15,7 @@ import {
 import { MAX_ITEM_QUALITY } from "@pob4agents/schema";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseIntFlag, parseSubFlags } from "../../args.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import {
@@ -22,6 +23,11 @@ import {
   resolveCliCxPriceBook,
   resolveDefaultLeagueForRealm,
 } from "../trade/helpers.js";
+import {
+  type CraftDisplayContext,
+  formatCraftBaseDisplay,
+  formatCraftTermDisplay,
+} from "./craft_l10n.js";
 
 function resolveSessionPath(ctx: CliCommandContext, raw?: string): string {
   if (raw !== undefined && raw.trim().length > 0) {
@@ -50,12 +56,17 @@ function loadSession(
   return emulateDeserialize(engine, readFileSync(path, "utf8"));
 }
 
-function formatSessionMarkdown(session: CraftEmulateSession, header: string): string {
+function formatSessionMarkdown(
+  session: CraftEmulateSession,
+  header: string,
+  display?: CraftDisplayContext,
+): string {
   const s = session.state;
   const prefixes = s.mods.filter((m) => m.affixSide === "prefix");
   const suffixes = s.mods.filter((m) => m.affixSide === "suffix");
+  const baseLabel = formatCraftBaseDisplay(session.baseName, display);
   const lines: string[] = [
-    `### ${header} — ${session.baseName} (ilvl ${session.ilvl}, ${s.rarity})`,
+    `### ${header} — ${baseLabel} (ilvl ${session.ilvl}, ${s.rarity})`,
     `- 步数: ${session.stepCount} | 累计花费: **${session.totalSpentEx.toFixed(2)} Ex** | 词缀: ${prefixes.length}P/${suffixes.length}S`,
   ];
   if (prefixes.length > 0) {
@@ -90,16 +101,25 @@ function formatSessionMarkdown(session: CraftEmulateSession, header: string): st
   return lines.join("\n");
 }
 
-function formatHoverMarkdown(session: CraftEmulateSession, hover: CraftEmulateHoverReport): string {
-  const om = hover.omens.length > 0 ? ` + ${hover.omens.join(" + ")}` : "";
+function formatHoverMarkdown(
+  session: CraftEmulateSession,
+  hover: CraftEmulateHoverReport,
+  display?: CraftDisplayContext,
+): string {
+  const leverLabel = formatCraftTermDisplay(hover.lever, display);
+  const om =
+    hover.omens.length > 0
+      ? ` + ${hover.omens.map((o) => formatCraftTermDisplay(o, display)).join(" + ")}`
+      : "";
   const pCount = session.state.mods.filter((m) => m.affixSide === "prefix").length;
   const sCount = session.state.mods.filter((m) => m.affixSide === "suffix").length;
+  const baseLabel = formatCraftBaseDisplay(session.baseName, display);
   const lines: string[] = [
-    `### PoE2 Emulate Hover — ${hover.lever}${om} on ${session.baseName} (${session.state.rarity} ${pCount}P/${sCount}S)`,
+    `### PoE2 Emulate Hover — ${leverLabel}${om} on ${baseLabel} (${session.state.rarity} ${pCount}P/${sCount}S)`,
     `- 合法性: ${hover.isLegal ? "✅ 合法" : "❌ 不合法"} | 单步成本: ${hover.stepCostEx.toFixed(2)} Ex${hover.hitProbability !== null ? ` | 目标命中率: ${(hover.hitProbability * 100).toFixed(2)}%` : ""}`,
   ];
   if (hover.whittlingReport !== null) {
-    lines.push(`- 削切预览: ${hover.whittlingReport.summary}`);
+    lines.push(`- 消减预览: ${hover.whittlingReport.summary}`);
   }
   if (hover.removableMods.length > 0) {
     lines.push("- **可被移除词缀 (Removal targets):**");
@@ -126,6 +146,7 @@ export async function runCraftEmulateCommand(
     env: ctx.env,
   });
 
+  const display: CraftDisplayContext = { engine, lang: resolveDisplayLang(ctx) };
   if (action === "start") {
     const parsed = parseSubFlags(
       rest,
@@ -151,7 +172,7 @@ export async function runCraftEmulateCommand(
     return emitCommandOutput(
       ctx,
       { ok: true, action: "start", sessionPath, session },
-      formatSessionMarkdown(session, "PoE2 Craft Emulate Started"),
+      formatSessionMarkdown(session, "PoE2 Craft Emulate Started", display),
     );
   }
 
@@ -162,7 +183,7 @@ export async function runCraftEmulateCommand(
     return emitCommandOutput(
       ctx,
       { ok: true, action: "inspect", sessionPath, session },
-      formatSessionMarkdown(session, "PoE2 Craft Emulate State"),
+      formatSessionMarkdown(session, "PoE2 Craft Emulate State", display),
     );
   }
 
@@ -210,7 +231,7 @@ export async function runCraftEmulateCommand(
       return emitCommandOutput(
         ctx,
         { ...hover, action: "hover", sessionPath },
-        formatHoverMarkdown(session, hover),
+        formatHoverMarkdown(session, hover, display),
       );
     }
 
@@ -223,7 +244,12 @@ export async function runCraftEmulateCommand(
       priceBook: pb,
     });
     saveSession(sessionPath, applied.session);
-    const md = `${formatSessionMarkdown(applied.session, `PoE2 Craft Emulate Step #${applied.entry.step}`)}\n- 动作: ${applied.entry.lever}${applied.entry.omens.length > 0 ? ` + ${applied.entry.omens.join(" + ")}` : ""} (${applied.entry.costEx.toFixed(2)} Ex)${applied.entry.addedMods.length > 0 ? `\n- 新增词缀: ${applied.entry.addedMods.join("; ")}` : ""}${applied.entry.removedMods.length > 0 ? `\n- 移除词缀: ${applied.entry.removedMods.join("; ")}` : ""}`;
+    const appliedLever = formatCraftTermDisplay(applied.entry.lever, display);
+    const appliedOmens =
+      applied.entry.omens.length > 0
+        ? ` + ${applied.entry.omens.map((o) => formatCraftTermDisplay(o, display)).join(" + ")}`
+        : "";
+    const md = `${formatSessionMarkdown(applied.session, `PoE2 Craft Emulate Step #${applied.entry.step}`, display)}\n- 动作: ${appliedLever}${appliedOmens} (${applied.entry.costEx.toFixed(2)} Ex)${applied.entry.addedMods.length > 0 ? `\n- 新增词缀: ${applied.entry.addedMods.join("; ")}` : ""}${applied.entry.removedMods.length > 0 ? `\n- 移除词缀: ${applied.entry.removedMods.join("; ")}` : ""}`;
     return emitCommandOutput(
       ctx,
       { ok: true, action: "apply", sessionPath, entry: applied.entry, session: applied.session },

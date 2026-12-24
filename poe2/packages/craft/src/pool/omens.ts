@@ -40,6 +40,7 @@ export const OMEN_UNMODELLED_REASONS: Readonly<Record<string, string>> = {
 export interface OmenCatalogEntry {
   readonly id: string;
   readonly name: string;
+  readonly nameCn?: string | undefined;
   readonly modelled: boolean;
   readonly reason: string | null;
   /** What the omen does, from the craft data description. */
@@ -74,14 +75,17 @@ function priceOf(lever: LeverEntry, priceBook: PriceBook | undefined): number | 
 export function buildOmenCatalog(
   levers: readonly LeverEntry[],
   priceBook?: PriceBook | undefined,
+  localizeName?: ((enName: string) => string | undefined) | undefined,
 ): readonly OmenCatalogEntry[] {
   const omens = levers.filter((lever) => lever.category === "omen");
   return omens
     .map((lever) => {
       const reason = modelledReason(lever);
+      const nameCn = localizeName?.(lever.name);
       return {
         id: lever.leverId,
         name: lever.name,
+        ...(nameCn !== undefined && nameCn.length > 0 && nameCn !== lever.name ? { nameCn } : {}),
         modelled: reason === null,
         reason,
         effect: lever.description,

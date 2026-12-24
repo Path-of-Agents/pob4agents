@@ -273,7 +273,7 @@ export class ModPoolEngine implements PoolActionHost {
       collateralRisk: collat,
       isTied,
       collateralAlert: alert,
-      summary: `${prefix}削切预兆锁定最低需求等级 req_lvl=${minLvl}${tieTag}: ${names}`,
+      summary: `${prefix}消减预兆锁定最低需求等级 req_lvl=${minLvl}${tieTag}: ${names}`,
     };
   }
 

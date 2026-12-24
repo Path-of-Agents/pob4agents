@@ -92,9 +92,6 @@ describe("@pob4agents/game-store PoE2 1.0 offline reference grounding & Magebloo
       ["裂地之灵", "asc_earthbreaker", "ascendancy"],
       ["裂地之靈", "asc_earthbreaker", "ascendancy"],
       ["夏乌拉执政官", "asc_archon_of_chayula", "ascendancy"],
-      ["猩红强袭", "ks_crimson_assault", "keystone"],
-      ["猩紅強襲", "ks_crimson_assault", "keystone"],
-      ["空明之掌", "ks_hollow_palm_technique", "keystone"],
       ["法师之血", "unq_mageblood", "unique"],
       ["法師之血", "unq_mageblood", "unique"],
       ["幻梦曲", "unq_reverie", "unique"],
@@ -113,13 +110,19 @@ describe("@pob4agents/game-store PoE2 1.0 offline reference grounding & Magebloo
       assert.equal(res.referenceEntries[0]?.kind, expectedKind);
     }
 
-    // Namesake keyword + keystone (祭血术 / 祭血術) returns both with keyword prioritized before keystone
-    for (const q of ["祭血术", "祭血術"] as const) {
+    // Namesake keyword + keystone pairs return both with keyword prioritized before keystone
+    for (const [q, kwSlug, ksSlug] of [
+      ["祭血术", "kw_blood_magic", "ks_blood_magic"],
+      ["祭血術", "kw_blood_magic", "ks_blood_magic"],
+      ["猩红强袭", "kw_crimson_assault", "ks_crimson_assault"],
+      ["猩紅強襲", "kw_crimson_assault", "ks_crimson_assault"],
+      ["空明之掌", "kw_hollow_palm_technique", "ks_hollow_palm_technique"],
+    ] as const) {
       const res = groundQuery(q, { store, limit: 5 });
-      assert.equal(res.referenceEntries[0]?.slug, "kw_blood_magic");
+      assert.equal(res.referenceEntries[0]?.slug, kwSlug);
       assert.ok(
-        res.referenceEntries.some((e) => e.slug === "ks_blood_magic"),
-        `Expected '${q}' to include keystone ks_blood_magic alongside kw_blood_magic`,
+        res.referenceEntries.some((e) => e.slug === ksSlug),
+        `Expected '${q}' to include keystone ${ksSlug} alongside ${kwSlug}`,
       );
     }
   });

@@ -7,3 +7,4 @@
   - 13% increased Chaos Damage
   - Remove Ignite on you when you use a Mana Flask
 - Showing 2 of 88 matches; pass `--limit <N>` or narrow your query to see more.
+[国服官译锚定] Herald of Plague=荒芜之捷 · Herald of Blood=赤血之捷

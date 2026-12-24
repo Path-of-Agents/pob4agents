@@ -94,11 +94,14 @@ describe("compileOfficialCnOverrideTable", () => {
     assert.equal(first.payload.uniques.Mageblood, "法师之血");
     assert.equal(first.payload.uniques["Against the Darkness"], "抗衡黑暗");
 
-    // Transitional golden-locked Traditional keywords in poe2db_reference must be filtered out
+    // Official CN keywords in poe2db_reference (Hollow Palm Technique & Crimson Assault are
+    // deduplicated out of merged because they already exist in passives as keystones)
     assert.equal(first.payload.merged["Hollow Palm Technique"], undefined);
-    assert.equal(first.payload.merged["Spirit-Influenced"], undefined);
+    assert.equal(first.payload.passives["Hollow Palm Technique"], "空明之掌");
+    assert.equal(first.payload.merged["Spirit-Influenced"], "鬼灵影响");
     assert.equal(first.payload.merged["Crimson Assault"], undefined);
-    assert.equal(first.payload.merged["Spirit Of The Owl"], undefined);
+    assert.equal(first.payload.passives["Crimson Assault"], "猩红强袭");
+    assert.equal(first.payload.merged["Spirit Of The Owl"], "枭之灵");
 
     // Zero strict-Traditional Han chars & zero TW blacklist leaks across all domains
     const strictTrad = buildStrictTradChars(hanFoldEntries);
@@ -195,9 +198,9 @@ describe("compileOfficialCnOverrideTable", () => {
       hanFoldEntries: undefined,
     });
     assert.equal(bundle.payload.merged["Hollow Palm Technique"], undefined);
-    assert.equal(bundle.payload.merged["Spirit-Influenced"], undefined);
+    assert.equal(bundle.payload.merged["Spirit-Influenced"], "鬼灵影响");
     assert.equal(bundle.payload.merged["Crimson Assault"], undefined);
-    assert.equal(bundle.payload.merged["Spirit Of The Owl"], undefined);
+    assert.equal(bundle.payload.merged["Spirit Of The Owl"], "枭之灵");
     assert.equal(bundle.payload.gems["Trad Only Gem"], undefined);
     assert.equal(bundle.payload.passives["Ancestral Bond"], "先祖魂约");
   });

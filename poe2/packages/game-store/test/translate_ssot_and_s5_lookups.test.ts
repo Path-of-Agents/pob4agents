@@ -179,7 +179,8 @@ skills["TriggeredBoneShrapnelOnPinPlayer"] = {
     const toCn = queryGameData("translate", "Celestial Concoction", { store, realm: "cn" });
     const cnHit = toCn.items.find((i) => i.en === "Celestial Concoction");
     assert.ok(cnHit !== undefined, "expected Celestial Concoction notable hit");
-    assert.equal(cnHit.domain, "notable");
+    assert.equal(cnHit.domain, "passive");
+    assert.equal(cnHit.kind, "notable");
     assert.equal(cnHit.cn, "天界合剂");
     assert.equal(cnHit.targetRealmValue, "天界合剂");
     assert.equal(cnHit.nodeId, 54425);

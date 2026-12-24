@@ -7,6 +7,7 @@ const POE_HAN_OVERRIDES: Readonly<Record<string, string>> = {
   裏: "里",
   檯: "台",
   臺: "台",
+  甕: "瓮",
 };
 
 const PUNCT_FOLD: Readonly<Record<string, string>> = {

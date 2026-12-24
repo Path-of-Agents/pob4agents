@@ -87,12 +87,14 @@ export function loadCraftEngineFromDir(dataDir: string): ModPoolEngine {
   const overrides = readOptionalJson(path.join(resolvedDir, "weights_overrides.json"));
   const enBases = readOptionalGzipJson(path.join(resolvedDir, "poe2_en_bases.json.gz"));
   const l10n = readOptionalGzipJson(path.join(resolvedDir, "poe2_craft_l10n.json.gz"));
+  const cnPatch = readOptionalGzipJson(path.join(resolvedDir, "wegame_cn_stat_patch.json.gz"));
 
   const catalog = parseCraftingDataCatalog({
     modsView,
     overrides,
     enBases,
     l10n,
+    cnPatch,
   });
   const store = new CraftDataStore(catalog);
   const engine = new ModPoolEngine(store);

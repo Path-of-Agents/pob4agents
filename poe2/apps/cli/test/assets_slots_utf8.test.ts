@@ -717,4 +717,30 @@ describe("Stage 3 P1-4 Waystone --list, P2-3 Migration Hints, fix-gaps --build &
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("reads and writes UTF-8 CLI files cleanly under a Windows CJK temporary directory path", async () => {
+    const cjkDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-中文路径测试-"));
+    try {
+      const nestedDir = path.join(cjkDir, "国服装备", "官译校验");
+      fs.mkdirSync(nestedDir, { recursive: true });
+      const itemFile = path.join(nestedDir, "卡玛萨头冠-测试.txt");
+      const outJsonFile = path.join(nestedDir, "输出报告-官译.json");
+      fs.writeFileSync(itemFile, SAMPLE_CRAFTED_WAND, "utf8");
+
+      const res = await captureCli(
+        ["craft", "inspect", "--file", itemFile, "--json", "--out", outJsonFile],
+        { cwd: nestedDir, env: { POB2_OFFLINE: "1", POB2_NO_CHANGELOG_NOTICE: "1" } },
+      );
+      assert.equal(res.code, 0, res.stderr || res.stdout);
+      assert.ok(fs.existsSync(outJsonFile), "expected --out JSON file under CJK directory");
+      const rawOut = fs.readFileSync(outJsonFile, "utf8");
+      assert.equal(rawOut.includes("\ufffd"), false, "no U+FFFD replacement char allowed");
+      const parsedOut = parseJsonObj(rawOut);
+      assert.equal(parsedOut.ok, true);
+      assert.equal(parsedOut.baseType, "Siphoning Wand");
+      assert.equal(parsedOut.itemName, "Grim Spire");
+    } finally {
+      fs.rmSync(cjkDir, { recursive: true, force: true });
+    }
+  });
 });
