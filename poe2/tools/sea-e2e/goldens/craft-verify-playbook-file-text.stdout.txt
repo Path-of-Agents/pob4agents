@@ -6,3 +6,4 @@
 | Step ID | 通货 + 预兆 | 平均点击 | 平均成本 (Ex) | 成本占比 |
 | --- | --- | ---: | ---: | ---: |
 | t1 | Perfect Orb of Transmutation | 11.15 | 27.88 | 100.0% |
+[国服官译锚定] Perfect Orb of Transmutation=完美蜕变石

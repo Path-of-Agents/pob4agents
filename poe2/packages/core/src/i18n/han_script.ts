@@ -113,15 +113,35 @@ function computeHanScriptSets(source: HanFoldSource): HanScriptSets {
 }
 
 const DEFAULT_HAN_SCRIPT_SETS: HanScriptSets = computeHanScriptSets(HAN_FOLD_MAP);
+const MIN_STANDALONE_HAN_FOLD_PAIRS = 50;
 
 /**
  * Derive disjoint strictly-Traditional and strictly-Simplified Han character sets from a
  * Han-fold map or plain record, excluding verified dual-script characters.
- * Falls back to the built-in `HAN_FOLD_MAP` whenever no override source is supplied.
+ * Falls back to the built-in `HAN_FOLD_MAP` whenever no override source is supplied or when
+ * the supplied source is empty/too small (blending any small custom overrides on top of defaults).
  */
 export function buildHanScriptSets(hanFoldSource?: HanFoldSource | undefined): HanScriptSets {
   if (hanFoldSource === undefined || hanFoldSource === HAN_FOLD_MAP) {
     return DEFAULT_HAN_SCRIPT_SETS;
+  }
+  const customEntries: Array<readonly [string, string]> = [];
+  const rawEntries: Iterable<readonly [string, string]> =
+    hanFoldSource instanceof Map ? hanFoldSource.entries() : Object.entries(hanFoldSource);
+  for (const [trad, simp] of rawEntries) {
+    if (trad.length === 1 && simp.length === 1 && trad !== simp) {
+      customEntries.push([trad, simp]);
+    }
+  }
+  if (customEntries.length === 0) {
+    return DEFAULT_HAN_SCRIPT_SETS;
+  }
+  if (customEntries.length < MIN_STANDALONE_HAN_FOLD_PAIRS) {
+    const merged = new Map<string, string>(HAN_FOLD_MAP);
+    for (const [trad, simp] of customEntries) {
+      merged.set(trad, simp);
+    }
+    return computeHanScriptSets(merged);
   }
   return computeHanScriptSets(hanFoldSource);
 }

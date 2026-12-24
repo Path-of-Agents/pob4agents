@@ -6,19 +6,25 @@
   "realm": "intl",
   "warnings": [],
   "missingTranslations": [],
-  "count": 2,
+  "count": 1,
+  "cnStatus": "OK",
   "items": [
     {
-      "domain": "tablet",
-      "en": "Ritual Tablet",
-      "tw": "祭祀碑牌",
-      "cn": "驱灵仪式石板",
-      "targetRealmValue": "Ritual Tablet"
-    },
-    {
       "domain": "base",
+      "id": "base:Ritual_Tablet",
+      "disambiguation": "base:tablet",
+      "kind": "tablet",
       "en": "Ritual Tablet",
-      "localized": "驱灵仪式石板"
+      "cn": "驱灵仪式石板",
+      "tw": "祭祀碑牌",
+      "cnStatus": "OK",
+      "targetRealmValue": "Ritual Tablet",
+      "localized": "Ritual Tablet",
+      "obtainable": true,
+      "officialAliases": [
+        "Ritual Precursor Tablet",
+        "祭祀石板"
+      ]
     }
   ]
 }

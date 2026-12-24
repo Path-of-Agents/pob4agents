@@ -27,6 +27,7 @@ import { parsePositiveIntCsv, parseTrade2RealmFlag } from "../realm_flag.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 import { registerCommandFromSpec } from "./command_specs.js";
 import { formatDataItemLines, formatFilteredUnobtainableGemsLines } from "./data_format.js";
+import { handleDataTranslate } from "./data_translate_cmd.js";
 import {
   renderGroundBatchLookupMarkdown,
   renderGroundLookupMarkdown,
@@ -403,6 +404,9 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
   if (rawKind === "supports") {
     const { handleDataSupports } = await import("./supports_format.js");
     return handleDataSupports(ctx);
+  }
+  if (rawKind === "translate") {
+    return handleDataTranslate(ctx);
   }
   if (rawKind === undefined || !isDataQueryKind(rawKind)) {
     throw new AppError(

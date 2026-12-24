@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { foldHan, isRecord, ownValue, readStringOr } from "@pob4agents/core";
+import { hasStrictTraditionalHan, isRecord, ownValue, readStringOr } from "@pob4agents/core";
 import { translatePoe2ClassOrAscendancy } from "@pob4agents/game-data";
 import {
   findTreeLua,
@@ -192,10 +192,7 @@ export function loadL10nDict(
   const preferTw = langRaw.includes("tw") || langRaw.includes("hk") || langRaw.includes("cht");
   const poe2Dir = path.join(dataRoot, "poe2");
   const primaryPath = path.join(poe2Dir, preferTw ? "zh-rTW" : "zh-rCN", `${kind}.json`);
-  const fallbackTwPath = path.join(poe2Dir, "zh-rTW", `${kind}.json`);
-  const stamp = preferTw
-    ? fileStatStamp(primaryPath)
-    : `${fileStatStamp(primaryPath)}|${fileStatStamp(fallbackTwPath)}`;
+  const stamp = fileStatStamp(primaryPath);
   const cacheKey = `${dataRoot}|${preferTw ? "zh-rTW" : "zh-rCN"}|${kind}`;
   const cached = l10nDictCache.get(cacheKey);
   if (cached !== undefined && cached.stamp === stamp) {
@@ -204,10 +201,11 @@ export function loadL10nDict(
 
   const primary = readJsonEntriesMap(primaryPath);
   if (!preferTw) {
-    const tw = readJsonEntriesMap(fallbackTwPath);
-    for (const [k, v] of tw) {
-      if (!primary.has(k)) {
-        primary.set(k, foldHan(v));
+    // Strict realm isolation: never silently fold zh-rTW into zh-CN; also filter out any
+    // strict-Traditional entries that leaked into a local zh-rCN dictionary.
+    for (const [k, v] of primary) {
+      if (hasStrictTraditionalHan(v)) {
+        primary.delete(k);
       }
     }
   }

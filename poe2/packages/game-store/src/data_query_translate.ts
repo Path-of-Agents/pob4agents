@@ -1,79 +1,334 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
-import path from "node:path";
-import { foldHan, normalizeLookupKey } from "@pob4agents/core";
-import {
-  RELIC_BASES,
-  resolveTabletOrRelicBase,
-  searchPoe2ClassOrAscendancyI18n,
-  TABLET_BASES,
-} from "@pob4agents/game-data";
-import type { AffinityCatalogEntry, Trade2Realm } from "@pob4agents/schema";
-import { loadAffinityCatalogFromDir } from "./affinity_catalog.js";
+import { foldHan, hasStrictTraditionalHan, normalizeLookupKey } from "@pob4agents/core";
+import type { FilteredUnobtainableGemSummary } from "@pob4agents/game-data";
+import { classifyGemObtainability } from "@pob4agents/game-data";
+import type { Trade2Realm } from "@pob4agents/schema";
 import { matchesNeedle } from "./data_query_gems.js";
 import {
-  type EnrichedTranslatorGem,
-  enrichCatalogGemsFromEngineLua,
-  enrichCatalogGemsOfflineSsot,
-} from "./engine_triggered_skills.js";
+  buildTranslateExport,
+  getTranslateCatalog,
+  type TranslateCatalogEntry,
+  type TranslateDomain,
+  type TranslateExportOptions,
+  type TranslateExportResult,
+} from "./data_query_translate_catalog.js";
+import { enrichCatalogGemsFromEngineLua } from "./engine_triggered_skills.js";
 import type { GameDataStore, MissingTranslationEntry } from "./store.js";
 
-const SSOT_GEMS_CACHE = new WeakMap<GameDataStore, readonly EnrichedTranslatorGem[]>();
+export {
+  ALL_TRANSLATE_DOMAINS,
+  buildTranslateExport,
+  parseTranslateDomains,
+  TRANSLATE_ENTITY_DOMAINS,
+  type TranslateDomain,
+  type TranslateEntityDomain,
+  type TranslateExportEntry,
+  type TranslateExportOptions,
+  type TranslateExportResult,
+} from "./data_query_translate_catalog.js";
 
-function getOfflineSsotGems(store: GameDataStore): readonly EnrichedTranslatorGem[] {
-  const cached = SSOT_GEMS_CACHE.get(store);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const built = enrichCatalogGemsOfflineSsot(store.getGems());
-  SSOT_GEMS_CACHE.set(store, built);
-  return built;
+export interface QueryTranslateOptions {
+  readonly domains?: readonly TranslateDomain[] | undefined;
+  readonly includeUnobtainable?: boolean | undefined;
 }
 
-function pickRealmValue(realm: Trade2Realm, en: string, cn: string, tw: string): string {
+export interface QueryTranslateSingleResult {
+  readonly items: Record<string, unknown>[];
+  readonly totalMatched: number;
+  readonly cnStatus: "OK" | "NO_CN";
+  readonly missingTranslations: MissingTranslationEntry[];
+  readonly filteredUnobtainableCount: number;
+  readonly filteredUnobtainable: readonly FilteredUnobtainableGemSummary[];
+}
+
+export interface TranslateBatchQueryEntry {
+  readonly query: string;
+  readonly count: number;
+  readonly totalMatched: number;
+  readonly cnStatus: "OK" | "NO_CN";
+  readonly items: readonly Record<string, unknown>[];
+  readonly filteredUnobtainableCount?: number | undefined;
+  readonly filteredUnobtainable?: readonly FilteredUnobtainableGemSummary[] | undefined;
+  readonly missingTranslations: readonly MissingTranslationEntry[];
+}
+
+export interface QueryTranslateBatchResult {
+  readonly ok: true;
+  readonly game: "poe2";
+  readonly kind: "translate";
+  readonly mode: "batch";
+  readonly realm: Trade2Realm;
+  readonly domains?: readonly TranslateDomain[] | undefined;
+  readonly queries: readonly string[];
+  readonly totalCount: number;
+  readonly results: readonly TranslateBatchQueryEntry[];
+}
+
+type MatchTier = 0 | 1 | 2 | 3;
+
+type TranslateMatchedVia = "tw_cross_realm" | "cn_cross_realm" | "search_alias" | "search_field";
+
+interface ScoredTranslateMatch {
+  readonly entry: TranslateCatalogEntry;
+  readonly tier: MatchTier;
+  readonly isStat: boolean;
+  readonly matchedVia?: TranslateMatchedVia | undefined;
+}
+
+const AFFINITY_GRANT_PREFIX_RE = /^(?:grants\s+|获得\s*|赋予\s*|赋有\s*)/i;
+
+function stripAffinityGrantPrefix(needleLow: string): string | null {
+  const stripped = needleLow.replace(AFFINITY_GRANT_PREFIX_RE, "").trim();
+  return stripped.length > 0 && stripped !== needleLow ? stripped : null;
+}
+
+function normalizeExact(value: string): string {
+  return normalizeLookupKey(value);
+}
+
+function isExactMatch(candidate: string | null, needleLow: string, needleFolded: string): boolean {
+  if (candidate === null || candidate.length === 0) return false;
+  const low = normalizeExact(candidate);
+  return low === needleLow || foldHan(low) === needleFolded;
+}
+
+function scoreEntryMatch(
+  entry: TranslateCatalogEntry,
+  needleLow: string,
+  needleFolded: string,
+  needleHasStrictTrad: boolean,
+  realm: Trade2Realm,
+): ScoredTranslateMatch | null {
+  if (needleLow.length === 0) {
+    return { entry, tier: 2, isStat: entry.domain === "stat" };
+  }
+  const enExact = normalizeExact(entry.en) === needleLow;
+  const aliasExact = entry.officialAliases.some((a) => isExactMatch(a, needleLow, needleFolded));
+  const cnExact = isExactMatch(entry.cn, needleLow, needleFolded);
+  const twExact = isExactMatch(entry.tw, needleLow, needleFolded);
+  const fieldExact =
+    entry.searchFields?.some((f) => isExactMatch(f, needleLow, needleFolded)) === true;
+  const searchAliasExact =
+    entry.searchAliases?.some((a) => isExactMatch(a, needleLow, needleFolded)) === true;
+
+  // Tier 0: exact in-realm / canonical EN / official alias / structured search field match
+  if (enExact || aliasExact) {
+    return { entry, tier: 0, isStat: entry.domain === "stat" };
+  }
+  if (fieldExact) {
+    return { entry, tier: 0, isStat: entry.domain === "stat", matchedVia: "search_field" };
+  }
   if (realm === "cn") {
-    return cn.length > 0 ? cn : en;
+    if (cnExact) return { entry, tier: 0, isStat: entry.domain === "stat" };
+    if (searchAliasExact) {
+      return { entry, tier: 1, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
+    if (twExact) {
+      return {
+        entry,
+        tier: 1,
+        isStat: entry.domain === "stat",
+        matchedVia: "tw_cross_realm",
+      };
+    }
+  } else if (realm === "tw") {
+    if (twExact) return { entry, tier: 0, isStat: entry.domain === "stat" };
+    if (searchAliasExact) {
+      return { entry, tier: 1, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
+    if (cnExact) {
+      return {
+        entry,
+        tier: 1,
+        isStat: entry.domain === "stat",
+        matchedVia: "cn_cross_realm",
+      };
+    }
+  } else {
+    // realm === "intl": allow canonical EN/CN/TW exact hits first, then search aliases
+    if (cnExact || twExact) {
+      return { entry, tier: 0, isStat: entry.domain === "stat" };
+    }
+    if (searchAliasExact) {
+      return { entry, tier: 1, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
+  }
+
+  // Affinity grant-prefix normalization (e.g. "赋有低阶熔火亲和" / "赋予低阶熔火亲和" / "获得 ...")
+  if (entry.domain === "affinity") {
+    const strippedLow = stripAffinityGrantPrefix(needleLow);
+    if (strippedLow !== null) {
+      const strippedFolded = foldHan(strippedLow);
+      if (
+        isExactMatch(entry.en, strippedLow, strippedFolded) ||
+        isExactMatch(entry.cn, strippedLow, strippedFolded) ||
+        isExactMatch(entry.tw, strippedLow, strippedFolded)
+      ) {
+        return { entry, tier: 1, isStat: false, matchedVia: "search_field" };
+      }
+      if (
+        matchesNeedle(entry.en, strippedLow, strippedFolded) ||
+        (entry.cn !== null && matchesNeedle(entry.cn, strippedLow, strippedFolded)) ||
+        (entry.tw !== null && matchesNeedle(entry.tw, strippedLow, strippedFolded))
+      ) {
+        return { entry, tier: 2, isStat: false, matchedVia: "search_field" };
+      }
+    }
+  }
+
+  // Substring matching (Tier 2 in-realm / searchAliases / searchFields; Tier 3 cross-realm Trad)
+  const enSub = matchesNeedle(entry.en, needleLow, needleFolded);
+  const aliasSub = entry.officialAliases.some((a) => matchesNeedle(a, needleLow, needleFolded));
+  const fieldSub =
+    entry.searchFields?.some((f) => matchesNeedle(f, needleLow, needleFolded)) === true;
+  const searchAliasSub =
+    entry.searchAliases?.some((a) => matchesNeedle(a, needleLow, needleFolded)) === true;
+  const cnSub = entry.cn !== null && matchesNeedle(entry.cn, needleLow, needleFolded);
+  const twSub = entry.tw !== null && matchesNeedle(entry.tw, needleLow, needleFolded);
+
+  if (enSub || aliasSub) {
+    return { entry, tier: 2, isStat: entry.domain === "stat" };
+  }
+  if (fieldSub) {
+    return { entry, tier: 2, isStat: entry.domain === "stat", matchedVia: "search_field" };
+  }
+  if (realm === "cn") {
+    if (cnSub) return { entry, tier: 2, isStat: entry.domain === "stat" };
+    if (searchAliasSub) {
+      return { entry, tier: 2, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
+    if (twSub && needleHasStrictTrad) {
+      return {
+        entry,
+        tier: 3,
+        isStat: entry.domain === "stat",
+        matchedVia: "tw_cross_realm",
+      };
+    }
+    return null;
   }
   if (realm === "tw") {
-    return tw.length > 0 ? tw : en;
+    if (twSub) return { entry, tier: 2, isStat: entry.domain === "stat" };
+    if (searchAliasSub) {
+      return { entry, tier: 2, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+    }
+    return null;
   }
-  return en;
+  if (cnSub || twSub) {
+    return { entry, tier: 2, isStat: entry.domain === "stat" };
+  }
+  if (searchAliasSub) {
+    return { entry, tier: 2, isStat: entry.domain === "stat", matchedVia: "search_alias" };
+  }
+  return null;
 }
 
-function collectGemTranslations(
-  gems: readonly EnrichedTranslatorGem[],
+function formatTranslateItem(
+  entry: TranslateCatalogEntry,
+  realm: Trade2Realm,
+  matchedVia?: TranslateMatchedVia | undefined,
+): Record<string, unknown> {
+  const cnStatus = entry.cn !== null ? "OK" : "NO_CN";
+  const targetVal =
+    realm === "cn" ? (entry.cn ?? "NO_CN") : realm === "tw" ? (entry.tw ?? entry.en) : entry.en;
+  return {
+    domain: entry.domain,
+    id: entry.id,
+    disambiguation: entry.disambiguation,
+    ...(entry.kind !== undefined ? { kind: entry.kind } : {}),
+    en: entry.en,
+    ...(entry.cn !== null ? { cn: entry.cn } : {}),
+    ...(entry.tw !== null ? { tw: entry.tw } : {}),
+    cnStatus,
+    targetRealmValue: targetVal,
+    localized: targetVal,
+    obtainable: entry.obtainable,
+    ...(entry.obtainable === false && entry.obtainabilityLabel !== undefined
+      ? { obtainabilityLabel: entry.obtainabilityLabel }
+      : {}),
+    ...(entry.obtainable === false && entry.unobtainableNote !== undefined
+      ? { unobtainableNote: entry.unobtainableNote }
+      : {}),
+    ...(entry.officialAliases.length > 0 ? { officialAliases: entry.officialAliases } : {}),
+    ...(matchedVia !== undefined ? { matchedVia } : {}),
+    ...(entry.extra ?? {}),
+  };
+}
+
+function tryLazyEngineLuaGemFallback(
+  store: GameDataStore,
+  rawQuery: string,
   needleLow: string,
   needleFolded: string,
   realm: Trade2Realm,
   limit: number,
-  items: Record<string, unknown>[],
-  seenGemKeys: Set<string>,
-): void {
-  const pushGemTranslate = (en: string, cn: string, tw: string, skillId: string): void => {
-    if (items.length >= limit || en.length === 0) {
-      return;
-    }
-    const key = `${en.toLowerCase()}|${cn}|${tw}`;
-    if (seenGemKeys.has(key)) {
-      return;
-    }
-    seenGemKeys.add(key);
-    const targetVal = pickRealmValue(realm, en, cn, tw);
-    items.push({
-      domain: "gem",
-      en,
-      ...(cn.length > 0 ? { cn } : {}),
-      ...(tw.length > 0 ? { tw } : {}),
-      targetRealmValue: targetVal,
-      localized: targetVal,
-      ...(skillId.length > 0 ? { skillId } : {}),
-    });
+  includeUnobtainable: boolean,
+): Record<string, unknown>[] {
+  const hasEngineLuaTarget =
+    (store.engineDir !== undefined && store.engineDir.trim().length > 0) ||
+    store.gemsLuaPath !== undefined ||
+    store.skillsDir !== undefined;
+  if (!hasEngineLuaTarget || rawQuery.trim().length === 0) {
+    return [];
+  }
+  const luaSrc = store.getGemLuaSource();
+  if (luaSrc.gems.length === 0 && luaSrc.skills.length === 0) {
+    return [];
+  }
+  const enriched = enrichCatalogGemsFromEngineLua(store.getGems(), luaSrc.gems, luaSrc.skills, {
+    engineDir: store.engineDir,
+  });
+  const out: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  const pushGemRow = (
+    en: string,
+    rawCn: string | undefined,
+    rawTw: string | undefined,
+    id: string,
+    kind: string,
+    disamb: string,
+    skillId: string,
+    obt: ReturnType<typeof classifyGemObtainability>,
+  ): void => {
+    if (out.length >= limit || en.length === 0) return;
+    const key = `${en.toLowerCase()}|${id.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const cn =
+      rawCn !== undefined && rawCn.trim().length > 0 && !hasStrictTraditionalHan(rawCn)
+        ? rawCn.trim()
+        : null;
+    const tw = rawTw !== undefined && rawTw.trim().length > 0 ? rawTw.trim() : null;
+    out.push(
+      formatTranslateItem(
+        {
+          domain: "gem",
+          id,
+          disambiguation: disamb,
+          kind,
+          en,
+          cn,
+          tw,
+          obtainable: obt.obtainable,
+          ...(obt.label !== undefined ? { obtainabilityLabel: obt.label } : {}),
+          ...(obt.note !== undefined ? { unobtainableNote: obt.note } : {}),
+          officialAliases: [],
+          extra: { ...(skillId.length > 0 ? { skillId } : {}) },
+        },
+        realm,
+      ),
+    );
   };
 
-  for (const gem of gems) {
-    if (items.length >= limit) {
-      break;
-    }
+  for (const gem of enriched) {
+    if (out.length >= limit) break;
+    const obt = classifyGemObtainability({
+      name: gem.name,
+      isSupport: gem.isSupport,
+      hasLoadedEngineGems: false,
+    });
+    if (!includeUnobtainable && !obt.obtainable) continue;
+    const id = gem.skillId || gem.gemId || gem.name;
     if (
       gem.baseTypeName !== undefined &&
       gem.baseTypeName.length > 0 &&
@@ -86,416 +341,132 @@ function collectGemTranslations(
         (btCn.length > 0 && matchesNeedle(btCn, needleLow, needleFolded)) ||
         (btTw.length > 0 && matchesNeedle(btTw, needleLow, needleFolded))
       ) {
-        pushGemTranslate(gem.baseTypeName, btCn, btTw, gem.skillId);
+        pushGemRow(
+          gem.baseTypeName,
+          btCn,
+          btTw,
+          `${id}:base`,
+          "gem_base",
+          `gem:base (${id})`,
+          gem.skillId,
+          obt,
+        );
       }
-    }
-    if (
-      (gem.zhCn.length > 0 || gem.zhTw.length > 0) &&
-      (matchesNeedle(gem.name, needleLow, needleFolded) ||
-        matchesNeedle(gem.zhCn, needleLow, needleFolded) ||
-        matchesNeedle(gem.zhTw, needleLow, needleFolded))
-    ) {
-      pushGemTranslate(gem.name, gem.zhCn, gem.zhTw, gem.skillId);
-    }
-  }
-}
-
-function affinityMatchesNeedle(
-  entry: AffinityCatalogEntry,
-  needleLow: string,
-  needleFolded: string,
-): boolean {
-  return (
-    matchesNeedle(entry.nameEn, needleLow, needleFolded) ||
-    matchesNeedle(entry.nameCn, needleLow, needleFolded) ||
-    matchesNeedle(entry.nameTw, needleLow, needleFolded) ||
-    matchesNeedle(entry.grantTextEn, needleLow, needleFolded) ||
-    matchesNeedle(entry.grantTextCn, needleLow, needleFolded) ||
-    matchesNeedle(entry.grantTextTw, needleLow, needleFolded) ||
-    matchesNeedle(entry.statId, needleLow, needleFolded)
-  );
-}
-
-function collectAffinityTranslations(
-  store: GameDataStore,
-  needleLow: string,
-  needleFolded: string,
-  realm: Trade2Realm,
-  limit: number,
-  items: Record<string, unknown>[],
-): void {
-  if (items.length >= limit) {
-    return;
-  }
-  const catalogPath = path.join(store.dataDir, "affinity_catalog.json.gz");
-  if (!fs.existsSync(catalogPath)) {
-    return;
-  }
-  const affinityIndex = loadAffinityCatalogFromDir(store.dataDir);
-  for (const entry of affinityIndex.catalog.entries) {
-    if (items.length >= limit) {
-      break;
-    }
-    if (!affinityMatchesNeedle(entry, needleLow, needleFolded)) {
-      continue;
-    }
-    const cn = entry.nameCn !== entry.nameEn ? entry.nameCn : "";
-    const tw = entry.nameTw !== entry.nameEn ? entry.nameTw : "";
-    const targetVal = pickRealmValue(realm, entry.nameEn, cn, tw);
-    items.push({
-      domain: "affinity",
-      en: entry.nameEn,
-      ...(cn.length > 0 ? { cn } : {}),
-      ...(tw.length > 0 ? { tw } : {}),
-      targetRealmValue: targetVal,
-      localized: targetVal,
-      statId: entry.statId,
-      tier: entry.tier,
-    });
-  }
-}
-
-function collectUniqueTranslations(
-  store: GameDataStore,
-  needleLow: string,
-  needleFolded: string,
-  realm: Trade2Realm,
-  limit: number,
-  items: Record<string, unknown>[],
-): void {
-  if (items.length >= limit) {
-    return;
-  }
-  const seenUniqueEn = new Set<string>();
-  const patchZhByEn = new Map<string, { cn: string; tw: string }>();
-  const patchEntries = Object.entries(store.getWegameCnStatPatch().zhToUnique);
-  for (const [zh, en] of patchEntries) {
-    const enLow = en.trim().toLowerCase();
-    if (enLow.length === 0 || zh.trim().length === 0) {
-      continue;
-    }
-    let bucket = patchZhByEn.get(enLow);
-    if (bucket === undefined) {
-      bucket = { cn: "", tw: "" };
-      patchZhByEn.set(enLow, bucket);
-    }
-    const cleanZh = zh.trim();
-    if (foldHan(cleanZh) !== cleanZh) {
-      if (bucket.tw.length === 0) {
-        bucket.tw = cleanZh;
-      }
-    } else if (bucket.cn.length === 0) {
-      bucket.cn = cleanZh;
-    }
-  }
-
-  for (const indexed of store.getReferenceIndex().entries) {
-    if (items.length >= limit) {
-      break;
-    }
-    const ref = indexed.entry;
-    if (ref.kind !== "unique") {
-      continue;
-    }
-    const enLow = ref.name.trim().toLowerCase();
-    if (seenUniqueEn.has(enLow)) {
-      continue;
     }
     const matched =
-      matchesNeedle(ref.name, needleLow, needleFolded) ||
-      (ref.nameZh !== undefined && matchesNeedle(ref.nameZh, needleLow, needleFolded)) ||
-      ref.aliases?.some((a) => matchesNeedle(a, needleLow, needleFolded)) === true;
-    if (!matched) {
-      continue;
-    }
-    seenUniqueEn.add(enLow);
-    const patchBucket = patchZhByEn.get(enLow);
-    const cn = ref.nameZh?.trim() || patchBucket?.cn || "";
-    const tradAlias =
-      patchBucket?.tw ||
-      ref.aliases?.find((a) => {
-        const clean = a.trim();
-        return clean.length > 0 && foldHan(clean) !== clean;
-      }) ||
-      "";
-    const targetVal = pickRealmValue(realm, ref.name, cn, tradAlias);
-    items.push({
-      domain: "unique",
-      en: ref.name,
-      ...(cn.length > 0 ? { cn } : {}),
-      ...(tradAlias.length > 0 ? { tw: tradAlias } : {}),
-      targetRealmValue: targetVal,
-      localized: targetVal,
-      ...(ref.aliases !== undefined && ref.aliases.length > 0 ? { aliases: ref.aliases } : {}),
-    });
-  }
-
-  if (items.length < limit) {
-    for (const [zh, en] of patchEntries) {
-      if (items.length >= limit) {
-        break;
-      }
-      const enLow = en.trim().toLowerCase();
-      if (seenUniqueEn.has(enLow)) {
-        continue;
-      }
-      if (
-        !matchesNeedle(zh, needleLow, needleFolded) &&
-        !matchesNeedle(en, needleLow, needleFolded)
-      ) {
-        continue;
-      }
-      seenUniqueEn.add(enLow);
-      const bucket = patchZhByEn.get(enLow);
-      const cn = bucket?.cn ?? "";
-      const tw = bucket?.tw ?? "";
-      const targetVal = pickRealmValue(realm, en, cn, tw);
-      items.push({
-        domain: "unique",
-        en,
-        ...(cn.length > 0 ? { cn } : {}),
-        ...(tw.length > 0 ? { tw } : {}),
-        targetRealmValue: targetVal,
-        localized: targetVal,
-      });
+      matchesNeedle(gem.name, needleLow, needleFolded) ||
+      (gem.zhCn.length > 0 && matchesNeedle(gem.zhCn, needleLow, needleFolded)) ||
+      (gem.zhTw.length > 0 && matchesNeedle(gem.zhTw, needleLow, needleFolded));
+    if (matched) {
+      pushGemRow(
+        gem.name,
+        gem.zhCn,
+        gem.zhTw,
+        id,
+        gem.isSupport ? "support_gem" : "active_gem",
+        gem.isSupport ? `gem:support (${id})` : `gem:active (${id})`,
+        gem.skillId,
+        obt,
+      );
     }
   }
-}
-
-function collectRuneEmotionAndNotableTranslations(
-  store: GameDataStore,
-  needleLow: string,
-  needleFolded: string,
-  realm: Trade2Realm,
-  limit: number,
-  items: Record<string, unknown>[],
-): void {
-  if (items.length >= limit) {
-    return;
-  }
-  const ri = store.getRuneInstillData();
-  for (const rune of ri.runes) {
-    if (items.length >= limit) {
-      break;
-    }
-    if (
-      matchesNeedle(rune.name, needleLow, needleFolded) ||
-      (rune.zhCn.length > 0 && matchesNeedle(rune.zhCn, needleLow, needleFolded)) ||
-      (rune.zhTw.length > 0 && matchesNeedle(rune.zhTw, needleLow, needleFolded))
-    ) {
-      const targetVal = pickRealmValue(realm, rune.name, rune.zhCn, rune.zhTw);
-      items.push({
-        domain: "rune",
-        en: rune.name,
-        ...(rune.zhCn.length > 0 ? { cn: rune.zhCn } : {}),
-        ...(rune.zhTw.length > 0 ? { tw: rune.zhTw } : {}),
-        targetRealmValue: targetVal,
-        localized: targetVal,
-      });
-    }
-  }
-  for (const em of ri.emotions) {
-    if (items.length >= limit) {
-      break;
-    }
-    if (
-      matchesNeedle(em.liveName, needleLow, needleFolded) ||
-      matchesNeedle(em.legacyName, needleLow, needleFolded) ||
-      (em.zhCn.length > 0 && matchesNeedle(em.zhCn, needleLow, needleFolded)) ||
-      (em.zhTw.length > 0 && matchesNeedle(em.zhTw, needleLow, needleFolded))
-    ) {
-      const targetVal = pickRealmValue(realm, em.liveName, em.zhCn, em.zhTw);
-      items.push({
-        domain: "emotion",
-        en: em.liveName,
-        ...(em.zhCn.length > 0 ? { cn: em.zhCn } : {}),
-        ...(em.zhTw.length > 0 ? { tw: em.zhTw } : {}),
-        targetRealmValue: targetVal,
-        localized: targetVal,
-      });
-    }
-  }
-  const seenNotables = new Set<string>();
-  for (const inst of ri.instills) {
-    if (items.length >= limit) {
-      break;
-    }
-    if (
-      !matchesNeedle(inst.name, needleLow, needleFolded) &&
-      !(inst.zhCn.length > 0 && matchesNeedle(inst.zhCn, needleLow, needleFolded))
-    ) {
-      continue;
-    }
-    const key = `${inst.name.toLowerCase()}|${inst.zhCn}`;
-    if (seenNotables.has(key)) {
-      continue;
-    }
-    seenNotables.add(key);
-    // Strict realm isolation: `rune_instill_catalog.json.gz` carries verified official CN only,
-    // so TW realm intentionally retains English rather than fabricating or cross-converting CN.
-    const targetVal = pickRealmValue(realm, inst.name, inst.zhCn, "");
-    items.push({
-      domain: "notable",
-      en: inst.name,
-      ...(inst.zhCn.length > 0 ? { cn: inst.zhCn } : {}),
-      targetRealmValue: targetVal,
-      localized: targetVal,
-      nodeId: inst.nodeId,
-    });
-  }
+  return out;
 }
 
 /**
- * SSOT-first offline term translator (`pob2 data translate`).
- * Queries bundled `assets/data/*.json.gz` catalogs via `GameDataStore` with zero disk Lua
- * scanning; falls back lazily to `store.getGemLuaSource()` only on an SSOT miss when an
- * engine directory or explicit Lua path is configured (e.g. engine-only triggered skills).
+ * SSOT-first offline term translator (`pob2 data translate`) across all 9 entity domains
+ * (`gem|unique|base|passive|currency|omen|rune|keyword|affinity`) + optional `stat`,
+ * with full-hit multi-meaning disambiguation, explicit `NO_CN` sentinel, obtainability
+ * filtering, strict CN/TW realm isolation, and lazy engine-Lua fallback only on miss.
  */
 export function queryTranslateData(
   store: GameDataStore,
   rawQuery: string,
   realm: Trade2Realm,
   limit: number,
-): {
-  readonly items: Record<string, unknown>[];
-  readonly missingTranslations: MissingTranslationEntry[];
-} {
-  const items: Record<string, unknown>[] = [];
-  const missingTranslations: MissingTranslationEntry[] = [];
+  options: QueryTranslateOptions = {},
+): QueryTranslateSingleResult {
+  const includeUnobtainable = options.includeUnobtainable === true;
+  const domainSet =
+    options.domains !== undefined && options.domains.length > 0 ? new Set(options.domains) : null;
   const needleLow = normalizeLookupKey(rawQuery);
   const needleFolded = foldHan(needleLow);
+  const needleHasStrictTrad = hasStrictTraditionalHan(rawQuery);
 
-  for (const cls of searchPoe2ClassOrAscendancyI18n(rawQuery)) {
-    if (items.length >= limit) {
-      break;
+  const catalog = getTranslateCatalog(store);
+  const pool: TranslateCatalogEntry[] = [];
+  for (const e of catalog.entities) {
+    if (domainSet === null || domainSet.has(e.domain)) {
+      pool.push(e);
     }
-    const targetVal = realm === "cn" ? cls.cn : realm === "tw" ? cls.tw : cls.en;
-    items.push({
-      domain: cls.kind,
-      kind: cls.kind,
-      en: cls.en,
-      cn: cls.cn,
-      tw: cls.tw,
-      className: cls.className,
-      targetRealmValue: targetVal,
-      localized: targetVal,
-    });
+  }
+  if (domainSet === null || domainSet.has("stat")) {
+    for (const s of catalog.stats) {
+      pool.push(s);
+    }
   }
 
-  const tri = resolveTabletOrRelicBase(rawQuery);
-  if (tri !== null && items.length < limit) {
-    items.push({
-      domain: tri.kind,
-      en: tri.canonicalEn,
-      tw: tri.realmNames.tw,
-      cn: tri.realmNames.cn,
-      targetRealmValue: tri.realmNames[realm],
-    });
-  }
+  const matched: ScoredTranslateMatch[] = [];
+  const filteredUnobtainable: FilteredUnobtainableGemSummary[] = [];
+  const seenFiltered = new Set<string>();
 
-  for (const [domain, entries] of [
-    ["tablet", TABLET_BASES],
-    ["relic", RELIC_BASES],
-  ] as const) {
-    for (const t of entries) {
-      if (items.length >= limit) {
-        break;
-      }
-      if (
-        tri?.canonicalEn !== t.canonicalEn &&
-        (matchesNeedle(t.canonicalEn, needleLow, needleFolded) ||
-          matchesNeedle(t.realmNames.tw, needleLow, needleFolded) ||
-          matchesNeedle(t.realmNames.cn, needleLow, needleFolded))
-      ) {
-        items.push({
-          domain,
-          en: t.canonicalEn,
-          tw: t.realmNames.tw,
-          cn: t.realmNames.cn,
-          targetRealmValue: t.realmNames[realm],
+  for (const entry of pool) {
+    const scored = scoreEntryMatch(entry, needleLow, needleFolded, needleHasStrictTrad, realm);
+    if (scored === null) continue;
+    if (!includeUnobtainable && !entry.obtainable) {
+      const fKey = entry.en.toLowerCase();
+      if (!seenFiltered.has(fKey)) {
+        seenFiltered.add(fKey);
+        filteredUnobtainable.push({
+          name: entry.en,
+          zhCn: entry.cn ?? "",
+          zhTw: entry.tw ?? "",
+          label: entry.obtainabilityLabel ?? "[1.0已移除/不可获取]",
+          reasons: ["patch_1_0_removed"],
+          ...(entry.unobtainableNote !== undefined ? { note: entry.unobtainableNote } : {}),
         });
       }
+      continue;
     }
+    matched.push(scored);
   }
 
-  const l10n = store.getCraftL10n();
-  for (const [zh, en] of Object.entries(l10n.zhToBase)) {
-    if (items.length >= limit) {
-      break;
-    }
-    if (matchesNeedle(zh, needleLow, needleFolded) || matchesNeedle(en, needleLow, needleFolded)) {
-      items.push({ domain: "base", en, localized: zh });
-    }
+  matched.sort(
+    (a, b) =>
+      a.tier - b.tier ||
+      Number(a.isStat) - Number(b.isStat) ||
+      a.entry.en.length - b.entry.en.length ||
+      a.entry.domain.localeCompare(b.entry.domain) ||
+      a.entry.en.localeCompare(b.entry.en) ||
+      a.entry.id.localeCompare(b.entry.id),
+  );
+
+  // Never silently truncate exact Tier-0 homonyms: return all Tier-0 matches even if > limit.
+  const exactCount = matched.filter((m) => m.tier === 0).length;
+  const effectiveCap = Math.max(limit, exactCount);
+  let items = matched
+    .slice(0, effectiveCap)
+    .map((m) => formatTranslateItem(m.entry, realm, m.matchedVia));
+
+  if (
+    items.length === 0 &&
+    rawQuery.trim().length > 0 &&
+    (domainSet === null || domainSet.has("gem"))
+  ) {
+    items = tryLazyEngineLuaGemFallback(
+      store,
+      rawQuery,
+      needleLow,
+      needleFolded,
+      realm,
+      limit,
+      includeUnobtainable,
+    );
   }
 
-  const seenGemKeys = new Set<string>();
-  if (items.length < limit) {
-    const ssotGems = getOfflineSsotGems(store);
-    collectGemTranslations(ssotGems, needleLow, needleFolded, realm, limit, items, seenGemKeys);
-  }
-
-  collectAffinityTranslations(store, needleLow, needleFolded, realm, limit, items);
-  collectUniqueTranslations(store, needleLow, needleFolded, realm, limit, items);
-  collectRuneEmotionAndNotableTranslations(store, needleLow, needleFolded, realm, limit, items);
-
-  const seenStatKeys = new Set<string>();
-  for (const [zhStat, enStat] of Object.entries(l10n.zhStatTemplates)) {
-    if (items.length >= limit) {
-      break;
-    }
-    if (
-      matchesNeedle(zhStat, needleLow, needleFolded) ||
-      matchesNeedle(enStat, needleLow, needleFolded)
-    ) {
-      seenStatKeys.add(`${enStat.toLowerCase()}|${zhStat}`);
-      items.push({ domain: "stat", en: enStat, localized: zhStat });
-    }
-  }
-  if (items.length < limit) {
-    for (const [zhStat, enStat] of Object.entries(store.getWegameCnStatPatch().templates)) {
-      if (items.length >= limit) {
-        break;
-      }
-      const key = `${enStat.toLowerCase()}|${zhStat}`;
-      if (seenStatKeys.has(key)) {
-        continue;
-      }
-      if (
-        matchesNeedle(zhStat, needleLow, needleFolded) ||
-        matchesNeedle(enStat, needleLow, needleFolded)
-      ) {
-        seenStatKeys.add(key);
-        items.push({ domain: "stat", en: enStat, localized: zhStat });
-      }
-    }
-  }
-
-  // Lazy engine-Lua fallback ONLY on SSOT miss when an engine or Lua override is configured
-  // (catches Lua-only triggered skills absent from wegame_runes_gems.json.gz such as Bone Shrapnel Explosion).
-  const hasEngineLuaTarget =
-    (store.engineDir !== undefined && store.engineDir.trim().length > 0) ||
-    store.gemsLuaPath !== undefined ||
-    store.skillsDir !== undefined;
-  if (items.length === 0 && rawQuery.trim().length > 0 && hasEngineLuaTarget) {
-    const luaSrc = store.getGemLuaSource();
-    if (luaSrc.gems.length > 0 || luaSrc.skills.length > 0) {
-      const enrichedGems = enrichCatalogGemsFromEngineLua(
-        store.getGems(),
-        luaSrc.gems,
-        luaSrc.skills,
-        { engineDir: store.engineDir },
-      );
-      collectGemTranslations(
-        enrichedGems,
-        needleLow,
-        needleFolded,
-        realm,
-        limit,
-        items,
-        seenGemKeys,
-      );
-    }
-  }
+  const missingTranslations: MissingTranslationEntry[] = [];
+  const hasAnyCn = items.some((it) => it.cnStatus === "OK");
+  const cnStatus: "OK" | "NO_CN" = items.length > 0 && hasAnyCn ? "OK" : "NO_CN";
 
   if (items.length === 0 && realm !== "intl" && rawQuery.trim().length > 0) {
     missingTranslations.push({
@@ -505,5 +476,63 @@ export function queryTranslateData(
       fallbackEn: rawQuery.trim(),
     });
   }
-  return { items, missingTranslations };
+
+  return {
+    items,
+    totalMatched: Math.max(matched.length, items.length),
+    cnStatus,
+    missingTranslations,
+    filteredUnobtainableCount: filteredUnobtainable.length,
+    filteredUnobtainable,
+  };
+}
+
+export function queryTranslateBatch(
+  store: GameDataStore,
+  queries: readonly string[],
+  realm: Trade2Realm,
+  limit: number,
+  options: QueryTranslateOptions = {},
+): QueryTranslateBatchResult {
+  const cleaned = queries.map((q) => q.trim()).filter((q) => q.length > 0);
+  const results: TranslateBatchQueryEntry[] = [];
+  let totalCount = 0;
+  for (const q of cleaned) {
+    const single = queryTranslateData(store, q, realm, limit, options);
+    totalCount += single.items.length;
+    results.push({
+      query: q,
+      count: single.items.length,
+      totalMatched: single.totalMatched,
+      cnStatus: single.cnStatus,
+      items: single.items,
+      ...(single.filteredUnobtainableCount > 0
+        ? {
+            filteredUnobtainableCount: single.filteredUnobtainableCount,
+            filteredUnobtainable: single.filteredUnobtainable,
+          }
+        : {}),
+      missingTranslations: single.missingTranslations,
+    });
+  }
+  return {
+    ok: true,
+    game: "poe2",
+    kind: "translate",
+    mode: "batch",
+    realm,
+    ...(options.domains !== undefined && options.domains.length > 0
+      ? { domains: options.domains }
+      : {}),
+    queries: cleaned,
+    totalCount,
+    results,
+  };
+}
+
+export function exportTranslateCatalog(
+  store: GameDataStore,
+  options: TranslateExportOptions = {},
+): TranslateExportResult {
+  return buildTranslateExport(store, options);
 }

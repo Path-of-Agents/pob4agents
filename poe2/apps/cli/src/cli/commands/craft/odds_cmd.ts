@@ -17,6 +17,7 @@ import { MAX_ITEM_QUALITY } from "@pob4agents/schema";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseIntFlag, parseSubFlags } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import {
@@ -24,6 +25,7 @@ import {
   resolveCliCxPriceBook,
   resolveDefaultLeagueForRealm,
 } from "../trade/helpers.js";
+import { formatCraftBaseDisplay, formatCraftTermDisplay } from "./craft_l10n.js";
 import { staleBaseFields, withStaleBaseNote } from "./inspect_cmd.js";
 import { rejectLegacyCraftTarget } from "./m2_m3.js";
 
@@ -133,8 +135,10 @@ export async function handleCraftOdds(
       })
     : null;
 
+  const display = { engine, lang: resolveDisplayLang(ctx) };
   if (showOutcomes && wants.length === 0 && outcomesPayload !== null) {
-    const md = `PoE2 ${engine.patch} ${state.base.name} (ilvl ${state.ilvl}) outcomes: ${outcomesPayload.familyCount} families, totalWeight=${outcomesPayload.totalPoolWeight}`;
+    const baseLabel = formatCraftBaseDisplay(state.base.name, display);
+    const md = `PoE2 ${engine.patch} ${baseLabel} (ilvl ${state.ilvl}) outcomes: ${outcomesPayload.familyCount} families, totalWeight=${outcomesPayload.totalPoolWeight}`;
     return emitCommandOutput(ctx, { ...outcomesPayload, ...stale }, withStaleBaseNote(md, stale));
   }
 
@@ -179,7 +183,8 @@ export async function handleCraftOdds(
       ...stale,
     };
     const noteLine = hasUnmeasuredTargetNote(ev.notes) ? `\n- [Note] ${ev.notes}` : "";
-    const md = `[${engine.patch}] ${ev.lever.name} -> hit ${(ev.hitProbability * 100).toFixed(4)}% (${ev.targetWeight}/${ev.eligiblePoolWeight}) | confidence=${ev.weightConfidence}${noteLine}`;
+    const leverLabel = formatCraftTermDisplay(ev.lever.name, display);
+    const md = `[${engine.patch}] ${leverLabel} -> hit ${(ev.hitProbability * 100).toFixed(4)}% (${ev.targetWeight}/${ev.eligiblePoolWeight}) | confidence=${ev.weightConfidence}${noteLine}`;
     return emitCommandOutput(ctx, payload, withStaleBaseNote(md, stale));
   }
 
@@ -213,10 +218,11 @@ export async function handleCraftOdds(
     ...stale,
   };
   const top = actions[0];
+  const baseLabel = formatCraftBaseDisplay(state.base.name, display);
   const baseMd =
     top !== undefined
-      ? `[${engine.patch}] ${state.base.name} (ilvl ${state.ilvl}): top action ${top.lever} (${(top.hitProbability * 100).toFixed(3)}%, ${top.stepCostEx.toFixed(2)} Ex) across ${actions.length} candidate(s).`
-      : `[${engine.patch}] ${state.base.name} (ilvl ${state.ilvl}): no eligible candidate actions found.`;
+      ? `[${engine.patch}] ${baseLabel} (ilvl ${state.ilvl}): top action ${formatCraftTermDisplay(top.lever, display)} (${(top.hitProbability * 100).toFixed(3)}%, ${top.stepCostEx.toFixed(2)} Ex) across ${actions.length} candidate(s).`
+      : `[${engine.patch}] ${baseLabel} (ilvl ${state.ilvl}): no eligible candidate actions found.`;
   const warnMd =
     unmeasuredWarnings.length > 0
       ? `\n${unmeasuredWarnings.map((w) => `- [Note] ${w}`).join("\n")}`

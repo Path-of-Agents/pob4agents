@@ -107,8 +107,13 @@ export function resolveLeverEntry(
   allowLegacy = false,
 ): LeverEntry {
   const raw = nameOrId.trim();
-  const nk = normKey(raw);
-  let key = ownValue(LEVER_ALIASES, raw) ?? ownValue(LEVER_ALIASES, nk) ?? nk;
+  const cnResolvedEn = store.l10n.resolveCnLeverName(raw);
+  const nk = normKey(cnResolvedEn ?? raw);
+  let key =
+    ownValue(LEVER_ALIASES, raw) ??
+    ownValue(LEVER_ALIASES, normKey(raw)) ??
+    ownValue(LEVER_ALIASES, nk) ??
+    nk;
   if (key.includes("homogenizing")) {
     key = key.replace("homogenizing", "homogenising");
   }

@@ -11,10 +11,19 @@ import {
 } from "@pob4agents/craft";
 import type { AffinityAuditResult } from "@pob4agents/schema";
 import { pickLocalizedField } from "../../display_lang.js";
+import {
+  type CraftDisplayContext,
+  formatCraftBaseDisplay,
+  formatCraftTermDisplay,
+} from "./craft_l10n.js";
 
-export function formatBasePoolMarkdown(baseReport: BasePoolInspectionReport): string {
+export function formatBasePoolMarkdown(
+  baseReport: BasePoolInspectionReport,
+  display?: CraftDisplayContext,
+): string {
+  const baseLabel = formatCraftBaseDisplay(baseReport.baseType, display);
   const lines: string[] = [
-    `### PoE2 ${baseReport.patch} Base Pool — ${baseReport.baseType} (\`${baseReport.baseSlug}\`, ilvl ${baseReport.ilvl})`,
+    `### PoE2 ${baseReport.patch} Base Pool — ${baseLabel} (\`${baseReport.baseSlug}\`, ilvl ${baseReport.ilvl})`,
     `- Category: ${baseReport.itemCategory} | Slots: ${baseReport.maxPrefixes}P/${baseReport.maxSuffixes}S | Measured weights: ${baseReport.hasMeasuredWeights}`,
     `- Families: ${baseReport.outcomesReport.familyCount} | Total weight: ${baseReport.outcomesReport.totalPoolWeight}`,
   ];
@@ -140,6 +149,7 @@ function collectInspectRawHighlights(rep: ItemInspectionReport): {
 export function formatInspectMarkdown(
   rep: ItemInspectionReport,
   affinityAudit?: AffinityAuditResult | null,
+  display?: CraftDisplayContext,
 ): string {
   const isPutrefaction = isOmenOfPutrefactionItem({
     rarity: rep.rarity,
@@ -163,8 +173,9 @@ export function formatInspectMarkdown(
       ? `${rep.openPrefixes}P / ${rep.openSuffixes}S (${rep.openTotal} total open, ${rep.unknownAffixes.length} unknown-side)`
       : `${rep.openPrefixes}P / ${rep.openSuffixes}S`;
   const highlights = collectInspectRawHighlights(rep);
+  const baseLabel = formatCraftBaseDisplay(rep.baseType, display);
   const lines: string[] = [
-    `### PoE2 ${rep.patch} Item Inspection — ${rep.itemName} (${rep.baseType}, \`${rep.baseSlug}\`, ilvl ${rep.ilvl})`,
+    `### PoE2 ${rep.patch} Item Inspection — ${rep.itemName} (${baseLabel}, \`${rep.baseSlug}\`, ilvl ${rep.ilvl})`,
     `- Rarity: ${rep.rarity} | Open slots: ${openSlotsDisplay} | Legal(0.5.5+): ${rep.isLegal055}`,
     `- Crafted: ${rep.craftedModCount}/${rep.craftedSlot.max} | Desecrated: ${desecratedDisplay} | Fractured-Crafted lock: ${rep.fracturedCraftedLocked}`,
   ];
@@ -251,6 +262,7 @@ export function formatCraftPlanMarkdown(
   plan: CraftPlan,
   title: string,
   extraWarnings: readonly string[] = [],
+  display?: CraftDisplayContext,
 ): string {
   const divPart = plan.expectedCostDiv !== null ? ` (~${plan.expectedCostDiv.toFixed(2)} Div)` : "";
   const costLine =
@@ -261,16 +273,21 @@ export function formatCraftPlanMarkdown(
     plan.restartRate !== null
       ? `- Expected cost: **${plan.expectedCostEx.toFixed(1)} Ex**${divPart} | P50=${plan.p50CostEx.toFixed(1)} / P80=${plan.p80CostEx.toFixed(1)} / P95=${plan.p95CostEx.toFixed(1)} Ex | Restart=${(plan.restartRate * 100).toFixed(1)}% (MDP ${plan.mdpStatesSolved} states / ${plan.mdpIterations} iters)`
       : `- Expected cost: N/A (unmeasured target weight; MDP cost estimation skipped)`;
+  const baseLabel = formatCraftBaseDisplay(plan.baseType, display);
   const lines: string[] = [
-    `### ${title} [PoE2 ${plan.patch}] — ${plan.baseType} (\`${plan.baseSlug}\`, ilvl ${plan.ilvl})`,
+    `### ${title} [PoE2 ${plan.patch}] — ${baseLabel} (\`${plan.baseSlug}\`, ilvl ${plan.ilvl})`,
     `- Targets: ${plan.targets.join(", ")}`,
     `- Recommendation: \`${plan.recommendation}\` | Confidence: \`${plan.weightConfidence}\``,
     costLine,
   ];
   for (const step of plan.policySteps) {
-    const omens = step.omens.length > 0 ? ` + ${step.omens.join(" + ")}` : "";
+    const actionLabel = formatCraftTermDisplay(step.action, display);
+    const omens =
+      step.omens.length > 0
+        ? ` + ${step.omens.map((o) => formatCraftTermDisplay(o, display)).join(" + ")}`
+        : "";
     lines.push(
-      `  ${step.stepIndex}. [${step.stage}] ${step.action}${omens} (${step.stepCostEx.toFixed(2)} Ex, ${(step.hitProbability * 100).toFixed(2)}%) — ${step.goal}`,
+      `  ${step.stepIndex}. [${step.stage}] ${actionLabel}${omens} (${step.stepCostEx.toFixed(2)} Ex, ${(step.hitProbability * 100).toFixed(2)}%) — ${step.goal}`,
     );
   }
   const seen = new Set<string>();
@@ -301,9 +318,14 @@ export function formatDivineEvMarkdown(report: DivineEvReport): string {
   return lines.join("\n");
 }
 
-export function formatSweetspotMarkdown(report: SweetspotReport): string {
+export function formatSweetspotMarkdown(
+  report: SweetspotReport,
+  display?: CraftDisplayContext,
+): string {
+  const baseLabel = formatCraftBaseDisplay(report.baseType, display);
+  const leverLabel = formatCraftTermDisplay(report.lever, display);
   const lines: string[] = [
-    `### PoE2 ${report.patch} ilvl Sweetspot — ${report.baseType} (\`${report.baseSlug}\`, lever=${report.lever})`,
+    `### PoE2 ${report.patch} ilvl Sweetspot — ${baseLabel} (\`${report.baseSlug}\`, lever=${leverLabel})`,
     `- Optimal ilvl window: **${report.optimalMinIlvl}..${report.optimalMaxIlvl}** (minLegal=${report.minLegalIlvl}, baseline=${report.baselineIlvl})`,
     `- Hit probability: ${(report.optimalCombinedHitProb * 100).toFixed(3)}% vs baseline ${(report.baselineCombinedHitProb * 100).toFixed(3)}% (gain ${report.relativeGainPct >= 0 ? "+" : ""}${report.relativeGainPct.toFixed(2)}%, saved weight ${report.weightSavedVsBaseline})`,
     `- Reforge 3-to-1: ${report.reforgeNote}`,

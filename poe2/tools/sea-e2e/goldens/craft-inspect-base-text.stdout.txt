@@ -1,3 +1,3 @@
-### PoE2 1.0.0 Base Pool — Attuned Wand (`Wands`, ilvl 82)
+### PoE2 1.0.0 Base Pool — 调谐法杖 (`Wands`, ilvl 82)
 - Category: equipment | Slots: 3P/3S | Measured weights: true
 - Families: 16 | Total weight: 79500

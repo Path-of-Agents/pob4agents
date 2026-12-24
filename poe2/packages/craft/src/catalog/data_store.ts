@@ -69,7 +69,7 @@ export class CraftDataStore {
       this.patch !== EXPECTED_GAME_PATCH
         ? `[待复核] 词缀权重包补丁版本 (${this.patch}) 与预期 ${EXPECTED_GAME_PATCH} 不一致，需复核。`
         : null;
-    this.l10n = new CraftL10nIndex(catalog.enBases, catalog.l10n);
+    this.l10n = new CraftL10nIndex(catalog.enBases, catalog.l10n, catalog.cnPatch);
 
     const measured = new Set<string>();
     for (const [slug, info] of Object.entries(catalog.modsView.classes)) {

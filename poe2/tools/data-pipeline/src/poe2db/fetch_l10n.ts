@@ -10,6 +10,7 @@ import {
   DATA_BUDGET_SCOPE,
   readGzJsonFile,
 } from "../assets/ssot_staging.js";
+import { buildHanScriptSets, hasStrictTraditionalHan } from "../common/han_script.js";
 import { loadDefaultHanFoldMap, loadHanFoldMap } from "../common/pobtools_zh.js";
 import {
   CraftL10nDocSchema,
@@ -57,15 +58,6 @@ import {
 
 export const POE2DB_BASE_URL = "https://poe2db.tw";
 const MAX_SINGLE_PAGE_FALLBACKS = 20;
-// Pinned verbatim in offline SEA E2E `ground-*` goldens (`kw_spirit-influenced`,
-// `kw_spirit_of_the_owl`) and locked `game-store` reference tests (`kw_crimson_assault`,
-// `kw_hollow_palm_technique`); remove once goldens and locked tests are refreshed together.
-const GOLDEN_LOCKED_REFERENCE_SLUGS: ReadonlySet<string> = new Set([
-  "kw_spirit-influenced",
-  "kw_spirit_of_the_owl",
-  "kw_crimson_assault",
-  "kw_hollow_palm_technique",
-]);
 
 interface PageSpec {
   readonly locale: "cn" | "tw";
@@ -265,9 +257,12 @@ async function syncSiblingSsotL10n(params: {
     const curCatalog = RuneInstillCatalogDocSchema.parse(
       readGzJsonFile(catalogPath, path.basename(catalogPath)),
     );
+    const scriptSets = buildHanScriptSets(hanFoldMap);
     const instillCnMap = new Map<string, string>();
     for (const ins of curCatalog.instills) {
-      if (ins.zh_cn.trim().length > 0) continue;
+      if (ins.zh_cn.trim().length > 0 && !hasStrictTraditionalHan(ins.zh_cn, scriptSets)) {
+        continue;
+      }
       const pageSlug = toPoe2dbPageSlug(ins.name);
       if (pageSlug.length === 0) continue;
       const titleZh = await fetchCnSinglePageTitle(fetchHtml, baseUrl, pageSlug, fetchOpts);
@@ -412,7 +407,6 @@ export async function syncPoe2dbL10n(
     uniqueCn,
     fallbackCn: mergeEntityMaps(baseFallbackCn, singlePageFallbackMap),
     hanFoldMap,
-    preserveSlugs: GOLDEN_LOCKED_REFERENCE_SLUGS,
   });
   const treeRefRes = appendMissingTreeNodesToReferenceBundle(
     refOverlayRes.bundle,

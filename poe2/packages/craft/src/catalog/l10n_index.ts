@@ -24,8 +24,9 @@ import {
   makeStaleBaseWarning,
   TRI_REALM_TABLET_AND_RELIC_BASES,
 } from "./base_catalog.js";
+import { CraftCnTermIndex } from "./cn_term_index.js";
 import { expandZhLocalStatVariants } from "./han_fold.js";
-import type { CraftL10nRawData } from "./schemas.js";
+import type { CraftCnPatchRawData, CraftL10nRawData } from "./schemas.js";
 
 const NUM_OR_RANGE_RE =
   /[+-]?\(\s*[+-]?\d+(?:\.\d+)?\s*-\s*[+-]?\d+(?:\.\d+)?\s*\)|[+-]?\d+(?:\.\d+)?/g;
@@ -142,11 +143,17 @@ export class CraftL10nIndex {
   readonly baseLowToCanon = new Map<string, string>();
   readonly legacyPrecursorToCanon = new Map<string, string>();
   readonly zhToBase = new Map<string, string>();
+  readonly cnTerms: CraftCnTermIndex;
   private readonly statPatToEn = new Map<string, StatTemplateEntry>();
   private enBasesByLen: readonly (readonly [string, string])[] | null = null;
   private zhBasesByLen: readonly (readonly [string, string])[] | null = null;
 
-  constructor(enBases?: Readonly<Record<string, string>>, l10n?: CraftL10nRawData) {
+  constructor(
+    enBases?: Readonly<Record<string, string>>,
+    l10n?: CraftL10nRawData,
+    cnPatch?: CraftCnPatchRawData,
+  ) {
+    this.cnTerms = new CraftCnTermIndex(l10n, cnPatch);
     // 1. Register bundled EN bases
     if (enBases !== undefined) {
       for (const [enName, slug] of Object.entries(enBases)) {
@@ -164,6 +171,13 @@ export class CraftL10nIndex {
       }
       for (const [zhTmpl, enTmpl] of Object.entries(l10n.zh_stat_templates)) {
         this.registerStatTemplate(zhTmpl, enTmpl, true);
+      }
+    }
+    if (cnPatch !== undefined) {
+      for (const [enName, cnName] of Object.entries(cnPatch.base_en_to_cn)) {
+        if (this.baseToSlug.has(enName) && cnName.trim().length > 0) {
+          this.zhToBase.set(foldHan(cnName).trim(), enName);
+        }
       }
     }
 
@@ -190,6 +204,18 @@ export class CraftL10nIndex {
         this.zhToBase.set(foldHan(zhAlias).trim(), entry.canonicalEn);
       }
     }
+  }
+
+  lookupBaseCn(enBase: string): string | undefined {
+    return this.cnTerms.lookupBaseCn(enBase);
+  }
+
+  lookupTermCn(enTerm: string): string | undefined {
+    return this.cnTerms.lookupTermCn(enTerm);
+  }
+
+  resolveCnLeverName(rawZh: string): string | undefined {
+    return this.cnTerms.resolveCnLeverName(rawZh);
   }
 
   private registerBase(enName: string, slug: string): void {

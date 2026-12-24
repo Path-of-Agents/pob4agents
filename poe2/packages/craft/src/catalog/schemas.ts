@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord } from "@pob4agents/core";
+import { isPrototypePollutionKey, isRecord } from "@pob4agents/core";
 /**
  * Pure structural parsers for CraftingDataCatalog JSON payloads.
  * Zero `any`, zero `as <Type>`, zero `node:*` imports.
@@ -61,11 +61,17 @@ export interface CraftL10nRawData {
   readonly zh_stat_templates: Readonly<Record<string, string>>;
 }
 
+export interface CraftCnPatchRawData {
+  readonly base_en_to_cn: Readonly<Record<string, string>>;
+  readonly static_en_to_cn: Readonly<Record<string, string>>;
+}
+
 export interface CraftingDataCatalog {
   readonly modsView: RawModsViewData;
   readonly overrides: WeightsOverridesData;
   readonly enBases?: Readonly<Record<string, string>>;
   readonly l10n?: CraftL10nRawData;
+  readonly cnPatch?: CraftCnPatchRawData;
 }
 
 export interface WorkloadCraftTarget {
@@ -222,7 +228,7 @@ function parseStringRecord(raw: unknown): Record<string, string> {
   }
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw)) {
-    if (typeof v === "string") {
+    if (typeof v === "string" && !isPrototypePollutionKey(k)) {
       out[k] = v;
     }
   }
@@ -256,26 +262,33 @@ export function parseCraftL10nData(raw: unknown): CraftL10nRawData {
   };
 }
 
+export function parseCraftCnPatchData(raw: unknown): CraftCnPatchRawData {
+  const obj = isRecord(raw) ? raw : {};
+  return {
+    base_en_to_cn: parseStringRecord(obj.base_en_to_cn),
+    static_en_to_cn: parseStringRecord(obj.static_en_to_cn),
+  };
+}
+
 export function parseCraftingDataCatalog(input: {
   readonly modsView: unknown;
   readonly overrides?: unknown;
   readonly enBases?: unknown;
   readonly l10n?: unknown;
+  readonly cnPatch?: unknown;
 }): CraftingDataCatalog {
   const modsView = parseModsViewData(input.modsView);
   const overrides = parseWeightsOverrides(input.overrides ?? {});
   const enBases = input.enBases !== undefined ? parseEnBasesData(input.enBases) : undefined;
   const l10n = input.l10n !== undefined ? parseCraftL10nData(input.l10n) : undefined;
-  if (enBases !== undefined && l10n !== undefined) {
-    return { modsView, overrides, enBases, l10n };
-  }
-  if (enBases !== undefined) {
-    return { modsView, overrides, enBases };
-  }
-  if (l10n !== undefined) {
-    return { modsView, overrides, l10n };
-  }
-  return { modsView, overrides };
+  const cnPatch = input.cnPatch !== undefined ? parseCraftCnPatchData(input.cnPatch) : undefined;
+  return {
+    modsView,
+    overrides,
+    ...(enBases !== undefined ? { enBases } : {}),
+    ...(l10n !== undefined ? { l10n } : {}),
+    ...(cnPatch !== undefined ? { cnPatch } : {}),
+  };
 }
 
 function parseGoldenResult(raw: unknown): WorkloadSolveResult | undefined {

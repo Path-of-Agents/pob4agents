@@ -12,10 +12,12 @@ import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
 import { buildOmenCatalog, PriceBook, summarizeOmenCatalog } from "@pob4agents/craft";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseSubFlags } from "../../args.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import { parseTrade2RealmFlag } from "../trade/helpers.js";
 import { runBasePriceLookup } from "./base_price.js";
+import { isCnCraftDisplay } from "./craft_l10n.js";
 
 /** The bundled baseline book: offline, never a network quote. */
 function offlinePriceBook(): PriceBook {
@@ -31,10 +33,13 @@ export function handleCraftOmens(ctx: CliCommandContext, args: readonly string[]
   });
   // The offline baseline book only: `craft omens` must never touch the network,
   // so an omen without a baseline price reports `price n/a` rather than a quote.
-  const catalog = buildOmenCatalog(engine.listLevers("omen", false), offlinePriceBook());
+  const catalog = buildOmenCatalog(engine.listLevers("omen", false), offlinePriceBook(), (en) =>
+    engine.store.l10n.lookupTermCn(en),
+  );
   const modelledOnly = parsed.booleans.get("--modelled-only") === true;
   const listed = modelledOnly ? catalog.filter((entry) => entry.modelled) : catalog;
   const summary = summarizeOmenCatalog(catalog);
+  const useCn = isCnCraftDisplay(resolveDisplayLang(ctx));
 
   const lines = [
     `### PoE2 Craft Omens (${catalog.length} total, ${summary.modelled} modelled, ${summary.unmodelled} not modelled)`,
@@ -42,7 +47,8 @@ export function handleCraftOmens(ctx: CliCommandContext, args: readonly string[]
   for (const entry of listed) {
     const status = entry.modelled ? "modelled" : `NOT MODELLED (${entry.reason ?? "unknown"})`;
     const price = entry.priceEx === null ? "price n/a" : `${entry.priceEx} ex`;
-    lines.push(`- ${entry.name}: ${status}; ${price}`);
+    const label = useCn && entry.nameCn !== undefined ? entry.nameCn : entry.name;
+    lines.push(`- ${label}: ${status}; ${price}`);
     if (entry.effect.length > 0) {
       lines.push(`  ${entry.effect}`);
     }

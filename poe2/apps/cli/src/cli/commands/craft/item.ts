@@ -370,7 +370,11 @@ async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]
     const baseReport = inspectBasePool(baseOverride, engine, {
       ...(ilvlOverride !== undefined ? { ilvl: ilvlOverride } : {}),
     });
-    return emitCommandOutput(ctx, { ...baseReport }, formatBasePoolMarkdown(baseReport));
+    return emitCommandOutput(
+      ctx,
+      { ...baseReport },
+      formatBasePoolMarkdown(baseReport, { engine, lang: resolveDisplayLang(ctx) }),
+    );
   } else {
     throw new AppError(
       "POE2-INVALID-ARGS",
@@ -436,7 +440,11 @@ async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]
     ...(canonSlot !== undefined ? { slot: canonSlot, targetSlot: target } : {}),
     ...(liveAffinityAudit !== null ? { affinityAudit: liveAffinityAudit } : {}),
   };
-  return emitCommandOutput(ctx, payload, formatInspectMarkdown(rep, liveAffinityAudit));
+  return emitCommandOutput(
+    ctx,
+    payload,
+    formatInspectMarkdown(rep, liveAffinityAudit, { engine, lang: resolveDisplayLang(ctx) }),
+  );
 }
 
 async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Promise<number> {

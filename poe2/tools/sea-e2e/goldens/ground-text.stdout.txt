@@ -15,5 +15,7 @@
 #### PoE2 1.0 Offline Reference Matches
 - [KEYWORD] **Spirit** / 精魂 (`kw_spirit` · `poe2db_1_0`)
   - Spirit is a reserve of power used to activate and maintain skills with permanent effects. Spirit-powered skills are managed within the Skills Panel. Weapon Sets can have differing amounts of available Spirit, due to weapons with Spirit (such as Sceptres), Weapon Set Passive Skills, or Persistent Skills that are active in specific Weapon Sets.
-- [KEYWORD] **Spirit-Influenced** / 魂靈掌控 (`kw_spirit-influenced` · `poe2db_1_0`)
+- [KEYWORD] **Spirit-Influenced** / 鬼灵影响 (`kw_spirit-influenced` · `poe2db_1_0`)
   - A Spirit-Influenced monster is a Normal or Magic monster that has been passed through by an Azmeri Spirit. These monsters are empowered by the Spirit and gain bonuses depending on the type of Spirit that passed through them. Defeating Spirit-Influenced monsters makes the resulting Possessed monster more rewarding.
+[国服官译锚定] Weapon Sets=武器组 · Embrace the Night=拥抱黑夜 · Alpha's Howl=极地之眼 · Against the Darkness=抗衡黑暗
+[国服官译锚定] Archon of Undeath=亡灵执政官 · Grim Feast=饕餮飨宴 · Loyal Hellhound=忠诚的炽焰猎犬 · Loyal Pack=忠诚兽群

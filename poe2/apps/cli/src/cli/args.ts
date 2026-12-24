@@ -88,7 +88,7 @@ export function parseSubFlags(
     if (strSet.has(canon) || multiSet.has(canon)) {
       const missingValueHint =
         rawKey === "-q" && SUBCOMMANDS_OWNING_SHORT_Q.has(commandLabel)
-          ? "On 'ground', '-q' is shorthand for '--query <term>'; for quiet output use '--quiet' or place '-q' before 'ground'."
+          ? `On '${commandLabel}', '-q' is shorthand for '--query <term>'; for quiet output use '--quiet' or place '-q' before '${commandLabel.split(" ")[0] ?? commandLabel}'.`
           : undefined;
       const value =
         inlineVal !== undefined ? inlineVal : readNextValue(args, i, rawKey, missingValueHint);

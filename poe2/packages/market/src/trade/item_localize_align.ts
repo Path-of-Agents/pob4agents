@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
-  foldHan,
   hasPrototypePollutionKey,
+  hasStrictTraditionalHan,
   isRecord,
   readOptionalBoolean,
   readOptionalString,
@@ -9,17 +9,8 @@ import {
 
 const DNT_ITEM_RE = /\[DNT\]/i;
 
-/**
- * Strictly Simplified-only characters (never used in Traditional Chinese) that disambiguate CN
- * item names containing fold-ambiguous characters like `覆` (e.g. `覆颜面具`, `覆皮之铠`).
- */
-const STRICT_SIMPLIFIED_CHAR_RE = /[颜铠灭铁颚剑蜡节师镶钉长圆圣遗双]/;
-
 export function hasTraditionalHan(text: string): boolean {
-  if (STRICT_SIMPLIFIED_CHAR_RE.test(text)) {
-    return false;
-  }
-  return foldHan(text) !== text;
+  return hasStrictTraditionalHan(text);
 }
 
 export interface TwDualCanonicalEntry {

@@ -14,6 +14,7 @@ import {
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseIntFlag, parseSubFlags } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import {
@@ -71,7 +72,8 @@ export function handleCraftInspect(ctx: CliCommandContext, args: readonly string
       ...(leverFlag !== undefined ? { leverName: leverFlag } : {}),
       ...(omensFlag !== undefined ? { omens: omensFlag } : {}),
     });
-    return emitCommandOutput(ctx, { ...baseReport }, formatBasePoolMarkdown(baseReport));
+    const display = { engine, lang: resolveDisplayLang(ctx) };
+    return emitCommandOutput(ctx, { ...baseReport }, formatBasePoolMarkdown(baseReport, display));
   }
 
   const resolved = resolveCliInput({
@@ -88,14 +90,19 @@ export function handleCraftInspect(ctx: CliCommandContext, args: readonly string
     ...(baseOverride !== undefined ? { baseOverride } : {}),
     ...(ilvlOverride !== undefined ? { ilvlOverride } : {}),
   });
+  const display = { engine, lang: resolveDisplayLang(ctx) };
   if (!wantDivine) {
-    return emitCommandOutput(ctx, serializeInspectionReport(rep), formatInspectMarkdown(rep));
+    return emitCommandOutput(
+      ctx,
+      serializeInspectionReport(rep),
+      formatInspectMarkdown(rep, undefined, display),
+    );
   }
   const divineEv = evaluateItemDivineEv(resolved.content);
   return emitCommandOutput(
     ctx,
     { ...serializeInspectionReport(rep), divineEv },
-    `${formatInspectMarkdown(rep)}\n${formatDivineEvMarkdown(divineEv)}`,
+    `${formatInspectMarkdown(rep, undefined, display)}\n${formatDivineEvMarkdown(divineEv)}`,
   );
 }
 

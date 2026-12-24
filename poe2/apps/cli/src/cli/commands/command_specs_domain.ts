@@ -369,8 +369,10 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       },
       {
         name: "translate",
-        usage: "<term> [--realm intl|tw|cn] [--limit 20]",
-        summary: "Tri-realm EN/TW/CN term & stat translation lookup.",
+        usage:
+          "[<term>] [-q|--query <term>]... [--domain gem|unique|base|passive|currency|omen|rune|keyword|affinity|stat] [--realm intl|tw|cn] [--limit 20] [--include-unobtainable] [--export [--include-stats]]",
+        summary:
+          "Tri-realm EN/TW/CN term translator across 9 entity domains + stat, batch `-q`, disambiguation, NO_CN sentinel, and `--export --json`.",
       },
       {
         name: "tree",

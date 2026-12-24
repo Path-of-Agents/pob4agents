@@ -18,6 +18,7 @@ import {
 } from "@pob4agents/core";
 import type { CliErrorEnvelope } from "@pob4agents/schema";
 import { currentLang } from "../locale/locale_cfg.js";
+import { maybeAppendGlossaryFooter } from "./glossary_footer.js";
 import type { CliCommandContext } from "./types.js";
 
 export function escapeMdTableCell(raw: string): string {
@@ -179,7 +180,9 @@ export function emitCommandOutput(
   }
 
   // `#TG-TS4` stateless high-water text safety valve (terminal stdout only; explicit `--out` or machine-payload commands bypass).
-  const safeMd = redactSecrets(effectiveMd);
+  // Append contextual CN glossary footer BEFORE `--max-output-bytes` so the budget checks exact written bytes.
+  const withGlossary = maybeAppendGlossaryFooter(ctx, effectivePayload, effectiveMd);
+  const safeMd = redactSecrets(withGlossary);
   const refused = checkOutputBudget(ctx, safeMd, effectivePayload);
   if (refused !== null) {
     return refused;

@@ -212,6 +212,7 @@ export async function runCraftPlanV2Command(
     extraWarnings: mergedWarnings,
     v1Comparison: res.v1Comparison,
     lang: resolveDisplayLang(ctx),
+    engine,
   });
 
   return emitCommandOutput(
@@ -389,13 +390,15 @@ export async function runCraftNextV2Command(
       },
     );
   }
-  const md = `${formatInspectMarkdown(rep)}\n\n${formatCraftV2Markdown(
+  const lang = resolveDisplayLang(ctx);
+  const md = `${formatInspectMarkdown(rep, undefined, { engine, lang })}\n\n${formatCraftV2Markdown(
     res.plan,
     "PoE2 Next-Step Hypergraph Evaluation (v2)",
     {
       extraWarnings: mergedWarnings,
       v1Comparison: res.v1Comparison,
-      lang: resolveDisplayLang(ctx),
+      lang,
+      engine,
     },
   )}`;
 

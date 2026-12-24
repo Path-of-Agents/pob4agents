@@ -2,6 +2,19 @@
 export { loadAffinityCatalog, loadAffinityCatalogFromDir } from "./affinity_catalog.js";
 export { type DataQueryKind, queryGameData } from "./data_query.js";
 export { querySupportsForward, querySupportsReverse } from "./data_query_supports.js";
+export {
+  ALL_TRANSLATE_DOMAINS,
+  exportTranslateCatalog,
+  parseTranslateDomains,
+  type QueryTranslateBatchResult,
+  queryTranslateBatch,
+  TRANSLATE_ENTITY_DOMAINS,
+  type TranslateDomain,
+  type TranslateEntityDomain,
+  type TranslateExportEntry,
+  type TranslateExportOptions,
+  type TranslateExportResult,
+} from "./data_query_translate.js";
 export { resolvePassiveNodesByIds } from "./data_query_tree.js";
 export { enrichCatalogGemsFromEngineLua } from "./engine_triggered_skills.js";
 export {
