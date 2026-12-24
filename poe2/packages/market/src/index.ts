@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
-export { computeClosedHourTs, resolveCxPriceBook } from "./prices/cx_fetcher.js";
-export { buildCxPriceBook } from "./prices/cx_valuation.js";
+export {
+  computeClosedHourTs,
+  type FetchCxPriceBookOptions,
+  resolveCxPriceBook,
+} from "./prices/cx_fetcher.js";
+export {
+  buildCxPriceBook,
+  type CxPriceBook,
+  type CxPriceQuote,
+  MIN_TRUSTED_VOLUME_DIV,
+} from "./prices/cx_valuation.js";
 export {
   fetchPoeNinjaUniquePrices,
   inferUniqueOverviewCategoryForSlot,
