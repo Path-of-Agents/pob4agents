@@ -5,8 +5,11 @@ import {
   buildEntwinedRealitiesJumpMap,
   collectEntwinedRealitiesJumpableIds,
   ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS,
+  ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL,
+  ENTWINED_REALITIES_NODE_ID,
   ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
   ENTWINED_REALITIES_VIZ_LABEL,
+  findEntwinedRealitiesNativeStats,
   formatEntwinedRealitiesOverrideNotice,
   isEntwinedRealitiesTargetEligible,
   resolveEntwinedRealitiesRadius,
@@ -53,6 +56,66 @@ describe("Entwined Realities (#32905) version-gated radius resolver, eligibility
     assert.equal(v05Legacy.previewActive, false);
     assert.equal(v05Legacy.tier, "medium");
     assert.equal(v05Legacy.radius, 1380);
+
+    // 4-quadrant matrix: (Native Medium | Native Very Large) x (preview enabled | preview disabled)
+    const mediumStats = [
+      "Non-Keystone Passive Skills in Medium Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree",
+    ] as const;
+    const veryLargeStats = [
+      "Non-Keystone Passive Skills in Very Large Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree",
+    ] as const;
+
+    const extracted = findEntwinedRealitiesNativeStats([
+      { id: ENTWINED_REALITIES_NODE_ID, name: "Entwined Realities", stats: veryLargeStats },
+    ]);
+    assert.deepEqual(extracted, veryLargeStats);
+
+    const qMedOn = resolveEntwinedRealitiesRadius({
+      treeVersion: "1_0",
+      nativeStats: mediumStats,
+      previewDisabled: false,
+    });
+    assert.equal(qMedOn.previewActive, true);
+    assert.equal(qMedOn.nativeTier, "medium");
+    assert.equal(qMedOn.tier, "very_large");
+    assert.equal(qMedOn.radius, ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS);
+    assert.equal(qMedOn.vizLabel, ENTWINED_REALITIES_VIZ_LABEL);
+
+    const qMedOff = resolveEntwinedRealitiesRadius({
+      treeVersion: "1_0",
+      nativeStats: mediumStats,
+      previewDisabled: true,
+    });
+    assert.equal(qMedOff.previewActive, false);
+    assert.equal(qMedOff.nativeTier, "medium");
+    assert.equal(qMedOff.tier, "medium");
+    assert.equal(qMedOff.radius, ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS);
+    assert.equal(qMedOff.vizLabel.includes("1.0.1"), false);
+
+    const qVlOn = resolveEntwinedRealitiesRadius({
+      treeVersion: "1_0",
+      nativeStats: veryLargeStats,
+      previewDisabled: false,
+    });
+    assert.equal(qVlOn.previewActive, false);
+    assert.equal(qVlOn.nativeTier, "very_large");
+    assert.equal(qVlOn.nativeRadiusIndex, 4);
+    assert.equal(qVlOn.tier, "very_large");
+    assert.equal(qVlOn.radius, ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS);
+    assert.equal(qVlOn.vizLabel, ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL);
+    assert.equal(qVlOn.vizLabel.includes("1.0.1"), false);
+
+    const qVlOff = resolveEntwinedRealitiesRadius({
+      treeVersion: "1_0",
+      nativeStats: veryLargeStats,
+      previewDisabled: true,
+    });
+    assert.equal(qVlOff.previewActive, false);
+    assert.equal(qVlOff.nativeTier, "very_large");
+    assert.equal(qVlOff.tier, "very_large");
+    assert.equal(qVlOff.radius, ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS);
+    assert.equal(qVlOff.vizLabel, ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL);
+    assert.equal(qVlOff.vizLabel.includes("1.0.1"), false);
   });
 
   it("enforces exact inclusive boundary at d === 1260 (and d === 966) and rejects d > radius", () => {

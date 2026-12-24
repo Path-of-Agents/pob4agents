@@ -5,20 +5,29 @@
  *
  * PoE2 1.0.1 upgrades its keystone jump radius on the `1_0` passive tree from Medium
  * (`radiusIndex = 2`, `1150 * 0.84 = 966`) to Very Large (`radiusIndex = 4`,
- * `1500 * 0.84 = 1260`). Historical trees (`0_4`, `0_5`) and unknown versions stay at
- * native Medium (`radiusIndex = 2`).
+ * `1500 * 0.84 = 1260`). Native tier is decoupled from the 1.0.1 preview override so
+ * future upstream trees that natively specify Very Large keep `1260` even when
+ * `POB2_DISABLE_ENTWINED_REALITIES_SHIELD=1` is set, while historical (`0_4`/`0_5`)
+ * and unknown trees stay at their native tier.
  */
 export const ENTWINED_REALITIES_NODE_ID = 32905 as const;
 export const ENTWINED_REALITIES_STRING_ID = "AscendancyDruid1Notable1" as const;
 export const ENTWINED_REALITIES_NAME = "Entwined Realities" as const;
+export const ENTWINED_REALITIES_SMALL_EFFECTIVE_RADIUS = 840 as const;
 export const ENTWINED_REALITIES_MEDIUM_RADIUS_INDEX = 2 as const;
 export const ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS = 966 as const;
+export const ENTWINED_REALITIES_LARGE_EFFECTIVE_RADIUS = 1092 as const;
 export const ENTWINED_REALITIES_VERY_LARGE_RADIUS_INDEX = 4 as const;
 export const ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS = 1260 as const;
 export const ENTWINED_REALITIES_RADIUS_TIER = "very_large" as const;
 export const ENTWINED_REALITIES_NATIVE_RADIUS_TIER = "medium" as const;
 export const ENTWINED_REALITIES_VIZ_LABEL = "Entwined Realities (1.0.1 Very Large)" as const;
+export const ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL =
+  "Entwined Realities (Very Large)" as const;
 export const ENTWINED_REALITIES_NATIVE_VIZ_LABEL = "Entwined Realities (Medium)" as const;
+
+export type EntwinedRealitiesRadiusTier = "small" | "medium" | "large" | "very_large";
+export type EntwinedRealitiesRadiusIndex = 1 | 2 | 3 | 4;
 
 export interface EntwinedRealitiesJewelRadiusEntry {
   readonly index: number;
@@ -29,17 +38,28 @@ export interface EntwinedRealitiesJewelRadiusEntry {
 export interface ResolveEntwinedRealitiesOptions {
   readonly treeVersion?: string | undefined;
   readonly previewDisabled?: boolean | undefined;
+  /** Optional `#32905` native stat lines parsed from `tree.lua` / topology / baseMap. */
+  readonly nativeStats?: readonly string[] | undefined;
+  /** Optional explicit native radius tier for `#32905`. */
+  readonly nativeTier?: EntwinedRealitiesRadiusTier | undefined;
+  /** Optional explicit native PoB2 radius index (`1`=Small, `2`=Medium, `3`=Large, `4`=Very Large). */
+  readonly nativeRadiusIndex?: number | undefined;
   /** Runtime or parsed `tree.lua` jewel radii entries; preferred over offline fallback values. */
   readonly jewelRadii?: readonly EntwinedRealitiesJewelRadiusEntry[] | undefined;
 }
 
 export interface ResolvedEntwinedRealitiesSpec {
-  readonly tier: "very_large" | "medium";
-  readonly radiusIndex: 4 | 2;
+  readonly tier: EntwinedRealitiesRadiusTier;
+  readonly radiusIndex: EntwinedRealitiesRadiusIndex;
+  readonly nativeTier: EntwinedRealitiesRadiusTier;
+  readonly nativeRadiusIndex: EntwinedRealitiesRadiusIndex;
   readonly radius: number;
   readonly previewActive: boolean;
   readonly vizLabel: string;
 }
+
+const RE_ENTWINED_NATIVE_TIER =
+  /non-keystone\s+passive\s+skills\s+in\s+(very\s+large|large|medium|small)\s+radius\s+of\s+allocated\s+keystone\s+passive\s+skills/i;
 
 function normalizeRadiusLabelKey(label: string): string {
   return label
@@ -48,23 +68,160 @@ function normalizeRadiusLabelKey(label: string): string {
     .replace(/[\s-]+/g, "_");
 }
 
+function tierToRadiusIndex(tier: EntwinedRealitiesRadiusTier): EntwinedRealitiesRadiusIndex {
+  switch (tier) {
+    case "small":
+      return 1;
+    case "medium":
+      return 2;
+    case "large":
+      return 3;
+    case "very_large":
+      return 4;
+  }
+}
+
+function radiusIndexToTier(index: number): EntwinedRealitiesRadiusTier | undefined {
+  if (!Number.isInteger(index)) return undefined;
+  switch (index) {
+    case 1:
+      return "small";
+    case 2:
+      return "medium";
+    case 3:
+      return "large";
+    case 4:
+      return "very_large";
+    default:
+      return undefined;
+  }
+}
+
+function fallbackRadiusForTier(tier: EntwinedRealitiesRadiusTier): number {
+  switch (tier) {
+    case "small":
+      return ENTWINED_REALITIES_SMALL_EFFECTIVE_RADIUS;
+    case "medium":
+      return ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS;
+    case "large":
+      return ENTWINED_REALITIES_LARGE_EFFECTIVE_RADIUS;
+    case "very_large":
+      return ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS;
+  }
+}
+
+function nativeVizLabelForTier(tier: EntwinedRealitiesRadiusTier): string {
+  switch (tier) {
+    case "small":
+      return "Entwined Realities (Small)";
+    case "medium":
+      return ENTWINED_REALITIES_NATIVE_VIZ_LABEL;
+    case "large":
+      return "Entwined Realities (Large)";
+    case "very_large":
+      return ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL;
+  }
+}
+
+/**
+ * Parse `#32905` Entwined Realities native radius tier from passive-tree stat lines.
+ * Returns `undefined` when no matching keystone-radius line is present.
+ */
+export function parseEntwinedRealitiesNativeTierFromStats(stats: readonly string[] | undefined):
+  | {
+      readonly tier: EntwinedRealitiesRadiusTier;
+      readonly radiusIndex: EntwinedRealitiesRadiusIndex;
+    }
+  | undefined {
+  if (stats === undefined || stats.length === 0) return undefined;
+  for (const line of stats) {
+    const m = RE_ENTWINED_NATIVE_TIER.exec(line);
+    const rawTier = m?.[1];
+    if (rawTier === undefined) continue;
+    const norm = normalizeRadiusLabelKey(rawTier);
+    if (norm === "small" || norm === "medium" || norm === "large" || norm === "very_large") {
+      return { tier: norm, radiusIndex: tierToRadiusIndex(norm) };
+    }
+  }
+  return undefined;
+}
+
+type EntwinedRealitiesStatsNode = EntwinedRealitiesNodeIdentity & {
+  readonly stats?: readonly string[] | undefined;
+};
+
+function isEntwinedNodeMap(
+  nodes: ReadonlyMap<number, EntwinedRealitiesStatsNode> | Iterable<EntwinedRealitiesStatsNode>,
+): nodes is ReadonlyMap<number, EntwinedRealitiesStatsNode> {
+  return nodes instanceof Map;
+}
+
+/**
+ * Locate `#32905` Entwined Realities inside a node map or iterable and return its native `stats`.
+ */
+export function findEntwinedRealitiesNativeStats(
+  nodes: ReadonlyMap<number, EntwinedRealitiesStatsNode> | Iterable<EntwinedRealitiesStatsNode>,
+): readonly string[] | undefined {
+  if (isEntwinedNodeMap(nodes)) {
+    const direct = nodes.get(ENTWINED_REALITIES_NODE_ID);
+    if (direct !== undefined && isEntwinedRealitiesNode(direct)) {
+      return direct.stats;
+    }
+    for (const nd of nodes.values()) {
+      if (isEntwinedRealitiesNode(nd)) {
+        return nd.stats;
+      }
+    }
+    return undefined;
+  }
+  for (const nd of nodes) {
+    if (isEntwinedRealitiesNode(nd)) {
+      return nd.stats;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Single source of truth for resolving Entwined Realities (`#32905`) tier and effective radius.
- * - `treeVersion === "1_0"` (and not disabled): 1.0.1 preview `very_large` (`index 4`, `1260` on PoB2 v0.27.0).
- * - `0_4` / `0_5` / missing / unknown / disabled: native `medium` (`index 2`, resolved from
- *   `jewelRadii` when provided, else `966` matching PoB2 v0.27.0 `1150 * 0.84`).
+ * Decouples the node's native tier (from `nativeRadiusIndex` / `nativeTier` / `nativeStats`,
+ * falling back to Medium when absent) from the 1.0.1 preview override:
+ * - Preview activates ONLY when `treeVersion === "1_0"` AND `nativeRadiusIndex < 4` AND not disabled.
+ * - When upstream already natively specifies Very Large (`radiusIndex === 4`), `previewActive` is
+ *   `false` (auto-retired) and the native Very Large radius (`1260`) is preserved even if
+ *   `POB2_DISABLE_ENTWINED_REALITIES_SHIELD=1` is set.
+ * - Historical (`0_4`, `0_5`) and unknown versions never activate the 1.0.1 preview and use their
+ *   native tier (`jewelRadii` when provided, else PoB2 v0.27.0 calibrated fallback).
  */
 export function resolveEntwinedRealitiesRadius(
   options: ResolveEntwinedRealitiesOptions = {},
 ): ResolvedEntwinedRealitiesSpec {
+  const explicitTier =
+    options.nativeRadiusIndex !== undefined
+      ? radiusIndexToTier(options.nativeRadiusIndex)
+      : undefined;
+  const parsedFromStats =
+    explicitTier === undefined && options.nativeTier === undefined
+      ? parseEntwinedRealitiesNativeTierFromStats(options.nativeStats)
+      : undefined;
+  const nativeTier: EntwinedRealitiesRadiusTier =
+    explicitTier ??
+    options.nativeTier ??
+    parsedFromStats?.tier ??
+    ENTWINED_REALITIES_NATIVE_RADIUS_TIER;
+  const nativeRadiusIndex: EntwinedRealitiesRadiusIndex = tierToRadiusIndex(nativeTier);
+
   const normalizedVer = (options.treeVersion ?? "").trim();
-  const previewActive = normalizedVer === "1_0" && options.previewDisabled !== true;
-  const tier: "very_large" | "medium" = previewActive
+  const previewActive =
+    normalizedVer === "1_0" &&
+    nativeRadiusIndex < ENTWINED_REALITIES_VERY_LARGE_RADIUS_INDEX &&
+    options.previewDisabled !== true;
+  const tier: EntwinedRealitiesRadiusTier = previewActive
     ? ENTWINED_REALITIES_RADIUS_TIER
-    : ENTWINED_REALITIES_NATIVE_RADIUS_TIER;
-  const radiusIndex: 4 | 2 = previewActive
+    : nativeTier;
+  const radiusIndex: EntwinedRealitiesRadiusIndex = previewActive
     ? ENTWINED_REALITIES_VERY_LARGE_RADIUS_INDEX
-    : ENTWINED_REALITIES_MEDIUM_RADIUS_INDEX;
+    : nativeRadiusIndex;
 
   let resolvedRadius: number | undefined;
   const radii = options.jewelRadii;
@@ -93,16 +250,18 @@ export function resolveEntwinedRealitiesRadius(
     }
   }
 
-  const radius =
-    resolvedRadius ??
-    (previewActive
-      ? ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS
-      : ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS);
-  const vizLabel = previewActive
-    ? ENTWINED_REALITIES_VIZ_LABEL
-    : ENTWINED_REALITIES_NATIVE_VIZ_LABEL;
+  const radius = resolvedRadius ?? fallbackRadiusForTier(tier);
+  const vizLabel = previewActive ? ENTWINED_REALITIES_VIZ_LABEL : nativeVizLabelForTier(tier);
 
-  return { tier, radiusIndex, radius, previewActive, vizLabel };
+  return {
+    tier,
+    radiusIndex,
+    nativeTier,
+    nativeRadiusIndex,
+    radius,
+    previewActive,
+    vizLabel,
+  };
 }
 
 export interface EntwinedRealitiesNodeIdentity {

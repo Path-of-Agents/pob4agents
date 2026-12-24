@@ -10,7 +10,10 @@ import {
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
-import { resolveEntwinedRealitiesRadius } from "@pob4agents/game-data";
+import {
+  findEntwinedRealitiesNativeStats,
+  resolveEntwinedRealitiesRadius,
+} from "@pob4agents/game-data";
 import { WEAPON_SET_POINTS_CEILING } from "@pob4agents/schema";
 import {
   buildTreeGraph,
@@ -180,6 +183,7 @@ export function parseOfflineGraphDoc(rawDoc: unknown): {
   const entwinedRadius = resolveEntwinedRealitiesRadius({
     treeVersion,
     previewDisabled: isTruthyEnv(process.env[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]),
+    nativeStats: findEntwinedRealitiesNativeStats(nodes),
   }).radius;
 
   return {

@@ -282,4 +282,101 @@ describe("solveTreeRoute Entwined Realities Keystone support invariants", () => 
     assert.equal(res.unreachable.shared.includes(K_UNREACH), true);
     assert.equal(res.unreachable.shared.includes(TARGET_IN_RADIUS), true);
   });
+
+  it("re-evaluates previously unlock-gated Keystones once required ascendancy nodes become allocated", () => {
+    // Keystone K is locked until Oracle ascendancy node UNLOCK_NODE is allocated.
+    // On pass 0, knownAllocated only has starts so K is locked/unreachable; after ascRes allocates
+    // UNLOCK_NODE, physicallyConnected grows, clearing unreachableKeystones so pass 1 reaches K and jumps B.
+    const S = 30;
+    const K = 31;
+    const B = 32;
+    const B_ISLAND = 33;
+    const ASC_START = 930;
+    const UNLOCK_NODE = 931;
+    const ER = ENTWINED_REALITIES_NODE_ID;
+
+    const graph = buildTreeGraph(
+      [
+        makeNode({
+          id: S,
+          name: "Druid Start",
+          kind: "start",
+          isClassStart: true,
+          x: 0,
+          y: 0,
+          neighbors: [K],
+        }),
+        makeNode({
+          id: K,
+          name: "Unlock-Gated Keystone",
+          kind: "keystone",
+          x: 200,
+          y: 0,
+          neighbors: [S],
+          unlockConstraint: {
+            nodes: [UNLOCK_NODE],
+          },
+        }),
+        makeNode({
+          id: B,
+          name: "Jump Target Near Gated Keystone",
+          kind: "notable",
+          x: 1100,
+          y: 0,
+          neighbors: [B_ISLAND],
+        }),
+        makeNode({
+          id: B_ISLAND,
+          name: "Cluster Neighbor",
+          kind: "small",
+          x: 1900,
+          y: 0,
+          neighbors: [B],
+        }),
+        makeNode({
+          id: ASC_START,
+          name: "Oracle Start",
+          kind: "ascendancyStart",
+          isAscendancy: true,
+          isAscendancyStart: true,
+          ascendancyName: "Oracle",
+          neighbors: [UNLOCK_NODE],
+        }),
+        makeNode({
+          id: UNLOCK_NODE,
+          name: "Unseen Path",
+          kind: "ascendancy",
+          isAscendancy: true,
+          ascendancyName: "Oracle",
+          neighbors: [ASC_START, ER],
+        }),
+        makeNode({
+          id: ER,
+          name: "Entwined Realities",
+          kind: "ascendancy",
+          isAscendancy: true,
+          ascendancyName: "Oracle",
+          neighbors: [UNLOCK_NODE],
+        }),
+      ],
+      [],
+      1260,
+    );
+
+    const res = solveTreeRoute({
+      graph,
+      rootIds: [S],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ASC_START],
+      sharedTargets: [K, B, ER],
+      wsCap: 24,
+    });
+
+    assert.equal(res.ok, true, "unlock-gated Keystone must be re-evaluated once prereq allocates");
+    assert.equal(res.validation.valid, true);
+    assert.equal(res.shared.includes(UNLOCK_NODE), true);
+    assert.equal(res.shared.includes(K), true);
+    assert.equal(res.shared.includes(B), true);
+    assert.deepEqual(res.unreachable.shared, []);
+  });
 });

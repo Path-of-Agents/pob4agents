@@ -13,6 +13,7 @@ import {
 } from "@pob4agents/core";
 import {
   extractLuaTableBody,
+  findEntwinedRealitiesNativeStats,
   forEachLuaIdBlock,
   parseLuaIntTable,
   resolveEntwinedRealitiesRadius,
@@ -299,6 +300,7 @@ function parseTreeLuaIntoPayload(
   const entwinedRealitiesRadius = resolveEntwinedRealitiesRadius({
     treeVersion,
     previewDisabled,
+    nativeStats: findEntwinedRealitiesNativeStats(nodes),
   }).radius;
   const graph = buildTreeGraphFromParsedParts(nodes, classSpecs, {
     groupCoords,

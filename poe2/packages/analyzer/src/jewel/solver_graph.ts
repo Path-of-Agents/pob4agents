@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isTruthyEnv, POB2_ENV_KEYS } from "@pob4agents/core";
-import { resolveEntwinedRealitiesRadius } from "@pob4agents/game-data";
+import {
+  findEntwinedRealitiesNativeStats,
+  resolveEntwinedRealitiesRadius,
+} from "@pob4agents/game-data";
 import { resolveSwitchableNodeFields, type TreeNodeSwitchContext } from "@pob4agents/lua-bridge";
 import {
   buildTreeGraph,
@@ -71,6 +74,7 @@ export function topologyToTreeGraph(
     treeVersion: topology.treeVersion,
     jewelRadii: topology.jewelRadii,
     previewDisabled: isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]),
+    nativeStats: findEntwinedRealitiesNativeStats(topology.nodes),
   }).radius;
   return { graph: buildTreeGraph(nodes, goldRespecPrices, entwinedRadius), nodes };
 }

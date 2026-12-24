@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isTruthyEnv, ownValue, POB2_ENV_KEYS } from "@pob4agents/core";
 import {
+  findEntwinedRealitiesNativeStats,
   hasEntwinedRealitiesAllocated,
   isEntwinedRealitiesTargetEligible,
   resolveEntwinedRealitiesRadius,
@@ -261,6 +262,7 @@ function resolveJewelOverlay(
         treeVersion: baseMap.treeVersion,
         jewelRadii: baseMap.jewelRadii,
         previewDisabled,
+        nativeStats: findEntwinedRealitiesNativeStats(baseMap.nodes),
       });
       const hits = findBaseMapNodesInRadius(baseMap, ks.x, ks.y, erSpec.radius, 0).filter((n) =>
         isEntwinedRealitiesTargetEligible(n),

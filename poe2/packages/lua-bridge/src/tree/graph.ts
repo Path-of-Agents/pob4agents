@@ -5,6 +5,7 @@ import {
   buildEntwinedRealitiesJumpMap,
   ENTWINED_REALITIES_NODE_ID,
   extractLuaTableBody,
+  findEntwinedRealitiesNativeStats,
   forEachLuaIdBlock,
   parseLuaIntTable,
   resolveEntwinedRealitiesRadius,
@@ -292,19 +293,24 @@ export interface ParseTreeGraphOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
 }
 
-function resolveGraphEntwinedRadius(options?: ParseTreeGraphOptions | undefined): number {
+function resolveGraphEntwinedRadius(
+  options?: ParseTreeGraphOptions | undefined,
+  nativeStats?: readonly string[] | undefined,
+): number {
   const env = options?.env ?? process.env;
   const previewDisabled =
     options?.previewDisabled ?? isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_ENTWINED_REALITIES_SHIELD]);
   return resolveEntwinedRealitiesRadius({
     treeVersion: options?.treeVersion,
     previewDisabled,
+    nativeStats,
   }).radius;
 }
 
 function extractGraphGeometryFromLua(
   treeLuaText: string,
   options?: ParseTreeGraphOptions | undefined,
+  nativeStats?: readonly string[] | undefined,
 ): TreeGraphGeometryInput | undefined {
   const groupsBody = extractLuaTableBody(treeLuaText, "groups", { topLevelReturn: true });
   const constBody = extractLuaTableBody(treeLuaText, "constants", { topLevelReturn: true });
@@ -334,12 +340,17 @@ function extractGraphGeometryFromLua(
     }
   }
   const jewelSlotIds = new Set<number>(parseJewelSlotsFromLua(treeLuaText).values());
-  const entwinedRealitiesRadius = resolveGraphEntwinedRadius(options);
+  const entwinedRealitiesRadius = resolveGraphEntwinedRadius(options, nativeStats);
   return { groupCoords, orbitRadii, skillsPerOrbit, jewelSlotIds, entwinedRealitiesRadius };
 }
 
 /**
  * Parse passive-tree graph adjacency, class start nodes, and ascendancy start nodes from PoB2 `tree.lua`.
+ *
+ * When `options` (or `options.treeVersion`) is omitted, Entwined Realities (`#32905`) resolves strictly
+ * from the tree's native `#32905` stat text (defaulting to Medium when absent) without activating the
+ * `1_0` preview override. Production callers should pass `options.treeVersion` (as `loadTreeGraphFromTree`
+ * does) so `1_0` trees carrying upstream Medium text apply the 1.0.1 Very Large radius consistently.
  */
 export function parseTreeGraphFromLua(
   treeLuaText: string,
@@ -347,7 +358,9 @@ export function parseTreeGraphFromLua(
 ): TreeGraphData {
   const nodes = readTreeLuaNodes(treeLuaText);
   const classSpecs = nodes.length > 0 ? parseClassSpecsFromLua(treeLuaText) : [];
-  const geometry = nodes.length > 0 ? extractGraphGeometryFromLua(treeLuaText, options) : undefined;
+  const nativeStats = nodes.length > 0 ? findEntwinedRealitiesNativeStats(nodes) : undefined;
+  const geometry =
+    nodes.length > 0 ? extractGraphGeometryFromLua(treeLuaText, options, nativeStats) : undefined;
   return buildTreeGraphFromParsedParts(nodes, classSpecs, geometry);
 }
 

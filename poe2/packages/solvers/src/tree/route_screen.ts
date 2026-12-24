@@ -153,6 +153,7 @@ export function solveSharedWithUnlockFixedPoint(params: {
   const MAX_FIXED_POINT_PASSES = 12;
   const requestedMainSet = new Set<number>(params.sharedMainTargets);
   let knownAllocated = new Set<number>([...params.mainSeeds, ...params.ascSeeds]);
+  let knownPhysical = new Set<number>([...params.mainSeeds, ...params.ascSeeds]);
   const pinnedKeystones = new Set<number>();
   const unreachableKeystones = new Set<number>();
   let mainAdded: readonly number[] = [];
@@ -232,6 +233,23 @@ export function solveSharedWithUnlockFixedPoint(params: {
 
     const reportedMainUnreach = mainRes.unreachableTargets.filter((id) => requestedMainSet.has(id));
     sharedUnreachable = sortedUniquePositiveInts([...reportedMainUnreach, ...ascUnreach]);
+
+    const nextPhysical = new Set<number>([
+      ...support.physicallyConnectedMain,
+      ...support.physicallyConnectedAsc,
+    ]);
+    let physicalGrew = false;
+    for (const pid of nextPhysical) {
+      if (!knownPhysical.has(pid)) {
+        physicalGrew = true;
+        break;
+      }
+    }
+    knownPhysical = nextPhysical;
+    if (physicalGrew && unreachableKeystones.size > 0) {
+      // Newly allocated physical/ascendancy nodes may satisfy unlock constraints for earlier unreachable Keystones.
+      unreachableKeystones.clear();
+    }
 
     const nextAllocated = new Set<number>([
       ...params.mainSeeds,

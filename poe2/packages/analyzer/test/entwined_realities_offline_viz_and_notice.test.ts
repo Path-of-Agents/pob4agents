@@ -12,10 +12,12 @@ import {
   renderTreeSceneHtml,
   renderTreeSceneSvg,
   resolveOfflineGraphForClass,
+  topologyToTreeGraph,
 } from "@pob4agents/analyzer";
 import { type BridgeTransport, ok } from "@pob4agents/core";
 import {
   ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS,
+  ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL,
   ENTWINED_REALITIES_NODE_ID,
   ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
   ENTWINED_REALITIES_VIZ_LABEL,
@@ -416,5 +418,134 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
       legendSlice.includes(`${ENTWINED_REALITIES_VIZ_LABEL} ×2`),
       "crowded legend (>14 rows) must retain collapsed Entwined Realities ring entry",
     );
+  });
+
+  it("handles 4-quadrant matrix (Native Medium/Very Large x env enabled/disabled) consistently across validator, route, viz, and notice", async () => {
+    const NODE_971 = 27674;
+    const VERY_LARGE_STAT =
+      "Non-Keystone Passive Skills in Very Large Radius of allocated Keystone Passive Skills can be allocated without being connected to your tree";
+
+    const loaded = loadOfflineRoutingTree();
+    const erTopoNode = loaded.topology.nodes.get(ENTWINED_REALITIES_NODE_ID);
+    assert.ok(erTopoNode !== undefined, "1_0 topology must contain #32905");
+    const nativeVlTopoNodes = new Map(loaded.topology.nodes);
+    nativeVlTopoNodes.set(ENTWINED_REALITIES_NODE_ID, {
+      ...erTopoNode,
+      stats: [VERY_LARGE_STAT],
+    });
+    const nativeVlTopology = { ...loaded.topology, nodes: nativeVlTopoNodes };
+
+    const baseMap10 = loadTreeVizBaseMap({
+      preferBundled: true,
+      className: "Druid",
+      ascendClassName: "Oracle",
+    });
+    const erVizNode = baseMap10.nodes.get(ENTWINED_REALITIES_NODE_ID);
+    assert.ok(erVizNode !== undefined, "1_0 baseMap must contain #32905");
+    const nativeVlVizNodes = new Map(baseMap10.nodes);
+    nativeVlVizNodes.set(ENTWINED_REALITIES_NODE_ID, {
+      ...erVizNode,
+      stats: [VERY_LARGE_STAT],
+    });
+    const nativeVlBaseMap = { ...baseMap10, nodes: nativeVlVizNodes };
+
+    const envEnabled: Readonly<NodeJS.ProcessEnv> = {};
+    const envDisabled: Readonly<NodeJS.ProcessEnv> = {
+      POB2_DISABLE_ENTWINED_REALITIES_SHIELD: "1",
+    };
+
+    // Quadrant 1: Native Very Large + env DISABLED -> MUST keep 1260, native Very Large label (no 1.0.1), no notice
+    const gVlDisabled = topologyToTreeGraph(nativeVlTopology, [], undefined, envDisabled).graph;
+    assert.equal(
+      gVlDisabled.entwinedRealitiesRadius,
+      ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
+    );
+    const valVlDis = validateTreeRoute({
+      graph: gVlDisabled,
+      rootIds: [DRUID_START],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ORACLE_START],
+      shared: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH, NODE_971, NODE_IN_VERY_LARGE_REGEN],
+      wsCap: 24,
+    });
+    assert.equal(valVlDis.valid, true, "disabled + native Very Large must accept d=971 and d=1243");
+    const routeVlDis = solveTreeRoute({
+      graph: gVlDisabled,
+      rootIds: [DRUID_START],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ORACLE_START],
+      sharedTargets: [MOM_KEYSTONE_ID, ENTWINED_REALITIES_NODE_ID, NODE_971],
+      wsCap: 24,
+    });
+    assert.equal(routeVlDis.ok, true);
+    assert.equal(routeVlDis.shared.includes(NODE_971), true);
+
+    const sceneVlDis = buildTreeScene(nativeVlBaseMap, {
+      title: "Native Very Large Disabled",
+      allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+      env: envDisabled,
+    });
+    const erVlDis = sceneVlDis.jewels.find((j) => j.kind === "entwined_realities");
+    assert.ok(erVlDis !== undefined && erVlDis.kind === "entwined_realities");
+    assert.equal(erVlDis.tier, "very_large");
+    assert.equal(erVlDis.radius, ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS);
+    assert.ok(erVlDis.label.includes(ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL));
+    assert.equal(erVlDis.label.includes("1.0.1"), false);
+    assert.equal(erVlDis.hitNodeIds.includes(NODE_971), true);
+    assert.equal(erVlDis.hitNodeIds.includes(NODE_IN_VERY_LARGE_REGEN), true);
+    assert.equal(erVlDis.hitNodeIds.includes(NODE_OUTSIDE_VERY_LARGE_PRE_1_0), false);
+
+    // Quadrant 2: Native Very Large + env ENABLED -> retired, native 1260, native Very Large label (no 1.0.1), no notice
+    const gVlEnabled = topologyToTreeGraph(nativeVlTopology, [], undefined, envEnabled).graph;
+    assert.equal(
+      gVlEnabled.entwinedRealitiesRadius,
+      ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
+    );
+    const sceneVlOn = buildTreeScene(nativeVlBaseMap, {
+      title: "Native Very Large Enabled",
+      allocated: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+      env: envEnabled,
+    });
+    const erVlOn = sceneVlOn.jewels.find((j) => j.kind === "entwined_realities");
+    assert.ok(erVlOn !== undefined && erVlOn.kind === "entwined_realities");
+    assert.equal(erVlOn.radius, ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS);
+    assert.ok(erVlOn.label.includes(ENTWINED_REALITIES_NATIVE_VERY_LARGE_VIZ_LABEL));
+    assert.equal(erVlOn.label.includes("1.0.1"), false);
+
+    const retiredNativeVlWorker = makeMockWorker({
+      allocatedNodes: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH, NODE_971],
+      overrideActive: false,
+      allocatedInBuild: true,
+      lang: "zh",
+    });
+    const sumNativeVl = await buildSummary(retiredNativeVlWorker);
+    assert.equal(sumNativeVl.entwinedRealitiesOverrideActive, undefined);
+    assert.equal(sumNativeVl.entwinedRealitiesNotice, undefined);
+
+    // Quadrant 3 & 4: Native Medium (v0.27.0) x env DISABLED (966, rejects d=971) vs ENABLED (1260, accepts d=971)
+    const gMedDis = topologyToTreeGraph(loaded.topology, [], undefined, envDisabled).graph;
+    assert.equal(gMedDis.entwinedRealitiesRadius, ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS);
+    const valMedDis = validateTreeRoute({
+      graph: gMedDis,
+      rootIds: [DRUID_START],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ORACLE_START],
+      shared: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH, NODE_971],
+      wsCap: 24,
+    });
+    assert.equal(valMedDis.valid, false, "disabled + native Medium must reject d=971");
+    assert.deepEqual(valMedDis.disconnectedShared, [NODE_971]);
+
+    const gMedOn = topologyToTreeGraph(loaded.topology, [], undefined, envEnabled).graph;
+    assert.equal(gMedOn.entwinedRealitiesRadius, ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS);
+    const valMedOn = validateTreeRoute({
+      graph: gMedOn,
+      rootIds: [DRUID_START],
+      ascendancyName: "Oracle",
+      ascendancyRootIds: [ORACLE_START],
+      shared: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH, NODE_971],
+      wsCap: 24,
+    });
+    assert.equal(valMedOn.valid, true, "enabled + native Medium must accept d=971 under 1.0.1");
   });
 });
