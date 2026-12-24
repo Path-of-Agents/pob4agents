@@ -100,7 +100,7 @@ function assertFullBatchIntegrity(payload: Record<string, unknown>, label: strin
 }
 
 describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget priority", () => {
-  it("returns 1.0 reference cards under 24 KB default budget and sheds references before cards/cookbook when tight", async () => {
+  it("returns full 1.0 reference cards under explicit 48 KiB dual-track budget, sheds references when tight, and keeps armour cards under production 24,000B default", async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-ground-ref-"));
     const mockEngineDir = path.join(tmpRoot, "engine");
     fs.mkdirSync(path.join(mockEngineDir, "PoE2", "TreeData", "1_0"), { recursive: true });
@@ -110,14 +110,15 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
       "utf8",
     );
 
-    const defaultServer = await startMcpHttpServer({
+    const wideBudgetServer = await startMcpHttpServer({
       config: loadMcpServerConfig(
         {
           host: "127.0.0.1",
           port: 0,
-          dataDir: path.join(tmpRoot, "data-default"),
+          dataDir: path.join(tmpRoot, "data-wide"),
           engineDir: mockEngineDir,
-          maxResponseBytes: 24_576,
+          // Explicit wide dual-track budget (48 KiB total -> 24 KiB per track) for full-batch assertion.
+          maxResponseBytes: 49_152,
         },
         {},
       ),
@@ -126,8 +127,8 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
     });
 
     try {
-      // 1. Single query surfaces 1.0 reference entries cleanly within default 24 KB budget.
-      const single = await callModernTool(defaultServer, "token-alice", "poe2_ground", {
+      // 1. Single query surfaces 1.0 reference entries cleanly within explicit 24 KiB single-track budget.
+      const single = await callModernTool(wideBudgetServer, "token-alice", "poe2_ground", {
         query: "Open Weakness",
       });
       assert.equal(single.isError, false);
@@ -139,8 +140,8 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
       assert.equal(singleRefSlugs[0], "kw_weaknesses");
       assert.ok(singleRefSlugs.includes("asc_predatory_instinct"));
 
-      // 2. Batch query under 24 KB returns cards, cookbookEntries, and referenceEntries together.
-      const batch = await callModernTool(defaultServer, "token-alice", "poe2_ground", {
+      // 2. Batch query under explicit 48 KiB dual-track (24 KiB/track) returns cards, cookbookEntries, and referenceEntries together.
+      const batch = await callModernTool(wideBudgetServer, "token-alice", "poe2_ground", {
         queries: [
           "armour",
           "glacial bolt",
@@ -184,10 +185,10 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
         );
       }
     } finally {
-      await defaultServer.close();
+      await wideBudgetServer.close();
     }
 
-    // 3. Tight 8,000B budget sheds referenceEntries before touching verified cards/cookbookEntries.
+    // 3. Tight 16,000B dual-track budget (8,000B per track) sheds referenceEntries before touching verified cards/cookbookEntries.
     const tightServer = await startMcpHttpServer({
       config: loadMcpServerConfig(
         {
@@ -195,7 +196,7 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
           port: 0,
           dataDir: path.join(tmpRoot, "data-tight"),
           engineDir: mockEngineDir,
-          maxResponseBytes: 8_000,
+          maxResponseBytes: 16_000,
         },
         {},
       ),
@@ -236,6 +237,32 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
       assert.equal(tightSingle.isError, false);
       assert.ok(Buffer.byteLength(JSON.stringify(tightSingle.payload), "utf8") <= 8_000);
       assert.ok(Number(tightSingle.payload.count) >= 1);
+
+      // Default 24,000B config (no maxResponseBytes override) keeps cards on poe2_ground({query:'armour'}).
+      const prodDefaultServer = await startMcpHttpServer({
+        config: loadMcpServerConfig(
+          {
+            host: "127.0.0.1",
+            port: 0,
+            dataDir: path.join(tmpRoot, "data-prod-default"),
+            engineDir: mockEngineDir,
+          },
+          {},
+        ),
+        authenticateRequest: tenantAuthMiddleware,
+        workerFactory: (id) => createStatefulTestWorker(id),
+      });
+      try {
+        const armourRes = await callModernTool(prodDefaultServer, "token-alice", "poe2_ground", {
+          query: "armour",
+        });
+        assert.equal(armourRes.isError, false);
+        assert.ok(Array.isArray(armourRes.payload.cards) && armourRes.payload.cards.length >= 1);
+        assert.equal(armourRes.payload.count, armourRes.payload.cards.length);
+        assert.ok(Buffer.byteLength(JSON.stringify(armourRes.payload), "utf8") <= 12_000);
+      } finally {
+        await prodDefaultServer.close();
+      }
     } finally {
       await tightServer.close();
       fs.rmSync(tmpRoot, { recursive: true, force: true });

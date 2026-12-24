@@ -2,6 +2,7 @@
 import { MAX_ITEM_QUALITY, Trade2RealmSchema } from "@pob4agents/schema";
 import { z } from "zod";
 import { McpGuardError } from "../security.js";
+import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA, type McpLang } from "../term_glossary.js";
 import {
   assertAllowedBranchKeys,
   requireNonEmptyParam,
@@ -168,6 +169,7 @@ const CRAFT_AND_ITEM_FLAT_SCHEMA = z
       .min(0)
       .optional()
       .describe("Optional max budget in Ex (instill_rank / rune_rank)."),
+    lang: MCP_LANG_SCHEMA.optional().describe(MCP_LANG_DESCRIPTION),
   })
   .strict();
 
@@ -185,12 +187,14 @@ export type CraftAndItemArgs =
       readonly item_text: string;
       readonly base?: string | undefined;
       readonly ilvl?: number | undefined;
+      readonly lang?: McpLang | undefined;
     }
   | {
       readonly mode: "craft_inspect";
       readonly base: string;
       readonly ilvl?: number | undefined;
       readonly lever?: string | undefined;
+      readonly lang?: McpLang | undefined;
     }
   | {
       readonly mode: "craft_odds";
@@ -202,6 +206,7 @@ export type CraftAndItemArgs =
       readonly omens?: readonly string[] | undefined;
       readonly quality?: number | undefined;
       readonly catalyst?: string | undefined;
+      readonly lang?: McpLang | undefined;
     }
   | {
       readonly mode: "craft_plan_v2";
@@ -220,6 +225,7 @@ export type CraftAndItemArgs =
       readonly sims?: number | undefined;
       readonly seed?: number | undefined;
       readonly realm?: RealmName | undefined;
+      readonly lang?: McpLang | undefined;
     }
   | {
       readonly mode: "craft_next_v2";
@@ -236,6 +242,7 @@ export type CraftAndItemArgs =
       readonly sims?: number | undefined;
       readonly seed?: number | undefined;
       readonly realm?: RealmName | undefined;
+      readonly lang?: McpLang | undefined;
     }
   | {
       readonly mode: "instill_rank";
@@ -243,6 +250,7 @@ export type CraftAndItemArgs =
       readonly limit?: number | undefined;
       readonly metric?: MetricName | undefined;
       readonly max_budget_ex?: number | undefined;
+      readonly lang?: McpLang | undefined;
     }
   | {
       readonly mode: "rune_rank";
@@ -251,11 +259,12 @@ export type CraftAndItemArgs =
       readonly limit?: number | undefined;
       readonly metric?: MetricName | undefined;
       readonly max_budget_ex?: number | undefined;
+      readonly lang?: McpLang | undefined;
     };
 
 const ALLOWED_CRAFT_KEYS_BY_MODE: Readonly<Record<CraftMode, ReadonlySet<string>>> = {
-  item_inspect: new Set(["mode", "item_text", "base", "ilvl"]),
-  craft_inspect: new Set(["mode", "base", "ilvl", "lever"]),
+  item_inspect: new Set(["mode", "item_text", "base", "ilvl", "lang"]),
+  craft_inspect: new Set(["mode", "base", "ilvl", "lever", "lang"]),
   craft_odds: new Set([
     "mode",
     "base",
@@ -266,6 +275,7 @@ const ALLOWED_CRAFT_KEYS_BY_MODE: Readonly<Record<CraftMode, ReadonlySet<string>
     "omens",
     "quality",
     "catalyst",
+    "lang",
   ]),
   craft_plan_v2: new Set([
     "mode",
@@ -284,6 +294,7 @@ const ALLOWED_CRAFT_KEYS_BY_MODE: Readonly<Record<CraftMode, ReadonlySet<string>
     "sims",
     "seed",
     "realm",
+    "lang",
   ]),
   craft_next_v2: new Set([
     "mode",
@@ -300,9 +311,10 @@ const ALLOWED_CRAFT_KEYS_BY_MODE: Readonly<Record<CraftMode, ReadonlySet<string>
     "sims",
     "seed",
     "realm",
+    "lang",
   ]),
-  instill_rank: new Set(["mode", "build_id", "limit", "metric", "max_budget_ex"]),
-  rune_rank: new Set(["mode", "build_id", "slot", "limit", "metric", "max_budget_ex"]),
+  instill_rank: new Set(["mode", "build_id", "limit", "metric", "max_budget_ex", "lang"]),
+  rune_rank: new Set(["mode", "build_id", "slot", "limit", "metric", "max_budget_ex", "lang"]),
 };
 
 function requireWantList(val: readonly string[] | undefined, mode: CraftMode): readonly string[] {
@@ -325,6 +337,7 @@ export function validateCraftAndItemArgs(raw: CraftAndItemRawArgs): CraftAndItem
         item_text: requireNonEmptyParam(raw.item_text, "item_text", modeLabel),
         base: raw.base,
         ilvl: raw.ilvl,
+        lang: raw.lang,
       };
     case "craft_inspect":
       return {
@@ -332,6 +345,7 @@ export function validateCraftAndItemArgs(raw: CraftAndItemRawArgs): CraftAndItem
         base: requireNonEmptyParam(raw.base, "base", modeLabel),
         ilvl: raw.ilvl,
         lever: raw.lever,
+        lang: raw.lang,
       };
     case "craft_odds":
       return {
@@ -344,6 +358,7 @@ export function validateCraftAndItemArgs(raw: CraftAndItemRawArgs): CraftAndItem
         omens: raw.omens,
         quality: raw.quality,
         catalyst: raw.catalyst,
+        lang: raw.lang,
       };
     case "craft_plan_v2":
       return {
@@ -363,6 +378,7 @@ export function validateCraftAndItemArgs(raw: CraftAndItemRawArgs): CraftAndItem
         sims: raw.sims,
         seed: raw.seed,
         realm: raw.realm,
+        lang: raw.lang,
       };
     case "craft_next_v2":
       return {
@@ -380,6 +396,7 @@ export function validateCraftAndItemArgs(raw: CraftAndItemRawArgs): CraftAndItem
         sims: raw.sims,
         seed: raw.seed,
         realm: raw.realm,
+        lang: raw.lang,
       };
     case "instill_rank":
       return {
@@ -388,6 +405,7 @@ export function validateCraftAndItemArgs(raw: CraftAndItemRawArgs): CraftAndItem
         limit: raw.limit,
         metric: raw.metric,
         max_budget_ex: raw.max_budget_ex,
+        lang: raw.lang,
       };
     case "rune_rank":
       return {
@@ -397,6 +415,7 @@ export function validateCraftAndItemArgs(raw: CraftAndItemRawArgs): CraftAndItem
         limit: raw.limit,
         metric: raw.metric,
         max_budget_ex: raw.max_budget_ex,
+        lang: raw.lang,
       };
   }
 }

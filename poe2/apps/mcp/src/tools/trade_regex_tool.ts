@@ -32,7 +32,12 @@ import {
   formatToolSuccess,
   McpGuardError,
 } from "../security.js";
-import { assertAllowedBranchKeys, wrapDualGeminiInputSchema } from "./schema_compat.js";
+import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA } from "../term_glossary.js";
+import {
+  assertAllowedBranchKeys,
+  registerDualTrackTool,
+  wrapDualGeminiInputSchema,
+} from "./schema_compat.js";
 import {
   type McpToolContext,
   resolveMcpTrade2MetaDir,
@@ -139,6 +144,7 @@ const TRADE_AND_REGEX_JSON_FIELDS = {
     .boolean()
     .optional()
     .describe("Return the full list of supported waystone brick keys (mode='waystone_regex')."),
+  lang: MCP_LANG_SCHEMA.optional().describe(MCP_LANG_DESCRIPTION),
 } as const;
 
 const TRADE_AND_REGEX_JSON_SCHEMA = z.object(TRADE_AND_REGEX_JSON_FIELDS).strict();
@@ -168,6 +174,7 @@ const ALLOWED_TRADE_KEYS_BY_MODE: Readonly<Record<TradeRegexMode, ReadonlySet<st
     "budget",
     "currency",
     "max_level",
+    "lang",
   ]),
   tablet_plan: new Set([
     "mode",
@@ -177,8 +184,9 @@ const ALLOWED_TRADE_KEYS_BY_MODE: Readonly<Record<TradeRegexMode, ReadonlySet<st
     "slots",
     "waystone_mods",
     "unique_name",
+    "lang",
   ]),
-  tablet_regex: new Set(["mode", "strategy", "realm", "preset", "max_chars"]),
+  tablet_regex: new Set(["mode", "strategy", "realm", "preset", "max_chars", "lang"]),
   waystone_regex: new Set([
     "mode",
     "realm",
@@ -188,6 +196,7 @@ const ALLOWED_TRADE_KEYS_BY_MODE: Readonly<Record<TradeRegexMode, ReadonlySet<st
     "min_pack",
     "max_chars",
     "list_bricks",
+    "lang",
   ]),
 };
 
@@ -254,6 +263,7 @@ async function executeTradeAndRegex(
   ctx: McpToolContext,
 ): Promise<ReturnType<typeof formatToolSuccess>> {
   const { config, cache, enginePool } = ctx.services;
+  const fmtOpts = { lang: args.lang, assetsDir: config.assetsDir } as const;
   assertAllowedBranchKeys(
     args,
     "mode",
@@ -325,6 +335,7 @@ async function executeTradeAndRegex(
           queryPayload: link.queryPayload,
         },
         config.maxResponseBytes,
+        fmtOpts,
       );
     }
 
@@ -356,7 +367,11 @@ async function executeTradeAndRegex(
         waystoneMods: args.waystone_mods,
         uniqueName: args.unique_name,
       });
-      return formatToolSuccess({ ...plan, ok: true, mode: args.mode }, config.maxResponseBytes);
+      return formatToolSuccess(
+        { ...plan, ok: true, mode: args.mode },
+        config.maxResponseBytes,
+        fmtOpts,
+      );
     }
 
     case "tablet_regex": {
@@ -380,7 +395,11 @@ async function executeTradeAndRegex(
       if (!compiled.ok) {
         throw compiled.error;
       }
-      return formatToolSuccess({ ...compiled.value, mode: args.mode }, config.maxResponseBytes);
+      return formatToolSuccess(
+        { ...compiled.value, mode: args.mode },
+        config.maxResponseBytes,
+        fmtOpts,
+      );
     }
 
     case "waystone_regex": {
@@ -390,6 +409,7 @@ async function executeTradeAndRegex(
         return formatToolSuccess(
           { ...listWaystoneBricks(bricksDoc, realm), mode: args.mode },
           config.maxResponseBytes,
+          fmtOpts,
         );
       }
       let derivedKeys: readonly string[] = [];
@@ -419,7 +439,11 @@ async function executeTradeAndRegex(
       if (!compiled.ok) {
         throw compiled.error;
       }
-      return formatToolSuccess({ ...compiled.value, mode: args.mode }, config.maxResponseBytes);
+      return formatToolSuccess(
+        { ...compiled.value, mode: args.mode },
+        config.maxResponseBytes,
+        fmtOpts,
+      );
     }
   }
 }
@@ -427,7 +451,8 @@ async function executeTradeAndRegex(
 export function registerTradeAndRegexTool(server: McpServer, ctx: McpToolContext): void {
   const { config } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_trade_and_regex",
     {
       title: "PoE2 1.0 Trade2 Links & <=50-Rune Regex",
@@ -440,6 +465,7 @@ export function registerTradeAndRegexTool(server: McpServer, ctx: McpToolContext
         idempotentHint: true,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async (args) => {
       try {

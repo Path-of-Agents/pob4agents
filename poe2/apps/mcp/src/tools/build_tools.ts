@@ -1,22 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { McpServer } from "@modelcontextprotocol/server";
 import {
-  ablateItemAffixes,
   appendRedTextGateWarningIfNeeded,
-  buildSummary,
   clearSlotRedTextGate,
   diagnoseBuild,
-  extractBuildNotes,
-  inspectAllocatedTree,
-  inspectBuildConfig,
-  inspectBuildSets,
-  inspectEquippedItems,
-  inspectSkillGroups,
   markSlotRedTextProbeDegraded,
   mergeUniqueWarnings,
   parseBuildInfoFromXml,
   RED_TEXT_PROBE_DEGRADED_PREFIX,
-  rankUniquesForBuild,
   resolveFullPoe2BuildSource,
   updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
@@ -28,14 +19,16 @@ import {
   assertNoCookiesOrSecretsInBuildXml,
   assertSafeBuildSource,
   assertValidatedPoe2BuildXml,
+  computeDualTrackSingleBudget,
   formatToolError,
   formatToolSuccess,
   McpGuardError,
 } from "../security.js";
+import { MCP_LANG_DESCRIPTION, MCP_LANG_SCHEMA, type McpLang } from "../term_glossary.js";
 import { projectDiagnoseForMcp } from "./diagnose_projection.js";
 import { MCP_COMPACT_AGENT_RULES } from "./guide_tool.js";
-import { projectInspectForMcp } from "./inspect_projection.js";
-import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
+import { registerInspectBuildTool } from "./inspect_build_tool.js";
+import { registerDualTrackTool, wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
 const CORE_EQUIPMENT_SLOTS = [
@@ -58,6 +51,7 @@ const IMPORT_BUILD_SCHEMA = z
       .describe(
         "PoE2 share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe2db.tw/poe.ninja/Solved Exile/WeGame, including language-prefixed poe2db.tw/<lang>/pob/<id> links).",
       ),
+    lang: MCP_LANG_SCHEMA.optional().describe(MCP_LANG_DESCRIPTION),
   })
   .strict();
 
@@ -67,34 +61,7 @@ const DIAGNOSE_BUILD_SCHEMA = z
     overcap: z.number().min(0).max(100).optional().describe("Target elemental resistance overcap."),
     chaos_floor: z.number().min(-60).max(90).optional().describe("Minimum Chaos resistance floor."),
     node_power: z.boolean().optional().describe("Include passive node_power ranking (slower)."),
-  })
-  .strict();
-
-const INSPECT_BUILD_SCHEMA = z
-  .object({
-    build_id: z.string().min(1).describe("Build ID returned by poe2_import_build."),
-    view: z
-      .enum([
-        "summary",
-        "items",
-        "skills",
-        "tree",
-        "config",
-        "notes",
-        "sets",
-        "uniques",
-        "item_ablate",
-      ])
-      .describe(
-        "Build view: summary, items, skills, tree, config, notes, sets (4-domain Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot).",
-      ),
-    slot: z
-      .string()
-      .min(1)
-      .optional()
-      .describe(
-        "Equipment slot (required for view='uniques' or view='item_ablate'; optional filter for view='items').",
-      ),
+    lang: MCP_LANG_SCHEMA.optional().describe(MCP_LANG_DESCRIPTION),
   })
   .strict();
 
@@ -120,21 +87,30 @@ function detectMissingCoreSlots(xml: string): string[] {
   return CORE_EQUIPMENT_SLOTS.filter((slot) => !present.has(slot.toLowerCase()));
 }
 
-function buildChineseSummaryLine(info: Readonly<Record<string, unknown>>): string {
+function buildLocalizedSummaryLine(
+  info: Readonly<Record<string, unknown>>,
+  lang?: McpLang | undefined,
+): string {
   const level = typeof info.level === "number" ? info.level : 1;
   const className = readStringOr(info, "className") || "Unknown";
   const ascend = readStringOr(info, "ascendClassName");
-  const classZh = translatePoe2ClassOrAscendancy(className, "cn") ?? className;
-  const ascendZh =
-    ascend.length > 0 ? (translatePoe2ClassOrAscendancy(ascend, "cn") ?? ascend) : "";
-  const label = ascendZh.length > 0 ? `${ascendZh} (${classZh})` : classZh;
+  if (lang === "en") {
+    const label = ascend.length > 0 ? `${ascend} (${className})` : className;
+    return `Lv.${level} ${label}`;
+  }
+  const locale = lang === "zh-TW" ? "tw" : "cn";
+  const classLoc = translatePoe2ClassOrAscendancy(className, locale) ?? className;
+  const ascendLoc =
+    ascend.length > 0 ? (translatePoe2ClassOrAscendancy(ascend, locale) ?? ascend) : "";
+  const label = ascendLoc.length > 0 ? `${ascendLoc} (${classLoc})` : classLoc;
   return `Lv.${level} ${label}`;
 }
 
 function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache, enginePool } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_import_build",
     {
       title: "Import PoE2 1.0 Build",
@@ -147,8 +123,9 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
         idempotentHint: false,
         openWorldHint: true,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
-    async ({ source }) => {
+    async ({ source, lang }) => {
       try {
         assertSafeBuildSource(source);
         const classified = classifyImportInput(source);
@@ -202,7 +179,7 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
           ok: true,
           game: GAME_ID,
           build_id: cached.buildId,
-          summary_zh: buildChineseSummaryLine(mergedInfo),
+          summary_zh: buildLocalizedSummaryLine(mergedInfo, lang),
           agent_rules: MCP_COMPACT_AGENT_RULES,
           sourceKind: resolved.sourceKind,
           sourceLabel: resolved.sourceLabel,
@@ -225,7 +202,10 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
                 "mcp",
               )
             : basePayload;
-        return formatToolSuccess(payload, config.maxResponseBytes);
+        return formatToolSuccess(payload, config.maxResponseBytes, {
+          lang,
+          assetsDir: config.assetsDir,
+        });
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
       }
@@ -236,7 +216,8 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
 function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache, enginePool, resultCache, cacheVersion } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_diagnose_build",
     {
       title: "Diagnose PoE2 1.0 Build",
@@ -249,10 +230,12 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
         idempotentHint: true,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
-    async ({ build_id, overcap, chaos_floor, node_power }) => {
+    async ({ build_id, overcap, chaos_floor, node_power, lang }) => {
       try {
         const snapshot = cache.get(ctx.auth.userId, build_id);
+        const singleBudget = computeDualTrackSingleBudget(config.maxResponseBytes);
         let cacheable = true;
         const result = await resultCache.getOrCompute(
           {
@@ -267,7 +250,8 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
               ...(overcap !== undefined ? { overcap } : {}),
               ...(chaos_floor !== undefined ? { chaos_floor } : {}),
               ...(node_power !== undefined ? { node_power } : {}),
-              max_bytes: config.maxResponseBytes,
+              ...(lang !== undefined ? { lang } : {}),
+              max_bytes: singleBudget,
             },
           },
           () =>
@@ -286,6 +270,7 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
                   includeNodePower: node_power,
                   engineDir: config.engineDir,
                   assetsDir: config.assetsDir,
+                  lang,
                 });
                 const probeDegraded = diag.audit.warnings.some((w) =>
                   w.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX),
@@ -317,119 +302,17 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
                   : (diag.warnings ?? []);
                 return projectDiagnoseForMcp(diag, {
                   buildId: cached.buildId,
-                  maxResponseBytes: config.maxResponseBytes,
+                  maxResponseBytes: singleBudget,
                   warnings: effectiveWarnings,
                 });
               });
             }),
           { shouldCache: () => cacheable },
         );
-        return formatToolSuccess(result, config.maxResponseBytes);
-      } catch (err) {
-        return formatToolError(err, config.maxResponseBytes);
-      }
-    },
-  );
-}
-
-function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void {
-  const { config, cache, enginePool, resultCache, cacheVersion } = ctx.services;
-
-  server.registerTool(
-    "poe2_inspect_build",
-    {
-      title: "Inspect PoE2 1.0 Build",
-      description:
-        "Inspect a specific view of a cached PoE2 build (PoE2 1.0 rules, native TreeData/1_0): summary, items (with itemSets/activeItemSetId), skills (with activeSkillDetails strictly distinguishing inherentQualityStats, Gemling Advanced Thaumaturgy gemlingAltQualityStats where active=true is required, totalAtGemQuality vs totalAtEffectiveQuality when effectiveQuality differs, and externalQualitySources, plus skillSets), tree (with verbatim ascendancyNotables, keystones, and specs), config, notes, sets (all 4 Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot). Never fabricate unseen ascendancy, keystone, skill quality, or unique text.",
-      inputSchema: wrapGeminiCompatibleInputSchema(INSPECT_BUILD_SCHEMA),
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-    },
-    async ({ build_id, view, slot }) => {
-      try {
-        const normalizedSlot = slot?.trim();
-        if (
-          (view === "uniques" || view === "item_ablate") &&
-          (normalizedSlot === undefined || normalizedSlot.length === 0)
-        ) {
-          throw new McpGuardError(
-            "POE2-INVALID-ARGS",
-            `Parameter 'slot' is required when view='${view}'.`,
-          );
-        }
-        const snapshot = cache.get(ctx.auth.userId, build_id);
-        let cacheable = true;
-        const payload = await resultCache.getOrCompute(
-          {
-            userId: snapshot.userId,
-            buildId: snapshot.buildId,
-            revision: snapshot.revision,
-            contentHash: snapshot.contentHash,
-            engineVersion: cacheVersion?.engineVersion ?? snapshot.engineVersion,
-            treeVersion: cacheVersion?.treeVersion ?? snapshot.treeVersion,
-            toolName: "poe2_inspect_build",
-            params: {
-              view,
-              ...(normalizedSlot !== undefined && normalizedSlot.length > 0
-                ? { slot: normalizedSlot }
-                : {}),
-              ...(view === "tree" || view === "skills" || view === "items"
-                ? { max_bytes: config.maxResponseBytes }
-                : {}),
-            },
-          },
-          () =>
-            cache.withBuildLock(ctx.auth.userId, build_id, async () => {
-              const cached = cache.get(ctx.auth.userId, build_id);
-              if (
-                cached.revision !== snapshot.revision ||
-                cached.contentHash !== snapshot.contentHash
-              ) {
-                cacheable = false;
-              }
-              const result = await enginePool.withLoadedBuild(cached, async (worker) => {
-                switch (view) {
-                  case "summary":
-                    return buildSummary(worker);
-                  case "items":
-                    return inspectEquippedItems(
-                      worker,
-                      normalizedSlot !== undefined && normalizedSlot.length > 0
-                        ? { slot: normalizedSlot, includeRaw: true }
-                        : {},
-                    );
-                  case "skills":
-                    return inspectSkillGroups(worker, { engineDir: config.engineDir });
-                  case "tree":
-                    return inspectAllocatedTree(worker, { engineDir: config.engineDir });
-                  case "config":
-                    return inspectBuildConfig(worker);
-                  case "notes":
-                    return extractBuildNotes(worker);
-                  case "sets":
-                    return inspectBuildSets(worker);
-                  case "uniques":
-                    return rankUniquesForBuild(worker, { slot: normalizedSlot ?? "" });
-                  case "item_ablate":
-                    return ablateItemAffixes(worker, { slot: normalizedSlot ?? "" });
-                }
-              });
-              if ("warnings" in result && hasDegradedWarning(result.warnings)) {
-                cacheable = false;
-              }
-              return projectInspectForMcp(
-                view,
-                { build_id: cached.buildId, view, ...result },
-                config.maxResponseBytes,
-              );
-            }),
-          { shouldCache: () => cacheable },
-        );
-        return formatToolSuccess(payload, config.maxResponseBytes);
+        return formatToolSuccess(result, config.maxResponseBytes, {
+          lang,
+          assetsDir: config.assetsDir,
+        });
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
       }

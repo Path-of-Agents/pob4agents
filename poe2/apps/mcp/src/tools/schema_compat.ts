@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
+import type {
+  CallToolResult,
+  McpServer,
+  StandardSchemaV1,
+  StandardSchemaWithJSON,
+} from "@modelcontextprotocol/server";
 import { isRecord, ownValue } from "@pob4agents/core";
 import type { z } from "zod";
-import { McpGuardError } from "../security.js";
+import { formatToolError, McpGuardError } from "../security.js";
 
 const STRIPPED_SCHEMA_KEYS: ReadonlySet<string> = new Set([
   "$schema",
@@ -95,6 +100,88 @@ export function wrapGeminiCompatibleInputSchema<TSchema extends z.ZodType>(
   schema: TSchema,
 ): StandardSchemaWithJSON<z.input<TSchema>, z.output<TSchema>> {
   return wrapDualGeminiInputSchema(schema, schema);
+}
+
+function formatSchemaValidationIssues(issues: readonly StandardSchemaV1.Issue[]): string {
+  const parts: string[] = [];
+  for (const issue of issues.slice(0, 4)) {
+    const pathLabel =
+      issue.path !== undefined && issue.path.length > 0
+        ? issue.path
+            .map((seg) => (typeof seg === "object" && seg !== null && "key" in seg ? seg.key : seg))
+            .map((k) => String(k))
+            .join(".")
+        : "";
+    const prefix = pathLabel.length > 0 ? `${pathLabel}: ` : "";
+    parts.push(`${prefix}${issue.message}`);
+  }
+  const joined = parts.join("; ").trim();
+  return joined.length > 0 ? `Invalid tool arguments: ${joined}` : "Invalid tool arguments.";
+}
+
+export interface DualTrackToolConfig<TArgs> {
+  readonly title: string;
+  readonly description: string;
+  readonly inputSchema: StandardSchemaWithJSON<unknown, TArgs>;
+  readonly annotations: {
+    readonly readOnlyHint: boolean;
+    readonly destructiveHint: boolean;
+    readonly idempotentHint: boolean;
+    readonly openWorldHint: boolean;
+  };
+  readonly maxResponseBytes: number;
+}
+
+/**
+ * Register an MCP tool whose advertised JSON Schema (`tools/list`) stays Gemini-compatible
+ * while runtime argument validation runs inside our handler boundary so ALL validation failures
+ * (`lang`, `views`, `.strict()` unknown keys, enums, bounds) consistently return dual-track
+ * `content` + `structuredContent` (`{ ok: false, error: { code: "POE2-INVALID-ARGS", message } }`,
+ * `isError: true`) across both 2026-07-28 and 2025-11-25 protocol eras.
+ */
+export function registerDualTrackTool<TArgs>(
+  server: McpServer,
+  name: string,
+  spec: DualTrackToolConfig<TArgs>,
+  handler: (args: TArgs) => Promise<CallToolResult> | CallToolResult,
+): void {
+  const std = spec.inputSchema["~standard"];
+  const passthroughSchema: StandardSchemaWithJSON<unknown, unknown> = {
+    "~standard": {
+      version: 1,
+      vendor: std.vendor,
+      validate: (value) => ({ value }),
+      jsonSchema: {
+        input: (options) => std.jsonSchema.input(options),
+        output: (options) => std.jsonSchema.output(options),
+      },
+    },
+  };
+
+  server.registerTool(
+    name,
+    {
+      title: spec.title,
+      description: spec.description,
+      inputSchema: passthroughSchema,
+      annotations: spec.annotations,
+    },
+    async (rawArgs: unknown): Promise<CallToolResult> => {
+      try {
+        const candidate = rawArgs === undefined ? {} : rawArgs;
+        const checked = await std.validate(candidate);
+        if (checked.issues !== undefined) {
+          throw new McpGuardError(
+            "POE2-INVALID-ARGS",
+            formatSchemaValidationIssues(checked.issues),
+          );
+        }
+        return await handler(checked.value);
+      } catch (err) {
+        return formatToolError(err, spec.maxResponseBytes);
+      }
+    },
+  );
 }
 
 /**

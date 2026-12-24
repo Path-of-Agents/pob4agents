@@ -16,11 +16,15 @@ import {
   assertNoCookiesOrSecrets,
   assertNoLocalFilePath,
   assertValidatedPoe2BuildXml,
+  buildDualTrackCallToolResult,
+  computeDualTrackSingleBudget,
   formatToolError,
+  formatToolSuccess,
   McpGuardError,
   redactSecretsForXml,
 } from "../security.js";
-import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
+import { MCP_LANG_SCHEMA } from "../term_glossary.js";
+import { registerDualTrackTool, wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
 const EXPORT_BUILD_SCHEMA = wrapGeminiCompatibleInputSchema(
@@ -39,12 +43,9 @@ const EXPORT_BUILD_SCHEMA = wrapGeminiCompatibleInputSchema(
         .describe(
           "Optional share provider: 'poe2db' uploads the redacted PoB2 share code to poe2db.tw and returns compact share URLs instead of the raw code blob.",
         ),
-      lang: z
-        .enum(["en", "zh-CN", "zh-TW"])
-        .optional()
-        .describe(
-          "Optional PoE2DB page language ('en', 'zh-CN', or 'zh-TW'; defaults to 'en') when share='poe2db'.",
-        ),
+      lang: MCP_LANG_SCHEMA.optional().describe(
+        "Optional language ('zh-CN', 'zh-TW', or 'en'); also controls PoE2DB page language (default 'en') when share='poe2db'.",
+      ),
       drop_weapon_set: z
         .number()
         .int()
@@ -68,16 +69,15 @@ function formatValidatedExportResult(
   payload: Readonly<Record<string, unknown>>,
   maxJsonBytes: number,
 ): CallToolResult {
+  const singleLimit = computeDualTrackSingleBudget(maxJsonBytes);
   const text = JSON.stringify(payload);
-  if (Buffer.byteLength(text, "utf8") > maxJsonBytes) {
+  if (Buffer.byteLength(text, "utf8") > singleLimit) {
     throw new McpGuardError(
       "POE2-INVALID-ARGS",
       `Exported build payload exceeds the ${maxJsonBytes} byte response limit.`,
     );
   }
-  return {
-    content: [{ type: "text", text }],
-  };
+  return buildDualTrackCallToolResult(payload, false);
 }
 
 function toWeaponSetIndex(value: number | undefined): WeaponSetIndex | undefined {
@@ -193,7 +193,8 @@ async function captureLockedExportSnapshot(
 export function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_export_build",
     {
       title: "Export PoE2 Build",
@@ -206,6 +207,7 @@ export function registerExportBuildTool(server: McpServer, ctx: McpToolContext):
         idempotentHint: false,
         openWorldHint: true,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async ({ build_id, format, share, lang, drop_weapon_set }) => {
       try {
@@ -214,12 +216,6 @@ export function registerExportBuildTool(server: McpServer, ctx: McpToolContext):
         const exportFormat = format ?? "code";
         const includeXml = exportFormat === "xml";
         const dropWeaponSet = toWeaponSetIndex(drop_weapon_set);
-        if (lang !== undefined && share !== "poe2db") {
-          throw new McpGuardError(
-            "POE2-INVALID-ARGS",
-            "Parameter 'lang' is only supported when share='poe2db'.",
-          );
-        }
         if (share === "poe2db" && includeXml) {
           throw new McpGuardError(
             "POE2-INVALID-ARGS",
@@ -271,7 +267,7 @@ export function registerExportBuildTool(server: McpServer, ctx: McpToolContext):
             transport: ctx.services.httpTransport,
             timeoutMs: Math.min(config.requestTimeoutMs, 15_000),
           });
-          return formatValidatedExportResult(
+          return formatToolSuccess(
             {
               ok: true,
               game: GAME_ID,
@@ -286,6 +282,7 @@ export function registerExportBuildTool(server: McpServer, ctx: McpToolContext):
                 : {}),
             },
             config.maxResponseBytes,
+            { lang, assetsDir: config.assetsDir },
           );
         }
 

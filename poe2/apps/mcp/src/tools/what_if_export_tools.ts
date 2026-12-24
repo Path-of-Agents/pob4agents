@@ -18,13 +18,15 @@ import type { RedTextGateSummary } from "@pob4agents/schema";
 import type { CachedBuildRecord } from "../runtime/build_cache.js";
 import {
   assertValidatedPoe2BuildXml,
+  computeDualTrackSingleBudget,
+  type FormatToolSuccessOptions,
   formatToolError,
   formatToolSuccess,
   McpGuardError,
-  normalizeResponseLimit,
   sanitizeToolPayload,
 } from "../security.js";
 import { registerExportBuildTool } from "./export_build_tool.js";
+import { registerDualTrackTool } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 import {
   type ParsedWhatIfCommand,
@@ -79,41 +81,38 @@ function formatBoundedCommitResult(
   payload: Readonly<Record<string, unknown>>,
   receipt: WhatIfCommitReceipt,
   maxResponseBytes: number,
+  options?: FormatToolSuccessOptions,
 ): CallToolResult {
-  const limit = normalizeResponseLimit(maxResponseBytes);
+  const singleLimit = computeDualTrackSingleBudget(maxResponseBytes);
   const fullText = JSON.stringify(sanitizeToolPayload(payload));
-  if (Buffer.byteLength(fullText, "utf8") <= limit) {
-    return { content: [{ type: "text", text: fullText }] };
+  if (Buffer.byteLength(fullText, "utf8") <= singleLimit) {
+    return formatToolSuccess(payload, maxResponseBytes, options);
   }
 
   const sanitizedWarnings = readStringWarnings({
     warnings: sanitizeToolPayload([...receipt.warnings]),
   });
-  const compactAll = JSON.stringify(
-    sanitizeToolPayload(buildCompactCommitReceipt(receipt, sanitizedWarnings)),
-  );
-  if (Buffer.byteLength(compactAll, "utf8") <= limit) {
-    return { content: [{ type: "text", text: compactAll }] };
+  const compactAll = buildCompactCommitReceipt(receipt, sanitizedWarnings);
+  if (Buffer.byteLength(JSON.stringify(sanitizeToolPayload(compactAll)), "utf8") <= singleLimit) {
+    return formatToolSuccess(compactAll, maxResponseBytes, options);
   }
 
   const fittedWarnings: string[] = [];
   for (const warning of sanitizedWarnings) {
-    const candidate = JSON.stringify(
-      sanitizeToolPayload(buildCompactCommitReceipt(receipt, [...fittedWarnings, warning])),
-    );
-    if (Buffer.byteLength(candidate, "utf8") <= limit) {
+    const candidate = buildCompactCommitReceipt(receipt, [...fittedWarnings, warning]);
+    if (Buffer.byteLength(JSON.stringify(sanitizeToolPayload(candidate)), "utf8") <= singleLimit) {
       fittedWarnings.push(warning);
     } else {
       break;
     }
   }
-  const text = JSON.stringify(
-    sanitizeToolPayload(buildCompactCommitReceipt(receipt, fittedWarnings)),
-  );
-  if (Buffer.byteLength(text, "utf8") <= limit) {
-    return { content: [{ type: "text", text }] };
+  const compactFitted = buildCompactCommitReceipt(receipt, fittedWarnings);
+  if (
+    Buffer.byteLength(JSON.stringify(sanitizeToolPayload(compactFitted)), "utf8") <= singleLimit
+  ) {
+    return formatToolSuccess(compactFitted, maxResponseBytes, options);
   }
-  return formatToolSuccess({ ...receipt, committed: true }, limit);
+  return formatToolSuccess({ ...receipt, committed: true }, maxResponseBytes, options);
 }
 
 /**
@@ -295,7 +294,8 @@ async function executeCommittedWhatIf(
 function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache, enginePool } = ctx.services;
 
-  server.registerTool(
+  registerDualTrackTool(
+    server,
     "poe2_what_if",
     {
       title: "PoE2 What-If Simulation & Commit",
@@ -308,6 +308,7 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
         idempotentHint: false,
         openWorldHint: false,
       },
+      maxResponseBytes: config.maxResponseBytes,
     },
     async (args) => {
       try {
@@ -376,10 +377,19 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
             },
           );
         });
+        const fmtOpts: FormatToolSuccessOptions = {
+          lang: args.lang,
+          assetsDir: config.assetsDir,
+        };
         if (result.committed && result.receipt !== undefined) {
-          return formatBoundedCommitResult(result.payload, result.receipt, config.maxResponseBytes);
+          return formatBoundedCommitResult(
+            result.payload,
+            result.receipt,
+            config.maxResponseBytes,
+            fmtOpts,
+          );
         }
-        return formatToolSuccess(result.payload, config.maxResponseBytes);
+        return formatToolSuccess(result.payload, config.maxResponseBytes, fmtOpts);
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
       }

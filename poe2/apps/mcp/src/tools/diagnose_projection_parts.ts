@@ -7,6 +7,9 @@ import type {
   RedTextNativeConfigHint,
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
+import { truncateUtf8Plain, utf8JsonBytes } from "../tool_result.js";
+
+export { truncateUtf8Plain, utf8JsonBytes };
 
 const INSPECT_DRILLDOWN_HINT =
   "Use poe2_inspect_build(view='items'|'skills'|'tree'|'sets'|'config'|'notes') for full gear, ascendancy/keystone text, active skill inherent quality, or multi-set lists." as const;
@@ -33,29 +36,6 @@ interface CompactImpactfulEntry {
   readonly line: string;
   readonly directionHint: RedTextModEntry["directionHint"];
   readonly nativeConfigHints?: readonly RedTextNativeConfigHint[];
-}
-
-export function utf8JsonBytes(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), "utf8");
-}
-
-export function truncateUtf8Plain(text: string, maxBytes: number): string {
-  if (Buffer.byteLength(text, "utf8") <= maxBytes) {
-    return text;
-  }
-  const suffix = "...";
-  const budget = Math.max(0, maxBytes - suffix.length);
-  let bytes = 0;
-  let cut = 0;
-  for (const ch of text) {
-    const chBytes = Buffer.byteLength(ch, "utf8");
-    if (bytes + chBytes > budget) {
-      break;
-    }
-    bytes += chBytes;
-    cut += ch.length;
-  }
-  return `${text.slice(0, cut)}${suffix}`;
 }
 
 function compactCoreSuspect(

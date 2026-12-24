@@ -3,18 +3,23 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
 import { DEFAULT_MCP_MAX_RESPONSE_BYTES } from "../src/config.js";
-import { formatToolSuccess } from "../src/security.js";
+import { formatToolSuccess, measureDualTrackResultBytes } from "../src/security.js";
 import { projectInspectForMcp } from "../src/tools/inspect_projection.js";
 
 function parseFormattedPayload(
   payload: Record<string, unknown>,
-  limit: number,
+  singlePayloadLimit: number,
 ): Record<string, unknown> {
-  const formatted = formatToolSuccess(payload, limit);
+  // Dual-track formatToolSuccess reserves singleLimit = floor(maxResponseBytes / 2) per track.
+  const dualTrackBudget = singlePayloadLimit * 2;
+  const formatted = formatToolSuccess(payload, dualTrackBudget);
+  assert.ok(measureDualTrackResultBytes(formatted) <= dualTrackBudget);
+  assert.ok(isRecord(formatted.structuredContent));
   const first = formatted.content[0];
   assert.ok(first !== undefined && first.type === "text");
   const parsed: unknown = JSON.parse(first.text);
   assert.ok(isRecord(parsed));
+  assert.deepEqual(formatted.structuredContent, parsed);
   return parsed;
 }
 

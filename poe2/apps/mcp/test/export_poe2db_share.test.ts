@@ -167,7 +167,7 @@ describe("PoE2 MCP poe2_export_build with share='poe2db'", () => {
       assert.ok(!uploadedXml.includes("mcp-token-abc"));
       assert.ok(uploadedXml.includes("POESESSID=[REDACTED]"));
 
-      // Reject share='poe2db' combined with format='xml' and lang without share='poe2db' with 0 upstream calls.
+      // Reject share='poe2db' combined with format='xml' while allowing general lang without share='poe2db' (0 upstream calls).
       const beforeXmlErr = poe2db.bodies.length;
       const badCombo = await callModernTool(server, "token-alice", "poe2_export_build", {
         build_id: buildId,
@@ -182,18 +182,20 @@ describe("PoE2 MCP poe2_export_build with share='poe2db'", () => {
         build_id: buildId,
         lang: "zh-CN",
       });
-      assert.equal(langWithoutShare.isError, true);
-      assert.ok(isRecord(langWithoutShare.payload.error));
-      assert.equal(langWithoutShare.payload.error.code, "POE2-INVALID-ARGS");
+      assert.equal(langWithoutShare.isError, false);
+      assert.equal(langWithoutShare.payload.ok, true);
+      assert.equal(langWithoutShare.payload.format, "code");
+      assert.equal(typeof langWithoutShare.payload.code, "string");
 
       const langWithXmlOnly = await callModernTool(server, "token-alice", "poe2_export_build", {
         build_id: buildId,
         format: "xml",
         lang: "en",
       });
-      assert.equal(langWithXmlOnly.isError, true);
-      assert.ok(isRecord(langWithXmlOnly.payload.error));
-      assert.equal(langWithXmlOnly.payload.error.code, "POE2-INVALID-ARGS");
+      assert.equal(langWithXmlOnly.isError, false);
+      assert.equal(langWithXmlOnly.payload.ok, true);
+      assert.equal(langWithXmlOnly.payload.format, "xml");
+      assert.equal(typeof langWithXmlOnly.payload.xml, "string");
       assert.equal(poe2db.bodies.length, beforeXmlErr);
 
       // Reject invalid share provider and invalid lang via strict input schema.
