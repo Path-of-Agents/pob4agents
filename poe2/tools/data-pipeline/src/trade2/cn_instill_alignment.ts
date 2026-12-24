@@ -28,6 +28,8 @@ export interface InstillsCnAlignmentResult {
   readonly nodeIdToCn: ReadonlyMap<number, string>;
   readonly enNameToCn: ReadonlyMap<string, string>;
   readonly rejectedStaleCnByNodeId: ReadonlyMap<number, string>;
+  /** Node IDs whose previous catalog `zh_cn` was invalidated by identity conflict or CN lag. */
+  readonly invalidatedNodeIds: ReadonlySet<number>;
   readonly alignedCount: number;
   readonly duplicateZhCn: readonly InstillDuplicateCnGroup[];
 }
@@ -82,12 +84,152 @@ function recordUnambiguousNameMapping(
   target.set(norm, cleanCn);
 }
 
+function addCnOwner(ownersMap: Map<string, Set<string>>, cn: string, normEn: string): void {
+  const cleanCn = cn.trim();
+  if (cleanCn.length === 0 || normEn.length === 0) return;
+  const set = ownersMap.get(cleanCn) ?? new Set<string>();
+  set.add(normEn);
+  ownersMap.set(cleanCn, set);
+}
+
+interface PreviousInstillIndex {
+  readonly prevByNode: ReadonlyMap<number, PreviousInstillRecord>;
+  readonly prevCnByNormEn: Map<string, string>;
+  readonly recoveredPrevCnByNormEn: ReadonlyMap<string, string>;
+  readonly prevCnOwners: Map<string, Set<string>>;
+  readonly invalidatedNodeIds: Set<number>;
+}
+
+function buildSanitizedPreviousIndex(
+  previousInstills: readonly PreviousInstillRecord[],
+  cnByNode: ReadonlyMap<number, string>,
+  intlEnByNode: ReadonlyMap<number, string>,
+  targetEnByNode: ReadonlyMap<number, string>,
+  liveEnNames: ReadonlySet<string>,
+): PreviousInstillIndex {
+  const prevByNode = new Map<number, PreviousInstillRecord>();
+  const prevCnByNormEn = new Map<string, string>();
+  const ambiguousPrevEn = new Set<string>();
+  const recoveredPrevCnByNormEn = new Map<string, string>();
+  const ambiguousRecoveredEn = new Set<string>();
+  const prevCnOwners = new Map<string, Set<string>>();
+  const invalidatedNodeIds = new Set<number>();
+
+  for (const prev of previousInstills) {
+    prevByNode.set(prev.nodeId, prev);
+    const normPrevEn = normalizeNotableNameKey(prev.name);
+    if (normPrevEn.length === 0) continue;
+    const cleanZh = prev.zhCn.trim();
+    const targetEn = targetEnByNode.get(prev.nodeId);
+    const intlEn = intlEnByNode.get(prev.nodeId);
+    const prevMatchesTarget =
+      targetEn === undefined || normalizeNotableNameKey(targetEn) === normPrevEn;
+    const intlMismatch = intlEn !== undefined && normalizeNotableNameKey(intlEn) !== normPrevEn;
+    // Only invalidate prev when it already carries the target node's new name yet contradicts
+    // intlStats (e.g. R1 poisoned record {27417: Explosives Expert / 普洛斯彼罗契约} while
+    // intlStats still says 27417=Prospero's Pact). When prev carries the OLD entity name on a
+    // reused node (prev 27417=Prospero's Pact, target & intl 27417=Explosives Expert), prev is a
+    // clean historical owner record needed to reject CN lag and migrate 9609 Prospero's Pact.
+    if (prevMatchesTarget && intlMismatch) {
+      invalidatedNodeIds.add(prev.nodeId);
+      if (cleanZh.length > 0 && intlEn !== undefined) {
+        recordUnambiguousNameMapping(
+          recoveredPrevCnByNormEn,
+          ambiguousRecoveredEn,
+          intlEn,
+          cleanZh,
+        );
+      }
+      continue;
+    }
+    if (cleanZh.length > 0) {
+      recordUnambiguousNameMapping(prevCnByNormEn, ambiguousPrevEn, prev.name, cleanZh);
+      addCnOwner(prevCnOwners, cleanZh, normPrevEn);
+    }
+  }
+
+  // Cross-check unreferenced prev entries (node absent from both intlStats & cnStats) against
+  // live verified intl+cn pairs: if a prev zh_cn is exclusively owned by another live entity,
+  // purge that tainted prev entry so preservedZh cannot keep stale cross-entity pollution.
+  const verifiedLiveCnOwners = new Map<string, Set<string>>();
+  for (const [nodeId, cn] of cnByNode) {
+    const intlEn = intlEnByNode.get(nodeId);
+    if (intlEn === undefined) continue;
+    const normIntl = normalizeNotableNameKey(intlEn);
+    const prev = prevByNode.get(nodeId);
+    if (prev !== undefined && normalizeNotableNameKey(prev.name) !== normIntl) continue;
+    addCnOwner(verifiedLiveCnOwners, cn, normIntl);
+  }
+  for (const prev of previousInstills) {
+    if (invalidatedNodeIds.has(prev.nodeId)) continue;
+    if (cnByNode.has(prev.nodeId) || intlEnByNode.has(prev.nodeId)) continue;
+    const cleanZh = prev.zhCn.trim();
+    const normPrevEn = normalizeNotableNameKey(prev.name);
+    if (cleanZh.length === 0 || normPrevEn.length === 0) continue;
+    const liveOwners = verifiedLiveCnOwners.get(cleanZh);
+    if (
+      liveOwners !== undefined &&
+      !liveOwners.has(normPrevEn) &&
+      [...liveOwners].some((o) => liveEnNames.has(o))
+    ) {
+      invalidatedNodeIds.add(prev.nodeId);
+      if (prevCnByNormEn.get(normPrevEn) === cleanZh) {
+        prevCnByNormEn.delete(normPrevEn);
+      }
+      const owners = prevCnOwners.get(cleanZh);
+      owners?.delete(normPrevEn);
+      if (owners !== undefined && owners.size === 0) {
+        prevCnOwners.delete(cleanZh);
+      }
+    }
+  }
+
+  return {
+    prevByNode,
+    prevCnByNormEn,
+    recoveredPrevCnByNormEn,
+    prevCnOwners,
+    invalidatedNodeIds,
+  };
+}
+
+function isStaleCnLagAtNode(params: {
+  readonly nodeId: number;
+  readonly normTargetEn: string;
+  readonly cnAtNode: string;
+  readonly prevByNode: ReadonlyMap<number, PreviousInstillRecord>;
+  readonly prevCnOwners: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly liveEnNames: ReadonlySet<string>;
+  readonly targetNodeIdsByNormEn: ReadonlyMap<string, ReadonlySet<number>>;
+  readonly cnByNode: ReadonlyMap<number, string>;
+}): boolean {
+  const owners = params.prevCnOwners.get(params.cnAtNode.trim());
+  if (owners === undefined || owners.size === 0 || owners.has(params.normTargetEn)) {
+    return false;
+  }
+  const liveOwners = [...owners].filter((o) => params.liveEnNames.has(o));
+  if (liveOwners.length === 0) {
+    return false;
+  }
+  const prevNode = params.prevByNode.get(params.nodeId);
+  if (prevNode !== undefined && normalizeNotableNameKey(prevNode.name) !== params.normTargetEn) {
+    return true;
+  }
+  for (const owner of liveOwners) {
+    const ownerNodes = params.targetNodeIdsByNormEn.get(owner);
+    if (ownerNodes !== undefined && [...ownerNodes].some((nid) => !params.cnByNode.has(nid))) {
+      return true;
+    }
+  }
+  return liveOwners.length === 1 && prevNode !== undefined && prevNode.zhCn.trim().length === 0;
+}
+
 /**
  * Aligns PoE2 instill notable CN names via official Trade2 `enchant.stat_2954116742|<nodeId>`
- * (with `explicit.` fallback) while guarding against stale `nodeId` reuse across patches:
- * - Verifies each `nodeId` against its paired English notable name (`intlStats` or `previousInstills`).
- * - Refuses to bind a stale `nodeId` CN name onto a renamed/reused English notable.
- * - Migrates verified CN names by stable English entity name when a notable moves to a new `nodeId`.
+ * (with `explicit.` fallback) while guarding against stale `nodeId` reuse and INTL/CN lag:
+ * - Verifies each `nodeId` against its paired English notable name (`intlStats` / `previousInstills`).
+ * - Rejects stale `cnStats` names owned by another live English entity when INTL updates ahead of CN.
+ * - Excludes invalidated previous entries from fallback and migrates verified CN names by English entity.
  */
 export function alignTrade2InstillsCnNames(
   cnStats: Trade2StatsDoc,
@@ -100,30 +242,57 @@ export function alignTrade2InstillsCnNames(
       ? extractAllocatesNodeMap(options.intlStats, INTL_ALLOCATES_PREFIX_RE, false)
       : new Map<number, string>();
 
-  const prevEnByNode = new Map<number, string>();
-  const prevCnByNormEn = new Map<string, string>();
-  const ambiguousPrevEn = new Set<string>();
-  for (const prev of options.previousInstills ?? []) {
-    const cleanEn = prev.name.trim();
-    if (cleanEn.length === 0) continue;
-    prevEnByNode.set(prev.nodeId, cleanEn);
-    if (prev.zhCn.trim().length > 0) {
-      recordUnambiguousNameMapping(prevCnByNormEn, ambiguousPrevEn, cleanEn, prev.zhCn);
-    }
+  const liveEnNames = new Set<string>();
+  const targetEnByNode = new Map<number, string>();
+  const targetNodeIdsByNormEn = new Map<string, Set<number>>();
+  for (const ins of instills) {
+    const clean = ins.name.trim();
+    const norm = normalizeNotableNameKey(clean);
+    if (norm.length === 0) continue;
+    liveEnNames.add(norm);
+    targetEnByNode.set(ins.nodeId, clean);
+    const set = targetNodeIdsByNormEn.get(norm) ?? new Set<number>();
+    set.add(ins.nodeId);
+    targetNodeIdsByNormEn.set(norm, set);
   }
+
+  const prevIdx = buildSanitizedPreviousIndex(
+    options.previousInstills ?? [],
+    cnByNode,
+    intlEnByNode,
+    targetEnByNode,
+    liveEnNames,
+  );
 
   const liveCnByNormEn = new Map<string, string>();
   const ambiguousLiveEn = new Set<string>();
   for (const [nodeId, cn] of cnByNode) {
-    const pairedEn = intlEnByNode.get(nodeId) ?? prevEnByNode.get(nodeId);
-    if (pairedEn !== undefined) {
-      recordUnambiguousNameMapping(liveCnByNormEn, ambiguousLiveEn, pairedEn, cn);
+    const pairedEn =
+      intlEnByNode.get(nodeId) ??
+      (!prevIdx.invalidatedNodeIds.has(nodeId) ? prevIdx.prevByNode.get(nodeId)?.name : undefined);
+    if (pairedEn === undefined) continue;
+    const normPaired = normalizeNotableNameKey(pairedEn);
+    if (
+      isStaleCnLagAtNode({
+        nodeId,
+        normTargetEn: normPaired,
+        cnAtNode: cn,
+        prevByNode: prevIdx.prevByNode,
+        prevCnOwners: prevIdx.prevCnOwners,
+        liveEnNames,
+        targetNodeIdsByNormEn,
+        cnByNode,
+      })
+    ) {
+      continue;
     }
+    recordUnambiguousNameMapping(liveCnByNormEn, ambiguousLiveEn, pairedEn, cn);
   }
 
   const nodeIdToCn = new Map<number, string>();
   const enNameToCn = new Map<string, string>();
   const rejectedStaleCnByNodeId = new Map<number, string>();
+  const invalidatedNodeIds = new Set<number>(prevIdx.invalidatedNodeIds);
   const byZhCn = new Map<string, { names: Set<string>; nodeIds: number[] }>();
   let alignedCount = 0;
 
@@ -131,19 +300,43 @@ export function alignTrade2InstillsCnNames(
     const cleanName = ins.name.trim();
     const normName = normalizeNotableNameKey(cleanName);
     const cnAtNode = cnByNode.get(ins.nodeId);
-    const pairedEnAtNode = intlEnByNode.get(ins.nodeId) ?? prevEnByNode.get(ins.nodeId);
-    const byEnName = liveCnByNormEn.get(normName) ?? prevCnByNormEn.get(normName);
+    const intlEnAtNode = intlEnByNode.get(ins.nodeId);
+    const pairedEnAtNode =
+      intlEnAtNode ??
+      (!prevIdx.invalidatedNodeIds.has(ins.nodeId)
+        ? prevIdx.prevByNode.get(ins.nodeId)?.name
+        : undefined);
+    const liveByEn = liveCnByNormEn.get(normName);
+    const prevByEn =
+      prevIdx.prevCnByNormEn.get(normName) ?? prevIdx.recoveredPrevCnByNormEn.get(normName);
 
     let cn: string | undefined;
     if (cnAtNode !== undefined) {
-      if (pairedEnAtNode === undefined || normalizeNotableNameKey(pairedEnAtNode) === normName) {
-        cn = cnAtNode;
-      } else {
+      const nameMismatch =
+        pairedEnAtNode !== undefined && normalizeNotableNameKey(pairedEnAtNode) !== normName;
+      const cnLag =
+        !nameMismatch &&
+        isStaleCnLagAtNode({
+          nodeId: ins.nodeId,
+          normTargetEn: normName,
+          cnAtNode,
+          prevByNode: prevIdx.prevByNode,
+          prevCnOwners: prevIdx.prevCnOwners,
+          liveEnNames,
+          targetNodeIdsByNormEn,
+          cnByNode,
+        });
+      if (nameMismatch || cnLag) {
         rejectedStaleCnByNodeId.set(ins.nodeId, cnAtNode);
-        cn = byEnName;
+        invalidatedNodeIds.add(ins.nodeId);
+        cn = liveByEn !== undefined && liveByEn !== cnAtNode ? liveByEn : undefined;
+      } else {
+        cn = cnAtNode;
       }
+    } else if (invalidatedNodeIds.has(ins.nodeId)) {
+      cn = liveByEn;
     } else {
-      cn = byEnName;
+      cn = liveByEn ?? prevByEn;
     }
 
     if (cn === undefined) continue;
@@ -168,7 +361,14 @@ export function alignTrade2InstillsCnNames(
   }
   duplicateZhCn.sort((a, b) => (a.zhCn < b.zhCn ? -1 : a.zhCn > b.zhCn ? 1 : 0));
 
-  return { nodeIdToCn, enNameToCn, rejectedStaleCnByNodeId, alignedCount, duplicateZhCn };
+  return {
+    nodeIdToCn,
+    enNameToCn,
+    rejectedStaleCnByNodeId,
+    invalidatedNodeIds,
+    alignedCount,
+    duplicateZhCn,
+  };
 }
 
 /**
@@ -199,4 +399,32 @@ export function resolveInstillCnFromPrevious(
     }
     return undefined;
   };
+}
+
+/**
+ * Resolves the final `zh_cn` for a compiled instill entry, preventing invalidated/stale nodes
+ * from re-inheriting tainted `previousInstills` translations while allowing clean entity migration.
+ */
+export function resolveCompiledInstillZhCn(params: {
+  readonly nodeId: number;
+  readonly name: string;
+  readonly instillsCn: InstillsCnAlignmentResult | undefined;
+  readonly prevLookup: ((nodeId: number, name: string) => string | undefined) | null;
+  readonly zhPassives: Readonly<Record<string, string>>;
+}): string {
+  const { nodeId, name, instillsCn, prevLookup, zhPassives } = params;
+  const zhPassive = Object.hasOwn(zhPassives, name) ? zhPassives[name] : undefined;
+  if (instillsCn !== undefined) {
+    const isInvalidated =
+      instillsCn.invalidatedNodeIds.has(nodeId) || instillsCn.rejectedStaleCnByNodeId.has(nodeId);
+    return (
+      instillsCn.nodeIdToCn.get(nodeId) ??
+      (!isInvalidated
+        ? (instillsCn.enNameToCn.get(name.trim()) ?? prevLookup?.(nodeId, name))
+        : undefined) ??
+      zhPassive ??
+      ""
+    );
+  }
+  return prevLookup?.(nodeId, name) ?? zhPassive ?? "";
 }

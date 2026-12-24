@@ -13,6 +13,7 @@ import {
   loadRawDualSourceTrade2Dir,
   MAX_REPORT_SINGLETON_ALIGNED_PAIRS,
   runRefreshCnTrade2Cli,
+  runRegeneratePipeline,
 } from "../src/index.js";
 
 function seedBaselineAssets(dataDir: string, assetsDir: string): void {
@@ -507,6 +508,323 @@ describe("CN Trade2 1.0 dual-source refresh pipeline", () => {
         Reflect.get(zhToUnique, `审计暗金${String(totalPairs - 1).padStart(3, "0")}`),
         `Audit Unique ${String(totalPairs - 1).padStart(3, "0")}`,
       );
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("heals R1 poisoned instill catalog (27417/9609) through applyCnTrade2L10nRefresh with or without 27417 in cnStats and stays 0-diff on repeat", () => {
+    const readInstills = (
+      dataDir: string,
+    ): ReadonlyArray<{
+      readonly node_id: number;
+      readonly name: string;
+      readonly zh_cn: string;
+    }> => {
+      const doc: unknown = JSON.parse(
+        zlib
+          .gunzipSync(fs.readFileSync(path.join(dataDir, "rune_instill_catalog.json.gz")))
+          .toString("utf8"),
+      );
+      assert.ok(typeof doc === "object" && doc !== null);
+      const rawInstills: unknown = Reflect.get(doc, "instills");
+      assert.ok(Array.isArray(rawInstills));
+      return rawInstills;
+    };
+
+    const runCase = (
+      intlEntries: readonly { readonly id: string; readonly text: string; readonly type: string }[],
+      cnEntries: readonly { readonly id: string; readonly text: string; readonly type: string }[],
+    ): void => {
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cn-r1-heal-"));
+      try {
+        const { dataDir, rawDir, fixtures } = seedCnRefreshSandbox(tmpRoot);
+        const poisonedCatalog = {
+          version: "1.0.0",
+          source: "test",
+          runes: [],
+          emotions: [],
+          excluded_jewel_emotions: [],
+          instills: [
+            {
+              node_id: 27417,
+              name: "Explosives Expert",
+              zh_cn: "普洛斯彼罗契约",
+              recipe: ["Isolation", "Envy", "Envy"],
+              stats: ["15% increased Area of Effect"],
+            },
+            {
+              node_id: 9609,
+              name: "Prospero's Pact",
+              zh_cn: "",
+              recipe: ["Disgust", "Disgust", "Guilt"],
+              stats: ["Traps Triggered by breaking Stealth grant 10% of Maximum Life"],
+            },
+          ],
+          gold_respec_prices: [],
+          spirit_supports: [],
+        };
+        fs.writeFileSync(
+          path.join(dataDir, "rune_instill_catalog.json.gz"),
+          zlib.gzipSync(Buffer.from(JSON.stringify(poisonedCatalog), "utf8")),
+        );
+
+        const custom = new Map<string, unknown>(fixtures);
+        custom.set("intl_stats", {
+          result: [{ id: "enchant", label: "Enchant", entries: intlEntries }],
+        });
+        custom.set("cn_stats", {
+          result: [{ id: "enchant", label: "附魔", entries: cnEntries }],
+        });
+        for (const [k, v] of custom) {
+          fs.writeFileSync(path.join(rawDir, `${k}.json`), JSON.stringify(v), "utf8");
+        }
+        const docs = loadRawDualSourceTrade2Dir(rawDir);
+
+        applyCnTrade2L10nRefresh({ docs, assetsDataDir: dataDir, write: true });
+        const after1 = fs.readFileSync(path.join(dataDir, "rune_instill_catalog.json.gz"));
+        const inst1 = readInstills(dataDir);
+        assert.equal(inst1.find((i) => i.node_id === 27417)?.zh_cn, "");
+        assert.equal(inst1.find((i) => i.node_id === 9609)?.zh_cn, "普洛斯彼罗契约");
+        assert.deepEqual(
+          inst1.filter((i) => i.zh_cn === "普洛斯彼罗契约").map((i) => i.node_id),
+          [9609],
+        );
+
+        // Repeat refresh must be byte-for-byte 0 diff
+        applyCnTrade2L10nRefresh({ docs, assetsDataDir: dataDir, write: true });
+        const after2 = fs.readFileSync(path.join(dataDir, "rune_instill_catalog.json.gz"));
+        assert.equal(Buffer.compare(after1, after2), 0);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    };
+
+    // Case 1: cnStats still has stale 27417
+    runCase(
+      [{ id: "enchant.stat_2954116742|27417", text: "Allocates Prospero's Pact", type: "enchant" }],
+      [{ id: "enchant.stat_2954116742|27417", text: "配置 普洛斯彼罗契约", type: "enchant" }],
+    );
+    // Case 2: cnStats omits 27417 while intlStats still has 27417=Prospero's Pact
+    runCase(
+      [{ id: "enchant.stat_2954116742|27417", text: "Allocates Prospero's Pact", type: "enchant" }],
+      [{ id: "enchant.stat_2954116742|9609", text: "配置 普洛斯彼罗契约", type: "enchant" }],
+    );
+    // Case 3: both intlStats & cnStats omit 27417 and only have 9609=Prospero's Pact
+    runCase(
+      [{ id: "enchant.stat_2954116742|9609", text: "Allocates Prospero's Pact", type: "enchant" }],
+      [{ id: "enchant.stat_2954116742|9609", text: "配置 普洛斯彼罗契约", type: "enchant" }],
+    );
+  });
+
+  it("blocks INTL-ahead / CN-lagging stale reuse in applyCnTrade2L10nRefresh and accepts independent CN once both realms sync", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cn-lag-sync-"));
+    try {
+      const { dataDir, rawDir, fixtures } = seedCnRefreshSandbox(tmpRoot);
+      const cleanR2Catalog = {
+        version: "1.0.0",
+        source: "test",
+        runes: [],
+        emotions: [],
+        excluded_jewel_emotions: [],
+        instills: [
+          {
+            node_id: 27417,
+            name: "Explosives Expert",
+            zh_cn: "",
+            recipe: ["Isolation", "Envy", "Envy"],
+            stats: [],
+          },
+          {
+            node_id: 9609,
+            name: "Prospero's Pact",
+            zh_cn: "普洛斯彼罗契约",
+            recipe: ["Disgust", "Disgust", "Guilt"],
+            stats: [],
+          },
+        ],
+        gold_respec_prices: [],
+        spirit_supports: [],
+      };
+      fs.writeFileSync(
+        path.join(dataDir, "rune_instill_catalog.json.gz"),
+        zlib.gzipSync(Buffer.from(JSON.stringify(cleanR2Catalog), "utf8")),
+      );
+
+      // Step 1: INTL already updated (27417=Explosives Expert, 9609=Prospero's Pact), CN lags (27417=普洛斯彼罗契约)
+      const lagFixtures = new Map<string, unknown>(fixtures);
+      lagFixtures.set("intl_stats", {
+        result: [
+          {
+            id: "enchant",
+            label: "Enchant",
+            entries: [
+              {
+                id: "enchant.stat_2954116742|27417",
+                text: "Allocates Explosives Expert",
+                type: "enchant",
+              },
+              {
+                id: "enchant.stat_2954116742|9609",
+                text: "Allocates Prospero's Pact",
+                type: "enchant",
+              },
+            ],
+          },
+        ],
+      });
+      lagFixtures.set("cn_stats", {
+        result: [
+          {
+            id: "enchant",
+            label: "附魔",
+            entries: [
+              { id: "enchant.stat_2954116742|27417", text: "配置 普洛斯彼罗契约", type: "enchant" },
+            ],
+          },
+        ],
+      });
+      for (const [k, v] of lagFixtures) {
+        fs.writeFileSync(path.join(rawDir, `${k}.json`), JSON.stringify(v), "utf8");
+      }
+      applyCnTrade2L10nRefresh({
+        docs: loadRawDualSourceTrade2Dir(rawDir),
+        assetsDataDir: dataDir,
+        write: true,
+      });
+      const afterLag: unknown = JSON.parse(
+        zlib
+          .gunzipSync(fs.readFileSync(path.join(dataDir, "rune_instill_catalog.json.gz")))
+          .toString("utf8"),
+      );
+      assert.ok(typeof afterLag === "object" && afterLag !== null);
+      const lagInstills: unknown = Reflect.get(afterLag, "instills");
+      assert.ok(Array.isArray(lagInstills));
+      assert.equal(lagInstills.find((i) => i.node_id === 27417)?.zh_cn, "");
+      assert.equal(lagInstills.find((i) => i.node_id === 9609)?.zh_cn, "普洛斯彼罗契约");
+
+      // Step 2: Positive case — CN catches up with independent translation for 27417 Explosives Expert
+      lagFixtures.set("cn_stats", {
+        result: [
+          {
+            id: "enchant",
+            label: "附魔",
+            entries: [
+              { id: "enchant.stat_2954116742|27417", text: "配置 爆破专家", type: "enchant" },
+              { id: "enchant.stat_2954116742|9609", text: "配置 普洛斯彼罗契约", type: "enchant" },
+            ],
+          },
+        ],
+      });
+      for (const [k, v] of lagFixtures) {
+        fs.writeFileSync(path.join(rawDir, `${k}.json`), JSON.stringify(v), "utf8");
+      }
+      applyCnTrade2L10nRefresh({
+        docs: loadRawDualSourceTrade2Dir(rawDir),
+        assetsDataDir: dataDir,
+        write: true,
+      });
+      const afterSync: unknown = JSON.parse(
+        zlib
+          .gunzipSync(fs.readFileSync(path.join(dataDir, "rune_instill_catalog.json.gz")))
+          .toString("utf8"),
+      );
+      assert.ok(typeof afterSync === "object" && afterSync !== null);
+      const syncInstills: unknown = Reflect.get(afterSync, "instills");
+      assert.ok(Array.isArray(syncInstills));
+      assert.equal(syncInstills.find((i) => i.node_id === 27417)?.zh_cn, "爆破专家");
+      assert.equal(syncInstills.find((i) => i.node_id === 9609)?.zh_cn, "普洛斯彼罗契约");
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("wires previousInstills from outDir/rune_instill_catalog.json.gz through production runRegeneratePipeline", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-regen-prev-instills-"));
+    try {
+      const metaDir = path.resolve(
+        import.meta.dirname,
+        "..",
+        "..",
+        "..",
+        "..",
+        "assets",
+        "data",
+        "trade2_meta",
+      );
+      const poe2Root = path.join(tmpRoot, "PoE2");
+      const luaDataDir = path.join(poe2Root, "Data");
+      const outDir = path.join(tmpRoot, "out");
+      fs.mkdirSync(path.join(poe2Root, "TreeData", "1_0"), { recursive: true });
+      fs.mkdirSync(luaDataDir, { recursive: true });
+      fs.mkdirSync(outDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(poe2Root, "TreeData", "1_0", "tree.json"),
+        JSON.stringify({
+          classes: [],
+          jewelSlots: [],
+          nodes: {
+            "27417": {
+              skill: 27417,
+              name: "Explosives Expert",
+              isNotable: true,
+              recipe: ["Isolation", "Envy", "Envy"],
+              stats: ["15% increased Area of Effect"],
+            },
+            "9609": {
+              skill: 9609,
+              name: "Prospero's Pact",
+              isNotable: true,
+              recipe: ["Disgust", "Disgust", "Guilt"],
+              stats: ["Traps Triggered by breaking Stealth grant 10% of Maximum Life"],
+            },
+          },
+        }),
+        "utf8",
+      );
+
+      // Seed prior catalog in outDir where 27417 held Prospero's Pact
+      const priorCatalog = {
+        version: "1.0.0",
+        source: "test",
+        runes: [],
+        emotions: [],
+        excluded_jewel_emotions: [],
+        instills: [
+          {
+            node_id: 27417,
+            name: "Prospero's Pact",
+            zh_cn: "普洛斯彼罗契约",
+            recipe: ["Disgust", "Disgust", "Guilt"],
+            stats: [],
+          },
+        ],
+        gold_respec_prices: [],
+        spirit_supports: [],
+      };
+      fs.writeFileSync(
+        path.join(outDir, "rune_instill_catalog.json.gz"),
+        zlib.gzipSync(Buffer.from(JSON.stringify(priorCatalog), "utf8")),
+      );
+
+      const res = runRegeneratePipeline({
+        metaDir,
+        luaDataDir,
+        poe2RootDir: poe2Root,
+        outDir,
+        profile: "engine-only",
+        emitSsot: false,
+      });
+      assert.equal(res.ok, true);
+      const out27417 = res.ssotArtifacts.runeInstillCatalog.instills.find(
+        (i) => i.node_id === 27417,
+      );
+      const out9609 = res.ssotArtifacts.runeInstillCatalog.instills.find((i) => i.node_id === 9609);
+      assert.equal(out27417?.name, "Explosives Expert");
+      assert.equal(out27417?.zh_cn, "");
+      assert.equal(out9609?.name, "Prospero's Pact");
+      assert.equal(out9609?.zh_cn, "普洛斯彼罗契约");
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

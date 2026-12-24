@@ -345,6 +345,61 @@ describe("Trade2 CN dual-source alignment (static, items, instills, and 0/1-# st
     assert.equal(out27417?.zh_cn, "");
     assert.equal(out9609?.name, "Prospero's Pact");
     assert.equal(out9609?.zh_cn, "普洛斯彼罗契约");
+
+    // P1-1: R1 poisoned prev ({27417: Explosives Expert / 普洛斯彼罗契约}) must NEVER write back via prevCnByNormEn
+    const r1Aligned = alignTrade2InstillsCnNames(
+      staleCnStats,
+      [
+        { nodeId: 27417, name: "Explosives Expert" },
+        { nodeId: 9609, name: "Prospero's Pact" },
+      ],
+      {
+        intlStats: staleIntlStats,
+        previousInstills: [
+          { nodeId: 27417, name: "Explosives Expert", zhCn: "普洛斯彼罗契约" },
+          { nodeId: 9609, name: "Prospero's Pact", zhCn: "" },
+        ],
+      },
+    );
+    assert.equal(r1Aligned.nodeIdToCn.get(27417), undefined);
+    assert.equal(r1Aligned.invalidatedNodeIds.has(27417), true);
+    assert.equal(r1Aligned.nodeIdToCn.get(9609), "普洛斯彼罗契约");
+
+    // P1-2: INTL updated ahead of CN (intl 27417=Explosives Expert, cn 27417 still 普洛斯彼罗契约)
+    const updatedIntlStats: Trade2StatsDoc = {
+      result: [
+        {
+          id: "enchant",
+          label: "Enchant",
+          entries: [
+            {
+              id: "enchant.stat_2954116742|27417",
+              text: "Allocates Explosives Expert",
+              type: "enchant",
+            },
+            {
+              id: "enchant.stat_2954116742|9609",
+              text: "Allocates Prospero's Pact",
+              type: "enchant",
+            },
+          ],
+        },
+      ],
+    };
+    const lagFromOld = alignTrade2InstillsCnNames(
+      staleCnStats,
+      [
+        { nodeId: 27417, name: "Explosives Expert" },
+        { nodeId: 9609, name: "Prospero's Pact" },
+      ],
+      {
+        intlStats: updatedIntlStats,
+        previousInstills: [{ nodeId: 27417, name: "Prospero's Pact", zhCn: "普洛斯彼罗契约" }],
+      },
+    );
+    assert.equal(lagFromOld.nodeIdToCn.get(27417), undefined);
+    assert.equal(lagFromOld.enNameToCn.get("Explosives Expert"), undefined);
+    assert.equal(lagFromOld.nodeIdToCn.get(9609), "普洛斯彼罗契约");
   });
 
   it("hard-rejects >=2 # templates (reversed-slot red line), literal shadows, pseudo stats, and contradictions while keeping 0/1-# multiline", () => {

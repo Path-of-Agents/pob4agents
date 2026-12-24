@@ -166,11 +166,13 @@ function buildUpdatedCatalogAndRunes(
   let instillsAfter = 0;
   const nextCatalogInstills = curCatalog.instills.map((ins) => {
     if (ins.zh_cn.trim().length > 0) instillsBefore += 1;
-    const staleCn = instillsCn.rejectedStaleCnByNodeId.get(ins.node_id);
-    const preservedZh = staleCn !== undefined && ins.zh_cn === staleCn ? "" : ins.zh_cn;
+    const isInvalidated =
+      instillsCn.invalidatedNodeIds.has(ins.node_id) ||
+      instillsCn.rejectedStaleCnByNodeId.has(ins.node_id);
+    const preservedZh = isInvalidated ? "" : ins.zh_cn;
     const resolved =
       instillsCn.nodeIdToCn.get(ins.node_id) ??
-      instillsCn.enNameToCn.get(ins.name.trim()) ??
+      (!isInvalidated ? instillsCn.enNameToCn.get(ins.name.trim()) : undefined) ??
       preservedZh;
     if (resolved.trim().length > 0) instillsAfter += 1;
     return { ...ins, zh_cn: resolved };
