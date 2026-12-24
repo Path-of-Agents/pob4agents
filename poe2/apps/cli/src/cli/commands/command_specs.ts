@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
+import { ATLAS_COMMAND_SPECS } from "./command_specs_atlas.js";
 import {
   CORE_AND_BUILD_COMMAND_SPECS,
   type CommandGroupId,
@@ -12,6 +13,7 @@ export type { CommandGroupId, LazyCommandSpec };
 export const ALL_COMMAND_SPECS: readonly LazyCommandSpec[] = [
   ...CORE_AND_BUILD_COMMAND_SPECS,
   ...DOMAIN_COMMAND_SPECS,
+  ...ATLAS_COMMAND_SPECS,
 ];
 
 const COMMAND_SPECS_BY_NAME: ReadonlyMap<string, LazyCommandSpec> = new Map(

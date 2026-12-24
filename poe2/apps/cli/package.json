@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@pob4agents/analyzer": "workspace:*",
+    "@pob4agents/atlas": "workspace:*",
     "@pob4agents/build-import": "workspace:*",
     "@pob4agents/core": "workspace:*",
     "@pob4agents/craft": "workspace:*",

@@ -217,6 +217,9 @@ importers:
       '@pob4agents/analyzer':
         specifier: workspace:*
         version: link:../../packages/analyzer
+      '@pob4agents/atlas':
+        specifier: workspace:*
+        version: link:../../packages/atlas
       '@pob4agents/build-import':
         specifier: workspace:*
         version: link:../../packages/build-import

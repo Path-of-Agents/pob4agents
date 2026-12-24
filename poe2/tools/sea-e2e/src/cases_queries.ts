@@ -511,4 +511,40 @@ export const QUERY_CASES: readonly E2eCase[] = [
     stdout: GOLDEN,
     json: { ok: false, code: "POE2-INVALID-ARGS" },
   },
+
+  // atlas: lightweight 1.0 Atlas/Genesis/Masters 565-node inspector, 47-choice ranker & BFS/Steiner router
+  {
+    id: "atlas-inspect-text",
+    area: "atlas",
+    argv: ["atlas", "inspect", "49430"],
+    exit: 0,
+    stdout: GOLDEN,
+  },
+  {
+    id: "atlas-choices-offline-json",
+    area: "atlas",
+    argv: [
+      "atlas",
+      "choices",
+      "--subtree",
+      "breach",
+      "--realm",
+      "global",
+      "--offline",
+      "--price",
+      "breachstone=220",
+      "--json",
+    ],
+    exit: 0,
+    stdout: GOLDEN,
+    json: { ok: true, subcommand: "choices", realm: "global", subtree: "breach" },
+  },
+  {
+    id: "atlas-route-json",
+    area: "atlas",
+    argv: ["atlas", "route", "49430,717", "--budget", "25", "--json"],
+    exit: 0,
+    stdout: GOLDEN,
+    json: { ok: true, subcommand: "route", tree: "atlas", withinBudget: true },
+  },
 ];

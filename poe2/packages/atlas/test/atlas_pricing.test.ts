@@ -20,6 +20,7 @@ import {
   parsePoeCurrencySummary,
   resolveAtlasPriceBook,
 } from "../src/index.js";
+import { fillCnMissingPricesViaTrade2 } from "../src/pricing/cn_trade_gap.js";
 
 function getLoopbackPort(server: http.Server): number {
   const addr = server.address();
@@ -487,6 +488,59 @@ describe("@pob4agents/atlas poecurrency.top OCR cleaning, caching, and realm iso
       assert.equal(joined.includes(specialToken), false);
       assert.equal(joined.includes(encodedToken), false);
       assert.ok(joined.includes("token=[REDACTED]") || joined.includes("[REDACTED]"));
+    });
+  });
+
+  it("tests fillCnMissingPricesViaTrade2 directly for socks5/http proxy rejection, timeoutMs, and cacheDir zero-write", async () => {
+    await withTempDir(async (cacheDir) => {
+      // 1. Unsupported socks5 proxy is rejected directly by fillCnMissingPricesViaTrade2
+      await assert.rejects(
+        () =>
+          fillCnMissingPricesViaTrade2({
+            store,
+            missingKeys: ["breachlord_sac"],
+            league: "Conquerors of Wraeclast",
+            divineRateEx: 410,
+            chaosRateEx: 24,
+            cacheDir,
+            proxy: "socks5://127.0.0.1:1080",
+            env: {
+              POB2_CN_POESESSID: "direct_gap_socks_test",
+              POB2_CN_TRADE_BASE_URL: "http://127.0.0.1:19998",
+            },
+          }),
+        /proxy|socks/i,
+      );
+
+      // 2. Stalled loopback server triggers custom timeoutMs and degrades cleanly with zero disk cache files
+      const stalledServer = http.createServer((_req, _res) => {
+        // Intentionally never respond so timeoutMs triggers
+      });
+      await new Promise<void>((resolve) => stalledServer.listen(0, "127.0.0.1", resolve));
+      const stalledPort = getLoopbackPort(stalledServer);
+      try {
+        const res = await fillCnMissingPricesViaTrade2({
+          store,
+          missingKeys: ["breachlord_sac"],
+          league: "Conquerors of Wraeclast",
+          divineRateEx: 410,
+          chaosRateEx: 24,
+          cacheDir,
+          proxy: "http://127.0.0.1:1",
+          timeoutMs: 120,
+          env: {
+            POB2_CN_POESESSID: "direct_gap_timeout_test",
+            POB2_CN_TRADE_BASE_URL: `http://127.0.0.1:${stalledPort}`,
+          },
+        });
+        assert.equal(res.attemptedCount, 1);
+        assert.equal(res.filledQuotes.size, 0);
+        assert.ok(res.warnings.length > 0);
+        assert.deepEqual(fs.readdirSync(cacheDir), []);
+      } finally {
+        stalledServer.closeAllConnections();
+        await new Promise<void>((resolve) => stalledServer.close(() => resolve()));
+      }
     });
   });
 });

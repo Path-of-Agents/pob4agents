@@ -46,7 +46,7 @@ const COMMAND_GROUPS: ReadonlyArray<{
   },
   {
     title: "Endgame Tablets, Regex, Relics & Trade2 (securable)",
-    names: ["tablet", "regex", "relic", "trade"],
+    names: ["atlas", "tablet", "regex", "relic", "trade"],
   },
   {
     title: "Offline Mechanics Grounding & Encyclopedia",

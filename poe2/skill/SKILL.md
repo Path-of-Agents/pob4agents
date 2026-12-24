@@ -39,7 +39,7 @@ pob2 diagnose [--include items,skills,spirit] [--all-red] [--node-power] | pob2 
 pob2 tree <plan|prune|steiner|route|weapon-set|jewel-radar|view> [--viz] | pob2 what-if <equip|tree|skill|config|set|apply> [--apply]
 pob2 item <inspect|db> --slot S | pob2 instill <rank|lookup|bridge> | pob2 rune rank --slot S | pob2 rune inspect "<name>"
 pob2 fix-gaps [--apply] | pob2 spirit [--apply] | pob2 trade <link|recommend> --slot S | pob2 craft <plan-v2|next-v2> --want "<mod>"
-pob2 tablet <plan|inspect|regex> | pob2 relic plan | pob2 regex waystone --avoid "<词>" | pob2 cookbook draft --json @file
+pob2 atlas <inspect|choices|route> | pob2 tablet <plan|inspect|regex> | pob2 relic plan | pob2 regex waystone --avoid "<词>" | pob2 cookbook draft --json @file
 ```
 - **天赋可视化**：`tree plan|prune|jewel-radar|route|steiner` 落盘 `last_tree_scene.json` 并附 Layer 0 地标（`--viz` 出图）；`pob2 tree view [--last] [--html --open|--svg|--poe2db]`（Diff/双环优先 `--html --open`）。
 

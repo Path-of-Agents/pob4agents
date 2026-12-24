@@ -4,7 +4,7 @@ Usage:
   pob2 craft <inspect|odds|plan|plan-v2|next|next-v2|sweetspot|buy-vs-craft|for-slot|omens|base-price|verify-playbook|emulate> [options]
 
 Subcommands:
-  inspect          Inspect trilingual item affixes, open slots, stale-base warnings, and 0.5.5+ legality.
+  inspect          Inspect trilingual item affixes, open slots, stale-base warnings, and 1.0+ legality.
   odds             Compute single-step currency + omen hit probabilities or full ModFamily breakdown.
   plan             Solve optimal Bellman MDP crafting route with P50/P80/P95 replay & Buy-vs-Craft.
   plan-v2          Standalone Hypergraph SSP v2 planner: bidirectional pruning, flexible goals, 2D ergonomic gates & multi-routes.
@@ -15,5 +15,5 @@ Subcommands:
   for-slot         Rank candidate crafting bundles for an equipment slot under budget (#18 M3).
   omens            List every crafting omen with modelled/unsupported status, reason and price.
   base-price       Live securable price of a normal base; a status instead of a guess when unreadable.
-  verify-playbook  Validate 0.5.5+ legality and Monte Carlo verify a custom JSON crafting flowchart with per-step cost attribution.
+  verify-playbook  Validate 1.0+ legality and Monte Carlo verify a custom JSON crafting flowchart with per-step cost attribution.
   emulate          Stateful offline crafting workbench: start, non-mutating hover (removal/whittling preview), apply, and inspect.

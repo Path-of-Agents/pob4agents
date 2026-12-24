@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { registerAtlasCommands } from "../src/cli/commands/atlas/index.js";
 import { registerAblateCommands } from "../src/cli/commands/builds/ablate.js";
 import { registerBuildIoCommands } from "../src/cli/commands/builds/build_io.js";
 import { registerCompareDiffCommands } from "../src/cli/commands/builds/compare_diff.js";
@@ -104,7 +105,7 @@ function findLoadedMatching(urls: readonly string[], patterns: readonly RegExp[]
 }
 
 describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => {
-  it("matches every command name, summary, usage, hidden flag, and subcommand of the 21 registrars", () => {
+  it("matches every command name, summary, usage, hidden flag, and subcommand of the 22 registrars", () => {
     const eager = new DefaultCommandRegistry();
     registerCoreCommands(eager);
     registerLifecycleCommands(eager);
@@ -122,6 +123,7 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
     registerRuneInstillCommands(eager);
     registerRebalanceCommands(eager);
     registerTabletCommands(eager);
+    registerAtlasCommands(eager);
     registerRegexAndRelicCommands(eager);
     registerTradeCommands(eager);
     registerGroundAndDataCommands(eager);
@@ -148,8 +150,10 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
     const rt = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-lazy-ver-"));
     const env = { POB2_RUNTIME_DIR: rt, POB2_OFFLINE: "1" };
     const forbiddenHeavy = [
+      /\/commands\/atlas\//i,
       /\/commands\/trade\//i,
       /\/commands\/craft\//i,
+      /\/packages\/atlas\//i,
       /\/packages\/market\//i,
       /\/packages\/craft\//i,
       /\/packages\/analyzer\//i,
@@ -197,8 +201,10 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
     const rt = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-lazy-cmd-"));
     const env = { POB2_RUNTIME_DIR: rt, POB2_OFFLINE: "1" };
     const forbiddenForStatusAndGround = [
+      /\/commands\/atlas\//i,
       /\/commands\/trade\//i,
       /\/commands\/craft\//i,
+      /\/packages\/atlas\//i,
       /\/packages\/market\//i,
       /\/packages\/craft\//i,
       /\/packages\/analyzer\//i,
