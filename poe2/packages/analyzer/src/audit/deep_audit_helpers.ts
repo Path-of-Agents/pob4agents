@@ -1,13 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, readStringOr } from "@pob4agents/core";
+import { isRecord, readStringOr, stripPobColorCodes } from "@pob4agents/core";
+import { captureDigest } from "@pob4agents/lua-bridge";
 import type { DiagnoseFinding, EngineDiagnostics } from "@pob4agents/schema";
-import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
+import {
+  detectKnownTriggerSkillFromText,
+  evaluateTriggerModel,
+  hasTriggerSkillAssociation,
+  resolveKnownMinUseTime,
+  type TreeGraph,
+  type TreeHealthHints,
+} from "@pob4agents/solvers";
 import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
 import { runAndAppendSquireAudit } from "../squire_worker.js";
 import { resolveTreeHealthHints } from "../tree/health_hints.js";
 import { inferPatchFromTreeVersion } from "../version_stamp.js";
-import { type AnalyzerWorker, readInteger, readRecord } from "../worker_adapter.js";
+import {
+  type AnalyzerWorker,
+  readFiniteNumber,
+  readInteger,
+  readRecord,
+  readRecordArray,
+} from "../worker_adapter.js";
 import { runAndAppendAffinityAudit } from "./affinity_audit.js";
 import { runAndAppendDarknessRageAudit } from "./darkness_rage_audit.js";
 import type { parseEnemyEleResists } from "./enemy_resist_audit.js";
@@ -242,4 +256,124 @@ export async function runDeepAuditSupplementalModules(
     notesText: ctx.notesText,
   });
   return { affinityAudit, darknessRageAudit, squire };
+}
+
+export function sanitizeNodePowerRows(
+  rows: readonly Readonly<Record<string, unknown>>[],
+): ReadonlyArray<Readonly<Record<string, unknown>>> {
+  return rows.map((row) => {
+    const next: Record<string, unknown> = { ...row };
+    for (const key of ["name", "dn", "powerStr", "pathPowerStr"] as const) {
+      const val = next[key];
+      if (typeof val === "string") {
+        next[key] = stripPobColorCodes(val);
+      }
+    }
+    return next;
+  });
+}
+
+export async function buildPreloadedDigest(
+  worker: AnalyzerWorker,
+  preloadedStats: Readonly<Record<string, unknown>>,
+  preloadedBuildInfo?: Readonly<Record<string, unknown>>,
+): Promise<Awaited<ReturnType<typeof captureDigest>>> {
+  const { callBatch: _omitBatch, ...rest } = worker;
+  return captureDigest({
+    ...rest,
+    call: async (method, params) => {
+      if (method === "get_stats") {
+        return { stats: preloadedStats };
+      }
+      if (method === "get_build_info" && preloadedBuildInfo !== undefined) {
+        return { ...preloadedBuildInfo };
+      }
+      return worker.call(method, params ?? {});
+    },
+  });
+}
+
+export function appendTriggerSpeedCapFinding(
+  skillGroups: readonly Readonly<Record<string, unknown>>[],
+  equippedItems: readonly { readonly name?: string; readonly rawText: string }[],
+  statsPayload: Readonly<Record<string, unknown>>,
+  findings: DiagnoseFinding[],
+  mainSocketGroup = 1,
+): void {
+  const mainGrp = skillGroups[mainSocketGroup - 1] ?? skillGroups[0];
+  if (mainGrp === undefined) return;
+  const allSkillTexts: string[] = [];
+  for (const g of skillGroups) {
+    allSkillTexts.push(
+      readStringOr(g, "label"),
+      readStringOr(g, "displayLabel"),
+      readStringOr(g, "source"),
+    );
+    for (const gem of readRecordArray(g, "gems")) {
+      if (gem.enabled === false) continue;
+      allSkillTexts.push(readStringOr(gem, "nameSpec"), readStringOr(gem, "name"));
+    }
+  }
+  const itemText = equippedItems.map((it) => `${it.name ?? ""}\n${it.rawText}`).join("\n");
+  const combinedText = `${allSkillTexts.join("\n")}\n${itemText}`;
+
+  const mainLabel =
+    readStringOr(mainGrp, "displayLabel") || readStringOr(mainGrp, "label") || "Main Skill";
+  const mainSource = readStringOr(mainGrp, "source");
+  const mainGems = readRecordArray(mainGrp, "gems").filter((g) => g.enabled !== false);
+  const firstGemName =
+    mainGems[0] !== undefined
+      ? readStringOr(mainGems[0], "nameSpec") || readStringOr(mainGems[0], "name")
+      : "";
+  const primarySkillName = firstGemName || mainLabel;
+
+  const detectedTrigger = detectKnownTriggerSkillFromText(combinedText);
+  const hasMjolnerOrThunderstep =
+    /\bmj[öo]lner\b|\bthundergod'?s\s+wrath\b|\bthunderstep\b|\bthunderous\s+impact\b/i.test(
+      combinedText,
+    );
+  const triggerSkill =
+    detectedTrigger !== undefined &&
+    hasTriggerSkillAssociation({
+      primarySkillName,
+      primarySkillSource: mainSource,
+      candidateTriggerSkill: detectedTrigger,
+      buildXmlText: combinedText,
+    })
+      ? detectedTrigger
+      : undefined;
+  if (triggerSkill === undefined && !hasMjolnerOrThunderstep) return;
+
+  const known = resolveKnownMinUseTime(triggerSkill ?? primarySkillName);
+  const speed = readFiniteNumber(statsPayload, "Speed", 0);
+  const avgHit = readFiniteNumber(statsPayload, "AverageDamage", 0);
+  const rawPanelDps =
+    readFiniteNumber(statsPayload, "CombinedDPS", 0) ||
+    readFiniteNumber(statsPayload, "TotalDPS", 0);
+  const model = evaluateTriggerModel({
+    skillName: primarySkillName,
+    triggerSkillName: triggerSkill ?? (hasMjolnerOrThunderstep ? primarySkillName : undefined),
+    avgHit,
+    rawPanelDps,
+    triggerAps: speed > 0 ? speed : undefined,
+    minUseTimeSec: known.minUseTimeSec,
+  });
+  const capRateText =
+    known.minUseTimeSec !== undefined
+      ? `minUseTime=${known.minUseTimeSec}s (max ~${(1 / known.minUseTimeSec).toFixed(2)} triggers/s)`
+      : "trigger cooldown / minUseTime ceiling";
+  const speedPart = speed > 0 ? ` (current Speed=${speed.toFixed(2)}/s)` : "";
+  findings.push({
+    category: "trigger_speed_cap",
+    severity: model.cappedByMinUseTime ? "warning" : "advisory",
+    code: model.cappedByMinUseTime ? "trigger_min_use_time_capped" : "trigger_cooldown_ceiling",
+    message: `Trigger setup (\`${primarySkillName}\`${triggerSkill ? ` via ${triggerSkill}` : ""}) is bounded by ${capRateText}${speedPart}; do not over-invest in attack speed above the trigger ceiling (yields 0% true trigger DPS).`,
+    details: {
+      primarySkillName,
+      ...(triggerSkill !== undefined ? { triggerSkillName: triggerSkill } : {}),
+      ...(known.minUseTimeSec !== undefined ? { minUseTimeSec: known.minUseTimeSec } : {}),
+      ...(speed > 0 ? { speed } : {}),
+      cappedByMinUseTime: model.cappedByMinUseTime,
+    },
+  });
 }

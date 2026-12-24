@@ -43,6 +43,8 @@ import {
   isWeGameImportedNotes,
 } from "./deep_audit_findings.js";
 import {
+  appendTriggerSpeedCapFinding,
+  buildPreloadedDigest,
   extractAllocatedNodeIds,
   fetchDeepAuditRpcInputs,
   fetchNotesAndCharLevel,
@@ -50,6 +52,7 @@ import {
   resolveAuditEngineContext,
   resolveAuditTreeHealthHints,
   runDeepAuditSupplementalModules,
+  sanitizeNodePowerRows,
 } from "./deep_audit_helpers.js";
 import { assembleDeepAuditBasePayload, type DeepAuditResult } from "./deep_audit_payload.js";
 import { getEffectiveInversionChance, parseEnemyEleResists } from "./enemy_resist_audit.js";
@@ -176,6 +179,7 @@ function collectCoreAndExtensionFindings(ctx: {
   readonly isWeGameImport: boolean;
   readonly qualityBreakpoints: ReturnType<typeof detectQualityBreakpoints>;
   readonly skillGroups: readonly Readonly<Record<string, unknown>>[];
+  readonly mainSocketGroup: number;
   readonly equippedItemDetails: Awaited<ReturnType<typeof collectEquippedItemRecords>>;
   readonly configPayload: Readonly<Record<string, unknown>>;
   readonly unsupportedMods: Awaited<ReturnType<typeof probeAndTriageRedText>>["audit"];
@@ -233,6 +237,13 @@ function collectCoreAndExtensionFindings(ctx: {
     },
     patch10MigrationFindings,
     readRecord(ctx.probe, "esChaosCi"),
+  );
+  appendTriggerSpeedCapFinding(
+    ctx.skillGroups,
+    ctx.equippedItemDetails,
+    ctx.statsPayload,
+    findings,
+    ctx.mainSocketGroup,
   );
   return findings;
 }
@@ -339,6 +350,7 @@ async function runDeepAuditInternal(worker: AnalyzerWorker, options: DeepAuditOp
     isWeGameImport,
     qualityBreakpoints,
     skillGroups,
+    mainSocketGroup,
     equippedItemDetails,
     configPayload,
     unsupportedMods,
@@ -434,26 +446,6 @@ export async function runDeepAudit(
   return (await runDeepAuditInternal(worker, options)).audit;
 }
 
-async function buildPreloadedDigest(
-  worker: AnalyzerWorker,
-  preloadedStats: Readonly<Record<string, unknown>>,
-  preloadedBuildInfo?: Readonly<Record<string, unknown>>,
-): Promise<Awaited<ReturnType<typeof captureDigest>>> {
-  const { callBatch: _omitBatch, ...rest } = worker;
-  return captureDigest({
-    ...rest,
-    call: async (method, params) => {
-      if (method === "get_stats") {
-        return { stats: preloadedStats };
-      }
-      if (method === "get_build_info" && preloadedBuildInfo !== undefined) {
-        return { ...preloadedBuildInfo };
-      }
-      return worker.call(method, params ?? {});
-    },
-  });
-}
-
 export async function diagnoseBuild(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: DiagnoseOptions = {},
@@ -536,7 +528,7 @@ export async function diagnoseBuild(
         }
         return readInteger(a, "id", 0) - readInteger(b, "id", 0);
       });
-      const topNodes = sortedRows.slice(0, 10);
+      const topNodes = sanitizeNodePowerRows(sortedRows.slice(0, 10));
       const npClassName = readStringOr(npRaw, "className");
       const npLocale = resolvePoe2ClassLocale(worker.getLocale?.());
       const classNameZh =

@@ -149,8 +149,18 @@ function handleRuneInspect(ctx: CliCommandContext, args: readonly string[]): num
     priceSource,
     slots: entry.slots,
   };
-  const md = `${entry.name} (${entry.zhCn}) | ${entry.kind} | ReqLv=${entry.reqLevel} | ~${priceEx.toFixed(1)} Ex`;
-  return emitCommandOutput(ctx, payload, md);
+  const mdLines = [
+    `${entry.name} (${entry.zhCn}) | ${entry.kind} | ReqLv=${entry.reqLevel}${entry.isSocketBound ? " | Socket-Bound" : ""} | ~${priceEx.toFixed(1)} Ex`,
+  ];
+  for (const [slotKey, eff] of Object.entries(entry.slots)) {
+    const parts: string[] = [];
+    if (eff.stats.length > 0) parts.push(eff.stats.join("; "));
+    if (eff.bonded.length > 0) parts.push(`Bonded: ${eff.bonded.join("; ")}`);
+    if (parts.length > 0) {
+      mdLines.push(`- [${slotKey}] ${parts.join(" | ")}`);
+    }
+  }
+  return emitCommandOutput(ctx, payload, mdLines.join("\n"));
 }
 
 async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
@@ -201,12 +211,10 @@ async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): 
   const limit =
     parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 100, fallback: 12 }) ??
     12;
-  const topLive =
-    parseIntFlag(parsed.strings.get("--top-live"), "--top-live", {
-      min: 1,
-      max: 80,
-      fallback: 28,
-    }) ?? 28;
+  const topLive = parseIntFlag(parsed.strings.get("--top-live"), "--top-live", {
+    min: 1,
+    max: 200,
+  });
 
   let dataOut: Record<string, unknown> | null = null;
   let fallbackNote: string | null = null;
@@ -224,7 +232,7 @@ async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): 
         ...(metricParam !== undefined ? { metric: metricParam } : {}),
         ...(maxBudgetEx !== undefined ? { budget: maxBudgetEx } : {}),
         limit,
-        top_live_eval: topLive,
+        ...(topLive !== undefined ? { top_live_eval: topLive } : {}),
         ...(charLevel !== undefined ? { level: charLevel } : {}),
         ...(isShaman !== undefined ? { shaman: isShaman } : {}),
         ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),

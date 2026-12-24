@@ -8,7 +8,7 @@ import {
   withCowSnapshot,
 } from "@pob4agents/lua-bridge";
 import type { WhatIfMetricDelta, WhatIfOpResult } from "@pob4agents/schema";
-import { detectEhpMonotonicityAnomaly } from "@pob4agents/solvers";
+import { computeWeaponSetSparePoints, detectEhpMonotonicityAnomaly } from "@pob4agents/solvers";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -119,6 +119,30 @@ function specUsesTreeReplace(spec: WhatIfMutationSpec): boolean {
     return spec.ops.some((sub) => specUsesTreeReplace(sub));
   }
   return false;
+}
+
+function buildWeaponSetRemovalPointsNote(diff: DigestDiff): string | undefined {
+  const before = computeWeaponSetSparePoints(diff.pointsBefore);
+  const after = computeWeaponSetSparePoints(diff.pointsAfter);
+  if (before === undefined || after === undefined) return undefined;
+  const ws1Drop = before.ws1Used - after.ws1Used;
+  const ws2Drop = before.ws2Used - after.ws2Used;
+  if (ws1Drop <= 0 && ws2Drop <= 0) return undefined;
+  const usedBefore = readInteger(diff.pointsBefore, "used", -1);
+  const usedAfter = readInteger(diff.pointsAfter, "used", -1);
+  const freedTotal = usedBefore >= 0 && usedAfter >= 0 ? Math.max(0, usedBefore - usedAfter) : 0;
+  if (ws1Drop > 0) {
+    const ws2Part =
+      after.ws2Spare < before.ws2Spare
+        ? `WS2 paired spare points decreased ${before.ws2Spare}->${after.ws2Spare}`
+        : `WS2 paired spare points stayed ${after.ws2Spare}`;
+    return `Weapon-set points: removed ${ws1Drop} WS1 node(s) (WS1 ${before.ws1Used}->${after.ws1Used}, WS2 ${after.ws2Used}); freed ${freedTotal} total passive point(s), ${ws2Part} (WS1 spare=${after.ws1Spare}).`;
+  }
+  const ws1Part =
+    after.ws1Spare < before.ws1Spare
+      ? `WS1 paired spare points decreased ${before.ws1Spare}->${after.ws1Spare}`
+      : `WS1 paired spare points stayed ${after.ws1Spare}`;
+  return `Weapon-set points: removed ${ws2Drop} WS2 node(s) (WS1 ${after.ws1Used}, WS2 ${before.ws2Used}->${after.ws2Used}); freed ${freedTotal} total passive point(s), ${ws1Part} (WS2 spare=${after.ws2Spare}).`;
 }
 
 function buildDeltaMap(diff: DigestDiff): Record<string, WhatIfMetricDelta> {
@@ -356,6 +380,10 @@ export async function runWhatIf(
   const ehpAnomaly = detectEhpMonotonicityAnomaly(cowRes.beforeStats, cowRes.afterStats);
   if (ehpAnomaly.isAnomalous && ehpAnomaly.warning !== undefined) {
     warnings.push(ehpAnomaly.warning);
+  }
+  const wsRemovalNote = buildWeaponSetRemovalPointsNote(cowRes.diff);
+  if (wsRemovalNote !== undefined) {
+    warnings.push(wsRemovalNote);
   }
   if (equipOrderCheck?.warning !== undefined) {
     warnings.push(equipOrderCheck.warning);

@@ -15,6 +15,11 @@ import {
   type SupportMetaLookupEntry,
 } from "@pob4agents/game-store";
 import { MAX_GEM_LEVEL, MAX_GEM_QUALITY } from "@pob4agents/schema";
+import {
+  detectKnownTriggerSkillFromText,
+  hasTriggerSkillAssociation,
+  resolveKnownMinUseTime,
+} from "@pob4agents/solvers";
 import { stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
 import { attachVersionStamp } from "../version_stamp.js";
 import {
@@ -51,6 +56,7 @@ import type {
   RankBuildSupportsOptions,
   RankBuildSupportsResult,
   RankSupportsBaselineSnapshot,
+  RankSupportsFullDpsScope,
   RankSupportsMetric,
   SkippedSupportConflict,
 } from "./rank_supports_types.js";
@@ -62,6 +68,56 @@ const HARD_MAX_TOP = 120;
 const DEFAULT_RANK_RPC_TIMEOUT_MS = 120_000;
 const MIN_RANK_RPC_TIMEOUT_MS = 1;
 const MAX_RANK_RPC_TIMEOUT_MS = 300_000;
+
+function buildTriggerSupportCeilingWarning(
+  skillName: string,
+  targetGroup: Readonly<Record<string, unknown>>,
+  allGroups: readonly Readonly<Record<string, unknown>>[],
+): string | undefined {
+  const source = readStringOr(targetGroup, "source");
+  const allText = allGroups
+    .map((g) => {
+      const gems = readRecordArray(g, "gems")
+        .filter((gm) => gm.enabled !== false)
+        .map((gm) => `${readStringOr(gm, "nameSpec")} ${readStringOr(gm, "name")}`)
+        .join(" ");
+      return `${readStringOr(g, "label")} ${readStringOr(g, "displayLabel")} ${readStringOr(g, "source")} ${gems}`;
+    })
+    .join("\n");
+  const detectedTrigger = detectKnownTriggerSkillFromText(allText);
+  const directMinUse = resolveKnownMinUseTime(skillName);
+  const isAssociated =
+    directMinUse.minUseTimeSec !== undefined ||
+    (detectedTrigger !== undefined &&
+      hasTriggerSkillAssociation({
+        primarySkillName: skillName,
+        primarySkillSource: source,
+        candidateTriggerSkill: detectedTrigger,
+        buildXmlText: allText,
+      }));
+  const isMjolnerOrThunderstep =
+    /\bmj[öo]lner\b|\bthundergod'?s\s+wrath\b|\bthunderstep\b|\bthunderous\s+impact\b/i.test(
+      `${skillName} ${source}`,
+    );
+  if (!isAssociated && !isMjolnerOrThunderstep) {
+    return undefined;
+  }
+  const minUse =
+    directMinUse.minUseTimeSec ??
+    (detectedTrigger ? resolveKnownMinUseTime(detectedTrigger).minUseTimeSec : undefined);
+  const capText =
+    minUse !== undefined
+      ? `minUseTime=${minUse}s (max ~${(1 / minUse).toFixed(2)} triggers/s)`
+      : "trigger cooldown ceiling";
+  return `Trigger speed ceiling (${skillName}): bounded by ${capText}; attack-speed supports that push APS past the trigger ceiling do not increase real trigger DPS.`;
+}
+
+function parseFullDpsScope(raw: string): RankSupportsFullDpsScope | undefined {
+  if (raw === "global_multi_group" || raw === "single_group" || raw === "combined_single_group") {
+    return raw;
+  }
+  return undefined;
+}
 
 function readBaselineSnapshot(
   raw: Readonly<Record<string, unknown>>,
@@ -452,6 +508,11 @@ export async function rankBuildSupports(
 
   const baseline = readBaselineSnapshot(readRecord(luaRes, "baseline"));
   const postBaseline = readBaselineSnapshot(readRecord(luaRes, "postBaseline"));
+  const fullDpsGroupCount =
+    luaRes.fullDpsGroupCount !== undefined
+      ? readInteger(luaRes, "fullDpsGroupCount", 0)
+      : undefined;
+  const fullDpsScope = parseFullDpsScope(readStringOr(luaRes, "fullDpsScope"));
   const defaultGemLevel = readInteger(luaRes, "defaultGemLevel", gemLevel ?? 20);
   const defaultGemQuality = readInteger(luaRes, "defaultGemQuality", gemQuality ?? 0);
   const elapsedMs = readInteger(luaRes, "elapsedMs", 0);
@@ -471,6 +532,11 @@ export async function rankBuildSupports(
     options.realm,
   );
 
+  const triggerSpeedCapWarning = buildTriggerSupportCeilingWarning(
+    offlineRes.skill.name,
+    targetGroup,
+    groups,
+  );
   const warnings = buildRankSupportWarnings({
     offlineWarnings: offlineRes.warnings,
     evalPoolCount: pool.evalPool.length,
@@ -483,6 +549,10 @@ export async function rankBuildSupports(
     verified,
     drift,
     excludedRageNames: pool.excludedRageNames,
+    fullDpsGroupCount,
+    fullDpsScope,
+    baselineDpsKey: baseline.dpsKey,
+    triggerSpeedCapWarning,
   });
 
   return attachVersionStamp(
@@ -506,6 +576,8 @@ export async function rankBuildSupports(
       defaultGemQuality,
       baseline,
       postBaseline,
+      ...(fullDpsGroupCount !== undefined ? { fullDpsGroupCount } : {}),
+      ...(fullDpsScope !== undefined ? { fullDpsScope } : {}),
       verified,
       drift,
       totalOfflineCandidates: offlineRes.totalCount,

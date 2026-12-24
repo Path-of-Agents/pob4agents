@@ -101,7 +101,13 @@ local function handle_eval_honest_dehydration(_params)
 			build.configTab:BuildModList()
 			local res_env = calcs.buildOutput(build, "MAIN")
 			local out = (res_env and res_env.player and res_env.player.output) or {}
+			local mod_db = res_env and res_env.player and res_env.player.modDB
 			local dps, dps_key = primary_dps(out)
+			local ch_raw = tonumber(out.ChaosMaximumHitTaken)
+			local is_ci = ((tonumber(out.Life) or 0) <= 1 and (tonumber(out.EnergyShield) or 0) > 0)
+				or (mod_db and mod_db:Flag(nil, "ChaosInoculation") or false)
+				or (ch_raw == math.huge)
+			local ch_finite = ch_raw ~= nil and ch_raw == ch_raw and ch_raw ~= math.huge and ch_raw ~= -math.huge
 			out_sc[sc.name] = {
 				dps = dps, dpsKey = dps_key,
 				totalEhp = tonumber(out.TotalEHP) or 0,
@@ -109,7 +115,8 @@ local function handle_eval_honest_dehydration(_params)
 				spiritUnreserved = tonumber(out.SpiritUnreserved) or 0,
 				physMaxHit = tonumber(out.PhysicalMaximumHitTaken) or 0,
 				eleMinMaxHit = math.min(tonumber(out.FireMaximumHitTaken) or 0, tonumber(out.ColdMaximumHitTaken) or 0, tonumber(out.LightningMaximumHitTaken) or 0),
-				chaosMaxHit = tonumber(out.ChaosMaximumHitTaken) or 0,
+				chaosMaxHit = (not is_ci and ch_finite) and ch_raw or nil,
+				chaosImmune = is_ci,
 			}
 		end
 	end)

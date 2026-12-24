@@ -67,6 +67,17 @@ export function formatParetoMarkdown(data: Readonly<Record<string, unknown>>, la
         : "以下 gain/dEHP 均为相对替换当前涂灌的真实净变化";
     lines.push(`- [Current Anoint] ${currentAnoint} (${note})`);
   }
+  if (typeof data.targetSocketIndex === "number" && Number.isFinite(data.targetSocketIndex)) {
+    const idx = Math.trunc(data.targetSocketIndex);
+    const filledOpen = data.filledOpenSocket === true;
+    const replaced = readStringOr(data, "replacedRune").trim();
+    const action = filledOpen
+      ? "open socket"
+      : replaced.length > 0
+        ? `replacing ${replaced}`
+        : "replacing existing augment";
+    lines.push(`- [Target Socket] #${idx + 1} (index=${idx}, ${action})`);
+  }
   const lockedSockets: readonly unknown[] = isUnknownArray(data.lockedSockets)
     ? data.lockedSockets
     : [];

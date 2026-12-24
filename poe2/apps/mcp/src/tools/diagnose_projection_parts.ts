@@ -166,6 +166,7 @@ const DEHYDRATION_SCENARIO_KEYS = [
   "physMaxHit",
   "eleMinMaxHit",
   "chaosMaxHit",
+  "chaosImmune",
 ] as const;
 
 const SPIRIT_RESERVATION_KEYS = [

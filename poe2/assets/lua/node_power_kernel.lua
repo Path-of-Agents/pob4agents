@@ -17,6 +17,11 @@ local function tr_zh(s)
 	return (type(zh) == "string" and zh ~= "" and zh ~= s) and zh or nil
 end
 
+local function strip_color_codes(s)
+	if type(s) ~= "string" then return s end
+	return (s:gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", ""))
+end
+
 local function list_power_stat_names()
 	local names = {}
 	for _, entry in ipairs((data and data.powerStatList) or {}) do
@@ -466,18 +471,19 @@ local function handle_node_power(params)
 			local nd = spec_nodes[row.id]
 			local is_alloc = (row.allocated or (nd and nd.alloc) or granted[row.id]) and true or false
 			if is_alloc or not nd or U.is_node_unlocked(spec, nd) then
+				local clean_name = strip_color_codes(row.name)
 				report[#report + 1] = {
 					id = row.id,
-					name = row.name,
-					nameZh = tr_zh(row.name),
+					name = clean_name,
+					nameZh = tr_zh(clean_name),
 					type = row.type,
 					allocated = row.allocated and true or false,
 					allocMode = (nd and nd.allocMode) or 0,
 					isAttribute = (nd and nd.isAttribute) and true or false,
 					power = row.power or 0,
-					powerStr = row.powerStr,
+					powerStr = strip_color_codes(row.powerStr),
 					pathPower = row.pathPower or 0,
-					pathPowerStr = row.pathPowerStr,
+					pathPowerStr = strip_color_codes(row.pathPowerStr),
 					pathDist = row.pathDist,
 					sd = row.sd,
 					x = row.x,

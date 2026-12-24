@@ -238,12 +238,20 @@ local function handle_eval_scenario_envelope(_params)
 			build.configTab:BuildModList()
 			local res_env = calcs.buildOutput(build, "MAIN")
 			local out = (res_env and res_env.player and res_env.player.output) or {}
+			local mod_db = res_env and res_env.player and res_env.player.modDB
 			local dps, dps_key = primary_dps(out)
+			local ch_raw = tonumber(out.ChaosMaximumHitTaken)
+			local is_ci = ((tonumber(out.Life) or 0) <= 1 and (tonumber(out.EnergyShield) or 0) > 0)
+				or (mod_db and mod_db:Flag(nil, "ChaosInoculation") or false)
+				or (ch_raw == math.huge)
+			local ch_finite = ch_raw ~= nil and ch_raw == ch_raw and ch_raw ~= math.huge and ch_raw ~= -math.huge
 			out_scenarios[sc.name] = {
 				dps = dps, dpsKey = dps_key, combinedDps = out.CombinedDPS or 0, fullDps = out.FullDPS or 0,
 				totalEhp = out.TotalEHP or 0, physMaxHit = out.PhysicalMaximumHitTaken or 0,
 				eleMinMaxHit = math.min(out.FireMaximumHitTaken or 0, out.ColdMaximumHitTaken or 0, out.LightningMaximumHitTaken or 0),
-				chaosMaxHit = out.ChaosMaximumHitTaken or 0, elapsedMs = now_ms() - ts,
+				chaosMaxHit = (not is_ci and ch_finite) and ch_raw or nil,
+				chaosImmune = is_ci,
+				elapsedMs = now_ms() - ts,
 			}
 		end
 	end)

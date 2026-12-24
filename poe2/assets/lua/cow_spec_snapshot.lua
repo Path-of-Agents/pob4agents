@@ -232,6 +232,19 @@ function M.rpc_set_gem(params, bridge_dispatcher)
 	if not gem_idx or gem_idx < 1 or gem_idx > #gl or not gl[gem_idx] then
 		error("gem index " .. tostring(raw_idx) .. " out of range (1-based; group " .. tostring(grp_idx) .. " has " .. tostring(#gl) .. " gems)", 0)
 	end
+	local target_gem = gl[gem_idx]
+	local is_item_granted = (target_gem.fromItem == true)
+		or (gem_idx == 1 and (sg.sourceItem ~= nil or (type(sg.source) == "string" and sg.source:match("^Item:") ~= nil)))
+	if is_item_granted and (params.level ~= nil or params.quality ~= nil) then
+		local gname = tostring(target_gem.nameSpec or target_gem.skillId or ("gem #" .. tostring(gem_idx)))
+		local src_label = tostring(sg.slot or sg.source or "equipped item")
+		error(
+			"item_granted_skill_immutable: gem #" .. tostring(gem_idx) .. " ('" .. gname
+				.. "') in group #" .. tostring(grp_idx) .. " is granted by " .. src_label
+				.. "; its level/quality cannot be mutated via set_gem (edit the granting item's 'Grants Skill' line or toggle enabled only).",
+			0
+		)
+	end
 	params.group = grp_idx
 	params.index = gem_idx
 	return bridge_dispatcher("set_gem", params)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { roundTo } from "../worker_adapter.js";
+import type { SocketOccupancySummary } from "./socket_occupancy.js";
 import {
   findNodesInRadius,
   type RuntimeTreeTopology,
@@ -16,6 +17,9 @@ export interface Stage1Draft {
   readonly jewelFamily: SpecialJewelFamily;
   readonly socketNodeId: number | null;
   readonly allocated?: boolean | undefined;
+  readonly occupied?: boolean | undefined;
+  readonly equippedJewelName?: string | undefined;
+  readonly overwriteWarning?: string | undefined;
   readonly pathCost?: number | null | undefined;
   readonly anchorName?: string | undefined;
   readonly radiusTier?: string | undefined;
@@ -50,6 +54,67 @@ const UNREACHABLE_PATH_MULTIPLIER = 0.1;
  * Penalize Stage-1 socket scores by shortest-path hop cost from the current allocated tree
  * so allocated (`pathCost === 0`) and on-path sockets outrank distant high-density cluster sockets.
  */
+export const UNIQUE_FAMILY_NAME_NEEDLES: ReadonlyArray<readonly [SpecialJewelFamily, string]> = [
+  ["Split Personality", "split personality"],
+  ["Against the Darkness", "against the darkness"],
+  ["Controlled Metamorphosis", "controlled metamorphosis"],
+  ["From Nothing", "from nothing"],
+  ["Megalomaniac", "megalomaniac"],
+  ["Prism of Belief", "prism of belief"],
+  ["Heart of the Well", "heart of the well"],
+  ["Flesh Crucible", "flesh crucible"],
+  ["Voices", "voices"],
+];
+
+export function matchEquippedUniqueFamily(
+  equippedName: string | undefined,
+): SpecialJewelFamily | null {
+  if (equippedName === undefined || equippedName.length === 0) {
+    return null;
+  }
+  const low = equippedName.toLowerCase();
+  for (const [family, needle] of UNIQUE_FAMILY_NAME_NEEDLES) {
+    if (low.includes(needle)) {
+      return family;
+    }
+  }
+  return null;
+}
+
+export function buildOccupancyMeta(
+  family: SpecialJewelFamily,
+  socketNodeId: number,
+  occupancy: SocketOccupancySummary | null,
+  skippedDuplicates: string[],
+): {
+  readonly skip: boolean;
+  readonly occupied?: boolean | undefined;
+  readonly equippedJewelName?: string | undefined;
+  readonly overwriteWarning?: string | undefined;
+} {
+  if (occupancy === null || !occupancy.occupiedSocketIds.has(socketNodeId)) {
+    return { skip: false };
+  }
+  const equippedJewelName = occupancy.occupiedSocketNames.get(socketNodeId);
+  const equippedFamily = matchEquippedUniqueFamily(equippedJewelName);
+  if (
+    (equippedFamily !== null && equippedFamily === family) ||
+    (family === "Split Personality" && occupancy.splitPersonalitySocketIds.has(socketNodeId))
+  ) {
+    skippedDuplicates.push(
+      `Skipped duplicate ${family} recommendation at socket #${socketNodeId} (${equippedJewelName ?? family} is already equipped there).`,
+    );
+    return { skip: true };
+  }
+  const label = equippedJewelName ?? "an existing jewel";
+  return {
+    skip: false,
+    occupied: true,
+    ...(equippedJewelName !== undefined ? { equippedJewelName } : {}),
+    overwriteWarning: `Socket #${socketNodeId} already holds '${label}'; equipping ${family} here replaces it (compare net delta vs current jewel, not as an empty socket).`,
+  };
+}
+
 export function applySocketPathPenalty(
   baseScore: number,
   pathCost: number | null,
@@ -187,6 +252,7 @@ export function computeOverlapHotspots(
   const nodeById = new Map<number, TopologyNode>();
 
   for (const sock of topology.jewelSockets) {
+    if (sock.noRadius === true) continue;
     const inRad = findNodesInRadius(
       topology,
       sock.x,
@@ -295,8 +361,14 @@ export function prefilterGlobalAndKeystoneJewels(
   mainSkillName: string,
   drafts: Stage1Draft[],
   lockedNodeIds?: ReadonlySet<number>,
+  preferredSocketId?: number | null,
 ): void {
-  const firstSocketId = topology.jewelSockets[0]?.nodeId ?? null;
+  const firstSocketId =
+    preferredSocketId !== undefined
+      ? preferredSocketId
+      : (topology.jewelSockets.find((s) => s.noRadius !== true)?.nodeId ??
+        topology.jewelSockets[0]?.nodeId ??
+        null);
 
   if (families.has("From Nothing")) {
     const ksRadius = resolveJewelRadius(topology, "small").outer;

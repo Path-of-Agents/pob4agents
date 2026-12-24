@@ -118,7 +118,7 @@ const FLAVOR_HEADER_KEYS: ReadonlySet<string> = new Set([
 
 const IGNORED_META_KEYS: ReadonlySet<string> = new Set(
   [
-    "itemclass 物品类别 物品類別 物品种类 物品種類 sockets 插槽 插槽数 levelreq level str dex int",
+    "itemclass 物品类别 物品類別 物品种类 物品種類 sockets 插槽 插槽数 levelreq level str dex int prefix suffix",
     "armour evasion evasionrating energyshield ward runicward spirit uniqueid rune charmslots requirements",
     "requires catalyst catalystquality limitedto radius blockchance chancetoblock block 格挡几率 格擋機率",
     "physicaldamage elementaldamage chaosdamage criticalhitchance attackspersecond weaponrange",
@@ -280,6 +280,9 @@ export function parseCtrlAltModHeader(cleanLn: string): CtrlAltModHeader | null 
   }
   const nm = CTRL_ALT_NAME_RE.exec(inner);
   const name = nm !== null ? (nm[1] ?? nm[2] ?? nm[3] ?? nm[4] ?? null) : null;
+  if (side === "none" && name !== null && /^of\s+/i.test(name.trim())) {
+    side = "suffix";
+  }
   return { side, name, tier: extractCtrlAltTier(inner) };
 }
 

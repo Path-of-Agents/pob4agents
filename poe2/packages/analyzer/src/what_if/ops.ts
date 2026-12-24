@@ -209,6 +209,18 @@ export async function applyModEditOp(
   };
 }
 
+function makeItemGrantedSkillError(grpIdx: number, gemIdx: number, detail: string): AppError {
+  return new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Cannot change level/quality of item-granted skill (group #${grpIdx}, gem #${gemIdx}: ${detail}).`,
+    {
+      exitCode: EXIT_CODES.INVALID_ARGS,
+      hint: "Item-granted skill level comes from the equipped item's 'Grants Skill' line. Use 'what-if equip --mod-edit' to change the item's granted skill level, or pass only '--gem-enabled true|false' to toggle it.",
+    },
+  );
+}
+
 async function applySetGemOp(
   worker: SnapshotWorker,
   spec: WhatIfMutationSpec,
@@ -216,6 +228,7 @@ async function applySetGemOp(
   const grpIdx = spec.gemGroup ?? 0;
   const gemIdx = spec.gemIndex ?? 0;
   let preNoOp = false;
+  let itemGrantedDetail: string | null = null;
   try {
     const skills = await worker.call("list_skills", {});
     const groups = readRecordArray(skills, "groups");
@@ -224,6 +237,16 @@ async function applySetGemOp(
       const gems = readRecordArray(grp, "gems");
       const curGem = gems[gemIdx - 1];
       if (curGem !== undefined) {
+        const grpSource = typeof grp.source === "string" ? grp.source : "";
+        const isItemGranted =
+          curGem.fromItem === true || (gemIdx === 1 && grpSource.startsWith("Item:"));
+        if (isItemGranted && (spec.gemLevel !== undefined || spec.gemQuality !== undefined)) {
+          const gemName =
+            (typeof curGem.nameSpec === "string" && curGem.nameSpec.trim()) ||
+            (typeof curGem.name === "string" && curGem.name.trim()) ||
+            `gem #${gemIdx}`;
+          itemGrantedDetail = grpSource.length > 0 ? `${gemName} (${grpSource})` : gemName;
+        }
         const lvlSame =
           spec.gemLevel === undefined || readInteger(curGem, "level", -1) === spec.gemLevel;
         const qualSame =
@@ -236,6 +259,10 @@ async function applySetGemOp(
     }
   } catch {
     preNoOp = false;
+  }
+
+  if (itemGrantedDetail !== null) {
+    throw makeItemGrantedSkillError(grpIdx, gemIdx, itemGrantedDetail);
   }
 
   if (preNoOp) {
@@ -258,7 +285,18 @@ async function applySetGemOp(
     ...(spec.gemQuality !== undefined ? { quality: spec.gemQuality } : {}),
     ...(spec.gemEnabled !== undefined ? { enabled: spec.gemEnabled } : {}),
   };
-  const gemRes = await worker.call("set_gem", gp);
+  let gemRes: Record<string, unknown>;
+  try {
+    gemRes = await worker.call("set_gem", gp);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const marker = "item_granted_skill_immutable:";
+    const idx = msg.indexOf(marker);
+    if (idx >= 0) {
+      throw makeItemGrantedSkillError(grpIdx, gemIdx, msg.slice(idx + marker.length).trim());
+    }
+    throw err;
+  }
   const noOp = gemRes.noOp === true || gemRes.changed === false;
   return {
     changed: !noOp,

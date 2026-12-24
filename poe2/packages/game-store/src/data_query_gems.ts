@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan, isAscii, normalizeLookupKey } from "@pob4agents/core";
+import { foldHan, foldSearchText, isAscii, normalizeLookupKey } from "@pob4agents/core";
 import {
   classifyGemObtainability,
   type FilteredUnobtainableGemSummary,
@@ -104,6 +104,13 @@ export function matchesNeedle(haystack: string, needleLow: string, needleFolded:
   if (low.includes(needleLow)) {
     return true;
   }
+  if (isAscii(haystack) && isAscii(needleLow)) {
+    return false;
+  }
+  const searchFolded = foldSearchText(needleLow);
+  if (searchFolded.length > 0 && foldSearchText(haystack).includes(searchFolded)) {
+    return true;
+  }
   if (isAscii(needleFolded)) {
     return false;
   }
@@ -132,6 +139,15 @@ function scoreNeedleMatch(
   }
   if (low.includes(needleLow) || (hasFolded && folded.includes(needleFolded))) {
     return 2;
+  }
+  if (!isAscii(haystack) || !isAscii(needleLow)) {
+    const haySearch = foldSearchText(haystack);
+    const needleSearch = foldSearchText(needleLow);
+    if (needleSearch.length > 0) {
+      if (haySearch === needleSearch) return 0;
+      if (haySearch.startsWith(needleSearch)) return 1;
+      if (haySearch.includes(needleSearch)) return 2;
+    }
   }
   return null;
 }

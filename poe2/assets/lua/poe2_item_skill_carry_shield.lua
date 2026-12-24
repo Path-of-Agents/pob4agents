@@ -294,6 +294,101 @@ local function wrap_item_rpc(method)
 	end
 end
 
+-- Temporarily carry item-granted skill levels/supports or disable dropped skills during
+-- CALCULATOR-mode `trade_eval_items` passes, with strict unconditional state restoration.
+function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
+	local st = build and build.skillsTab
+	local list = st and st.socketGroupList
+	if type(list) ~= "table" or type(slot_name) ~= "string" or slot_name == "" then
+		local ok_c, out = pcall(eval_fn)
+		return ok_c, out, nil, nil
+	end
+	local slot_groups = {}
+	for _, sg in ipairs(list) do
+		if is_item_granted_group(sg) and sg.slot == slot_name then
+			slot_groups[#slot_groups + 1] = sg
+		end
+	end
+	if #slot_groups == 0 then
+		local ok_c, out = pcall(eval_fn)
+		return ok_c, out, nil, nil
+	end
+
+	local cand_grants = {}
+	if type(rep_item) == "table" and type(rep_item.grantedSkills) == "table" then
+		for _, gs in ipairs(rep_item.grantedSkills) do
+			if type(gs) == "table" and type(gs.skillId) == "string" and gs.skillId ~= "" then
+				cand_grants[gs.skillId] = gs
+			end
+		end
+	end
+
+	local saved, carried, dropped = {}, {}, {}
+	for _, sg in ipairs(slot_groups) do
+		local g1 = sg.gemList[1]
+		local sid = g1.skillId
+		local sup_names = {}
+		for i = 2, #sg.gemList do
+			if type(sg.gemList[i]) == "table" then
+				sup_names[#sup_names + 1] = gem_display_name(sg.gemList[i])
+			end
+		end
+		saved[#saved + 1] = {
+			sg = sg,
+			enabled = sg.enabled,
+			sourceItem = sg.sourceItem,
+			g1 = g1,
+			level = g1.level,
+			sourceLevel = g1.sourceLevel,
+			reqLevel = g1.reqLevel,
+			reqStr = g1.reqStr,
+			reqDex = g1.reqDex,
+			reqInt = g1.reqInt,
+		}
+		local match_gs = cand_grants[sid]
+		if match_gs ~= nil then
+			local new_lvl = tonumber(match_gs.level) or g1.sourceLevel or g1.level
+			sg.sourceItem = rep_item
+			if new_lvl ~= nil then
+				g1.sourceLevel = new_lvl
+				g1.level = new_lvl
+			end
+			carried[#carried + 1] = {
+				slot = slot_name,
+				skillId = sid,
+				skillName = gem_display_name(g1),
+				oldLevel = saved[#saved].sourceLevel or saved[#saved].level,
+				newLevel = new_lvl,
+				supportCount = #sup_names,
+				supports = sup_names,
+				preservedIncludeInFullDPS = sg.includeInFullDPS == true,
+			}
+		else
+			sg.enabled = false
+			dropped[#dropped + 1] = {
+				slot = slot_name,
+				skillId = sid,
+				skillName = gem_display_name(g1),
+				lostSupports = sup_names,
+				wasIncludeInFullDPS = sg.includeInFullDPS == true,
+			}
+		end
+	end
+
+	local ok_c, out = pcall(eval_fn)
+	for _, s in ipairs(saved) do
+		s.sg.enabled = s.enabled
+		s.sg.sourceItem = s.sourceItem
+		s.g1.level = s.level
+		s.g1.sourceLevel = s.sourceLevel
+		s.g1.reqLevel = s.reqLevel
+		s.g1.reqStr = s.reqStr
+		s.g1.reqDex = s.reqDex
+		s.g1.reqInt = s.reqInt
+	end
+	return ok_c, out, (#carried > 0 and carried or nil), (#dropped > 0 and dropped or nil)
+end
+
 M.rpc_handlers = {
 	add_item = wrap_item_rpc("add_item"),
 	equip_item = wrap_item_rpc("equip_item"),

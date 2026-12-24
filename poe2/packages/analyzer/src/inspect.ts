@@ -31,6 +31,11 @@ import type {
   SquireSummary,
 } from "@pob4agents/schema";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
+import {
+  type AttrDeficitEntry,
+  appendMissingAttrDeficitWarnings,
+  extractAttrDeficits,
+} from "./audit/intake_sections.js";
 import { auditEquippedItemRecordsForUniqueOnlyBases } from "./audit/unique_only_base_audit.js";
 import { normalizeBuildSetEntries } from "./build_sets.js";
 import {
@@ -85,6 +90,7 @@ export interface BuildSummaryResult extends VersionStampMeta {
   readonly defence: Readonly<Record<string, number | null>>;
   readonly coreStats: Readonly<Record<string, number | string>>;
   readonly warnings: readonly string[];
+  readonly attrDeficits?: Readonly<Record<string, AttrDeficitEntry>> | undefined;
   readonly entwinedRealitiesOverrideActive?: boolean | undefined;
   readonly entwinedRealitiesNotice?: string | undefined;
   readonly engineDiagnostics?: EngineDiagnostics | undefined;
@@ -247,6 +253,8 @@ export async function buildSummary(
   const info = digest.buildInfo;
   const buildRaw = readRecord(compact, "build");
   const warnings = [...readStringArray(compact, "warnings")];
+  const attrDeficits = extractAttrDeficits(digest.stats);
+  appendMissingAttrDeficitWarnings(warnings, attrDeficits);
 
   let engineDiagnostics: EngineDiagnostics | undefined = options.preloadedDiag;
   if (engineDiagnostics === undefined) {
@@ -339,6 +347,7 @@ export async function buildSummary(
     defence: toNullableFiniteRecord(compact.defence),
     coreStats: toCoreStatsRecord(compact.coreStats),
     warnings,
+    ...(attrDeficits !== undefined ? { attrDeficits } : {}),
     ...(erOverrideActive
       ? {
           entwinedRealitiesOverrideActive: true,

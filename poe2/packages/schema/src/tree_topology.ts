@@ -56,6 +56,7 @@ export interface TreeTopologyNode {
   readonly x: number;
   readonly y: number;
   readonly isJewelSocket: boolean;
+  readonly noRadius?: boolean;
   readonly isKeystone: boolean;
   readonly isNotable: boolean;
   readonly isClassStart: boolean;
@@ -80,6 +81,7 @@ export const TreeTopologyNodeSchema = z
     x: z.number().finite(),
     y: z.number().finite(),
     isJewelSocket: z.boolean(),
+    noRadius: z.boolean().exactOptional(),
     isKeystone: z.boolean(),
     isNotable: z.boolean(),
     isClassStart: z.boolean(),

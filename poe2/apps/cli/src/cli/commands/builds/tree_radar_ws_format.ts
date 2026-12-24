@@ -48,10 +48,17 @@ function formatJewelRadarCandidateRow(
   }
 
   const allocated = cand.allocated === true;
+  const occupied = cand.occupied === true;
+  const equippedJewelName = readStringOr(cand, "equippedJewelName").trim();
   const pathCost = readOptionalNumber(cand, "pathCost");
   const hops = readOptionalNumber(cand, "pathHopsFromStart");
   let statusCell = "-";
-  if (allocated) {
+  if (allocated && occupied) {
+    statusCell =
+      equippedJewelName.length > 0
+        ? `occupied: ${equippedJewelName} [OVERWRITE]`
+        : "allocated (occupied) [OVERWRITE]";
+  } else if (allocated) {
     statusCell = "allocated (0 pts)";
   } else if (pathCost !== undefined) {
     const pts = Math.trunc(pathCost);
@@ -105,8 +112,14 @@ export function formatTreeJewelRadarMarkdown(
     })
     .join("; ");
 
+  const totalSockets = readNumberOr(res, "discoveredSocketCount", 0);
+  const radiusEligible = readOptionalNumber(res, "radiusEligibleSocketCount");
+  const socketBadge =
+    radiusEligible !== undefined && radiusEligible !== totalSockets
+      ? `sockets=${totalSockets}, radius-eligible=${Math.trunc(radiusEligible)}`
+      : `sockets=${totalSockets}`;
   const lines = [
-    `### PoE2 Dynamic Special Jewel Radar (sockets=${readNumberOr(res, "discoveredSocketCount", 0)}, source=${readStringOr(res, "topologySource", "bridge_runtime")})`,
+    `### PoE2 Dynamic Special Jewel Radar (${socketBadge}, source=${readStringOr(res, "topologySource", "bridge_runtime")})`,
     `- Candidates: ${cands.length} (Stage 2 evaluated: ${readNumberOr(res, "stage2EvaluatedCount", 0)})`,
     ...(hotspotSummary.length > 0
       ? [`- Overlap hotspots (Top ${hotspots.length}): ${hotspotSummary}`]

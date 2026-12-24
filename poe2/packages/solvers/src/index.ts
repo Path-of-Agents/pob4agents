@@ -21,6 +21,7 @@ export {
   POE2_POOL_EXCLUSION_RULES,
   parseInjectAllocatesSpecs,
   replaceSupportGemInSkillGroupXml,
+  resolveKnownMinUseTime,
   resolveTargetTiers,
   selectTierStackingCandidates,
   type TierSelectionResult,
@@ -197,7 +198,12 @@ export {
   type Trade2StatFilter,
   type Trade2StatGroup,
 } from "./tablet/types.js";
-export { computeTreeHealthHints, type TreeHealthHints } from "./tree/health_hints.js";
+export {
+  computeTreeHealthHints,
+  computeWeaponSetSparePoints,
+  type TreeHealthHints,
+  type WeaponSetSparePointsSummary,
+} from "./tree/health_hints.js";
 export {
   buildTreeGraph,
   computeGoldRespecCost,

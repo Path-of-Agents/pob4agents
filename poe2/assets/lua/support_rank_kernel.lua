@@ -303,6 +303,26 @@ local function eval_candidate_full(build, st, ct, sg, saved_gems, saved_flags, r
 	return ok_eval, row_or_err
 end
 
+local function is_multipart_or_minion_group(build, sg)
+	local active_skills = collect_socket_group_active_skills(build, sg)
+	if #active_skills > 1 then return true end
+	for _, as in ipairs(active_skills) do
+		local ae = as.activeEffect
+		local ge = ae and ae.grantedEffect
+		local sf = as.skillFlags
+		if (sf and sf.minion) or as.minion ~= nil or (ge and ge.minionList ~= nil)
+			or (ae and ae.srcInstance and ae.srcInstance.skillMinion ~= nil) then
+			return true
+		end
+		if (type(as.parts) == "table" and #as.parts > 1)
+			or (ge and type(ge.parts) == "table" and #ge.parts > 1)
+			or (ge and type(ge.statSets) == "table" and #ge.statSets > 1) then
+			return true
+		end
+	end
+	return false
+end
+
 local function eval_candidate_fast(build, sg, slot_idx, orig_slot_gem, calc_func, use_full_dps, fast_opts, ref_metrics, gem_inst, gd, cand_name, cand_lvl, cand_qual)
 	sg.gemList[slot_idx] = gem_inst
 	local ok_call, cand_out = pcall(calc_func, nil, use_full_dps, fast_opts)
@@ -317,6 +337,9 @@ local function eval_candidate_fast(build, sg, slot_idx, orig_slot_gem, calc_func
 		or math.abs(cand_m.spiritUnreserved - ref_metrics.spiritUnreserved) > 1e-6
 		or math.abs(cand_m.manaCost - ref_metrics.manaCost) > 1e-6
 	local eff = can_support_socket_group(build, sg, gd, deltas_nonzero)
+	if not deltas_nonzero and eff and is_multipart_or_minion_group(build, sg) then
+		return false, "fast_path_zero_delta_multipart_or_minion"
+	end
 	return true, build_eval_row(gd, cand_name, gem_inst, cand_lvl, cand_qual, eff, cand_m, ref_metrics)
 end
 
@@ -510,6 +533,12 @@ local function run_rank_supports(params, gc_tick)
 	local keep_main = (params.keepMainSocketGroup == true)
 	local measured_sg = keep_main and sg_list[orig_main_sg] or sg
 	local allow_full_dps = (measured_sg ~= nil and measured_sg.includeInFullDPS == true)
+	local full_dps_group_count = 0
+	for _, g in ipairs(sg_list) do
+		if type(g) == "table" and g.enabled ~= false and g.includeInFullDPS == true then
+			full_dps_group_count = full_dps_group_count + 1
+		end
+	end
 
 	local base_metrics = nil
 	local results = {}
@@ -555,6 +584,9 @@ local function run_rank_supports(params, gc_tick)
 	local post_metrics = snapshot_metrics(ct.mainOutput or {}, orig_metrics.dpsKey, true)
 	local drift = collect_baseline_drift(orig_metrics, post_metrics, sg.gemList, saved_gems)
 
+	local full_dps_scope = (base_metrics.dpsKey == "FullDPS" and full_dps_group_count >= 2)
+		and "global_multi_group"
+		or (base_metrics.dpsKey == "FullDPS" and "single_group" or "combined_single_group")
 	return {
 		game = "poe2",
 		lang = active_locale_lang(),
@@ -563,6 +595,8 @@ local function run_rank_supports(params, gc_tick)
 		metric = metric,
 		defaultGemLevel = default_lvl,
 		defaultGemQuality = default_qual,
+		fullDpsGroupCount = full_dps_group_count,
+		fullDpsScope = full_dps_scope,
 		baseline = {
 			dpsKey = base_metrics.dpsKey,
 			dps = base_metrics.dps,

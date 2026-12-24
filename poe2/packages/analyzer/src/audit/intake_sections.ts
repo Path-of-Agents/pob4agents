@@ -586,3 +586,29 @@ export function extractAttrDeficits(
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
+
+const ATTR_FULL_LABELS: Readonly<Record<string, string>> = {
+  Str: "Strength",
+  Dex: "Dexterity",
+  Int: "Intelligence",
+};
+
+export function appendMissingAttrDeficitWarnings(
+  warnings: string[],
+  attrDeficits: Readonly<Record<string, AttrDeficitEntry>> | undefined,
+): void {
+  if (attrDeficits === undefined) return;
+  for (const [key, entry] of Object.entries(attrDeficits)) {
+    const fullLabel = ATTR_FULL_LABELS[key] ?? key;
+    const alreadyMentioned = warnings.some(
+      (w) =>
+        w.toLowerCase().includes(fullLabel.toLowerCase()) ||
+        new RegExp(`\\b${key}\\b.*${entry.required}`, "i").test(w),
+    );
+    if (!alreadyMentioned) {
+      warnings.push(
+        `You do not meet the ${fullLabel} requirement (${entry.current}/${entry.required}, ${entry.deficit}).`,
+      );
+    }
+  }
+}
