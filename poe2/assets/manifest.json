@@ -140,8 +140,8 @@
     },
     {
       "file": "lua/poe2_tree_1_0_overlay_shield.lua",
-      "bytes": 7565,
-      "sha256": "6238615149ed1ec5d5823e313e1eb2a89bc731e87c783f501cd56fd0ce420caa"
+      "bytes": 7673,
+      "sha256": "9ab6cc225abd1efd50ccd4448a9b8ac3217f56086eac20373cc2fd2cc747297c"
     },
     {
       "file": "lua/poe2_tree_fallback_shield.lua",

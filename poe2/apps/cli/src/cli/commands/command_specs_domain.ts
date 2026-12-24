@@ -376,8 +376,9 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       },
       {
         name: "tree",
-        usage: "[<query>] [--id <id1,id2,...> [--neighbors]] [--limit 20]",
-        summary: "Search passive tree notables/classes/sockets or look up exact node IDs (<15ms).",
+        usage: "[<query>] [--id <id1,id2,...> [--neighbors]] [--class <name>] [--limit 20]",
+        summary:
+          "Search passive tree notables/classes/sockets (incl. switchable variants) or look up exact node IDs (<15ms).",
       },
       {
         name: "supports",

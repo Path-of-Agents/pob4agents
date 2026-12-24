@@ -15,6 +15,7 @@ import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
 import { queryTranslateData, type TranslateDomain } from "./data_query_translate.js";
 import { queryTreeData } from "./data_query_tree.js";
 import { queryTreeDataByIds } from "./data_query_tree_by_id.js";
+import { resolveTreeClassFilter } from "./data_query_tree_class.js";
 import { queryUniquesData } from "./data_query_uniques.js";
 import {
   type GameDataStore,
@@ -42,6 +43,7 @@ export interface DataQueryOptions extends GameDataStoreOptions {
   readonly includeUnobtainable?: boolean | undefined;
   readonly translateDomains?: readonly TranslateDomain[] | undefined;
   readonly treeNodeIds?: readonly number[] | undefined;
+  readonly treeClass?: string | undefined;
   readonly includeNeighbors?: boolean | undefined;
   readonly preferBundledTree?: boolean | undefined;
   readonly store?: GameDataStore | undefined;
@@ -56,6 +58,7 @@ export interface DataQueryResult {
   readonly count: number;
   readonly totalMatched?: number | undefined;
   readonly cnStatus?: "OK" | "NO_CN" | undefined;
+  readonly resolvedClass?: string | undefined;
   readonly missingNodeIds?: readonly number[] | undefined;
   readonly items: readonly Record<string, unknown>[];
   readonly warnings: readonly string[];
@@ -442,6 +445,7 @@ export function queryGameData(
       };
     }
     case "tree": {
+      const classFilter = resolveTreeClassFilter(options.treeClass);
       const positionalNodeId =
         options.treeNodeIds !== undefined && options.treeNodeIds.length > 0
           ? null
@@ -456,19 +460,22 @@ export function queryGameData(
         const byId = queryTreeDataByIds(store, effectiveNodeIds, {
           includeNeighbors: options.includeNeighbors,
           preferBundled: options.preferBundledTree,
+          classFilter,
         });
         return {
           ...baseEnvelope,
           count: byId.items.length,
+          ...(classFilter !== undefined ? { resolvedClass: classFilter.resolvedClass } : {}),
           ...(byId.missingNodeIds.length > 0 ? { missingNodeIds: byId.missingNodeIds } : {}),
           items: byId.items,
           warnings: byId.warnings,
         };
       }
-      const res = queryTreeData(store, query, limit);
+      const res = queryTreeData(store, query, limit, { classFilter });
       return {
         ...baseEnvelope,
         count: res.items.length,
+        ...(classFilter !== undefined ? { resolvedClass: classFilter.resolvedClass } : {}),
         ...(res.totalMatched !== undefined && res.totalMatched > res.items.length
           ? { totalMatched: res.totalMatched }
           : {}),

@@ -8,8 +8,9 @@
 --      - Registers `"1_0"` in `treeVersionList` / `treeVersions` and promotes `latestTreeVersion`
 --        to `"1_0"` immediately after `GameVersions` loads (leaving `"0_1"`..`"0_5"` intact).
 --      - Registers 1.0 `-30%` `data.jewelRadii["1_0"]` and missing `data.unarmedWeaponData`
---        entries for 1.0 classes (Duelist `[3]`, Shadow `[4]`, Templar `[5]`) right after
---        `Modules/Data` loads so all 10 playable classes compute cleanly.
+--        entries for playable 1.0 classes Duelist `[3]` and Shadow `[4]` (plus unplayable
+--        placeholder Templar `[5]`) right after `Modules/Data` loads so all 10 playable classes
+--        compute cleanly.
 local M = {}
 
 local TREE_1_0_REL = "TreeData/1_0/tree.lua"
@@ -118,9 +119,9 @@ local function patch_data_for_1_0()
 			base_crit = data.characterConstants["unarmed_base_critical_strike_chance"] / 100
 		end
 		local defaults = {
-			[3] = { min = 2, max = 6 }, -- Duelist
-			[4] = { min = 2, max = 5 }, -- Shadow
-			[5] = { min = 2, max = 6 }, -- Templar
+			[3] = { min = 2, max = 6 }, -- Duelist (1.0 playable)
+			[4] = { min = 2, max = 5 }, -- Shadow (1.0 playable)
+			[5] = { min = 2, max = 6 }, -- Templar (unplayable 1.0 placeholder)
 		}
 		for cid, dmg in pairs(defaults) do
 			if data.unarmedWeaponData[cid] == nil then

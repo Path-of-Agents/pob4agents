@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, readOptionalNumber, readStringOr } from "@pob4agents/core";
+import { isRecord, ownValue, readOptionalNumber, readStringOr } from "@pob4agents/core";
 import { type FilteredUnobtainableGemSummary, UNOBTAINABLE_1_0_LABEL } from "@pob4agents/game-data";
 import type { DataQueryKind } from "@pob4agents/game-store";
 
@@ -69,7 +69,14 @@ function formatTreeDataItemLines(item: Readonly<Record<string, unknown>>): strin
 
   let kindTag = "";
   if (entryType === "class_start") {
-    kindTag = " [Class Start]";
+    const classesStart = readStrArray(item, "classesStart");
+    if (classesStart.length > 1) {
+      kindTag = ` [Class Start (shared: ${classesStart.join(" / ")})]`;
+    } else if (classesStart.length === 1) {
+      kindTag = ` [Class Start: ${classesStart[0]}]`;
+    } else {
+      kindTag = " [Class Start]";
+    }
   } else if (entryType === "ascendancy_start") {
     kindTag = ` [Ascendancy Start${ascName ? `: ${ascName}` : ""}]`;
   } else if (entryType === "jewel_socket") {
@@ -90,6 +97,11 @@ function formatTreeDataItemLines(item: Readonly<Record<string, unknown>>): strin
     kindTag = ` [${unlockTag.slice(3)}]`;
   }
 
+  const resolvedClass = readStringOr(item, "resolvedClass");
+  const classTag = resolvedClass.length > 0 ? ` [Class: ${resolvedClass}]` : "";
+  const matchedVariants = readStrArray(item, "matchedSwitchVariants");
+  const matchedVariantTag =
+    matchedVariants.length > 0 ? ` [matched variant: ${matchedVariants.join(", ")}]` : "";
   const wsTag =
     typeof item.weaponSetEligible === "boolean"
       ? item.weaponSetEligible
@@ -97,9 +109,28 @@ function formatTreeDataItemLines(item: Readonly<Record<string, unknown>>): strin
         : ` [WS: blocked${readStringOr(item, "weaponSetIneligibleReason") ? `:${readStringOr(item, "weaponSetIneligibleReason")}` : ""}]`
       : "";
 
-  const lines = [`- **${name}**${idTag}${zhPart}${kindTag}${wsTag}`];
+  const lines = [`- **${name}**${idTag}${zhPart}${kindTag}${classTag}${matchedVariantTag}${wsTag}`];
   for (const st of readStrArray(item, "stats").slice(0, 8)) {
     lines.push(`  - ${st}`);
+  }
+  const rawSwitchVariants = ownValue(item, "switchVariants");
+  if (isRecord(rawSwitchVariants)) {
+    const parts: string[] = [];
+    for (const [variantKey, rawVar] of Object.entries(rawSwitchVariants)) {
+      if (!isRecord(rawVar)) continue;
+      const vName = readStringOr(rawVar, "name") || name;
+      const vAsc = readStringOr(rawVar, "ascendancyName");
+      const vStats = readStrArray(rawVar, "stats");
+      const ascPart = vAsc.length > 0 && vAsc !== ascName ? ` [Ascendancy: ${vAsc}]` : "";
+      const statSnippet =
+        vStats.length > 0 && (vName !== name || ascPart.length === 0)
+          ? ` (${vStats.slice(0, 3).join("; ")}${vStats.length > 3 ? "; ..." : ""})`
+          : "";
+      parts.push(`${variantKey} -> **${vName}**${ascPart}${statSnippet}`);
+    }
+    if (parts.length > 0) {
+      lines.push(`  - Switch variants: ${parts.join(" | ")}`);
+    }
   }
   if (Array.isArray(item.neighbors)) {
     const nbParts: string[] = [];

@@ -18,6 +18,17 @@
         "20% increased Armour and Evasion Rating",
         "+5 to Strength and Dexterity"
       ],
+      "switchVariants": {
+        "Duelist": {
+          "name": "Untouchable",
+          "stats": [
+            "15% increased Armour",
+            "10% increased Block chance",
+            "+5 to Strength and Dexterity"
+          ],
+          "optionId": 33232
+        }
+      },
       "weaponSetEligible": true,
       "treeVersion": "1_0",
       "source": "bundled_tree_1_0",
