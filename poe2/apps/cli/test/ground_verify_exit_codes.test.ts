@@ -70,7 +70,15 @@ function createLocalEngineDir(baseDir: string, armourRatio = 10): string {
   );
   fs.writeFileSync(
     path.join(poe2Dir, "Data", "Skills", "sup_int.lua"),
-    "return { gemFamily = 'Test' }\n",
+    [
+      "return {",
+      "  gemFamily = 'Test',",
+      "  -- cross-version 0.5.5+ invariants present in real PoB2 v0.25.0 Data/Skills/sup_int.lua",
+      "  edDrawback = '\"active_skill_never_freeze_shock_ignite\"',",
+      "  embitter = 'flag(\"DamageGainIsOnlyCold\")',",
+      "}",
+      "",
+    ].join("\n"),
     "utf8",
   );
   fs.writeFileSync(

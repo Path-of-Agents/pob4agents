@@ -210,4 +210,63 @@ describe("@pob4agents/game-data #38 fact card probe assertions", () => {
       { target: "TreeData/1_0/tree.lua", key: "isQuestReward" },
     ]);
   });
+
+  it("evaluates Blueflame Bracers, Frostflame, and Elemental Discharge probes across 0.5.5 and 1.0.0", () => {
+    const coreProbes = getFactCardProbeAssertions(
+      "blueflame_bracers_frostflame_elemental_discharge_core_1_0",
+    );
+    const gateProbes = getFactCardProbeAssertions(
+      "elemental_discharge_damage_gate_and_blueflame_pipeline_1_0",
+    );
+    const deadlockProbes = getFactCardProbeAssertions(
+      "blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0",
+    );
+
+    assert.equal(coreProbes.length, 8);
+    assert.equal(gateProbes.length, 3);
+    assert.equal(deadlockProbes.length, 3);
+
+    const crossVersionIds = new Set([
+      "blueflame_bracers_fire_to_cold_conversion",
+      "support_ed_never_freeze_shock_ignite",
+      "support_embitter_damage_gain_only_cold",
+    ]);
+
+    let crossVersionCount = 0;
+    let patch10OnlyCount = 0;
+    for (const probe of [...coreProbes, ...gateProbes, ...deadlockProbes]) {
+      if (crossVersionIds.has(probe.id)) {
+        crossVersionCount += 1;
+        assert.equal(
+          evaluateFactCardAssertionValue(probe, true, undefined, "0.5.5").passed,
+          true,
+          `${probe.id} must hold on 0.5.5`,
+        );
+        assert.equal(
+          evaluateFactCardAssertionValue(probe, false, undefined, "0.5.5").passed,
+          false,
+          `${probe.id} drift on 0.5.5`,
+        );
+      } else {
+        patch10OnlyCount += 1;
+        assert.equal(
+          evaluateFactCardAssertionValue(probe, false, undefined, "0.5.5").passed,
+          true,
+          `${probe.id} absent on 0.5.5`,
+        );
+      }
+      assert.equal(
+        evaluateFactCardAssertionValue(probe, true, undefined, "1.0.0").passed,
+        true,
+        `${probe.id} on 1.0.0`,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(probe, false, undefined, "1.0.0").passed,
+        false,
+        `${probe.id} drift on 1.0.0`,
+      );
+    }
+    assert.equal(crossVersionCount, 3);
+    assert.equal(patch10OnlyCount, 11);
+  });
 });
