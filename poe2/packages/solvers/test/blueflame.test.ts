@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
   type BlueflameEvent,
   type BlueflameRules,
-  dischargeBase,
+  dischargeDamage,
   replayBlueflame,
 } from "../src/blueflame.js";
 
@@ -156,15 +156,25 @@ test("a discharge reports what it spent and the state its own hit sees", () => {
   assert.deepEqual(last({ mode: "frostflame" })?.spent, { ignite: 0, shock: 0, freeze: 0 });
 });
 
-test("each spent ailment releases its own base damage", () => {
-  const perUse = { coldPerFreezeUse: true };
-  assert.deepEqual(dischargeBase({ ignite: 1, shock: 0, freeze: 0 }, perUse), {
-    fire: 1,
+test("a discharge only deals final damage types matching what it spent", () => {
+  const ignite = { ignite: 1, shock: 0, freeze: 0 };
+  // Fire fully converted to Cold: only Fire gained after conversion survives an Ignite-only spend.
+  assert.deepEqual(dischargeDamage({ fire: 32, lightning: 10, cold: 90 }, ignite), {
+    fire: 32,
     lightning: 0,
     cold: 0,
   });
-  const spent = { ignite: 1, shock: 1, freeze: 3 };
-  assert.deepEqual(dischargeBase(spent, perUse), { fire: 1, lightning: 1, cold: 7.5 });
-  assert.equal(dischargeBase(spent, { coldPerFreezeUse: false }).cold, 2.5);
-  assert.throws(() => dischargeBase({ ...spent, freeze: -1 }, perUse), RangeError);
+  assert.deepEqual(dischargeDamage({ fire: 0, lightning: 0, cold: 132 }, { ...ignite, shock: 1 }), {
+    fire: 0,
+    lightning: 0,
+    cold: 0,
+  });
+  const damage = { fire: 32, lightning: 10, cold: 90 };
+  assert.deepEqual(dischargeDamage(damage, { ignite: 1, shock: 2, freeze: 3 }), {
+    fire: 32,
+    lightning: 10,
+    cold: 270,
+  });
+  assert.throws(() => dischargeDamage(damage, { ...ignite, freeze: -1 }), RangeError);
+  assert.throws(() => dischargeDamage({ ...damage, cold: Number.NaN }, ignite), RangeError);
 });

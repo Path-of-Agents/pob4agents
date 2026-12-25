@@ -24,20 +24,21 @@ export type BlueflameEvent =
 
 /** Ailments removed by one discharge: 0 or 1 Ignite, Shock stacks, Freeze uses. */
 export type DischargeSpend = Record<Ailment, number>;
+export type DischargeDamage = Record<"fire" | "lightning" | "cold", number>;
 
 /**
- * Base damage released by one Elemental Discharge, in units of its Fire part (mean of the PoB2
- * v0.28.1 roll: Fire 1, Lightning 1, Cold 2.5). In-game tests show a spent ailment releasing its own
- * base damage before conversion and "gained as", so Ignite still pays out on a full Fire to Cold
- * build. PoB2 v0.28.1 gates the final damage type instead.
- * coldPerFreezeUse decides whether each spent Freeze use releases Cold, or one part per Freeze.
+ * Damage one Elemental Discharge deals. `damage` is its hit by final type, after conversion and
+ * "gained as". Only types matching a spent ailment land, as PoB2 v0.28.1 also models: on a full Fire
+ * to Cold build, spending only Ignite leaves just the Fire gained after conversion.
+ * Each spent Freeze use releases its own Cold part, which PoB2 v0.28.1 counts once.
  */
-export function dischargeBase(spent: DischargeSpend, rules: { coldPerFreezeUse: boolean }) {
-  const freeze = count(spent.freeze);
+export function dischargeDamage(damage: DischargeDamage, spent: DischargeSpend): DischargeDamage {
+  for (const value of [damage.fire, damage.lightning, damage.cold])
+    if (!Number.isFinite(value) || value < 0) throw new RangeError("Invalid damage");
   return {
-    fire: Math.min(count(spent.ignite), 1),
-    lightning: Math.min(count(spent.shock), 1),
-    cold: 2.5 * (rules.coldPerFreezeUse ? freeze : Math.min(freeze, 1)),
+    fire: damage.fire * Math.min(count(spent.ignite), 1),
+    lightning: damage.lightning * Math.min(count(spent.shock), 1),
+    cold: damage.cold * count(spent.freeze),
   };
 }
 

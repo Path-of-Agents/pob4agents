@@ -6,8 +6,9 @@ import type { RelicPackRequest, RelicPlacement, RelicSolver } from "./types.js";
 export {
   type BlueflameEvent,
   type BlueflameRules,
+  type DischargeDamage,
   type DischargeSpend,
-  dischargeBase,
+  dischargeDamage,
   replayBlueflame,
 } from "./blueflame.js";
 export {
