@@ -158,6 +158,8 @@ export const FACT_CARD_PROBE_ASSERTIONS_1_0: readonly FactCardProbeAssertion[] =
     expectedByMajorMinor: { "1.0": true },
     comparator: "exists",
   },
+  // Blueflame Bracers (ColdCanIgnite), Frostflame, and Bloodmarked ED 1.0 probes target
+  // PoB2 v0.28.0+ (older v0.26/v0.27 1.0 engines flagging needs_review is expected version drift).
   {
     id: "blueflame_bracers_cold_ignite_mod_1_0",
     slug: "blueflame_bracers_frostflame_elemental_discharge_core_1_0",
@@ -175,9 +177,21 @@ export const FACT_CARD_PROBE_ASSERTIONS_1_0: readonly FactCardProbeAssertion[] =
     slug: "blueflame_bracers_frostflame_elemental_discharge_core_1_0",
     kind: "lua_pattern",
     description:
-      "Modules/ModParser.lua parses 'damage from hits also contributes to flammability and ignite magnitudes' into ColdCanIgnite in PoB2 v0.28.0+",
+      "Modules/ModParser.lua parses 'damage from hits also contributes to flammability and ignite magnitudes' in PoB2 v0.28.0+",
     target: "Modules/ModParser.lua",
     key: '["(%a+) damage from hits also contributes to flammability and ignite magnitudes"]',
+    expected: false,
+    expectedByMajorMinor: { "1.0": true },
+    comparator: "exists",
+  },
+  {
+    id: "mod_parser_cold_can_ignite_flag_return_1_0",
+    slug: "blueflame_bracers_frostflame_elemental_discharge_core_1_0",
+    kind: "lua_pattern",
+    description:
+      'Modules/ModParser.lua returns flag(firstToUpper(type).."CanIgnite") for Blueflame Bracers Cold-Ignite in PoB2 v0.28.0+',
+    target: "Modules/ModParser.lua",
+    key: 'flag(firstToUpper(type).."CanIgnite")',
     expected: false,
     expectedByMajorMinor: { "1.0": true },
     comparator: "exists",
@@ -186,9 +200,33 @@ export const FACT_CARD_PROBE_ASSERTIONS_1_0: readonly FactCardProbeAssertion[] =
     id: "frostflame_reservation_skill_present_1_0",
     slug: "blueflame_bracers_frostflame_elemental_discharge_core_1_0",
     kind: "lua_pattern",
-    description: "Data/Skills/other.lua defines FrostflameReservationPlayer (0-Spirit Buff) in 1.0",
+    description: "Data/Skills/other.lua defines FrostflameReservationPlayer in 1.0",
     target: "Data/Skills/other.lua",
     key: 'skills["FrostflameReservationPlayer"]',
+    expected: false,
+    expectedByMajorMinor: { "1.0": true },
+    comparator: "exists",
+  },
+  {
+    id: "frostflame_reignite_lock_description_1_0",
+    slug: "blueflame_bracers_frostflame_elemental_discharge_core_1_0",
+    kind: "lua_pattern",
+    description:
+      "Data/Skills/other.lua encodes FrostflameReservationPlayer re-Ignite lock ('until the Ignite expires') in 1.0",
+    target: "Data/Skills/other.lua",
+    key: 'description = "While active, ice latches onto enemies you Ignite, rapidly Freezing them but preventing them from being Ignited further until the Ignite expires.",',
+    expected: false,
+    expectedByMajorMinor: { "1.0": true },
+    comparator: "exists",
+  },
+  {
+    id: "triggered_ed_lv20_base_damage_1_0",
+    slug: "blueflame_bracers_frostflame_elemental_discharge_core_1_0",
+    kind: "lua_pattern",
+    description:
+      "Data/Skills/sup_int.lua encodes 1.0 Lv20 TriggeredElementalDischargePlayer base Fire 301-451 / Lightning 38-714 / Cold 751-1127 (2.5x Fire)",
+    target: "Data/Skills/sup_int.lua",
+    key: "[20] = { 301, 451, 38, 714, 751, 1127, statInterpolation = { 1, 1, 1, 1, 1, 1, }, actorLevel = 97.699996948242, },",
     expected: false,
     expectedByMajorMinor: { "1.0": true },
     comparator: "exists",
@@ -222,10 +260,11 @@ export const FACT_CARD_PROBE_ASSERTIONS_1_0: readonly FactCardProbeAssertion[] =
     slug: "elemental_discharge_damage_gate_and_blueflame_pipeline_1_0",
     kind: "lua_pattern",
     description:
-      "Data/Skills/sup_int.lua encodes DealNoCold conditional gate on TriggeredElementalDischargePlayer",
+      "Data/Skills/sup_int.lua encodes conditional DealNoCold (FreezeConsumed) gate on TriggeredElementalDischargePlayer in 1.0 (v0.26.0+)",
     target: "Data/Skills/sup_int.lua",
     key: 'flag("DealNoCold", { type = "Condition", var = "FreezeConsumed", neg = true })',
-    expected: true,
+    expected: false,
+    expectedByMajorMinor: { "1.0": true },
     comparator: "exists",
   },
   {

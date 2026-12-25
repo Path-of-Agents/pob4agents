@@ -120,11 +120,18 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
 
     assert.ok(core.poe2LiveRule.includes("ColdCanIgnite"));
     assert.ok(core.poe2LiveRule.includes("751-1127"));
+    assert.ok(core.poe2LiveRule.includes("CalcOffence.lua:2428-2430"));
+    assert.equal(core.poe2LiveRule.includes("0-Spirit"), false);
+    assert.equal(core.poe2LiveRule.includes("0.5s"), false);
+    assert.equal(core.poe2LiveRule.includes("or is consumed"), false);
+    assert.equal(core.formulaExpr.includes("ManaCost=0"), false);
     assert.ok(gate.poe2LiveRule.includes("DealNoCold"));
     assert.ok(gate.poe2LiveRule.includes("Gain X% of Damage as Extra Fire"));
     assert.ok(gate.poe2LiveRule.includes("against Frozen targets"));
+    assert.ok(gate.poe2LiveRule.includes("[PoB2 unmodeled]"));
     assert.ok(gate.sourceRef.includes("Data/Skills/other.lua:26480-26491"));
     assert.ok(deadlocks.poe2LiveRule.includes("Data/Skills/other.lua:26420"));
+    assert.ok(deadlocks.poe2LiveRule.includes("[PoB2 unmodeled]"));
     for (const id of [
       "DEADLOCK-1",
       "DEADLOCK-2",
@@ -137,12 +144,12 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
     }
   });
 
-  it("verifies all 11 deterministic probes on synthetic v0.28.1 and 0.5.5 fixtures and flags drift", async () => {
+  it("verifies all 14 deterministic probes on synthetic v0.28.1 and 0.5.5 fixtures and flags drift", async () => {
     const totalAssertions = BLUEFLAME_SLUGS.reduce(
       (sum, slug) => sum + getFactCardProbeAssertions(slug).length,
       0,
     );
-    assert.equal(totalAssertions, 11);
+    assert.equal(totalAssertions, 14);
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-blueflame-probes-"));
     try {
@@ -176,6 +183,7 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
         [
           'skills["SupportElementalDischargePlayer"] = { stats = { "active_skill_never_freeze_shock_ignite" } }',
           'flag("DealNoCold", { type = "Condition", var = "FreezeConsumed", neg = true })',
+          "[20] = { 301, 451, 38, 714, 751, 1127, statInterpolation = { 1, 1, 1, 1, 1, 1, }, actorLevel = 97.699996948242, },",
           'skills["SupportEmbitterPlayer"] = { flag("DamageGainIsOnlyCold") }',
         ].join("\n"),
         "utf8",
@@ -183,7 +191,9 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
       fs.writeFileSync(
         path.join(eng, "PoE2", "Data", "Skills", "other.lua"),
         [
-          'skills["FrostflameReservationPlayer"] = {}',
+          'skills["FrostflameReservationPlayer"] = {',
+          '  description = "While active, ice latches onto enemies you Ignite, rapidly Freezing them but preventing them from being Ignited further until the Ignite expires.",',
+          "}",
           'skills["TriggeredElementalDischargeOnConsumeIgnitePlayer"] = {',
           '  description = "Triggered when supported skill Consumes Ignite, to deal Fire Damage.",',
           `  ${BLOODMARKED_ED_FIRE_ONLY_SKILL_TYPES}`,
@@ -212,7 +222,7 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
       assert.equal(okReport.unprobedCount, 0);
       assert.equal(
         okReport.entries.reduce((s, e) => s + e.assertionsPassed, 0),
-        11,
+        14,
       );
 
       // Drift check 1: if upstream PoB2 later models Bloodmarked ED in ModCache.lua, core card flips to needs_review.
@@ -242,7 +252,9 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
       fs.writeFileSync(
         path.join(eng, "PoE2", "Data", "Skills", "other.lua"),
         [
-          'skills["FrostflameReservationPlayer"] = {}',
+          'skills["FrostflameReservationPlayer"] = {',
+          '  description = "While active, ice latches onto enemies you Ignite, rapidly Freezing them but preventing them from being Ignited further until the Ignite expires.",',
+          "}",
           'skills["TriggeredElementalDischargeOnConsumeIgnitePlayer"] = {',
           '  description = "Triggered when supported skill Consumes Ignite, to deal Fire Damage.",',
           "  skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Cooldown] = true, [SkillType.Triggered] = true, [SkillType.InbuiltTrigger] = true, [SkillType.Area] = true, [SkillType.AttackInPlace] = true, [SkillType.Fire] = true, [SkillType.Cold] = true, },",
@@ -261,8 +273,9 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
       assert.equal(deadlockEntry?.status, "needs_review");
       assert.equal(deadlockEntry?.assertionsFailed, 1);
 
-      // 0.5.5 regression: real 0.5.5 engines already ship the 4 cross-version invariants while
-      // lacking 1.0/v0.28.0+ additions -> must produce 0 needs_review false positives.
+      // 0.5.5 regression: real PoB2 v0.25.0 engines ship only the 3 cross-version invariants
+      // (Blueflame Fire->Cold, Support ED never_freeze_shock_ignite, Embitter DamageGainIsOnlyCold)
+      // and lack conditional DealNoCold (v0.26.0+) and v0.28.0+ additions -> 0 needs_review.
       const eng055 = path.join(tmp, "eng-055");
       fs.mkdirSync(path.join(eng055, "PoE2", "Data", "Uniques"), { recursive: true });
       fs.mkdirSync(path.join(eng055, "PoE2", "Data", "Skills"), { recursive: true });
@@ -282,7 +295,8 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
         path.join(eng055, "PoE2", "Data", "Skills", "sup_int.lua"),
         [
           'skills["SupportElementalDischargePlayer"] = { stats = { "active_skill_never_freeze_shock_ignite" } }',
-          'flag("DealNoCold", { type = "Condition", var = "FreezeConsumed", neg = true })',
+          'flag("DealNoPhysical")',
+          'flag("DealNoChaos")',
           'skills["SupportEmbitterPlayer"] = { flag("DamageGainIsOnlyCold") }',
         ].join("\n"),
         "utf8",

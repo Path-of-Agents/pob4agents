@@ -222,12 +222,11 @@ describe("@pob4agents/game-data #38 fact card probe assertions", () => {
       "blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0",
     );
 
-    assert.equal(coreProbes.length, 5);
+    assert.equal(coreProbes.length, 8);
     assert.equal(gateProbes.length, 3);
     assert.equal(deadlockProbes.length, 3);
 
     const crossVersionIds = new Set([
-      "elemental_discharge_deal_no_cold_gate",
       "blueflame_bracers_fire_to_cold_conversion",
       "support_ed_never_freeze_shock_ignite",
       "support_embitter_damage_gain_only_cold",
@@ -267,7 +266,7 @@ describe("@pob4agents/game-data #38 fact card probe assertions", () => {
         `${probe.id} drift on 1.0.0`,
       );
     }
-    assert.equal(crossVersionCount, 4);
-    assert.equal(patch10OnlyCount, 7);
+    assert.equal(crossVersionCount, 3);
+    assert.equal(patch10OnlyCount, 11);
   });
 });
