@@ -13,12 +13,6 @@
     { "role": "signature", "name": "SHA256SUMS.txt.sig" },
     { "role": "sea", "name": "{product}-{version}-{platform}.{archive}", "platforms": "all" },
     {
-      "role": "sea-alias",
-      "name": "{product}-{platform}.{archive}",
-      "platforms": ["windows-x64"],
-      "copyOf": "sea"
-    },
-    {
       "role": "posix-runtime",
       "name": "{product}-runtime-{version}-{platform}.tar.gz",
       "platforms": ["macos-arm64", "macos-x64", "linux-x64", "linux-arm64"]
