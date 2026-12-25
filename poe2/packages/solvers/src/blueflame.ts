@@ -8,9 +8,11 @@ export interface BlueflameRules {
   freezeUses: number;
   cooldownMs: number;
   immunityMs: number;
-  // Two stacks followed by one visible stack does not establish server ordering.
-  shockConsumption: "oldest" | "all";
+  // Recordings show one stack leaving per discharge, but both the older and the newer one do.
+  shockConsumption: "oldest" | "newest" | "all";
   protectPartialShock: boolean;
+  // "one" spends a single use of freezeUses per discharge, "all" ends the Freeze at once.
+  freezeConsumption: "one" | "all";
   energy: Record<Ailment, number>;
 }
 
@@ -20,13 +22,37 @@ export type BlueflameEvent =
   | { at: number; kind: "pulse" }
   | { at: number; kind: "hit"; triggered: boolean; durations: Partial<Record<Ailment, number>> };
 
+/** Ailments removed by one discharge: 0 or 1 Ignite, Shock stacks, Freeze uses. */
+export type DischargeSpend = Record<Ailment, number>;
+export type DischargeDamage = Record<"fire" | "lightning" | "cold", number>;
+
+/**
+ * Damage one Elemental Discharge deals. `damage` is its hit by final type, after conversion and
+ * "gained as". Only types matching a spent ailment land, as PoB2 v0.28.1 also models: on a full Fire
+ * to Cold build, spending only Ignite leaves just the Fire gained after conversion.
+ * Each spent Freeze use releases its own Cold part, which PoB2 v0.28.1 counts once.
+ */
+export function dischargeDamage(damage: DischargeDamage, spent: DischargeSpend): DischargeDamage {
+  for (const value of [damage.fire, damage.lightning, damage.cold])
+    if (!Number.isFinite(value) || value < 0) throw new RangeError("Invalid damage");
+  return {
+    fire: damage.fire * Math.min(count(spent.ignite), 1),
+    lightning: damage.lightning * Math.min(count(spent.shock), 1),
+    cold: damage.cold * count(spent.freeze),
+  };
+}
+
 function count(value: number, minimum = 0) {
   if (!Number.isSafeInteger(value) || value < minimum)
     throw new RangeError("Invalid time or count");
   return value;
 }
 
-/** Experimental single-target trace. Energy is gross gain before threshold, refund or overflow. */
+/**
+ * Experimental single-target trace. Energy is gross gain before threshold, refund or overflow.
+ * `before` is the enemy state the event's own hit sees: a discharge still benefits from the Shock
+ * and Freeze it consumes. `spent` is what that discharge removed.
+ */
 export function replayBlueflame(events: readonly BlueflameEvent[], rules: BlueflameRules) {
   count(rules.maxShocks, 1);
   count(rules.freezeUses, 1);
@@ -49,6 +75,8 @@ export function replayBlueflame(events: readonly BlueflameEvent[], rules: Bluefl
     previous = t;
     shocks = shocks.filter((expiry) => expiry > t);
     if (t >= frozenUntil) uses = 0;
+    const before = { ignited: t < burningUntil, shocks: shocks.length, freezeUses: uses };
+    const spent: DischargeSpend = { ignite: 0, shock: 0, freeze: 0 };
     const applied: Ailment[] = [];
     const consumed: Ailment[] = [];
     let gain = 0;
@@ -77,17 +105,21 @@ export function replayBlueflame(events: readonly BlueflameEvent[], rules: Bluefl
       ready = count(t + rules.cooldownMs);
       const until = count(t + rules.immunityMs);
       consumed.push("ignite");
+      spent.ignite = 1;
       burningUntil = t;
       blocked.ignite = until;
       if (shocks.length) {
         consumed.push("shock");
         if (rules.shockConsumption === "all") shocks = [];
+        else if (rules.shockConsumption === "newest") shocks.pop();
         else shocks.shift();
+        spent.shock = before.shocks - shocks.length;
         if (!shocks.length || rules.protectPartialShock) blocked.shock = until;
       }
       if (uses > 0) {
         consumed.push("freeze");
-        uses--;
+        uses = rules.freezeConsumption === "all" ? 0 : uses - 1;
+        spent.freeze = before.freezeUses - uses;
         if (!uses) blocked.freeze = until;
       }
     }
@@ -95,6 +127,8 @@ export function replayBlueflame(events: readonly BlueflameEvent[], rules: Bluefl
       at: t,
       applied,
       consumed,
+      before,
+      spent,
       gain,
       ignited: t < burningUntil,
       shocks: shocks.length,

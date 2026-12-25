@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type BlueflameEvent, type BlueflameRules, replayBlueflame } from "../src/blueflame.js";
+import {
+  type BlueflameEvent,
+  type BlueflameRules,
+  dischargeDamage,
+  replayBlueflame,
+} from "../src/blueflame.js";
 
 const rules: BlueflameRules = {
   mode: "discharge",
@@ -11,6 +16,7 @@ const rules: BlueflameRules = {
   immunityMs: 1000,
   shockConsumption: "oldest",
   protectPartialShock: true,
+  freezeConsumption: "all",
   energy: { ignite: 1, shock: 2, freeze: 10 },
 };
 const hit = (at: number, triggered = false): BlueflameEvent => ({
@@ -61,7 +67,47 @@ test("immunity ends before cooldown, pulses on cooldown preserve ignite", () => 
   );
 });
 
-test("a late freeze feeds three later discharges but grants energy only once", () => {
+test("a discharge that ends the whole freeze blocks refreezing for the immunity window", () => {
+  const freeze = (at: number): BlueflameEvent => ({
+    kind: "hit",
+    at,
+    triggered: false,
+    durations: { ignite: 4000, freeze: 4800 },
+  });
+  const events = [freeze(0), pulse(67), freeze(1066), freeze(1067), pulse(1090)];
+  const run = (freezeConsumption: BlueflameRules["freezeConsumption"]) =>
+    replayBlueflame(events, { ...rules, freezeConsumption }).map((x) => [x.freezeUses, x.gain]);
+  assert.deepEqual(run("all"), [
+    [3, 11],
+    [0, 0],
+    [0, 0],
+    [3, 11],
+    [0, 0],
+  ]);
+  assert.deepEqual(run("one"), [
+    [3, 11],
+    [2, 0],
+    [2, 0],
+    [2, 1],
+    [1, 0],
+  ]);
+});
+
+test("shock consumption order decides which expiry survives", () => {
+  const shock = (at: number, duration: number): BlueflameEvent => ({
+    kind: "hit",
+    at,
+    triggered: false,
+    durations: { ignite: 4000, shock: duration },
+  });
+  const events = [shock(0, 2000), shock(100, 4000), pulse(200), pulse(2000)];
+  const left = (shockConsumption: BlueflameRules["shockConsumption"]) =>
+    replayBlueflame(events, { ...rules, shockConsumption }).map((x) => x.shocks);
+  assert.deepEqual(left("oldest"), [1, 2, 1, 1]);
+  assert.deepEqual(left("newest"), [1, 2, 1, 0]);
+});
+
+test("spending one use at a time, a late freeze feeds three discharges for one energy gain", () => {
   const rows = replayBlueflame(
     [
       hit(0),
@@ -74,7 +120,7 @@ test("a late freeze feeds three later discharges but grants energy only once", (
       hit(3600),
       pulse(3600),
     ],
-    rules,
+    { ...rules, freezeConsumption: "one" },
   );
   assert.deepEqual(
     rows.filter((x) => x.consumed.length).map((x) => x.freezeUses),
@@ -88,4 +134,47 @@ test("reject invalid input and preserve caller order at equal times", () => {
   assert.throws(() => replayBlueflame([hit(1), pulse(0)], rules), RangeError);
   assert.throws(() => replayBlueflame([hit(Number.NaN)], rules), RangeError);
   assert.equal(replayBlueflame([pulse(0), hit(0)], rules).at(-1)?.ignited, true);
+});
+
+test("a discharge reports what it spent and the state its own hit sees", () => {
+  const events: BlueflameEvent[] = [
+    { at: 0, kind: "hit", triggered: false, durations: { ignite: 4000, shock: 4000 } },
+    { at: 100, kind: "hit", triggered: false, durations: { shock: 4000, freeze: 4800 } },
+    pulse(200),
+  ];
+  const last = (over: Partial<BlueflameRules>) =>
+    replayBlueflame(events, { ...rules, ...over }).at(-1);
+  const all = last({});
+  assert.deepEqual(all?.before, { ignited: true, shocks: 2, freezeUses: 3 });
+  assert.deepEqual(all?.spent, { ignite: 1, shock: 1, freeze: 3 });
+  assert.deepEqual([all?.ignited, all?.shocks, all?.freezeUses], [false, 1, 0]);
+  assert.deepEqual(last({ freezeConsumption: "one", shockConsumption: "all" })?.spent, {
+    ignite: 1,
+    shock: 2,
+    freeze: 1,
+  });
+  assert.deepEqual(last({ mode: "frostflame" })?.spent, { ignite: 0, shock: 0, freeze: 0 });
+});
+
+test("a discharge only deals final damage types matching what it spent", () => {
+  const ignite = { ignite: 1, shock: 0, freeze: 0 };
+  // Fire fully converted to Cold: only Fire gained after conversion survives an Ignite-only spend.
+  assert.deepEqual(dischargeDamage({ fire: 32, lightning: 10, cold: 90 }, ignite), {
+    fire: 32,
+    lightning: 0,
+    cold: 0,
+  });
+  assert.deepEqual(dischargeDamage({ fire: 0, lightning: 0, cold: 132 }, { ...ignite, shock: 1 }), {
+    fire: 0,
+    lightning: 0,
+    cold: 0,
+  });
+  const damage = { fire: 32, lightning: 10, cold: 90 };
+  assert.deepEqual(dischargeDamage(damage, { ignite: 1, shock: 2, freeze: 3 }), {
+    fire: 32,
+    lightning: 10,
+    cold: 270,
+  });
+  assert.throws(() => dischargeDamage(damage, { ...ignite, freeze: -1 }), RangeError);
+  assert.throws(() => dischargeDamage({ ...damage, cold: Number.NaN }, ignite), RangeError);
 });
