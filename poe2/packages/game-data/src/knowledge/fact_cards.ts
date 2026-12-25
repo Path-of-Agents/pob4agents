@@ -135,6 +135,7 @@ const ZH_GROUND_ALIASES: ReadonlyArray<readonly [string, string]> = Object.entri
   霜焰: "frostflame",
   元素解放: "elemental discharge",
   苦寒之意: "embitter",
+  鲜血印记: "bloodmarked",
 }).sort((a, b) => b[0].length - a[0].length);
 
 export interface FactCard {

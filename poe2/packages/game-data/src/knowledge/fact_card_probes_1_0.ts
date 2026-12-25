@@ -222,23 +222,20 @@ export const FACT_CARD_PROBE_ASSERTIONS_1_0: readonly FactCardProbeAssertion[] =
     slug: "elemental_discharge_damage_gate_and_blueflame_pipeline_1_0",
     kind: "lua_pattern",
     description:
-      "Data/Skills/sup_int.lua encodes DealNoCold conditional gate on TriggeredElementalDischargePlayer in 1.0",
+      "Data/Skills/sup_int.lua encodes DealNoCold conditional gate on TriggeredElementalDischargePlayer",
     target: "Data/Skills/sup_int.lua",
     key: 'flag("DealNoCold", { type = "Condition", var = "FreezeConsumed", neg = true })',
-    expected: false,
-    expectedByMajorMinor: { "1.0": true },
+    expected: true,
     comparator: "exists",
   },
   {
     id: "blueflame_bracers_fire_to_cold_conversion",
     slug: "elemental_discharge_damage_gate_and_blueflame_pipeline_1_0",
     kind: "lua_pattern",
-    description:
-      "Data/Uniques/gloves.lua encodes Blueflame Bracers 100% Fire -> Cold conversion in 1.0",
+    description: "Data/Uniques/gloves.lua encodes Blueflame Bracers 100% Fire -> Cold conversion",
     target: "Data/Uniques/gloves.lua",
     key: "100% of Fire Damage Converted to Cold Damage",
-    expected: false,
-    expectedByMajorMinor: { "1.0": true },
+    expected: true,
     comparator: "exists",
   },
   {
@@ -258,11 +255,10 @@ export const FACT_CARD_PROBE_ASSERTIONS_1_0: readonly FactCardProbeAssertion[] =
     slug: "blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0",
     kind: "lua_pattern",
     description:
-      "Data/Skills/sup_int.lua encodes active_skill_never_freeze_shock_ignite on SupportElementalDischargePlayer in 1.0",
+      "Data/Skills/sup_int.lua encodes active_skill_never_freeze_shock_ignite on SupportElementalDischargePlayer",
     target: "Data/Skills/sup_int.lua",
     key: '"active_skill_never_freeze_shock_ignite"',
-    expected: false,
-    expectedByMajorMinor: { "1.0": true },
+    expected: true,
     comparator: "exists",
   },
   {
@@ -270,11 +266,10 @@ export const FACT_CARD_PROBE_ASSERTIONS_1_0: readonly FactCardProbeAssertion[] =
     slug: "blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0",
     kind: "lua_pattern",
     description:
-      "Data/Skills/sup_int.lua encodes DamageGainIsOnlyCold on SupportEmbitterPlayer (Embitter) in 1.0",
+      "Data/Skills/sup_int.lua encodes DamageGainIsOnlyCold on SupportEmbitterPlayer (Embitter)",
     target: "Data/Skills/sup_int.lua",
     key: 'flag("DamageGainIsOnlyCold")',
-    expected: false,
-    expectedByMajorMinor: { "1.0": true },
+    expected: true,
     comparator: "exists",
   },
   {
@@ -282,9 +277,9 @@ export const FACT_CARD_PROBE_ASSERTIONS_1_0: readonly FactCardProbeAssertion[] =
     slug: "blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0",
     kind: "lua_pattern",
     description:
-      "Data/Skills/other.lua defines TriggeredElementalDischargeOnConsumeIgnitePlayer with Fire-only elemental tag in 1.0",
+      "Data/Skills/other.lua defines TriggeredElementalDischargeOnConsumeIgnitePlayer with Fire-only elemental skillTypes in 1.0",
     target: "Data/Skills/other.lua",
-    key: 'description = "Triggered when supported skill Consumes Ignite, to deal Fire Damage."',
+    key: "skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Cooldown] = true, [SkillType.Triggered] = true, [SkillType.InbuiltTrigger] = true, [SkillType.Area] = true, [SkillType.AttackInPlace] = true, [SkillType.Fire] = true, },",
     expected: false,
     expectedByMajorMinor: { "1.0": true },
     comparator: "exists",

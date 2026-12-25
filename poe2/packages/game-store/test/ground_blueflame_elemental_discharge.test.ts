@@ -19,6 +19,9 @@ const BLUEFLAME_SLUGS = [
   "blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0",
 ] as const;
 
+const BLOODMARKED_ED_FIRE_ONLY_SKILL_TYPES =
+  "skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Cooldown] = true, [SkillType.Triggered] = true, [SkillType.InbuiltTrigger] = true, [SkillType.Area] = true, [SkillType.AttackInPlace] = true, [SkillType.Fire] = true, },";
+
 function resolveLiveEngineDir(): string {
   const localAppData = process.env.LOCALAPPDATA?.trim();
   const candidates = [
@@ -38,7 +41,7 @@ function resolveLiveEngineDir(): string {
 describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Discharge fact cards", () => {
   const store = new GameDataStore();
 
-  it("retrieves Blueflame, Frostflame, Elemental Discharge, and Embitter cards accurately in EN and ZH", () => {
+  it("retrieves Blueflame, Frostflame, Elemental Discharge, Embitter, and Bloodmarked cards accurately in EN and ZH", () => {
     const expectations: ReadonlyArray<readonly [string, string]> = [
       ["Blueflame", "blueflame_bracers_frostflame_elemental_discharge_core_1_0"],
       ["Blueflame Bracers", "blueflame_bracers_frostflame_elemental_discharge_core_1_0"],
@@ -50,6 +53,7 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
       ["霜焰", "blueflame_bracers_frostflame_elemental_discharge_core_1_0"],
       ["元素解放", "blueflame_bracers_frostflame_elemental_discharge_core_1_0"],
       ["苦寒之意", "blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0"],
+      ["鲜血印记", "blueflame_bracers_frostflame_elemental_discharge_core_1_0"],
     ];
 
     for (const [query, expectedTopSlug] of expectations) {
@@ -75,6 +79,14 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
         );
       }
     }
+
+    // Official CN term 鲜血印记 (Bloodmarked) retrieves both Bloodmarked-relevant cards.
+    const bloodmarkedZh = groundQuery("鲜血印记", { store, limit: 5, activeEnginePatch: "1.0" });
+    const bloodmarkedSlugs = new Set(bloodmarkedZh.cards.map((c) => c.slug));
+    assert.ok(bloodmarkedSlugs.has("blueflame_bracers_frostflame_elemental_discharge_core_1_0"));
+    assert.ok(
+      bloodmarkedSlugs.has("blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0"),
+    );
   });
 
   it("enforces official engine-lua provenance, 1.0 risk registration, and empirical/unverified quarantine boundaries", () => {
@@ -110,6 +122,9 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
     assert.ok(core.poe2LiveRule.includes("751-1127"));
     assert.ok(gate.poe2LiveRule.includes("DealNoCold"));
     assert.ok(gate.poe2LiveRule.includes("Gain X% of Damage as Extra Fire"));
+    assert.ok(gate.poe2LiveRule.includes("against Frozen targets"));
+    assert.ok(gate.sourceRef.includes("Data/Skills/other.lua:26480-26491"));
+    assert.ok(deadlocks.poe2LiveRule.includes("Data/Skills/other.lua:26420"));
     for (const id of [
       "DEADLOCK-1",
       "DEADLOCK-2",
@@ -122,7 +137,7 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
     }
   });
 
-  it("verifies all 11 deterministic probes on a synthetic v0.28.1 engine fixture and flags drift", async () => {
+  it("verifies all 11 deterministic probes on synthetic v0.28.1 and 0.5.5 fixtures and flags drift", async () => {
     const totalAssertions = BLUEFLAME_SLUGS.reduce(
       (sum, slug) => sum + getFactCardProbeAssertions(slug).length,
       0,
@@ -171,6 +186,7 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
           'skills["FrostflameReservationPlayer"] = {}',
           'skills["TriggeredElementalDischargeOnConsumeIgnitePlayer"] = {',
           '  description = "Triggered when supported skill Consumes Ignite, to deal Fire Damage.",',
+          `  ${BLOODMARKED_ED_FIRE_ONLY_SKILL_TYPES}`,
           "}",
         ].join("\n"),
         "utf8",
@@ -199,7 +215,7 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
         11,
       );
 
-      // Drift check: if upstream PoB2 later models Bloodmarked ED in ModCache.lua, core card flips to needs_review.
+      // Drift check 1: if upstream PoB2 later models Bloodmarked ED in ModCache.lua, core card flips to needs_review.
       fs.writeFileSync(
         path.join(eng, "PoE2", "Data", "ModCache.lua"),
         'c["Trigger Elemental Discharge when you Consume Ignite"]={{[1]={name="TriggerED"}},nil}\n',
@@ -215,6 +231,88 @@ describe("@pob4agents/game-store Blueflame Bracers, Frostflame & Elemental Disch
       const coreEntry = driftReport.entries.find((e) => e.slug === BLUEFLAME_SLUGS[0]);
       assert.equal(coreEntry?.status, "needs_review");
       assert.equal(coreEntry?.assertionsFailed, 1);
+
+      // Drift check 2: adding [SkillType.Cold] = true to Bloodmarked ED skillTypes while leaving
+      // description untouched must trip bloodmarked_ed_fire_only_tag_1_0 (DEADLOCK-6).
+      fs.writeFileSync(
+        path.join(eng, "PoE2", "Data", "ModCache.lua"),
+        'c["Trigger Elemental Discharge when you Consume Ignite"]={nil,"Trigger Elemental Discharge when you Consume Ignite "}\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng, "PoE2", "Data", "Skills", "other.lua"),
+        [
+          'skills["FrostflameReservationPlayer"] = {}',
+          'skills["TriggeredElementalDischargeOnConsumeIgnitePlayer"] = {',
+          '  description = "Triggered when supported skill Consumes Ignite, to deal Fire Damage.",',
+          "  skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Cooldown] = true, [SkillType.Triggered] = true, [SkillType.InbuiltTrigger] = true, [SkillType.Area] = true, [SkillType.AttackInPlace] = true, [SkillType.Fire] = true, [SkillType.Cold] = true, },",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      const tagDriftReport = await verifyGroundFactCards(undefined, {
+        store,
+        engineDir: eng,
+        slugs: BLUEFLAME_SLUGS,
+      });
+      assert.equal(tagDriftReport.verifiedCount, 2);
+      assert.equal(tagDriftReport.needsReviewCount, 1);
+      const deadlockEntry = tagDriftReport.entries.find((e) => e.slug === BLUEFLAME_SLUGS[2]);
+      assert.equal(deadlockEntry?.status, "needs_review");
+      assert.equal(deadlockEntry?.assertionsFailed, 1);
+
+      // 0.5.5 regression: real 0.5.5 engines already ship the 4 cross-version invariants while
+      // lacking 1.0/v0.28.0+ additions -> must produce 0 needs_review false positives.
+      const eng055 = path.join(tmp, "eng-055");
+      fs.mkdirSync(path.join(eng055, "PoE2", "Data", "Uniques"), { recursive: true });
+      fs.mkdirSync(path.join(eng055, "PoE2", "Data", "Skills"), { recursive: true });
+      fs.mkdirSync(path.join(eng055, "PoE2", "Modules"), { recursive: true });
+      fs.mkdirSync(path.join(eng055, "PoE2", "TreeData", "0_5"), { recursive: true });
+      fs.writeFileSync(
+        path.join(eng055, "PoE2", "TreeData", "0_5", "tree.lua"),
+        'return { classes = { [1] = { name = "Witch", integerId = 1, ascendancies = { [1] = { id = "Infernalist", name = "Infernalist" } } } } }\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng055, "PoE2", "Data", "Uniques", "gloves.lua"),
+        ["Blueflame Bracers", "100% of Fire Damage Converted to Cold Damage"].join("\n"),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng055, "PoE2", "Data", "Skills", "sup_int.lua"),
+        [
+          'skills["SupportElementalDischargePlayer"] = { stats = { "active_skill_never_freeze_shock_ignite" } }',
+          'flag("DealNoCold", { type = "Condition", var = "FreezeConsumed", neg = true })',
+          'skills["SupportEmbitterPlayer"] = { flag("DamageGainIsOnlyCold") }',
+        ].join("\n"),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng055, "PoE2", "Data", "Skills", "other.lua"),
+        "-- 0.5.5 other.lua without Frostflame or Bloodmarked ED\n",
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng055, "PoE2", "Modules", "ModParser.lua"),
+        "-- 0.5.5 ModParser.lua without ColdCanIgnite\n",
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng055, "PoE2", "Data", "ModCache.lua"),
+        "-- 0.5.5 ModCache.lua without Bloodmarked ED\n",
+        "utf8",
+      );
+
+      const rep055 = await verifyGroundFactCards(undefined, {
+        store,
+        engineDir: eng055,
+        slugs: BLUEFLAME_SLUGS,
+        env: { POB2_DISABLE_TREE_1_0_OVERLAY: "1" },
+      });
+      assert.equal(rep055.activeEnginePatch, "0.5");
+      assert.equal(rep055.verifiedCount, 3);
+      assert.equal(rep055.needsReviewCount, 0);
+      assert.equal(rep055.unprobedCount, 0);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

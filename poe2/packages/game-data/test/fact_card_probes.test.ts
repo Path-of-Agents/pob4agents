@@ -226,12 +226,36 @@ describe("@pob4agents/game-data #38 fact card probe assertions", () => {
     assert.equal(gateProbes.length, 3);
     assert.equal(deadlockProbes.length, 3);
 
+    const crossVersionIds = new Set([
+      "elemental_discharge_deal_no_cold_gate",
+      "blueflame_bracers_fire_to_cold_conversion",
+      "support_ed_never_freeze_shock_ignite",
+      "support_embitter_damage_gain_only_cold",
+    ]);
+
+    let crossVersionCount = 0;
+    let patch10OnlyCount = 0;
     for (const probe of [...coreProbes, ...gateProbes, ...deadlockProbes]) {
-      assert.equal(
-        evaluateFactCardAssertionValue(probe, false, undefined, "0.5.5").passed,
-        true,
-        `${probe.id} on 0.5.5`,
-      );
+      if (crossVersionIds.has(probe.id)) {
+        crossVersionCount += 1;
+        assert.equal(
+          evaluateFactCardAssertionValue(probe, true, undefined, "0.5.5").passed,
+          true,
+          `${probe.id} must hold on 0.5.5`,
+        );
+        assert.equal(
+          evaluateFactCardAssertionValue(probe, false, undefined, "0.5.5").passed,
+          false,
+          `${probe.id} drift on 0.5.5`,
+        );
+      } else {
+        patch10OnlyCount += 1;
+        assert.equal(
+          evaluateFactCardAssertionValue(probe, false, undefined, "0.5.5").passed,
+          true,
+          `${probe.id} absent on 0.5.5`,
+        );
+      }
       assert.equal(
         evaluateFactCardAssertionValue(probe, true, undefined, "1.0.0").passed,
         true,
@@ -243,5 +267,7 @@ describe("@pob4agents/game-data #38 fact card probe assertions", () => {
         `${probe.id} drift on 1.0.0`,
       );
     }
+    assert.equal(crossVersionCount, 4);
+    assert.equal(patch10OnlyCount, 7);
   });
 });
