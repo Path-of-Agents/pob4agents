@@ -294,7 +294,7 @@ jobs:
           pnpm -C poe2 sea-e2e
           if ($LASTEXITCODE -ne 0) { throw "sea-e2e failed" }
 
-      - name: Package Windows SEA zip and alias
+      - name: Package Windows SEA zip
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
