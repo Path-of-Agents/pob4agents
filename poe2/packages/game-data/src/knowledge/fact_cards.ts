@@ -130,6 +130,11 @@ const ZH_GROUND_ALIASES: ReadonlyArray<readonly [string, string]> = Object.entri
   盛怒: "rage",
   勇气: "valour",
   英勇: "valour",
+  蓝焰护腕: "blueflame bracers",
+  蓝焰: "blueflame",
+  霜焰: "frostflame",
+  元素解放: "elemental discharge",
+  苦寒之意: "embitter",
 }).sort((a, b) => b[0].length - a[0].length);
 
 export interface FactCard {

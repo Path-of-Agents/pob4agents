@@ -431,6 +431,24 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "PoE2 1.0 Darkness/Rage/Valour emotion pool mutual exclusion and Meginord's Girdle 1.0 Str>=200 Rage trigger are not yet modeled in PoB2 v0.26.0 calc modules.",
     "Verify Data/Misc.lua Darkness/Rage/Valour constants, Data/Skills/sup_str.lua SupportDeathsFuryPlayer, and live PoB2 calc modeling",
   ],
+  blueflame_bracers_frostflame_elemental_discharge_core_1_0: [
+    "MEDIUM",
+    ["S2", "S3"],
+    "Blueflame Bracers ColdCanIgnite landed in PoB2 v0.28.0+ (ModParser.lua), while Bloodmarked weapon Elemental Discharge remains nil in ModCache.lua and may gain upstream support in future releases.",
+    "Verify Data/Uniques/gloves.lua Blueflame Bracers, Modules/ModParser.lua ColdCanIgnite, Data/Skills/other.lua Frostflame, and Data/ModCache.lua Bloodmarked ED status",
+  ],
+  elemental_discharge_damage_gate_and_blueflame_pipeline_1_0: [
+    "MEDIUM",
+    ["S3"],
+    "Elemental Discharge post-conversion final-type damage gate (DealNoFire/DealNoCold/DealNoLightning) and Blueflame Bracers Fire->Cold interaction with Gain-as-Extra-Fire are core skill mechanics.",
+    "Verify Data/Skills/sup_int.lua elemental_discharge_no_physical_chaos_damage and Data/Uniques/gloves.lua Fire->Cold conversion",
+  ],
+  blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0: [
+    "MEDIUM",
+    ["S2", "S3"],
+    "Elemental Discharge Support ailment-lockout, Embitter DamageGainIsOnlyCold, and Bloodmarked ED Fire-only tags define deterministic zero-damage/zero-trigger deadlocks.",
+    "Verify Data/Skills/sup_int.lua SupportElementalDischargePlayer/SupportEmbitterPlayer and Data/Skills/other.lua TriggeredElementalDischargeOnConsumeIgnitePlayer tags",
+  ],
 };
 
 export function getGround10RiskMeta(

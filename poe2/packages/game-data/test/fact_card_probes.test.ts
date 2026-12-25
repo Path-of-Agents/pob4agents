@@ -210,4 +210,38 @@ describe("@pob4agents/game-data #38 fact card probe assertions", () => {
       { target: "TreeData/1_0/tree.lua", key: "isQuestReward" },
     ]);
   });
+
+  it("evaluates Blueflame Bracers, Frostflame, and Elemental Discharge probes across 0.5.5 and 1.0.0", () => {
+    const coreProbes = getFactCardProbeAssertions(
+      "blueflame_bracers_frostflame_elemental_discharge_core_1_0",
+    );
+    const gateProbes = getFactCardProbeAssertions(
+      "elemental_discharge_damage_gate_and_blueflame_pipeline_1_0",
+    );
+    const deadlockProbes = getFactCardProbeAssertions(
+      "blueflame_elemental_discharge_deadlocks_and_embitter_traps_1_0",
+    );
+
+    assert.equal(coreProbes.length, 5);
+    assert.equal(gateProbes.length, 3);
+    assert.equal(deadlockProbes.length, 3);
+
+    for (const probe of [...coreProbes, ...gateProbes, ...deadlockProbes]) {
+      assert.equal(
+        evaluateFactCardAssertionValue(probe, false, undefined, "0.5.5").passed,
+        true,
+        `${probe.id} on 0.5.5`,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(probe, true, undefined, "1.0.0").passed,
+        true,
+        `${probe.id} on 1.0.0`,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(probe, false, undefined, "1.0.0").passed,
+        false,
+        `${probe.id} drift on 1.0.0`,
+      );
+    }
+  });
 });
