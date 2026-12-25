@@ -257,3 +257,26 @@ pob2 setup --global   # 流放之路 2
 - 架构与贡献指南：[`CONTRIBUTING.md`](CONTRIBUTING.md)、[`AGENTS.md`](AGENTS.md)、[`poe2/docs/ts-contributor-guide.md`](poe2/docs/ts-contributor-guide.md)
 
 </details>
+
+---
+
+## 社区贡献者与鸣谢
+
+感谢每一位提交 PR、排查实机机制与打磨工程稳定性的社区伙伴（点击 GitHub ID 可直达主页）：
+
+### 核心协作者
+
+- [**@PythonShe**](https://github.com/PythonShe)：PoE2 纯 TypeScript 架构瘦身与拆包、`sea-e2e` 黑盒回归门禁、发版校验与稳定性重构。
+
+### 社区贡献者（按时间倒序）
+
+- [**@liuzhanhao-923**](https://github.com/liuzhanhao-923)：蓝焰护腕与元素解放异常回放实验模块及实机录像验证。
+- [**@sdwjh**](https://github.com/sdwjh)：`--max-output-bytes` 输出上限、国服市集 `sort` 修复与 Skill 反臆测护栏。
+- [**@wow121**](https://github.com/wow121)：GGG 限流响应头合并修复。
+- [**@gio-XD**](https://github.com/gio-XD)：显式引擎引用与旧版 Ward 标记修复。
+- [**@ChangMenQAQ**](https://github.com/ChangMenQAQ)：做装 v2 加固、知识核验与全量审计修复。
+- [**@restartgr**](https://github.com/restartgr)：`pob2 trade link/recommend`、`tree prune` 生存保护与开荒流程。
+- [**@Andychencn**](https://github.com/Andychencn)：Hypergraph SSP v2 做装引擎与 `plan-v2`/`next-v2`。
+- [**@looperhuang**](https://github.com/looperhuang)：`pob weights` 实证权重探针与离线预算规划。
+- [**@luyahan**](https://github.com/luyahan)：L0 公共底座去重重构。
+- [**@Capoouo**](https://github.com/Capoouo)：繁中输入、更新哈希与离线守护进程修复。

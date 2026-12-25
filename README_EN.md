@@ -269,3 +269,26 @@ It writes the Skill (`SKILL.md` and `references/`) into the skills folders of th
 - Architecture & contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md), [`poe2/docs/ts-contributor-guide.md`](poe2/docs/ts-contributor-guide.md)
 
 </details>
+
+---
+
+## Contributors
+
+Huge thanks to everyone who contributed PRs, in-game mechanics verification, and engineering hardening (pure GitHub profile links):
+
+### Core Collaborator
+
+- [**@PythonShe**](https://github.com/PythonShe): PoE2 pure TypeScript architecture slimming & package extraction, `sea-e2e` black-box regression suite, release verification, and stability refactoring.
+
+### Community Contributors (Most Recent First)
+
+- [**@liuzhanhao-923**](https://github.com/liuzhanhao-923): Blueflame Bracers & Elemental Discharge ailment-replay experimental module and in-game frame verification.
+- [**@sdwjh**](https://github.com/sdwjh): `--max-output-bytes` output guardrail, CN Trade2 `sort` fix, and Skill anti-guesswork guardrails.
+- [**@wow121**](https://github.com/wow121): GGG rate-limit response header merging fix.
+- [**@gio-XD**](https://github.com/gio-XD): Explicit engine ref handling and legacy Ward flag fix.
+- [**@ChangMenQAQ**](https://github.com/ChangMenQAQ): Crafting v2 hardening, knowledge verification, and full audit fixes.
+- [**@restartgr**](https://github.com/restartgr): `pob2 trade link/recommend`, `tree prune` survival protection, and leveling flow.
+- [**@Andychencn**](https://github.com/Andychencn): Hypergraph SSP v2 crafting engine and `plan-v2`/`next-v2`.
+- [**@looperhuang**](https://github.com/looperhuang): `pob weights` empirical weight probes and offline budget planning.
+- [**@luyahan**](https://github.com/luyahan): L0 shared foundation deduplication and refactoring.
+- [**@Capoouo**](https://github.com/Capoouo): Traditional Chinese input, update hashing, and offline daemon fixes.
