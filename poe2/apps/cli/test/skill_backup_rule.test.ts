@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { deployBundledSkills } from "../src/cli/setup.js";
+import { consumeStartupSkillSyncNotice } from "../src/cli/skill_startup.js";
 import { readSkillManifest } from "../src/skill/skill_manifest.js";
 import { syncDeployedSkills } from "../src/skill/skill_sync.js";
 import { SKILL_MANAGED_MANIFEST_FILENAME } from "../src/skill/skill_sync_guards.js";
@@ -108,19 +109,30 @@ function deployV1(box: Sandbox): void {
 }
 
 describe("one backup rule for every skill write (#359)", () => {
-  it("the startup refresh keeps a copy of a hand-edited home file before replacing it", async () => {
+  it("read-only commands never touch hand-edited skills, while explicit refresh keeps a copy before replacing it", async () => {
     await withSandbox("pob2-rule-startup-", async (box) => {
       deployV1(box);
       fs.writeFileSync(path.join(box.claude, "SKILL.md"), "# mine\n", "utf8");
-      const res = await captureCli(["about"], {
+      const roRes = await captureCli(["about"], {
         homeDir: box.homeDir,
         cwd: box.tmp,
         runtimeDir: box.runtimeDir,
         skillsSourceDir: box.v2,
         env: box.env,
       });
-      assert.equal(res.code, 0, res.stdout + res.stderr);
-      assert.match(res.stderr, /^\[pob2\] Auto-refreshed 3 global agent skills\.\n$/);
+      assert.equal(roRes.code, 0, roRes.stdout + roRes.stderr);
+      assert.equal(roRes.stderr, "");
+      assert.equal(read(box.claude, "SKILL.md"), "# mine\n");
+
+      const notice = consumeStartupSkillSyncNotice({
+        homeDir: box.homeDir,
+        cwd: box.tmp,
+        runtimeDir: box.runtimeDir,
+        version: "0.3.0",
+        sourceDir: box.v2,
+        env: box.env,
+      });
+      assert.equal(notice, "[pob2] Auto-refreshed 3 global agent skills.");
       assert.equal(read(box.claude, "SKILL.md"), "# v2\n");
       // Only the edit: the other two folders held what pob2 wrote.
       assert.deepEqual(backups(box.backupRoot), { "global-claude/SKILL.md": "# mine\n" });
@@ -228,15 +240,15 @@ describe("one backup rule for every skill write (#359)", () => {
       fs.writeFileSync(path.join(box.claude, "SKILL.md"), "# mine\n", "utf8");
       fs.mkdirSync(box.backupRoot, { recursive: true });
       fs.chmodSync(box.backupRoot, 0o000);
-      const res = await captureCli(["about"], {
+      const notice = consumeStartupSkillSyncNotice({
         homeDir: box.homeDir,
         cwd: box.tmp,
         runtimeDir: box.runtimeDir,
-        skillsSourceDir: box.v2,
+        version: "0.3.0",
+        sourceDir: box.v2,
         env: box.env,
       });
-      assert.equal(res.code, 0, res.stdout + res.stderr);
-      const lines = res.stderr.trimEnd().split("\n");
+      const lines = (notice ?? "").trimEnd().split("\n");
       assert.equal(lines[0], "[pob2] Auto-refreshed 3 global agent skills.");
       assert.equal(
         lines[1],
@@ -245,16 +257,17 @@ describe("one backup rule for every skill write (#359)", () => {
       assert.equal(lines.length, 2);
       assert.equal(read(box.claude, "SKILL.md"), "# mine\n");
 
-      // Nothing else failed, so the check is recorded and the next run says nothing.
+      // Nothing else failed, so the check is recorded and the next call says nothing.
       assert.ok(fs.existsSync(path.join(box.runtimeDir, SKILL_SYNCED_VERSION_FILENAME)));
-      const next = await captureCli(["about"], {
+      const next = consumeStartupSkillSyncNotice({
         homeDir: box.homeDir,
         cwd: box.tmp,
         runtimeDir: box.runtimeDir,
-        skillsSourceDir: box.v2,
+        version: "0.3.0",
+        sourceDir: box.v2,
         env: box.env,
       });
-      assert.equal(next.stderr, "");
+      assert.equal(next, null);
     });
   });
 
@@ -299,19 +312,20 @@ describe("one backup rule for every skill write (#359)", () => {
       // Neither a backup nor the check's record can be saved: like the changelog notice, the
       // warning would otherwise come back on every run.
       fs.chmodSync(box.runtimeDir, 0o555);
-      const outputs: string[] = [];
+      const outputs: (string | null)[] = [];
       for (let run = 0; run < 2; run += 1) {
-        const res = await captureCli(["about"], {
-          homeDir: box.homeDir,
-          cwd: box.tmp,
-          runtimeDir: box.runtimeDir,
-          skillsSourceDir: box.v2,
-          env: box.env,
-        });
-        assert.equal(res.code, 0, res.stdout + res.stderr);
-        outputs.push(res.stderr);
+        outputs.push(
+          consumeStartupSkillSyncNotice({
+            homeDir: box.homeDir,
+            cwd: box.tmp,
+            runtimeDir: box.runtimeDir,
+            version: "0.3.0",
+            sourceDir: box.v2,
+            env: box.env,
+          }),
+        );
       }
-      assert.deepEqual(outputs, ["[pob2] Auto-refreshed 3 global agent skills.\n", ""]);
+      assert.deepEqual(outputs, ["[pob2] Auto-refreshed 3 global agent skills.", null]);
       assert.equal(read(box.claude, "SKILL.md"), "# mine\n");
       assert.equal(read(box.claude, "references/a.md"), "# a2\n");
       assert.equal(fs.existsSync(path.join(box.runtimeDir, SKILL_SYNCED_VERSION_FILENAME)), false);
