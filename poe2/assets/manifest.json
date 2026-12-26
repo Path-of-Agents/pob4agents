@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 41,
+    "lua": 42,
     "data": 31,
-    "total": 72
+    "total": 73
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -39,6 +39,11 @@
       "sha256": "6c82efe83e36d28fa9429368611903974c55938cfec25106b2992ab497c584f4"
     },
     {
+      "file": "lua/bonded_runes_probe.lua",
+      "bytes": 6013,
+      "sha256": "0615adee740ea8e0b5e196a91751d65928b13c75694f0778bab573a57cfb37bf"
+    },
+    {
       "file": "lua/compare_slots_kernel.lua",
       "bytes": 21660,
       "sha256": "8b65e02e3a17dd61c2eb88dcb35d1cfbd9ec7e541fd8ba8452c925d5a7a47a3e"
@@ -55,18 +60,18 @@
     },
     {
       "file": "lua/deep_audit_probe.lua",
-      "bytes": 23448,
-      "sha256": "a816a09c8472f8a9fc401c3167a9b3bbb3e6a95487f65c23290a7949b9709349"
+      "bytes": 18627,
+      "sha256": "23ff369480f41925c1b8b911bf1bdea73aa9b6b8b423af344c3e99cb43d3f110"
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
-      "bytes": 20319,
-      "sha256": "6b05054ed10453d4e2636a772ccf093f0bbea64e272d744cab8bcf76969248e0"
+      "bytes": 23377,
+      "sha256": "e6763c08017efb5beba8c664b723fddc669ef320fe6c948921bc101b18ac6859"
     },
     {
       "file": "lua/direct_calc_kernel.lua",
-      "bytes": 4949,
-      "sha256": "defdb09a757997a731a152fe4dc1c94a06df1fe2d739b5a0ce58482af279b5c8"
+      "bytes": 7374,
+      "sha256": "6b47fa15c5138806fe52c743f2b403c6dc7b01aa8b96ef82fa6cd391cc90c7b9"
     },
     {
       "file": "lua/enemy_resist_probe.lua",
@@ -75,8 +80,8 @@
     },
     {
       "file": "lua/fast_calc_cow.lua",
-      "bytes": 18324,
-      "sha256": "afab9368fc7fc34e177abd8e53c99c12dc8d2d18daba58ea40b1647fb1232b3d"
+      "bytes": 22940,
+      "sha256": "f37626d454ef4f874bc7a08e0aaf83749382c4cbd1f5dd44b8ec040a88a86692"
     },
     {
       "file": "lua/headless_runner.lua",
@@ -110,13 +115,13 @@
     },
     {
       "file": "lua/poe2_item_skill_carry_shield.lua",
-      "bytes": 13575,
-      "sha256": "3624e7e12699b26735b25a067dbb2f401125f672d819f4f1efa43a79ac31a100"
+      "bytes": 16295,
+      "sha256": "3cd20404362a3eada4389aeeeb95f094a1bcb9331000136cba5c808777e2236f"
     },
     {
       "file": "lua/poe2_keystone_radius_shield.lua",
-      "bytes": 4572,
-      "sha256": "02c5ff8f2078f39024c4526915738a6530b2245d3310501c4c703015bbe1f80c"
+      "bytes": 4885,
+      "sha256": "7e34f4208f33a194a32e639bcc620643c4b46250c773566bffd4995c236a84eb"
     },
     {
       "file": "lua/poe2_points_shield.lua",
@@ -125,8 +130,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 21953,
-      "sha256": "58a7e1bb33520b4ce25df80597813b2e61c8a560da13adccccb5bfd1d6b93a1e"
+      "bytes": 22513,
+      "sha256": "d52ca08c5e1c49feb533b14aef7251b8654167f5867ab0b8b28e39b566749366"
     },
     {
       "file": "lua/poe2_split_personality_shield.lua",
@@ -180,8 +185,8 @@
     },
     {
       "file": "lua/tree_eval_kernel.lua",
-      "bytes": 11290,
-      "sha256": "998d439b379d253432cb3fd5cd39907807f71eae9212aa3843282dec4d3725ca"
+      "bytes": 11415,
+      "sha256": "a9f18273310f1bb3f54341af2002945d221a7e95d83b76ac4c06830a2cb1d4cc"
     },
     {
       "file": "lua/tree_topology_kernel.lua",
@@ -195,8 +200,8 @@
     },
     {
       "file": "lua/unique_rank_kernel.lua",
-      "bytes": 8522,
-      "sha256": "82c6c126ba5f7daef50d1d71149f546518234a39c5846531986fedccdddff344"
+      "bytes": 10521,
+      "sha256": "e195b61a36a29c5cf9ced18731e33f4065a45150a1d402508e249fb922cd0a8a"
     },
     {
       "file": "lua/unsimulated_skill_probe.lua",

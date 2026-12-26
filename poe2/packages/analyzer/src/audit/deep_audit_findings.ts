@@ -298,7 +298,8 @@ export function appendCoreProbeFindings(
   const ehpRatio = readFiniteNumber(dehydration, "ehpInflationRatio", 0);
   if (dpsRatio >= 1.5 || ehpRatio >= 1.5) {
     const scenarios = readRecord(dehydration, "scenarios");
-    const rawSc = readRecord(scenarios, "Raw");
+    const asLoadedSc = readOptionalRecord(scenarios, "asLoaded");
+    const rawSc = asLoadedSc ?? readRecord(scenarios, "Raw");
     const pinSc = readRecord(scenarios, "PinnacleSustained");
     const rawDps = readFiniteNumber(rawSc, "dps", 0);
     const pinDps = readFiniteNumber(pinSc, "dps", 0);

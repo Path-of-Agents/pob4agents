@@ -199,8 +199,17 @@ export function compactDigestSummary(
       }
     }
   }
-  if (statFloat(stats.sharedMindOverMatter) > 0) {
-    defence.sharedMindOverMatter = jsonSafeStat(stats.sharedMindOverMatter);
+  for (const momKey of [
+    "sharedMindOverMatter",
+    "PhysicalMindOverMatter",
+    "FireMindOverMatter",
+    "ColdMindOverMatter",
+    "LightningMindOverMatter",
+    "ChaosMindOverMatter",
+  ] as const) {
+    if (statFloat(stats[momKey]) > 0) {
+      defence[momKey] = jsonSafeStat(stats[momKey]);
+    }
   }
   if (statFloat(stats.ManaRecoup) > 0) {
     defence.ManaRecoup = jsonSafeStat(stats.ManaRecoup);

@@ -27,6 +27,14 @@ import { runAndAppendDarknessRageAudit } from "./darkness_rage_audit.js";
 import type { parseEnemyEleResists } from "./enemy_resist_audit.js";
 import type { collectEquippedItemRecords } from "./res_override.js";
 
+export function resolvePrimaryDpsFromStats(stats: Readonly<Record<string, unknown>>): number {
+  const fullDps = readFiniteNumber(stats, "FullDPS", 0);
+  if (fullDps > 0) {
+    return fullDps;
+  }
+  return readFiniteNumber(stats, "CombinedDPS", 0) || readFiniteNumber(stats, "TotalDPS", 0);
+}
+
 export interface DeepAuditHelperOptions {
   readonly engineDir?: string | undefined;
   readonly enginePatch?: string | undefined;

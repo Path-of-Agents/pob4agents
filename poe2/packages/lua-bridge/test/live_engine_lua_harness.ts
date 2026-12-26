@@ -422,19 +422,21 @@ io.stdout:flush()
   assert.equal(ownValue(shieldNil, "shieldTriggered"), true);
   assert.equal(ownValue(shieldNil, "mainOutputIsTable"), true);
 
-  // dehydration_and_fixup.lua eval_honest_dehydration: disables active charms during dehydrated scenarios and restores them afterward.
+  // dehydration_and_fixup.lua eval_honest_dehydration: measures asLoaded (aliased to Raw), strips active charms
+  // (including activeItemSet + modFlag) during dehydrated scenarios, exposes fullBuffedCeiling separately, and restores.
   const dehydrationCharmBody = `
 local observed = {}
 local charm1 = { active = true }
 local charm2 = { active = false }
+local aset = { ["Charm 1"] = { selItemId = 1, active = true }, ["Charm 2"] = { selItemId = 2, active = false } }
 local fake_build = {
   configTab = { input = {}, BuildModList = function() end },
-  itemsTab = { slots = { ["Charm 1"] = charm1, ["Charm 2"] = charm2 } },
+  itemsTab = { slots = { ["Charm 1"] = charm1, ["Charm 2"] = charm2 }, activeItemSet = aset, modFlag = false },
   calcsTab = { BuildOutput = function() end },
 }
 package.loaded["Modules.Calcs"] = {
   buildOutput = function()
-    observed[#observed + 1] = { c1 = charm1.active, c2 = charm2.active }
+    observed[#observed + 1] = { c1 = charm1.active, c2 = charm2.active, a1 = aset["Charm 1"].active, modFlag = fake_build.itemsTab.modFlag }
     return { player = { output = { FullDPS = charm1.active and 200 or 100, TotalEHP = 5000 } } }
   end,
 }
@@ -449,22 +451,31 @@ io.stdout:write(dkjson.encode({
   observed = observed,
   restoredC1 = charm1.active,
   restoredC2 = charm2.active,
+  restoredA1 = aset["Charm 1"].active,
+  restoredModFlag = fake_build.itemsTab.modFlag,
+  asLoadedDps = res.scenarios.asLoaded.dps,
   rawDps = res.scenarios.Raw.dps,
   pinDps = res.scenarios.PinnacleSustained.dps,
+  fullBuffedDps = res.scenarios.fullBuffedCeiling.dps,
 }), "\\n")
 io.stdout:flush()
 `;
   const charmRes = runLuajitHarness(engineDir, runtimeDir, "dehyd-charms", dehydrationCharmBody);
   assert.deepEqual(ownValue(charmRes, "observed"), [
-    { c1: true, c2: false },
-    { c1: false, c2: false },
-    { c1: false, c2: false },
-    { c1: false, c2: false },
+    { c1: true, c2: false, a1: true, modFlag: false },
+    { c1: false, c2: false, a1: false, modFlag: true },
+    { c1: false, c2: false, a1: false, modFlag: true },
+    { c1: false, c2: false, a1: false, modFlag: true },
+    { c1: true, c2: false, a1: true, modFlag: true },
   ]);
   assert.equal(ownValue(charmRes, "restoredC1"), true);
   assert.equal(ownValue(charmRes, "restoredC2"), false);
+  assert.equal(ownValue(charmRes, "restoredA1"), true);
+  assert.equal(ownValue(charmRes, "restoredModFlag"), false);
+  assert.equal(ownValue(charmRes, "asLoadedDps"), 200);
   assert.equal(ownValue(charmRes, "rawDps"), 200);
   assert.equal(ownValue(charmRes, "pinDps"), 100);
+  assert.equal(ownValue(charmRes, "fullBuffedDps"), 200);
 }
 
 export function verifyIsolatedLuaEdgeCases(engineDir: string, runtimeDir: string): void {

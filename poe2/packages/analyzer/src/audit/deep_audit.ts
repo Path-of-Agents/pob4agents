@@ -60,6 +60,7 @@ import {
   resolveAuditAltGemQuality,
   resolveAuditEngineContext,
   resolveAuditTreeHealthHints,
+  resolvePrimaryDpsFromStats,
   runDeepAuditSupplementalModules,
   sanitizeNodePowerRows,
 } from "./deep_audit_helpers.js";
@@ -186,9 +187,7 @@ function collectCoreAndExtensionFindings(ctx: {
   readonly target: string | undefined;
   readonly configPayloadOk: boolean;
 }): DiagnoseFinding[] {
-  const currentPrimaryDps =
-    readFiniteNumber(ctx.statsPayload, "CombinedDPS", 0) ||
-    readFiniteNumber(ctx.statsPayload, "TotalDPS", 0);
+  const currentPrimaryDps = resolvePrimaryDpsFromStats(ctx.statsPayload);
   const evadeChance = readFiniteNumber(ctx.statsPayload, "EvadeChance", 0);
   const findings: DiagnoseFinding[] = [];
   appendCoreProbeFindings(

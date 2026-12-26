@@ -43,102 +43,178 @@ local function primary_dps(out)
 	return out.CombinedDPS or out.TotalDPS or 0, "CombinedDPS"
 end
 
+local function without_undo(build, fn)
+	local noop = function() end
+	local tabs = { build.itemsTab, build.skillsTab, build.configTab, build.spec, build.treeTab }
+	local saved = {}
+	for i = 1, 5 do
+		local t = tabs[i]
+		if type(t) == "table" then
+			saved[i] = rawget(t, "AddUndoState")
+			t.AddUndoState = noop
+		end
+	end
+	local ok, r1, r2 = xpcall(fn, debug.traceback)
+	for i = 1, 5 do
+		local t = tabs[i]
+		if type(t) == "table" then t.AddUndoState = saved[i] end
+	end
+	if not ok then error(r1, 0) end
+	return r1, r2
+end
+
+local function copy_statset_map(src, ge_id, ssi)
+	local out = {}
+	if type(src) == "table" then
+		for k, v in pairs(src) do
+			if k ~= "index" then out[k] = v end
+		end
+	end
+	if ge_id ~= nil and ssi ~= nil then
+		out[ge_id] = ssi
+	end
+	return out
+end
+
+local function copy_scenario(sc)
+	if type(sc) ~= "table" then return nil end
+	local out = {}
+	for k, v in pairs(sc) do out[k] = v end
+	return out
+end
+
 local function handle_eval_honest_dehydration(_params)
 	local build, t0 = get_build(), now_ms()
-	local cfg_in = build.configTab.input
-	local items_tab = build.itemsTab
-	local saved_cfg, saved_charms = {}, {}
-	local charm_slots = WS.collect_numbered_slots(items_tab, "^Charm (%d+)$")
-	for k, v in pairs(cfg_in) do saved_cfg[k] = v end
-	for _, c in ipairs(charm_slots) do
-		local sl = items_tab and items_tab.slots and items_tab.slots[c.name]
-		if sl then saved_charms[c.name] = sl.active end
-	end
-
-	local function apply_overlay(overlay, disable_charms)
-		for k in pairs(cfg_in) do cfg_in[k] = nil end
-		for k, v in pairs(saved_cfg) do cfg_in[k] = v end
-		for k, v in pairs(overlay or {}) do
-			if not tostring(k):match("^quest") and k ~= "resistancePenalty" then
-				cfg_in[k] = v
-			end
+	return without_undo(build, function()
+		local ct = build.configTab
+		local cs = ct and ct.configSets and ct.activeConfigSetId and ct.configSets[ct.activeConfigSetId]
+		local cfg_targets = {}
+		if type(cs) == "table" and type(cs.input) == "table" then cfg_targets[#cfg_targets + 1] = cs.input end
+		if type(ct) == "table" and type(ct.input) == "table" and ct.input ~= (cs and cs.input) then
+			cfg_targets[#cfg_targets + 1] = ct.input
 		end
+		local primary_cfg = cfg_targets[1] or {}
+		local items_tab = build.itemsTab
+		local aset = items_tab and items_tab.activeItemSet
+		local saved_cfg, saved_charms = {}, {}
+		local saved_mod_flag = items_tab and items_tab.modFlag or nil
+		local charm_slots = WS.collect_numbered_slots(items_tab, "^Charm (%d+)$")
+		for k, v in pairs(primary_cfg) do saved_cfg[k] = v end
 		for _, c in ipairs(charm_slots) do
 			local sl = items_tab and items_tab.slots and items_tab.slots[c.name]
 			if sl then
-				if disable_charms then
-					sl.active = false
-				else
-					sl.active = saved_charms[c.name]
+				local aset_sl = (type(aset) == "table" and type(aset[c.name]) == "table") and aset[c.name] or nil
+				saved_charms[c.name] = {
+					sl = sl.active,
+					ctrl = (type(sl.controls) == "table" and type(sl.controls.activate) == "table") and sl.controls.activate.state or nil,
+					as = aset_sl and aset_sl.active or nil,
+				}
+			end
+		end
+
+		local function apply_overlay(overlay, disable_charms, restore_mod_flag)
+			for _, cfg_in in ipairs(cfg_targets) do
+				for k in pairs(cfg_in) do cfg_in[k] = nil end
+				for k, v in pairs(saved_cfg) do cfg_in[k] = v end
+				for k, v in pairs(overlay or {}) do
+					if not tostring(k):match("^quest") and k ~= "resistancePenalty" then
+						cfg_in[k] = v
+					end
+				end
+			end
+			for _, c in ipairs(charm_slots) do
+				local sl = items_tab and items_tab.slots and items_tab.slots[c.name]
+				local sv = saved_charms[c.name]
+				if sl and sv then
+					local act = disable_charms and false or sv.sl
+					sl.active = act
+					if type(sl.controls) == "table" and type(sl.controls.activate) == "table" then
+						sl.controls.activate.state = disable_charms and false or sv.ctrl
+					end
+					if type(aset) == "table" and type(aset[c.name]) == "table" then
+						aset[c.name].active = disable_charms and false or sv.as
+					end
+				end
+			end
+			if items_tab then
+				if restore_mod_flag then
+					items_tab.modFlag = saved_mod_flag
+				elseif disable_charms or overlay ~= nil then
+					items_tab.modFlag = true
 				end
 			end
 		end
-	end
 
-	local scenarios = {
-		{ name = "Raw", disableCharms = false, overlay = {
-			enemyIsBoss = "None", conditionKilledRecently = true, conditionHitRecently = true,
-			usePowerCharges = true, useFrenzyCharges = true, useEnduranceCharges = true,
-		} },
-		{ name = "PinnacleSustained", disableCharms = true, overlay = {
-			enemyIsBoss = "Pinnacle", conditionKilledRecently = false, conditionUsingCharm = false,
-			usePowerCharges = false, useFrenzyCharges = false, useEnduranceCharges = false,
-		} },
-		{ name = "Burst", disableCharms = true, overlay = {
-			enemyIsBoss = "Pinnacle", conditionKilledRecently = false, conditionHitRecently = true,
-			conditionUsingCharm = false, usePowerCharges = true, useFrenzyCharges = true, useEnduranceCharges = true,
-		} },
-		{ name = "WorstHit", disableCharms = true, overlay = {
-			enemyIsBoss = "Pinnacle", enemyDamageRollRange = 100, conditionKilledRecently = false,
-			conditionUsingCharm = false,
-		} },
-	}
+		local scenarios = {
+			{ name = "asLoaded", disableCharms = false, overlay = nil },
+			{ name = "PinnacleSustained", disableCharms = true, overlay = {
+				enemyIsBoss = "Pinnacle", conditionKilledRecently = false, conditionUsingCharm = false,
+				usePowerCharges = false, useFrenzyCharges = false, useEnduranceCharges = false,
+			} },
+			{ name = "Burst", disableCharms = true, overlay = {
+				enemyIsBoss = "Pinnacle", conditionKilledRecently = false, conditionHitRecently = true,
+				conditionUsingCharm = false, usePowerCharges = true, useFrenzyCharges = true, useEnduranceCharges = true,
+			} },
+			{ name = "WorstHit", disableCharms = true, overlay = {
+				enemyIsBoss = "Pinnacle", enemyDamageRollRange = 100, conditionKilledRecently = false,
+				conditionUsingCharm = false,
+			} },
+			{ name = "fullBuffedCeiling", disableCharms = false, overlay = {
+				enemyIsBoss = "None", conditionKilledRecently = true, conditionHitRecently = true,
+				usePowerCharges = true, useFrenzyCharges = true, useEnduranceCharges = true,
+			} },
+		}
 
-	local out_sc = {}
-	local ok, err = pcall(function()
-		for _, sc in ipairs(scenarios) do
-			apply_overlay(sc.overlay, sc.disableCharms)
-			build.configTab:BuildModList()
-			local res_env = calcs.buildOutput(build, "MAIN")
-			local out = (res_env and res_env.player and res_env.player.output) or {}
-			local mod_db = res_env and res_env.player and res_env.player.modDB
-			local dps, dps_key = primary_dps(out)
-			local ch_raw = tonumber(out.ChaosMaximumHitTaken)
-			local is_ci = ((tonumber(out.Life) or 0) <= 1 and (tonumber(out.EnergyShield) or 0) > 0)
-				or (mod_db and mod_db:Flag(nil, "ChaosInoculation") or false)
-				or (ch_raw == math.huge)
-			local ch_finite = ch_raw ~= nil and ch_raw == ch_raw and ch_raw ~= math.huge and ch_raw ~= -math.huge
-			out_sc[sc.name] = {
-				dps = dps, dpsKey = dps_key,
-				totalEhp = tonumber(out.TotalEHP) or 0,
-				spirit = tonumber(out.Spirit) or 0,
-				spiritUnreserved = tonumber(out.SpiritUnreserved) or 0,
-				physMaxHit = tonumber(out.PhysicalMaximumHitTaken) or 0,
-				eleMinMaxHit = math.min(tonumber(out.FireMaximumHitTaken) or 0, tonumber(out.ColdMaximumHitTaken) or 0, tonumber(out.LightningMaximumHitTaken) or 0),
-				chaosMaxHit = (not is_ci and ch_finite) and ch_raw or nil,
-				chaosImmune = is_ci,
-			}
-		end
+		local out_sc = {}
+		local ok, err = pcall(function()
+			for _, sc in ipairs(scenarios) do
+				apply_overlay(sc.overlay, sc.disableCharms, false)
+				build.configTab:BuildModList()
+				local res_env = calcs.buildOutput(build, "MAIN")
+				local out = (res_env and res_env.player and res_env.player.output) or {}
+				local mod_db = res_env and res_env.player and res_env.player.modDB
+				local dps, dps_key = primary_dps(out)
+				local ch_raw = tonumber(out.ChaosMaximumHitTaken)
+				local is_ci = ((tonumber(out.Life) or 0) <= 1 and (tonumber(out.EnergyShield) or 0) > 0)
+					or (mod_db and mod_db:Flag(nil, "ChaosInoculation") or false)
+					or (ch_raw == math.huge)
+				local ch_finite = ch_raw ~= nil and ch_raw == ch_raw and ch_raw ~= math.huge and ch_raw ~= -math.huge
+				out_sc[sc.name] = {
+					dps = dps, dpsKey = dps_key,
+					totalEhp = tonumber(out.TotalEHP) or 0,
+					spirit = tonumber(out.Spirit) or 0,
+					spiritUnreserved = tonumber(out.SpiritUnreserved) or 0,
+					physMaxHit = tonumber(out.PhysicalMaximumHitTaken) or 0,
+					eleMinMaxHit = math.min(tonumber(out.FireMaximumHitTaken) or 0, tonumber(out.ColdMaximumHitTaken) or 0, tonumber(out.LightningMaximumHitTaken) or 0),
+					chaosMaxHit = (not is_ci and ch_finite) and ch_raw or nil,
+					chaosImmune = is_ci,
+				}
+			end
+		end)
+		apply_overlay(nil, false, true)
+		build.configTab:BuildModList()
+		build.calcsTab:BuildOutput()
+		if not ok then error(err, 0) end
+
+		-- Keep `Raw` aligned with the player's true `asLoaded` build (never fabricated from fullBuffedCeiling).
+		out_sc.Raw = copy_scenario(out_sc.asLoaded)
+
+		local as_loaded_d = (out_sc.asLoaded and out_sc.asLoaded.dps) or 0
+		local pin_d = (out_sc.PinnacleSustained and out_sc.PinnacleSustained.dps) or 0
+		local as_loaded_e = (out_sc.asLoaded and out_sc.asLoaded.totalEhp) or 0
+		local pin_e = (out_sc.PinnacleSustained and out_sc.PinnacleSustained.totalEhp) or 0
+		return {
+			game = "poe2",
+			preservedQuestRewards = true,
+			preservedResistancePenalty = true,
+			strippedCharmAndUtopiaBloat = true,
+			baselineMode = "asLoaded",
+			scenarios = out_sc,
+			dpsInflationRatio = (pin_d > 0) and (math.floor((as_loaded_d / pin_d) * 100 + 0.5) / 100) or 0,
+			ehpInflationRatio = (pin_e > 0) and (math.floor((as_loaded_e / pin_e) * 100 + 0.5) / 100) or 0,
+			elapsedMs = now_ms() - t0,
+		}
 	end)
-	apply_overlay(nil, false)
-	build.configTab:BuildModList()
-	build.calcsTab:BuildOutput()
-	if not ok then error(err, 0) end
-
-	local raw_d = (out_sc.Raw and out_sc.Raw.dps) or 0
-	local pin_d = (out_sc.PinnacleSustained and out_sc.PinnacleSustained.dps) or 0
-	local raw_e = (out_sc.Raw and out_sc.Raw.totalEhp) or 0
-	local pin_e = (out_sc.PinnacleSustained and out_sc.PinnacleSustained.totalEhp) or 0
-	return {
-		game = "poe2",
-		preservedQuestRewards = true,
-		preservedResistancePenalty = true,
-		strippedCharmAndUtopiaBloat = true,
-		scenarios = out_sc,
-		dpsInflationRatio = (pin_d > 0) and (math.floor((raw_d / pin_d) * 100 + 0.5) / 100) or 0,
-		ehpInflationRatio = (pin_e > 0) and (math.floor((raw_e / pin_e) * 100 + 0.5) / 100) or 0,
-		elapsedMs = now_ms() - t0,
-	}
 end
 
 local function handle_select_best_main_skill(params)
@@ -187,8 +263,10 @@ local function handle_select_best_main_skill(params)
 			if ge and type(ge.statSets) == "table" and #ge.statSets > 1 and ae.srcInstance then
 				local src_inst = ae.srcInstance
 				local prev_ss = src_inst.statSet
+				local prev_ss_calcs = src_inst.statSetCalcs
 				for ssi = 1, #ge.statSets do
-					src_inst.statSet = { [ge.id] = ssi, index = ssi }
+					src_inst.statSet = copy_statset_map(prev_ss, ge.id, ssi)
+					src_inst.statSetCalcs = copy_statset_map(prev_ss_calcs, ge.id, ssi)
 					local env2 = calcs.buildOutput(build, "MAIN")
 					local out2 = (env2 and env2.player and env2.player.output) or {}
 					local d2 = primary_dps(out2)
@@ -198,6 +276,7 @@ local function handle_select_best_main_skill(params)
 					end
 				end
 				src_inst.statSet = prev_ss
+				src_inst.statSetCalcs = prev_ss_calcs
 			end
 		end
 	end
@@ -206,10 +285,11 @@ local function handle_select_best_main_skill(params)
 	if changed and do_apply then
 		build.mainSocketGroup = best_grp
 		local grp = list[best_grp]
-		if grp and best_ss > 1 then
+		if grp and best_ss >= 1 then
 			local _, ae, ge_id = get_cur_statset(grp)
 			if ae and ae.srcInstance and ge_id then
-				ae.srcInstance.statSet = { [ge_id] = best_ss, index = best_ss }
+				ae.srcInstance.statSet = copy_statset_map(ae.srcInstance.statSet, ge_id, best_ss)
+				ae.srcInstance.statSetCalcs = copy_statset_map(ae.srcInstance.statSetCalcs, ge_id, best_ss)
 			end
 		end
 		build.buildFlag = true
