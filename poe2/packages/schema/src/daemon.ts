@@ -358,6 +358,7 @@ export const CampaignQuestRewardsAuditSchema = z
     missingLogbookSpiritTotal: z.number().finite().nonnegative().exactOptional(),
     missingLogbookResists: z.record(z.string(), z.number().finite()).readonly().exactOptional(),
     expectedQuestPointsFromLua: z.number().finite().nonnegative().exactOptional(),
+    truncatedCount: z.number().int().nonnegative().exactOptional(),
     catalystJewelGuard: z.string().min(1),
   })
   .strict();

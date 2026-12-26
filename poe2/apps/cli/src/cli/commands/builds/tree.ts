@@ -51,14 +51,19 @@ import {
 import { finalizeTreeCommandViz, loadBaseMapForCli } from "./tree_viz_store.js";
 
 async function handleTreeInspect(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
-  const parsed = parseSubFlags(args, { strings: ["--target", "--slot"] }, "tree inspect");
+  const parsed = parseSubFlags(
+    args,
+    { booleans: ["--full"], strings: ["--target", "--slot"] },
+    "tree inspect",
+  );
   const target = resolveTargetSlot(
     parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
     ctx.env,
   );
+  const full = parsed.booleans.get("--full") === true;
   const res = await callDaemon(
     "tree",
-    { target },
+    { target, ...(full ? { full: true } : {}) },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
   return emitCommandOutput(ctx, res, formatTreeInspectMarkdown(res, resolveDisplayLang(ctx)));

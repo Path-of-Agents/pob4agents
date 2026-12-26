@@ -216,17 +216,17 @@ function buildHeavyTransport(): BridgeTransport {
 }
 
 describe("load --intake Knight Squire 6-slot warning retention", () => {
-  it("pins WeGame and poe.ninja Squire 6-slot equipment gap warnings", () => {
+  it("pins WeGame and poe.ninja Squire 6-slot equipment gap warnings ahead of RED-TEXT-GATE", () => {
     const { pinned, others } = prioritizeIntakeWarnings([
       "generic advisory warning",
-      WEGAME_SQUIRE_WARNING,
       RED_TEXT_GATE_WARNING,
+      WEGAME_SQUIRE_WARNING,
       POE_NINJA_SQUIRE_WARNING,
     ]);
     assert.deepEqual(pinned, [
       WEGAME_SQUIRE_WARNING,
-      RED_TEXT_GATE_WARNING,
       POE_NINJA_SQUIRE_WARNING,
+      RED_TEXT_GATE_WARNING,
     ]);
     assert.deepEqual(others, ["generic advisory warning"]);
   });
@@ -271,6 +271,12 @@ describe("load --intake Knight Squire 6-slot warning retention", () => {
         (w) => w.includes("骑士侍从 6 槽装备") || w.includes("squire-6slot-missing"),
       ),
       `Expected WeGame Squire 6-slot warning to survive daemon intake budget trim, got: ${JSON.stringify(daemonWarns)}`,
+    );
+    const squireIdx = daemonWarns.findIndex((w) => w.startsWith("[squire-6slot-missing]"));
+    const gateIdx = daemonWarns.findIndex((w) => w.startsWith("[RED-TEXT-GATE"));
+    assert.ok(
+      squireIdx >= 0 && gateIdx >= 0 && squireIdx < gateIdx,
+      `Expected [squire-6slot-missing] ahead of [RED-TEXT-GATE], got: ${JSON.stringify(daemonWarns)}`,
     );
 
     // 2. Cold-start CLI path: CLI pre-resolves WeGame URL, daemon runs intake on share code only,

@@ -6,6 +6,7 @@ import {
   evaluateRedTextGate,
   markSlotRedTextProbeDegraded,
   recordSlotRedTextAck,
+  validateConfigVarFromEngine,
 } from "@pob4agents/analyzer";
 import {
   AppError,
@@ -113,7 +114,7 @@ async function handleUpdate(
   const engineRef = readOptionalString(params, "engine_ref");
   const run = () =>
     checkAndApplyUpdates({
-      engineDir: host.engineDir,
+      engineDir: host.getUpdateEngineDir(),
       runtimeDir: host.runtimeDir,
       offline: readOptionalBoolean(params, "offline") ?? host.offline,
       checkOnly,
@@ -230,6 +231,14 @@ export async function handleBridgeRpc(
   const autonomous = readOptionalBoolean(params, "autonomous") === true;
   const pool = requireBridgePool(host);
   const rpcParams = isRecord(params.params) ? params.params : {};
+  if (method === "set_config" || method === "reset_config") {
+    const rawVar = typeof rpcParams.var === "string" ? rpcParams.var : "";
+    validateConfigVarFromEngine(rawVar, {
+      engineDir: host.engineDir,
+      dataDir: host.dataDir,
+      env: host.getEnv(),
+    });
+  }
   const result = await pool.runOnSlot(target, async (client) => {
     if (!exempt) {
       await host.ensureSlotRehydrated(target, client);

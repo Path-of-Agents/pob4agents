@@ -22,6 +22,14 @@ import type {
 import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
+import {
+  DIAGNOSE_SUGGESTED_FIELDS,
+  type DiagnoseNotesPayload,
+  type SlimmedDiagnoseAudit,
+  slimDiagnoseAuditBundle,
+  slimDiagnoseNotes,
+  slimDiagnoseSummary,
+} from "../output_slim.js";
 import { resolveLockedNodeIdsForWorker } from "../tree/unlock_guard.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
@@ -127,25 +135,10 @@ export interface DiagnoseOptions extends DeepAuditOptions {
   readonly full?: boolean | undefined;
   readonly include?: readonly DiagnoseIncludeSection[] | undefined;
   readonly preloadedBuildInfo?: Readonly<Record<string, unknown>> | undefined;
-  readonly preloadedNotes?:
-    | {
-        readonly text: string;
-        readonly preview: string;
-        readonly lineCount: number;
-        readonly rawLength: number;
-        readonly hasNotes: boolean;
-      }
-    | undefined;
+  readonly preloadedNotes?: DiagnoseNotesPayload | undefined;
 }
 
-export type DiagnoseAuditResult = Omit<
-  DeepAuditResult,
-  "findings" | "engineDiagnostics" | "cookbookNotes"
-> & {
-  readonly findings?: readonly DiagnoseFinding[] | undefined;
-  readonly engineDiagnostics?: EngineDiagnostics | undefined;
-  readonly cookbookNotes?: readonly DiagnoseCookbookNote[] | undefined;
-};
+export type DiagnoseAuditResult = SlimmedDiagnoseAudit;
 
 export interface DiagnoseResult extends VersionStampMeta {
   readonly ok: true;
@@ -154,14 +147,10 @@ export interface DiagnoseResult extends VersionStampMeta {
   readonly summary: BuildSummaryResult;
   readonly audit: DiagnoseAuditResult;
   readonly cookbookNotes: readonly DiagnoseCookbookNote[];
-  readonly notes: {
-    readonly text: string;
-    readonly preview: string;
-    readonly lineCount: number;
-    readonly rawLength: number;
-    readonly hasNotes: boolean;
-  };
+  readonly notes: DiagnoseNotesPayload;
   readonly findings: readonly DiagnoseFinding[];
+  readonly truncatedCount?: number | undefined;
+  readonly suggestedFields?: readonly string[] | undefined;
   readonly warnings?: readonly string[] | undefined;
   readonly nodePower?: Readonly<Record<string, unknown>> | undefined;
   readonly treeHealthHints?: TreeHealthHints | undefined;
@@ -450,7 +439,7 @@ export async function diagnoseBuild(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: DiagnoseOptions = {},
 ): Promise<DiagnoseResult> {
-  const full = options.full === true;
+  const full = options.full !== false;
   const includeSections =
     options.include !== undefined && options.include.length > 0
       ? parseDiagnoseIncludeSections(options.include)
@@ -560,16 +549,11 @@ export async function diagnoseBuild(
     }
   }
 
-  let auditPayload: DiagnoseAuditResult = audit;
-  if (!full) {
-    const {
-      findings: _dupFindings,
-      engineDiagnostics: _dupEngineDiagnostics,
-      cookbookNotes: _dupCookbookNotes,
-      ...slimAudit
-    } = audit;
-    auditPayload = slimAudit;
-  }
+  const slimmed = slimDiagnoseAuditBundle(audit, { full, allRed: options.allRed });
+  const notesSlim = slimDiagnoseNotes(notes, full);
+  let auditPayload: DiagnoseAuditResult = slimmed.audit;
+  const totalTruncatedCount = slimmed.truncatedCount + notesSlim.truncated;
+  const effectiveFindings = slimmed.findings;
   const summaryWarnings = summary.warnings ?? [];
   if (diagWarnings.length !== audit.warnings.length || summaryWarnings.length > 0) {
     const refreshed = computeCalcConfidence({
@@ -581,7 +565,7 @@ export async function diagnoseBuild(
     auditPayload = {
       ...auditPayload,
       calcConfidence: refreshed.calcConfidence,
-      partialCalc: refreshed.partialCalc,
+      ...(full || refreshed.partialCalc.isPartial ? { partialCalc: refreshed.partialCalc } : {}),
     };
   }
 
@@ -616,11 +600,13 @@ export async function diagnoseBuild(
       ok: true as const,
       game: GAME_ID,
       redTextGate: audit.redTextGate,
-      summary,
+      summary: slimDiagnoseSummary(summary, full),
       audit: auditPayload,
       cookbookNotes: audit.cookbookNotes,
-      notes,
-      findings: audit.findings,
+      notes: notesSlim.notes,
+      findings: effectiveFindings,
+      ...(totalTruncatedCount > 0 ? { truncatedCount: totalTruncatedCount } : {}),
+      ...(!full ? { suggestedFields: DIAGNOSE_SUGGESTED_FIELDS } : {}),
       ...(diagWarnings.length > 0 ? { warnings: diagWarnings } : {}),
       ...(nodePower !== undefined ? { nodePower } : {}),
       ...(audit.treeHealthHints?.hasIssues ? { treeHealthHints: audit.treeHealthHints } : {}),

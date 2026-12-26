@@ -45,6 +45,7 @@ import {
 import { handleD2CoreNotesCommand } from "./d2core_notes.js";
 import { emitBuildPlannerExport, parseExportCommandFlags } from "./export_build_helper.js";
 import {
+  CLI_INTAKE_MAX_JSON_BYTES,
   CLI_INTAKE_WARNING_MAX_CHARS,
   enforceCliIntakeByteBudget,
   truncateWarningChars,
@@ -296,7 +297,11 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     };
   }
   if (intake) {
-    res = enforceCliIntakeByteBudget(res);
+    const intakeBudget =
+      ctx.flags.maxOutputBytes !== undefined
+        ? Math.min(CLI_INTAKE_MAX_JSON_BYTES, ctx.flags.maxOutputBytes)
+        : CLI_INTAKE_MAX_JSON_BYTES;
+    res = enforceCliIntakeByteBudget(res, intakeBudget);
   }
 
   return emitCommandOutput(

@@ -8,7 +8,7 @@ import {
   type CommandGroupId,
   registerCommandFromSpec,
 } from "./command_specs.js";
-import { DefaultCommandRegistry } from "./registry.js";
+import { buildHelpJsonPayload, DefaultCommandRegistry } from "./registry.js";
 
 export { DefaultCommandRegistry } from "./registry.js";
 
@@ -51,9 +51,11 @@ function handleVersionInline(ctx: CliCommandContext): number {
 
 function parseHelpSubArgs(subArgs: readonly string[]): {
   readonly brief: boolean;
+  readonly full: boolean;
   readonly topic: readonly string[];
 } {
   let brief = false;
+  let full = false;
   const topic: string[] = [];
   let afterDoubleDash = false;
   for (const token of subArgs) {
@@ -73,7 +75,7 @@ function parseHelpSubArgs(subArgs: readonly string[]): {
     const eqIdx = token.indexOf("=");
     const rawKey = eqIdx >= 0 ? token.slice(0, eqIdx) : token;
     const inlineVal = eqIdx >= 0 ? token.slice(eqIdx + 1) : undefined;
-    if (rawKey === "--brief" || rawKey === "-b") {
+    if (rawKey === "--brief" || rawKey === "-b" || rawKey === "--full") {
       if (inlineVal !== undefined) {
         throw new AppError(
           "POE2-INVALID-ARGS",
@@ -82,7 +84,11 @@ function parseHelpSubArgs(subArgs: readonly string[]): {
           { exitCode: EXIT_CODES.INVALID_ARGS },
         );
       }
-      brief = true;
+      if (rawKey === "--full") {
+        full = true;
+      } else {
+        brief = true;
+      }
       continue;
     }
     throw new AppError(
@@ -95,11 +101,11 @@ function parseHelpSubArgs(subArgs: readonly string[]): {
       },
     );
   }
-  return { brief, topic };
+  return { brief, full, topic };
 }
 
 function handleHelpInline(ctx: CliCommandContext): number {
-  const { brief, topic } = parseHelpSubArgs(ctx.subArgs);
+  const { brief, full, topic } = parseHelpSubArgs(ctx.subArgs);
   if (topic.length > 0) {
     const rendered = ctx.registry.formatCommandHelp(topic, ctx.version);
     if (rendered === null) {
@@ -123,17 +129,7 @@ function handleHelpInline(ctx: CliCommandContext): number {
   }
 
   if (ctx.flags.json) {
-    const commands = ctx.registry.list(false).map((def) => ({
-      name: def.name,
-      summary: def.summary,
-      usage: def.usage,
-      ...(def.subcommands !== undefined ? { subcommands: def.subcommands } : {}),
-    }));
-    return emitCommandOutput(ctx, {
-      name: CLI_NAME,
-      version: ctx.version,
-      commands,
-    });
+    return emitCommandOutput(ctx, buildHelpJsonPayload(ctx.registry, ctx.version, full));
   }
 
   const text = brief

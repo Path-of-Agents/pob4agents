@@ -572,8 +572,7 @@ async function applySkillAndConfigOps(
   }
 
   if (spec.configVars !== undefined) {
-    for (const [rawK, cval] of Object.entries(spec.configVars)) {
-      const ckey = rawK.trim();
+    for (const [ckey, cval] of Object.entries(spec.configVars)) {
       if (ckey.length === 0) continue;
       checkInput(ckey, "config_var");
       if (isCustomModsKey(ckey) && typeof cval === "string") {

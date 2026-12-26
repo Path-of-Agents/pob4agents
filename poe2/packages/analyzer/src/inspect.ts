@@ -17,12 +17,7 @@ import {
   resolveLocalizedPoe2ClassName,
   resolvePoe2ClassLocale,
 } from "@pob4agents/game-data";
-import {
-  captureDigest,
-  cleanPointsRecord,
-  compactDigestSummary,
-  parseNumericOrNull,
-} from "@pob4agents/lua-bridge";
+import { captureDigest, cleanPointsRecord, compactDigestSummary } from "@pob4agents/lua-bridge";
 import type {
   BuildInfo,
   BuildPoints,
@@ -39,11 +34,14 @@ import {
 import { auditEquippedItemRecordsForUniqueOnlyBases } from "./audit/unique_only_base_audit.js";
 import { normalizeBuildSetEntries } from "./build_sets.js";
 import {
+  alignChaosInoculationMaxHit,
   hasEngineDiagnosticIssues,
   normalizeEngineDiagnostics,
   slimItemSlot,
   slimWeaponSetState,
   slotSelectedItemId,
+  toCoreStatsRecord,
+  toNullableFiniteRecord,
 } from "./inspect_slim.js";
 import { itemsPayloadHasSquireSet } from "./squire.js";
 import { buildSquireEquippedItemsPayload, inspectSquireWithLivePayloads } from "./squire_worker.js";
@@ -88,7 +86,7 @@ export interface BuildSummaryResult extends VersionStampMeta {
   readonly spirit: number;
   readonly offence: Readonly<Record<string, number | null>>;
   readonly defence: Readonly<Record<string, number | null>>;
-  readonly coreStats: Readonly<Record<string, number | string>>;
+  readonly coreStats: Readonly<Record<string, number | string | null>>;
   readonly warnings: readonly string[];
   readonly attrDeficits?: Readonly<Record<string, AttrDeficitEntry>> | undefined;
   readonly entwinedRealitiesOverrideActive?: boolean | undefined;
@@ -143,33 +141,6 @@ export interface BuildConfigResult extends VersionStampMeta {
   readonly rev?: number | undefined;
   readonly sections?: ReadonlyArray<Readonly<Record<string, unknown>>> | undefined;
   readonly raw?: Readonly<Record<string, unknown>> | undefined;
-}
-
-function toNullableFiniteRecord(raw: unknown): Record<string, number | null> {
-  const out: Record<string, number | null> = {};
-  if (!isRecord(raw)) {
-    return out;
-  }
-  for (const [k, v] of Object.entries(raw)) {
-    const parsed = parseNumericOrNull(v);
-    out[k] = parsed !== null && Number.isFinite(parsed) ? parsed : null;
-  }
-  return out;
-}
-
-function toCoreStatsRecord(raw: unknown): Record<string, number | string> {
-  const out: Record<string, number | string> = {};
-  if (!isRecord(raw)) {
-    return out;
-  }
-  for (const [k, v] of Object.entries(raw)) {
-    if (typeof v === "number" && Number.isFinite(v)) {
-      out[k] = v;
-    } else if (typeof v === "string") {
-      out[k] = v;
-    }
-  }
-  return out;
 }
 
 function readWeaponSetUsedFromField(rawWs: unknown, index: 1 | 2 | 3): number {
@@ -325,6 +296,11 @@ export async function buildSummary(
     erShield?.overrideActive === true &&
     erShield.allocatedInBuild === true;
 
+  const life = readFiniteNumber(compact, "life", 0);
+  const defence = toNullableFiniteRecord(compact.defence);
+  const coreStats = toCoreStatsRecord(compact.coreStats);
+  alignChaosInoculationMaxHit(life, defence, coreStats, compact.coreStats);
+
   const basePayload = {
     ok: true as const,
     game: GAME_ID,
@@ -341,11 +317,11 @@ export async function buildSummary(
     primaryDpsKey: readStringOr(compact, "primaryDpsKey") || "CombinedDPS",
     primaryDps: readFiniteNumber(compact, "primaryDps", 0),
     totalEhp: readFiniteNumber(compact, "totalEhp", 0),
-    life: readFiniteNumber(compact, "life", 0),
+    life,
     spirit: readFiniteNumber(compact, "spirit", 0),
     offence: toNullableFiniteRecord(compact.offence),
-    defence: toNullableFiniteRecord(compact.defence),
-    coreStats: toCoreStatsRecord(compact.coreStats),
+    defence,
+    coreStats,
     warnings,
     ...(attrDeficits !== undefined ? { attrDeficits } : {}),
     ...(erOverrideActive

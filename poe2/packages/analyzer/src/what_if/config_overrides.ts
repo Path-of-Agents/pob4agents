@@ -9,6 +9,7 @@ import {
 } from "@pob4agents/core";
 import { checkInput } from "@pob4agents/game-data";
 import { DERIVED_CACHE_STAT_KEYS, withCowSnapshot } from "@pob4agents/lua-bridge";
+import { validateConfigVarForWorker } from "../audit/config_var_validation.js";
 import type { AnalyzerWorker } from "../worker_adapter.js";
 import { parseConfigValue } from "./spec.js";
 
@@ -29,7 +30,26 @@ function validateAndCoerceConfigEntry(
   flagName: string,
   options: ParseConfigOverridesOptions = {},
 ): readonly [string, ShadowConfigOverrideValue] {
-  const key = rawKey.trim();
+  const trimmed = rawKey.trim();
+  if (rawKey !== trimmed) {
+    const suggestions =
+      trimmed.length > 0 &&
+      trimmed.length <= 128 &&
+      CONFIG_KEY_RE.test(trimmed) &&
+      !isPrototypePollutionKey(trimmed)
+        ? [trimmed]
+        : [];
+    throw new AppError(
+      "POE2-INVALID-FIELD",
+      "InvalidArgs",
+      `Config key '${echoArg(rawKey)}' in ${flagName} must not contain leading or trailing whitespace.`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        details: { field: echoArg(rawKey), suggestions },
+      },
+    );
+  }
+  const key = trimmed;
   if (key.length === 0 || key.length > 128 || !CONFIG_KEY_RE.test(key)) {
     throw new AppError(
       "POE2-INVALID-ARGS",
@@ -184,12 +204,21 @@ export async function withShadowConfigOverrides<T>(
   if (entries.length === 0) {
     return { result: await fn(worker), shadowVerified: true };
   }
+  for (const [rawKey] of entries) {
+    if (rawKey !== rawKey.trim()) {
+      await validateConfigVarForWorker(worker, rawKey, { engineDir: worker.engineDir });
+    }
+  }
   const validated = validateConfigOverridesRecord(overrides, "--config", {
     allowCustomMods: false,
   });
   const validatedEntries = validated !== undefined ? Object.entries(validated) : [];
   if (validatedEntries.length === 0) {
     return { result: await fn(worker), shadowVerified: true };
+  }
+
+  for (const [key] of validatedEntries) {
+    await validateConfigVarForWorker(worker, key, { engineDir: worker.engineDir });
   }
 
   const cowRes = await withCowSnapshot(

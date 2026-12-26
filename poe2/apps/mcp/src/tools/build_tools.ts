@@ -271,6 +271,7 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
                   engineDir: config.engineDir,
                   assetsDir: config.assetsDir,
                   lang,
+                  full: true,
                 });
                 const probeDegraded = diag.audit.warnings.some((w) =>
                   w.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX),

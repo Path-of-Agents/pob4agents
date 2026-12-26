@@ -201,7 +201,7 @@ export const DAEMON_RPC_PARAMS = {
   }),
   config: z.object({ ...target, full: bool }),
   config_list: z.object({ ...target, full: bool }),
-  tree: TargetOnly,
+  tree: z.object({ ...target, full: bool }),
   sets: TargetOnly,
   switch_set: z.object({
     ...target,
@@ -270,6 +270,7 @@ export const DAEMON_RPC_PARAMS = {
   what_if: z.looseObject({
     ...target,
     apply: bool,
+    full: bool,
     variants: z.array(z.unknown()).readonly().nullish(),
     red_text_ack: str,
     autonomous: bool,

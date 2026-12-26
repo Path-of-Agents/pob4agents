@@ -130,6 +130,7 @@ function handleGateMockRpc(
               value: state.enemyLightningResist,
               visible: true,
             },
+            { var: "enemyDistance", type: "count", value: 1, visible: true },
             { var: "conditionShocked", type: "check", value: true, visible: true },
             {
               var: "elementalConfluxElement",

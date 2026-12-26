@@ -22,7 +22,8 @@ import {
   resolveAllocatedTreeHighlights,
   resolveUseAltGemQualityFromPayloads,
 } from "./inspect_details.js";
-import { slimSkillGroup } from "./inspect_slim.js";
+import { slimSkillGroup, slimWeaponSetState } from "./inspect_slim.js";
+import { slimTreeOverrides, TREE_INSPECT_SUGGESTED_FIELDS } from "./output_slim.js";
 import { skillGroupsContainSquire } from "./squire.js";
 import { inspectSquireWithLivePayloads } from "./squire_worker.js";
 import {
@@ -63,6 +64,7 @@ export interface SkillGroupsResult extends VersionStampMeta {
 }
 
 export interface InspectTreeOptions {
+  readonly full?: boolean | undefined;
   readonly engineDir?: string | undefined;
   readonly dataDir?: string | undefined;
   readonly lang?: string | undefined;
@@ -89,6 +91,9 @@ export interface AllocatedTreeResult extends VersionStampMeta {
   readonly ascendancyNotables: readonly AllocatedTreeNotableEntry[];
   readonly keystones: readonly AllocatedTreeNotableEntry[];
   readonly overrides: Readonly<Record<string, unknown>>;
+  readonly overridesTotal?: number | undefined;
+  readonly truncatedCount?: number | undefined;
+  readonly suggestedFields?: readonly string[] | undefined;
   readonly variantOverrides?: Readonly<Record<string, number>> | undefined;
   readonly weaponSetState: Readonly<Record<string, unknown>>;
   readonly activeSpecId: number | null;
@@ -300,6 +305,11 @@ export async function inspectAllocatedTree(
     resolvedTreeVersion === "1_0" &&
     state.entwinedRealitiesOverrideActive === true &&
     hasEntwinedRealitiesAllocated(allocatedNodes);
+  const full = options.full !== false;
+  const effectiveWeaponSetState = full
+    ? ws
+    : slimWeaponSetState(ws, { keepNonZeroNodeModes: true });
+  const slimmedOverrides = slimTreeOverrides(overrides, allocatedNodes, full);
   return attachVersionStamp(
     {
       ok: true as const,
@@ -316,9 +326,16 @@ export async function inspectAllocatedTree(
       ...(alternateClassStartNodes !== undefined ? { alternateClassStartNodes } : {}),
       ascendancyNotables,
       keystones,
-      overrides,
+      overrides: slimmedOverrides.overrides,
+      ...(slimmedOverrides.truncatedCount > 0
+        ? {
+            overridesTotal: slimmedOverrides.overridesTotal,
+            truncatedCount: slimmedOverrides.truncatedCount,
+          }
+        : {}),
+      ...(!full ? { suggestedFields: TREE_INSPECT_SUGGESTED_FIELDS } : {}),
       ...(variantOverrides !== undefined ? { variantOverrides } : {}),
-      weaponSetState: ws,
+      weaponSetState: effectiveWeaponSetState,
       activeSpecId,
       specs,
       ...(erOverrideActive

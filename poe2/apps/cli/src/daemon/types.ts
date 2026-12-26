@@ -125,6 +125,7 @@ export interface DaemonRpcHost {
   readonly offline: boolean;
   readonly fetcher?: HttpFetcher | undefined;
   readonly publicKeys?: readonly string[] | undefined;
+  getUpdateEngineDir(): string;
   getEnv(): Readonly<NodeJS.ProcessEnv>;
   getPlatform(): NodeJS.Platform;
   getBridgePool(): BridgePool | null;

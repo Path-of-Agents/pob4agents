@@ -232,7 +232,7 @@ async function computeLiveBuildAffinityAudit(
     }
     let treePayload: Readonly<Record<string, unknown>> | undefined;
     try {
-      treePayload = await callDaemon("tree", { target }, rpcOpts);
+      treePayload = await callDaemon("tree", { target, full: true }, rpcOpts);
     } catch {
       treePayload = undefined;
     }

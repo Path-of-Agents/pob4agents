@@ -562,8 +562,8 @@ export function normalizeWhatIfSpec(raw: Readonly<Record<string, unknown>>): Wha
     ...(set3 !== undefined ? { set3 } : {}),
     ...(mainSocketGroup !== undefined ? { mainSocketGroup } : {}),
     ...(mainActiveSkill !== undefined ? { mainActiveSkill } : {}),
-    ...(typeof flat.configKey === "string" && flat.configKey.trim().length > 0
-      ? { configKey: flat.configKey.trim() }
+    ...(typeof flat.configKey === "string" && flat.configKey.length > 0
+      ? { configKey: flat.configKey }
       : {}),
     ...(flat.configValue !== undefined ? { configValue: parseConfigValue(flat.configValue) } : {}),
     ...(Object.keys(configVars).length > 0 ? { configVars } : {}),
