@@ -6,7 +6,7 @@ import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { APP_DIR_NAME, isRecord, shareCodeToXml, xmlToShareCode } from "@pob4agents/core";
+import { APP_DIR_NAME, isRecord, ok, shareCodeToXml, xmlToShareCode } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
 import { decodeTrade2Shortlink } from "@pob4agents/market";
 import { ExtremeOutputSchema } from "@pob4agents/schema";
@@ -14,17 +14,23 @@ import {
   type StatSnapshot,
   selectTierStackingCandidates,
   statSnapshotFromPobStats,
+  type TreeGraph,
 } from "@pob4agents/solvers";
 import { runExtremePipeline } from "../src/extreme/orchestrator.js";
 import { canonicalizePob2XmlForHash, sha256Hex } from "../src/extreme/p0_hygiene.js";
+import { detectWeaponHandedness } from "../src/extreme/p1_diagnostics.js";
+import { mineTreeReallocateCandidatesLive } from "../src/extreme/p3_tree_reallocate.js";
 import {
   buildOfflineUniqueTradeLink,
   classifyProtectedEquipmentSlot,
+  collectMainSkillItemSlots,
+  detectWeaponHandednessFromRaw,
 } from "../src/extreme/p3_unique_probe.js";
 import { applyCatalystQualityToRaw } from "../src/extreme/p5_fix_gaps.js";
 import { buildBuildTagFilteredSpiritRepackNote } from "../src/extreme/p5_spirit.js";
 import { assertExportFormatsAllowed } from "../src/extreme/p6_export.js";
 import { createTransportWorkerAdapter } from "../src/index.js";
+import { createStatefulMockBridge } from "./mock_bridge.js";
 
 function resolveLiveEngineDir(): string {
   const candidates = [process.env.POB2_ENGINE_DIR, process.env.POB2_ROOT];
@@ -424,6 +430,231 @@ describe("extreme closed-loop unit guards: 0-API tradeLink, slot protection, cat
       !repack.selectedLabels.some((l) => l.toLowerCase().includes("archmage")),
       "buildTags filter must exclude Spell-only Archmage on martial Attack Deadeye",
     );
+  });
+
+  it("classifies PoE2 Spear + Buckler/Shield as 1H (not 2H) and protects triggerSkillName item slots", () => {
+    const spearItems = {
+      ok: true as const,
+      game: "poe2" as const,
+      activeItemSetId: 1,
+      slots: [
+        { name: "Weapon 1", selItemId: 1 },
+        { name: "Weapon 2", selItemId: 2 },
+      ],
+      items: [
+        {
+          id: 1,
+          name: "Lightning Pike",
+          baseName: "Forked Spear",
+          type: "Spear",
+          raw: "Rarity: RARE\nLightning Pike\nForked Spear\nImplicits: 0\n+20% increased Attack Speed",
+        },
+        {
+          id: 2,
+          name: "Iron Buckler",
+          baseName: "Painted Buckler",
+          type: "Buckler",
+          raw: "Rarity: RARE\nIron Buckler\nPainted Buckler\nImplicits: 0\n+40 to maximum Life",
+        },
+      ],
+    };
+    assert.equal(detectWeaponHandedness(spearItems), "1h");
+    assert.equal(
+      detectWeaponHandednessFromRaw(
+        "Rarity: UNIQUE\nTangletongue\nForked Spear\nImplicits: 0",
+        "Forked Spear",
+      ),
+      "1h",
+    );
+    assert.equal(
+      detectWeaponHandednessFromRaw(
+        "Rarity: UNIQUE\nWidowhail\nCrude Bow\nImplicits: 0",
+        "Crude Bow",
+      ),
+      "2h",
+    );
+
+    const protectedTriggerSlots = collectMainSkillItemSlots({
+      selectedMainSocketGroup: 1,
+      triggerModel: {
+        kind: "trigger",
+        skillName: "Spark",
+        triggerSkillName: "Blink",
+        avgHit: 5000,
+        rawPanelDps: 20_000,
+        modeledRealDps: 20_000,
+        cappedByMinUseTime: false,
+        notes: [],
+      },
+      skills: {
+        groups: [
+          {
+            enabled: true,
+            includeInFullDPS: true,
+            label: "Spark",
+            gems: [{ name: "Spark", enabled: true }],
+          },
+          {
+            enabled: true,
+            includeInFullDPS: false,
+            slot: "Weapon 2",
+            source: "Item:9:Guiding Focus",
+            label: "Blink",
+            gems: [{ nameSpec: "Blink", enabled: true }],
+          },
+        ],
+      },
+    });
+    assert.equal(protectedTriggerSlots.has("weapon 2"), true);
+  });
+
+  it("measures tree reallocation deltaDpsPct against CombinedDPS even when eval_node_paths reports a higher FullDPS", async () => {
+    const graph: TreeGraph = {
+      nodes: new Map([
+        [
+          1,
+          {
+            id: 1,
+            name: "Start",
+            kind: "start",
+            isAscendancy: false,
+            isClassStart: true,
+            isAscendancyStart: false,
+            isJewelSocket: false,
+            groupId: 1,
+            stats: [],
+            neighbors: [2, 3],
+          },
+        ],
+        [
+          2,
+          {
+            id: 2,
+            name: "Dead Twig",
+            kind: "small",
+            isAscendancy: false,
+            isClassStart: false,
+            isAscendancyStart: false,
+            isJewelSocket: false,
+            groupId: 2,
+            stats: ["+5 to Light Radius"],
+            neighbors: [1],
+          },
+        ],
+        [
+          3,
+          {
+            id: 3,
+            name: "Storm Notable",
+            kind: "notable",
+            isAscendancy: false,
+            isClassStart: false,
+            isAscendancyStart: false,
+            isJewelSocket: false,
+            groupId: 3,
+            stats: ["20% increased Lightning Damage"],
+            neighbors: [1],
+          },
+        ],
+      ]),
+      classStartIds: new Set([1]),
+      ascendancyStartIds: new Set(),
+      goldRespecPrices: [100],
+    };
+
+    let sawUseFullDpsParam: unknown;
+    const baseBridge = createStatefulMockBridge({ allocatedNodes: [1, 2] });
+    const transport = {
+      ...baseBridge.transport,
+      async request(req: Parameters<typeof baseBridge.transport.request>[0]) {
+        const reqParams = isRecord(req.params) ? req.params : {};
+        if (req.method === "get_node_power") {
+          return ok({
+            id: req.id,
+            ok: true,
+            durationMs: 0,
+            result: { nodes: [{ id: 3, dps: 5000, ehp: 0 }] },
+          });
+        }
+        if (req.method === "eval_node_paths") {
+          sawUseFullDpsParam = reqParams.useFullDPS;
+          const rawCands = Array.isArray(reqParams.candidates) ? reqParams.candidates : [];
+          const results = rawCands.filter(isRecord).map((c) => ({
+            key: String(c.key ?? ""),
+            mode: "add",
+            nodeCount: 1,
+            outputStats: {
+              CombinedDPS: 105_000,
+              FullDPS: 525_000,
+              TotalEHP: 40_000,
+            },
+          }));
+          return ok({
+            id: req.id,
+            ok: true,
+            durationMs: 0,
+            result: {
+              useFullDPS: true,
+              baseStats: { CombinedDPS: 100_000, FullDPS: 500_000, TotalEHP: 40_000 },
+              results,
+              evaluatedCount: results.length,
+              elapsedMs: 1,
+            },
+          });
+        }
+        return baseBridge.transport.request(req);
+      },
+    };
+    const mockWorker = createTransportWorkerAdapter(transport);
+
+    const p1Stub = {
+      treeGraph: graph,
+      allocatedSet: new Set([1, 2]),
+      baseline: {
+        dps: 100_000,
+        ehp: 40_000,
+        level: 90,
+        ascendClassName: "Deadeye",
+      },
+    };
+    const warnings: string[] = [];
+    const results = await mineTreeReallocateCandidatesLive(
+      mockWorker,
+      p1Stub,
+      [
+        {
+          key: "leaf:2",
+          anchorNodeId: 2,
+          nodeIds: [2],
+          pointsFreed: 1,
+          kind: "leaf",
+          label: "Dead Twig",
+          notableNames: [],
+          includesEmptySocketIds: [],
+          includesOccupiedSocketIds: [],
+          goldRespecCost: 100,
+          dpsKey: "CombinedDPS",
+          dpsDelta: 0,
+          dpsPct: 0,
+          dpsPctPerPt: 0,
+          ehpDelta: 0,
+          ehpPct: 0,
+          ehpPctPerPt: 0,
+          spiritUnreservedDelta: 0,
+          priorityTier: "dead_twig",
+          guardrails: {
+            safe: true,
+            violations: [],
+            protectionReasons: [],
+          },
+        },
+      ],
+      { maxSeconds: 60, elapsedSecondsFn: () => 1 },
+      warnings,
+    );
+    assert.equal(sawUseFullDpsParam, false);
+    assert.equal(results.length, 1);
+    assert.equal(results[0]?.deltaDpsPct, 5);
   });
 });
 

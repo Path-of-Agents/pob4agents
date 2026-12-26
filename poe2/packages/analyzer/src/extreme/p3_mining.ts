@@ -15,6 +15,7 @@ import {
   buildSingleSocketRunePlan,
   checkSocketableLimitConflict,
   type ExtremeCandidateInput,
+  getSocketableLimitInfo,
   remainingRunesOnTargetItem,
   resolveItemAugmentTypes,
 } from "@pob4agents/solvers";
@@ -51,6 +52,26 @@ function hasRemainingTime(options: ExtremeMiningOptions, minSeconds = 2): boolea
   return options.maxSeconds - options.elapsedSecondsFn() >= minSeconds;
 }
 
+function collectExistingRunesBySlot(
+  equippedSlots: ReturnType<typeof resolveEquippedSlotItems>,
+  socketBoundNames: ReadonlySet<string>,
+): ReadonlyMap<string, readonly string[]> {
+  const existingRunesBySlot = new Map<string, readonly string[]>();
+  for (const eq of equippedSlots) {
+    if (eq.slot.length === 0 || eq.raw.length === 0) continue;
+    const eqParity = resolveItemAugmentTypes({
+      itemType: eq.itemType,
+      rawText: eq.raw,
+      baseName: eq.baseName,
+      socketBoundNames,
+    });
+    if (eqParity.existingRunes.length > 0) {
+      existingRunesBySlot.set(eq.slot.toLowerCase(), eqParity.existingRunes);
+    }
+  }
+  return existingRunesBySlot;
+}
+
 async function mineRuneCandidatesLive(
   worker: AnalyzerWorker,
   p1: ExtremeP1Result,
@@ -73,19 +94,7 @@ async function mineRuneCandidatesLive(
   const isShaman = p1.baseline.ascendClassName.trim().toLowerCase() === "shaman";
   const divineRateEx = PriceBook.build().divineRateEx;
   const equippedSlots = resolveEquippedSlotItems(p1.items);
-  const existingRunesBySlot = new Map<string, readonly string[]>();
-  for (const eq of equippedSlots) {
-    if (eq.slot.length === 0 || eq.raw.length === 0) continue;
-    const eqParity = resolveItemAugmentTypes({
-      itemType: eq.itemType,
-      rawText: eq.raw,
-      baseName: eq.baseName,
-      socketBoundNames: catalog.socketBoundNames,
-    });
-    if (eqParity.existingRunes.length > 0) {
-      existingRunesBySlot.set(eq.slot.toLowerCase(), eqParity.existingRunes);
-    }
-  }
+  const existingRunesBySlot = collectExistingRunesBySlot(equippedSlots, catalog.socketBoundNames);
   let slotsEvaluated = 0;
 
   for (const eq of equippedSlots) {
@@ -224,6 +233,11 @@ async function mineRuneCandidatesLive(
           divineRateEx > 0 && cand.costEx > 0 ? roundTo(cand.costEx / divineRateEx, 3) : undefined;
 
         const itemRarity = readStringOr(eq.item, "rarity").trim().toUpperCase() || undefined;
+        const limitInfo = getSocketableLimitInfo(catalog, cand.name);
+        const socketableLimitKey =
+          limitInfo !== null && (limitInfo.limit === 1 || limitInfo.limitId !== undefined)
+            ? (limitInfo.limitId ?? cand.name).trim().toLowerCase()
+            : undefined;
         out.push({
           id: `rune:${slotLow.replace(/[^a-z0-9]+/g, "_")}:${rLow.replace(/[^a-z0-9]+/g, "_")}`,
           label: `Socket #${plan.targetSocketIndex + 1} on ${slot}: ${cand.name}`,
@@ -232,6 +246,7 @@ async function mineRuneCandidatesLive(
           slot,
           baseName,
           ...(itemRarity !== undefined ? { rarity: itemRarity } : {}),
+          ...(socketableLimitKey !== undefined ? { socketableLimitKey } : {}),
           deltaDpsPct,
           deltaEhpPct,
           ...(estimatedCostDiv !== undefined ? { estimatedCostDiv } : {}),

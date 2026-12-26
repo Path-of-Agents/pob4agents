@@ -316,11 +316,13 @@ export function detectSkillSetupAdvisories(params: {
 }
 
 const TWO_HAND_WEAPON_RE =
-  /\b(?:staff|quarterstaff|warstaff|two\s+hand|two-hand|maul|greatmace|greataxe|greatsword|warhammer|greatbow|bow|crossbow|spear)\b/i;
+  /\b(?:staff|quarterstaff|warstaff|two\s+hand|two-hand|maul|greatmace|greataxe|greatsword|warhammer|greatbow|bow|crossbow)\b/i;
 const ONE_HAND_WEAPON_RE =
-  /\b(?:wand|sceptre|one\s+hand|one-hand|dagger|claw|flail|rapier|focus|shield|buckler)\b/i;
+  /\b(?:wand|sceptre|spear|one\s+hand|one-hand|dagger|claw|flail|rapier|focus|shield|buckler)\b/i;
 
-export function detectWeaponHandedness(items: EquippedItemsResult): "1h" | "2h" | undefined {
+export function detectWeaponHandedness(
+  items: Pick<EquippedItemsResult, "slots" | "items">,
+): "1h" | "2h" | undefined {
   let hasWeapon1 = false;
   let hasWeapon2 = false;
   let weapon1Text = "";

@@ -24,6 +24,7 @@ import {
   readFiniteNumber,
   readInteger,
   readRecord,
+  readRecordArray,
 } from "../worker_adapter.js";
 import type { ExtremeP0Result } from "./p0_hygiene.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
@@ -76,12 +77,11 @@ const CORE_BUILD_DEFINING_UNIQUE_NAMES: readonly string[] = [
 ];
 
 const TWO_HAND_CLASS_RE =
-  /\b(?:two hand|two-hand|staff|staves|quarterstaff|quarterstaves|bow|crossbow|spear|warstaff|greatclub)\b/i;
+  /\b(?:two hand|two-hand|staff|staves|quarterstaff|quarterstaves|bow|crossbow|warstaff|greatclub)\b/i;
 const ONE_HAND_CLASS_RE =
-  /\b(?:one hand|one-hand|wand|sceptre|dagger|claw|focus|shield|buckler|quiver)\b/i;
+  /\b(?:one hand|one-hand|wand|sceptre|spear|dagger|claw|focus|shield|buckler|quiver)\b/i;
 
 const MAX_UNIQUE_PROBE_SLOTS = 4;
-const MAX_UNIQUE_SCAN_PER_SLOT = 36;
 const MAX_UNIQUE_LIVE_COW_EVALS = 6;
 
 function hasRemainingTime(options: UniqueProbeOptions, minSeconds = 6): boolean {
@@ -98,7 +98,10 @@ function hasNonRuneEnchant(rawText: string): boolean {
   return false;
 }
 
-function detectWeaponHandednessFromRaw(rawText: string, baseName: string): "1h" | "2h" | undefined {
+export function detectWeaponHandednessFromRaw(
+  rawText: string,
+  baseName: string,
+): "1h" | "2h" | undefined {
   const header = `${rawText.split(/\r?\n/).slice(0, 6).join(" ")} ${baseName}`;
   if (TWO_HAND_CLASS_RE.test(header)) {
     return "2h";
@@ -122,15 +125,50 @@ function extractModLinesFromRaw(rawText: string): readonly string[] {
   );
 }
 
-function collectMainSkillItemSlots(p1: ExtremeP1Result): ReadonlySet<string> {
+function groupMatchesSkillName(grp: Readonly<Record<string, unknown>>, needleLow: string): boolean {
+  if (needleLow.length === 0) {
+    return false;
+  }
+  const labelLow = readStringOr(grp, "label").trim().toLowerCase();
+  if (labelLow.length > 0 && (labelLow === needleLow || labelLow.includes(needleLow))) {
+    return true;
+  }
+  const gems =
+    readRecordArray(grp, "gems").length > 0
+      ? readRecordArray(grp, "gems")
+      : readRecordArray(grp, "gemList");
+  for (const gem of gems) {
+    if (gem.enabled === false) continue;
+    const nm = readStringOr(gem, "name").trim().toLowerCase();
+    const spec = readStringOr(gem, "nameSpec").trim().toLowerCase();
+    if (
+      nm === needleLow ||
+      spec === needleLow ||
+      (nm.length > 0 && nm.includes(needleLow)) ||
+      (spec.length > 0 && spec.includes(needleLow))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function collectMainSkillItemSlots(
+  p1: Pick<ExtremeP1Result, "selectedMainSocketGroup" | "triggerModel"> & {
+    readonly skills: Pick<ExtremeP1Result["skills"], "groups">;
+  },
+): ReadonlySet<string> {
   const out = new Set<string>();
+  const triggerSkillLow = (p1.triggerModel.triggerSkillName ?? "").trim().toLowerCase();
   for (let i = 0; i < p1.skills.groups.length; i += 1) {
     const grp = p1.skills.groups[i];
     if (grp === undefined || grp.enabled === false) continue;
     const isMain = i + 1 === p1.selectedMainSocketGroup || grp.includeInFullDPS === true;
+    const isTriggerSkill =
+      triggerSkillLow.length > 0 && groupMatchesSkillName(grp, triggerSkillLow);
     const source = readStringOr(grp, "source").trim();
     const slot = readStringOr(grp, "slot").trim().toLowerCase();
-    if (isMain && source.startsWith("Item:") && slot.length > 0) {
+    if ((isMain || isTriggerSkill) && source.startsWith("Item:") && slot.length > 0) {
       out.add(slot);
     }
   }
@@ -348,9 +386,11 @@ async function evaluatePendingUniqueCandidateLive(params: {
     }
 
     const modLines = extractModLinesFromRaw(cand.raw);
-    const handedness = cand.slot.toLowerCase().startsWith("weapon")
-      ? detectWeaponHandednessFromRaw(cand.raw, cand.baseName)
-      : undefined;
+    const slotLow = cand.slot.trim().toLowerCase();
+    const handedness =
+      slotLow === "weapon 1" || slotLow === "weapon 1 swap" || slotLow === "weapon 1 set 3"
+        ? detectWeaponHandednessFromRaw(cand.raw, cand.baseName)
+        : undefined;
     const tradeLink = buildOfflineUniqueTradeLink({
       uniqueName: cand.name,
       baseName: cand.baseName,
@@ -363,10 +403,11 @@ async function evaluatePendingUniqueCandidateLive(params: {
       id: `unique:${cand.slot.toLowerCase().replace(/[^a-z0-9]+/g, "_")}:${cand.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
       label: `Unique Swap (${cand.slot}): ${cand.name}`,
       kind: "item",
-      tierHint: deltaDpsPct >= 15 ? "endgame" : "balanced",
+      tierHint: "balanced",
       slot: cand.slot,
       baseName: cand.baseName,
       rarity: "UNIQUE",
+      uniqueName: cand.name,
       deltaDpsPct,
       deltaEhpPct,
       ...(cowRes.detail.shadowSubzeroDpsPct !== undefined
@@ -470,7 +511,6 @@ export async function mineOfflineUniqueCandidatesLive(
       const ranked = await rankUniquesForBuild(worker, {
         slot: eq.slot,
         top: 3,
-        maxScan: MAX_UNIQUE_SCAN_PER_SLOT,
         evalSanctified: false,
         includeRaw: true,
       });

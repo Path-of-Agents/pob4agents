@@ -105,6 +105,45 @@ async function runCliJson(
   return { code, stdout, stderr };
 }
 
+async function assertDirectInvalidArgsPreserveMainSlot(
+  directFile: string,
+  env: Readonly<NodeJS.ProcessEnv>,
+  runtimeDir: string,
+): Promise<void> {
+  const conflictClip = await runCliJson(
+    ["extreme", `@${directFile}`, "--clipboard", "--offline", "--json"],
+    env,
+    runtimeDir,
+  );
+  assert.equal(conflictClip.code, 1);
+  assert.equal(conflictClip.stderr, "");
+  const conflictClipJson: unknown = JSON.parse(conflictClip.stdout);
+  assert.ok(isRecord(conflictClipJson));
+  assert.equal(conflictClipJson.code, "POE2-INVALID-ARGS");
+
+  const directApplyNoTarget = await runCliJson(
+    ["extreme", `@${directFile}`, "--apply", "--offline", "--json"],
+    env,
+    runtimeDir,
+  );
+  assert.equal(directApplyNoTarget.code, 1);
+  assert.equal(directApplyNoTarget.stderr, "");
+  const directApplyNoTargetJson: unknown = JSON.parse(directApplyNoTarget.stdout);
+  assert.ok(isRecord(directApplyNoTargetJson));
+  assert.equal(directApplyNoTargetJson.code, "POE2-INVALID-ARGS");
+
+  const guardMainSummary = await runCliJson(
+    ["summary", "--target", "main", "--json"],
+    env,
+    runtimeDir,
+  );
+  assert.equal(guardMainSummary.code, 0);
+  const guardMainJson: unknown = JSON.parse(guardMainSummary.stdout);
+  assert.ok(isRecord(guardMainJson) && isRecord(guardMainJson.build));
+  assert.equal(guardMainJson.build.className, "Witch");
+  assert.equal(guardMainJson.build.level, 70);
+}
+
 describe("pob2 extreme CLI + Daemon live closed loop: direct @xml ephemeral isolation, offline export, --apply and undo", () => {
   const engineDir = resolveLiveEngineDir();
 
@@ -141,6 +180,10 @@ describe("pob2 extreme CLI + Daemon live closed loop: direct @xml ephemeral isol
         runtimeDir,
       );
       assert.equal(loadSentinel.code, 0, loadSentinel.stdout || loadSentinel.stderr);
+
+      // 1b. Direct [source] + --clipboard and [source] + --apply without explicit --target must
+      // exit 1 with POE2-INVALID-ARGS and leave the loaded `main` slot completely untouched.
+      await assertDirectInvalidArgsPreserveMainSlot(directFile, env, runtimeDir);
 
       // 2. Run direct `@xml` extreme WITHOUT --target and WITHOUT --apply: must use ephemeral slot & leave `main` untouched.
       const ephRes = await runCliJson(

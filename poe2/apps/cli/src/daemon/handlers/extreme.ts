@@ -85,13 +85,25 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
       );
     }
 
-    const useEphemeralSlot =
+    const explicitTarget = readNonBlankString(params, "target");
+    const ephemeralRequested = readOptionalBoolean(params, "ephemeral_slot") === true;
+    if (
       directSource !== undefined &&
-      !apply &&
-      readOptionalBoolean(params, "ephemeral_slot") === true;
+      apply &&
+      (explicitTarget === undefined || ephemeralRequested)
+    ) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "Combining a direct build 'source' with 'apply=true' requires an explicit 'target' slot so the default 'main' slot is never overwritten unexpectedly.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+
+    const useEphemeralSlot = directSource !== undefined && !apply && ephemeralRequested;
     const target = useEphemeralSlot
       ? normalizeSlotName(`extreme-tmp-${crypto.randomBytes(4).toString("hex")}`)
-      : normalizeSlotName(readNonBlankString(params, "target"));
+      : normalizeSlotName(explicitTarget);
 
     const rawProfile = readNonBlankString(params, "profile");
     const parsedProfile =

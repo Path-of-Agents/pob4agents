@@ -104,6 +104,8 @@ export interface ExtremeCandidateInput {
   readonly modLines?: readonly string[] | undefined;
   readonly gemName?: string | undefined;
   readonly isLineage?: boolean | undefined;
+  readonly uniqueName?: string | undefined;
+  readonly socketableLimitKey?: string | undefined;
   readonly disablesCrit?: boolean | undefined;
   readonly alreadyEquippedUnique?: boolean | undefined;
   readonly targetSocketOccupiedByUnique?: string | undefined;
@@ -429,7 +431,14 @@ function checkGate3Legality(cand: ExtremeCandidateInput, ctx: ExtremeVetoContext
     return `Pool exclusion (${poolViolation.label}): ${poolViolation.reason}`;
   }
 
+  const candSlotLow = cand.slot?.trim().toLowerCase() ?? "";
+  const isMainHandSlot =
+    candSlotLow.length === 0 ||
+    candSlotLow === "weapon 1" ||
+    candSlotLow === "weapon 1 swap" ||
+    candSlotLow === "weapon 1 set 3";
   if (
+    isMainHandSlot &&
     ctx.currentWeaponHandedness !== undefined &&
     cand.weaponHandedness !== undefined &&
     cand.weaponHandedness !== ctx.currentWeaponHandedness

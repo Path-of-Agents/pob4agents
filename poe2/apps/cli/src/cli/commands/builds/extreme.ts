@@ -394,6 +394,23 @@ async function handleExtremeCommand(ctx: CliCommandContext): Promise<number> {
   const outDir = rawOutDir !== undefined ? path.resolve(ctx.cwd, rawOutDir) : undefined;
 
   const useClipboard = parsed.booleans.get("--clipboard") === true;
+  if (parsed.positionals[0] !== undefined && useClipboard) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Cannot combine positional [source] with '--clipboard'; provide only one input source.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const hasDirectInput = parsed.positionals[0] !== undefined || useClipboard;
+  if (hasDirectInput && apply && !hasExplicitTarget) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Combining a direct [source] (or '--clipboard') with '--apply' requires an explicit '--target <slot>' so your default 'main' slot is never overwritten unexpectedly.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const directSource = await resolveDirectExtremeSource(
     ctx,
     parsed.positionals[0],
@@ -406,7 +423,7 @@ async function handleExtremeCommand(ctx: CliCommandContext): Promise<number> {
   const res = await callDaemon(
     "extreme",
     {
-      target,
+      ...(ephemeralSlot ? {} : { target }),
       ...(directSource !== undefined
         ? {
             source: directSource.source,

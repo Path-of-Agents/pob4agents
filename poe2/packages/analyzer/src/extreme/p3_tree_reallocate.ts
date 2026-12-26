@@ -230,7 +230,12 @@ function buildReallocationProposalsForBranch(params: {
  */
 export async function mineTreeReallocateCandidatesLive(
   worker: AnalyzerWorker,
-  p1: ExtremeP1Result,
+  p1: Pick<ExtremeP1Result, "treeGraph" | "allocatedSet"> & {
+    readonly baseline: Pick<
+      ExtremeP1Result["baseline"],
+      "dps" | "ehp" | "level" | "ascendClassName"
+    >;
+  },
   safePruneBranches: readonly EvaluatedPruneBranch[],
   options: TreeReallocateTimeBudget,
   warnings: string[],
@@ -313,7 +318,7 @@ export async function mineTreeReallocateCandidatesLive(
             mode: "add",
             nodeIds: prop.addNodeIds,
           }));
-          return callEvalNodePaths(w, { candidates: evalCandidates }, 45_000);
+          return callEvalNodePaths(w, { candidates: evalCandidates, useFullDPS: false }, 45_000);
         },
         {
           apply: false,
@@ -329,7 +334,6 @@ export async function mineTreeReallocateCandidatesLive(
         continue;
       }
       const resByKey = new Map(cowRes.detail.results.map((r) => [r.key, r]));
-      const dpsKey = cowRes.detail.useFullDPS ? "FullDPS" : "CombinedDPS";
 
       for (const prop of proposals) {
         if (out.length >= MAX_TOTAL_REALLOC_CANDIDATES) {
@@ -340,7 +344,6 @@ export async function mineTreeReallocateCandidatesLive(
           continue;
         }
         const afterDps =
-          readEvalStat(row.outputStats, dpsKey) ??
           readEvalStat(row.outputStats, "CombinedDPS") ??
           readEvalStat(row.outputStats, "TotalDPS") ??
           baseDps;

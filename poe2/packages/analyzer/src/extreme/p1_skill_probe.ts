@@ -33,7 +33,7 @@ export function isSupportGemRecord(gem: Readonly<Record<string, unknown>>): bool
  * falling back to direct `item.slot` entries used by lightweight mock tests.
  */
 export function resolveEquippedSlotItems(
-  itemsRes: EquippedItemsResult,
+  itemsRes: Pick<EquippedItemsResult, "slots" | "items">,
 ): readonly ResolvedEquippedSlotItem[] {
   const byId = new Map<number, Readonly<Record<string, unknown>>>();
   for (const it of itemsRes.items) {

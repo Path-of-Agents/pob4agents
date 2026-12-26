@@ -101,6 +101,32 @@ describe("pob2 extreme CLI contract and experimental warnings", () => {
     const parsedRealm: unknown = JSON.parse(badRealm.stdout);
     assert.ok(isRecord(parsedRealm));
     assert.equal(parsedRealm.code, "POE2-INVALID-ARGS");
+
+    const posWithClipboard = await captureCliRun([
+      "extreme",
+      "@build.xml",
+      "--clipboard",
+      "--json",
+    ]);
+    assert.equal(posWithClipboard.code, 1);
+    assert.equal(posWithClipboard.stderr, "");
+    const parsedPosClip: unknown = JSON.parse(posWithClipboard.stdout);
+    assert.ok(isRecord(parsedPosClip));
+    assert.equal(parsedPosClip.code, "POE2-INVALID-ARGS");
+
+    const directApplyNoTarget = await captureCliRun(["extreme", "@build.xml", "--apply", "--json"]);
+    assert.equal(directApplyNoTarget.code, 1);
+    assert.equal(directApplyNoTarget.stderr, "");
+    const parsedDirectApply: unknown = JSON.parse(directApplyNoTarget.stdout);
+    assert.ok(isRecord(parsedDirectApply));
+    assert.equal(parsedDirectApply.code, "POE2-INVALID-ARGS");
+
+    const clipApplyNoTarget = await captureCliRun(["extreme", "--clipboard", "--apply", "--json"]);
+    assert.equal(clipApplyNoTarget.code, 1);
+    assert.equal(clipApplyNoTarget.stderr, "");
+    const parsedClipApply: unknown = JSON.parse(clipApplyNoTarget.stdout);
+    assert.ok(isRecord(parsedClipApply));
+    assert.equal(parsedClipApply.code, "POE2-INVALID-ARGS");
   });
 
   it("emits clean JSON error with zero stderr noise on invalid --profile", async () => {

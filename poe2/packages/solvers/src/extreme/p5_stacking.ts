@@ -199,6 +199,171 @@ function buildEvaluatedTierPool(params: {
   return evaluatedPool;
 }
 
+const RING_SLOTS_LOWER: ReadonlySet<string> = new Set(["ring 1", "ring 2", "ring 3"]);
+
+function normalizeUniqueNameKey(cand: ExtremeCandidateInput): string {
+  if (cand.uniqueName !== undefined && cand.uniqueName.trim().length > 0) {
+    return cand.uniqueName.trim().toLowerCase();
+  }
+  if (cand.kind !== "item" || (cand.rarity ?? "").trim().toUpperCase() !== "UNIQUE") {
+    return "";
+  }
+  const colonIdx = cand.label.indexOf(":");
+  const extracted = colonIdx >= 0 ? cand.label.slice(colonIdx + 1).trim() : cand.label.trim();
+  return extracted.toLowerCase();
+}
+
+function isThiefsTormentName(nameKey: string): boolean {
+  return nameKey.includes("thief's torment") || nameKey.includes("thiefs torment");
+}
+
+interface StackingMutualExclusionState {
+  readonly selectedSlots: Set<string>;
+  readonly selectedItemReplacedSlots: Set<string>;
+  readonly selectedItemEditedSlots: Set<string>;
+  readonly selectedUniqueNames: Set<string>;
+  readonly selectedRingSlots: Set<string>;
+  readonly selectedLimitOneSocketables: Set<string>;
+  readonly selectedLineageNames: Set<string>;
+  readonly selectedSupportNames: Set<string>;
+  readonly filledJewelSocketIds: Set<number>;
+  readonly removedTreeNodeIds: Set<number>;
+  readonly addedTreeNodeIds: Set<number>;
+  hasThiefsTorment: boolean;
+  has2hWeapon1Swap: boolean;
+  selectedWeapon2Edit: boolean;
+}
+
+function isBlockedByMutualExclusion(
+  cand: ExtremeCandidateInput,
+  state: StackingMutualExclusionState,
+): boolean {
+  const removedNodes = cand.kind === "tree" ? extractRemovedNodeIds(cand) : [];
+  const addedNodes =
+    cand.kind === "tree" && cand.mutation?.kind === "tree_swap" ? cand.mutation.addNodeIds : [];
+  if (
+    removedNodes.some(
+      (nid) =>
+        state.filledJewelSocketIds.has(nid) ||
+        state.removedTreeNodeIds.has(nid) ||
+        state.addedTreeNodeIds.has(nid),
+    )
+  ) {
+    return true;
+  }
+  if (
+    addedNodes.some((nid) => state.addedTreeNodeIds.has(nid) || state.removedTreeNodeIds.has(nid))
+  ) {
+    return true;
+  }
+  const jewelSockId = cand.kind === "jewel" ? extractJewelSocketIdFromSlot(cand.slot) : null;
+  if (jewelSockId !== null && state.removedTreeNodeIds.has(jewelSockId)) {
+    return true;
+  }
+  const rawSlotLow = cand.slot?.trim().toLowerCase() ?? "";
+  if (
+    rawSlotLow.length > 0 &&
+    ((cand.kind === "item" && state.selectedItemEditedSlots.has(rawSlotLow)) ||
+      ((cand.kind === "rune" || cand.kind === "instill") &&
+        state.selectedItemReplacedSlots.has(rawSlotLow)))
+  ) {
+    return true;
+  }
+  const slotKey = cand.slot !== undefined ? `${cand.kind}:${rawSlotLow}` : null;
+  if (slotKey !== null && cand.kind !== "tree" && state.selectedSlots.has(slotKey)) {
+    return true;
+  }
+  // 1) Disallow duplicate unique items across multiple slots (e.g. Ring 1 + Ring 2)
+  const uniqueKey = normalizeUniqueNameKey(cand);
+  if (uniqueKey.length > 0 && state.selectedUniqueNames.has(uniqueKey)) {
+    return true;
+  }
+  // 2) Thief's Torment disables the other ring slot
+  const isRingSlot = RING_SLOTS_LOWER.has(rawSlotLow);
+  if (isThiefsTormentName(uniqueKey) && state.selectedRingSlots.size > 0) {
+    return true;
+  }
+  if (state.hasThiefsTorment && isRingSlot) {
+    return true;
+  }
+  // 3) Disallow stacking duplicate limit=1 socketables across rune slots
+  const limitKey = cand.kind === "rune" ? (cand.socketableLimitKey ?? "").trim().toLowerCase() : "";
+  if (limitKey.length > 0 && state.selectedLimitOneSocketables.has(limitKey)) {
+    return true;
+  }
+  // 4) 2H Weapon 1 item swap mutually excludes any Weapon 2 item or rune edit
+  const is2hWep1 =
+    cand.kind === "item" && rawSlotLow === "weapon 1" && cand.weaponHandedness === "2h";
+  const isWep2Edit = rawSlotLow === "weapon 2" && (cand.kind === "item" || cand.kind === "rune");
+  if ((is2hWep1 && state.selectedWeapon2Edit) || (isWep2Edit && state.has2hWeapon1Swap)) {
+    return true;
+  }
+  if (cand.isLineage === true) {
+    const linKey = normalizeSupportNameKey(cand.gemName ?? cand.label);
+    if (state.selectedLineageNames.has(linKey)) {
+      return true;
+    }
+  }
+  const supportNameKey = cand.kind === "support" ? normalizeSupportNameKey(cand.gemName) : "";
+  if (supportNameKey.length > 0 && state.selectedSupportNames.has(supportNameKey)) {
+    return true;
+  }
+  return false;
+}
+
+function recordMutualExclusionSelection(
+  cand: ExtremeCandidateInput,
+  state: StackingMutualExclusionState,
+): void {
+  const removedNodes = cand.kind === "tree" ? extractRemovedNodeIds(cand) : [];
+  const addedNodes =
+    cand.kind === "tree" && cand.mutation?.kind === "tree_swap" ? cand.mutation.addNodeIds : [];
+  const jewelSockId = cand.kind === "jewel" ? extractJewelSocketIdFromSlot(cand.slot) : null;
+  if (jewelSockId !== null) {
+    state.filledJewelSocketIds.add(jewelSockId);
+  }
+  for (const nid of removedNodes) state.removedTreeNodeIds.add(nid);
+  for (const nid of addedNodes) state.addedTreeNodeIds.add(nid);
+  const rawSlotLow = cand.slot?.trim().toLowerCase() ?? "";
+  if (rawSlotLow.length > 0) {
+    if (cand.kind === "item") {
+      state.selectedItemReplacedSlots.add(rawSlotLow);
+    } else if (cand.kind === "rune" || cand.kind === "instill") {
+      state.selectedItemEditedSlots.add(rawSlotLow);
+    }
+    if (RING_SLOTS_LOWER.has(rawSlotLow)) {
+      state.selectedRingSlots.add(rawSlotLow);
+    }
+    if (cand.kind !== "tree") {
+      state.selectedSlots.add(`${cand.kind}:${rawSlotLow}`);
+    }
+    if (cand.kind === "item" && rawSlotLow === "weapon 1" && cand.weaponHandedness === "2h") {
+      state.has2hWeapon1Swap = true;
+    }
+    if (rawSlotLow === "weapon 2" && (cand.kind === "item" || cand.kind === "rune")) {
+      state.selectedWeapon2Edit = true;
+    }
+  }
+  const uniqueKey = normalizeUniqueNameKey(cand);
+  if (uniqueKey.length > 0) {
+    state.selectedUniqueNames.add(uniqueKey);
+    if (isThiefsTormentName(uniqueKey)) {
+      state.hasThiefsTorment = true;
+    }
+  }
+  const limitKey = cand.kind === "rune" ? (cand.socketableLimitKey ?? "").trim().toLowerCase() : "";
+  if (limitKey.length > 0) {
+    state.selectedLimitOneSocketables.add(limitKey);
+  }
+  if (cand.isLineage === true) {
+    state.selectedLineageNames.add(normalizeSupportNameKey(cand.gemName ?? cand.label));
+  }
+  const supportNameKey = cand.kind === "support" ? normalizeSupportNameKey(cand.gemName) : "";
+  if (supportNameKey.length > 0) {
+    state.selectedSupportNames.add(supportNameKey);
+  }
+}
+
 export function selectTierStackingCandidates(params: {
   readonly tier: ExtremeTierName;
   readonly candidates: readonly ExtremeCandidateInput[];
@@ -223,14 +388,22 @@ export function selectTierStackingCandidates(params: {
   });
 
   const selected: SelectedTierCandidate[] = [];
-  const selectedSlots = new Set<string>();
-  const selectedItemReplacedSlots = new Set<string>();
-  const selectedItemEditedSlots = new Set<string>();
-  const selectedLineageNames = new Set<string>();
-  const selectedSupportNames = new Set<string>();
-  const filledJewelSocketIds = new Set<number>();
-  const removedTreeNodeIds = new Set<number>();
-  const addedTreeNodeIds = new Set<number>();
+  const exclState: StackingMutualExclusionState = {
+    selectedSlots: new Set<string>(),
+    selectedItemReplacedSlots: new Set<string>(),
+    selectedItemEditedSlots: new Set<string>(),
+    selectedUniqueNames: new Set<string>(),
+    selectedRingSlots: new Set<string>(),
+    selectedLimitOneSocketables: new Set<string>(),
+    selectedLineageNames: new Set<string>(),
+    selectedSupportNames: new Set<string>(),
+    filledJewelSocketIds: new Set<number>(),
+    removedTreeNodeIds: new Set<number>(),
+    addedTreeNodeIds: new Set<number>(),
+    hasThiefsTorment: false,
+    has2hWeapon1Swap: false,
+    selectedWeapon2Edit: false,
+  };
   const slotPrefixCounts = new Map<string, number>();
   let totalSpentDiv = 0;
   let cumulativeEhpPct = 0;
@@ -243,50 +416,7 @@ export function selectTierStackingCandidates(params: {
     if (item.result.verdict !== "SURVIVED" && params.baseContext.allowInGameUnverified !== true) {
       continue;
     }
-    const removedNodes = item.raw.kind === "tree" ? extractRemovedNodeIds(item.raw) : [];
-    const addedNodes =
-      item.raw.kind === "tree" && item.raw.mutation?.kind === "tree_swap"
-        ? item.raw.mutation.addNodeIds
-        : [];
-    if (
-      removedNodes.some(
-        (nid) =>
-          filledJewelSocketIds.has(nid) || removedTreeNodeIds.has(nid) || addedTreeNodeIds.has(nid),
-      )
-    ) {
-      continue;
-    }
-    if (addedNodes.some((nid) => addedTreeNodeIds.has(nid) || removedTreeNodeIds.has(nid))) {
-      continue;
-    }
-    const jewelSockId =
-      item.raw.kind === "jewel" ? extractJewelSocketIdFromSlot(item.raw.slot) : null;
-    if (jewelSockId !== null && removedTreeNodeIds.has(jewelSockId)) {
-      continue;
-    }
-    const rawSlotLow = item.raw.slot?.trim().toLowerCase() ?? "";
-    if (
-      rawSlotLow.length > 0 &&
-      ((item.raw.kind === "item" && selectedItemEditedSlots.has(rawSlotLow)) ||
-        ((item.raw.kind === "rune" || item.raw.kind === "instill") &&
-          selectedItemReplacedSlots.has(rawSlotLow)))
-    ) {
-      continue;
-    }
-    const slotKey =
-      item.raw.slot !== undefined ? `${item.raw.kind}:${item.raw.slot.toLowerCase()}` : null;
-    if (slotKey !== null && item.raw.kind !== "tree" && selectedSlots.has(slotKey)) {
-      continue;
-    }
-    if (item.raw.isLineage === true) {
-      const linKey = normalizeSupportNameKey(item.raw.gemName ?? item.raw.label);
-      if (selectedLineageNames.has(linKey)) {
-        continue;
-      }
-    }
-    const supportNameKey =
-      item.raw.kind === "support" ? normalizeSupportNameKey(item.raw.gemName) : "";
-    if (supportNameKey.length > 0 && selectedSupportNames.has(supportNameKey)) {
+    if (isBlockedByMutualExclusion(item.raw, exclState)) {
       continue;
     }
     if (item.raw.slot !== undefined) {
@@ -345,31 +475,7 @@ export function selectTierStackingCandidates(params: {
     }
 
     selected.push(item);
-    if (jewelSockId !== null) {
-      filledJewelSocketIds.add(jewelSockId);
-    }
-    for (const nid of removedNodes) {
-      removedTreeNodeIds.add(nid);
-    }
-    for (const nid of addedNodes) {
-      addedTreeNodeIds.add(nid);
-    }
-    if (rawSlotLow.length > 0) {
-      if (item.raw.kind === "item") {
-        selectedItemReplacedSlots.add(rawSlotLow);
-      } else if (item.raw.kind === "rune" || item.raw.kind === "instill") {
-        selectedItemEditedSlots.add(rawSlotLow);
-      }
-    }
-    if (slotKey !== null && item.raw.kind !== "tree") {
-      selectedSlots.add(slotKey);
-    }
-    if (item.raw.isLineage === true) {
-      selectedLineageNames.add(normalizeSupportNameKey(item.raw.gemName ?? item.raw.label));
-    }
-    if (supportNameKey.length > 0) {
-      selectedSupportNames.add(supportNameKey);
-    }
+    recordMutualExclusionSelection(item.raw, exclState);
     totalSpentDiv += itemCost;
     cumulativeEhpPct = roundDecimals(cumulativeEhpPct + item.raw.deltaEhpPct, 2);
     if (isMomStack) {
