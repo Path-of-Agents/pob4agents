@@ -68,6 +68,10 @@ export {
   unescapeLuaString,
 } from "./catalog/lua_parsers.js";
 export {
+  POE2_NON_ANOINTABLE_NOTABLES_I18N,
+  type Poe2NonAnointableNotableI18n,
+} from "./catalog/non_anointable_notables_i18n.js";
+export {
   classifySupportObtainability,
   evaluatePatch10SupportGuard,
   getPatch10UnobtainableActiveNote,

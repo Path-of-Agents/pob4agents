@@ -211,6 +211,29 @@ function queryBases(
     }
   }
 
+  // Also scan `wegame_cn_stat_patch.baseEnToCn` directly so CN-name collisions (where two distinct
+  // English bases share the same simplified CN label, e.g. `华饰手套` -> `Adorned Gloves` &
+  // `Embellished Gloves`, `隐士束衣` -> `Anchorite Garb` & `Hermit Garb`) never shadow each other.
+  if (items.length < limit) {
+    for (const [enName, cnName] of Object.entries(patchBaseEnToCn)) {
+      if (items.length >= limit) {
+        break;
+      }
+      if (seen.has(enName) || !Object.hasOwn(l10n.baseToSlug, enName)) {
+        continue;
+      }
+      if (matchesNeedle(cnName, needleLow, needleFolded)) {
+        seen.add(enName);
+        items.push({
+          name: enName,
+          localizedName: resolveRealmBaseLabel(enName, cnName) ?? cnName,
+          slug: l10n.baseToSlug[enName] ?? "",
+          ...uniqueOnlyFields(enName),
+        });
+      }
+    }
+  }
+
   return { items, ...(stale !== null ? { staleBaseWarning: stale } : {}), warnings };
 }
 

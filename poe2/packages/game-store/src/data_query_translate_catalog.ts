@@ -14,6 +14,7 @@ import {
   POE2_ABYSSAL_NOTABLES_I18N,
   POE2_BASE_RENAME_PAIRS,
   POE2_CLASSES_AND_ASCENDANCIES_I18N,
+  POE2_NON_ANOINTABLE_NOTABLES_I18N,
   POE2_RUNE_RENAME_PAIRS,
   RELIC_BASES,
   TABLET_BASES,
@@ -407,6 +408,24 @@ function appendPassiveEntries(store: GameDataStore, out: TranslateCatalogEntry[]
       obtainable: true,
       officialAliases: [],
       extra: { nodeId: inst.nodeId },
+    });
+  }
+
+  for (const notable of POE2_NON_ANOINTABLE_NOTABLES_I18N) {
+    const key = `notable|${notable.en.toLowerCase()}|${notable.nodeId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      domain: "passive",
+      id: `node:${notable.nodeId}`,
+      disambiguation: `passive:notable (#${notable.nodeId})`,
+      kind: "notable",
+      en: notable.en,
+      cn: cleanCnValue(notable.cn),
+      tw: null,
+      obtainable: true,
+      officialAliases: [],
+      extra: { nodeId: notable.nodeId },
     });
   }
 

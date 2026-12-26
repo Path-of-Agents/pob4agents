@@ -4,6 +4,7 @@ import path from "node:path";
 import { foldHan, hasStrictTraditionalHan, isRecord, stripUtf8Bom } from "@pob4agents/core";
 import {
   POE2_CLASSES_AND_ASCENDANCIES_I18N,
+  POE2_NON_ANOINTABLE_NOTABLES_I18N,
   resolvePoe1ZhAlias,
   searchPoe2ClassOrAscendancyI18n,
 } from "@pob4agents/game-data";
@@ -373,6 +374,9 @@ export function getRuntimePassiveZhLookup(store: GameDataStore): RuntimePassiveZ
   }
   for (const inst of store.getRuneInstillData().instills) {
     putFallbackCn(inst.name, inst.zhCn);
+  }
+  for (const notable of POE2_NON_ANOINTABLE_NOTABLES_I18N) {
+    putFallbackCn(notable.en, notable.cn);
   }
   for (const cls of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
     putFallbackCn(cls.en, cls.cn);
