@@ -10,6 +10,7 @@ import {
   runWhatIfVariants,
 } from "../src/index.js";
 import {
+  DEFAULT_DIAGNOSE_NOTES_MAX_CHARS,
   DEFAULT_IMPACTFUL_RED_TEXT_CAP,
   slimTreeOverrides,
   slimUnsupportedModsAudit,
@@ -284,5 +285,29 @@ describe("output slimming defaults, --full opt-in, and Chaos Inoculation coreSta
     assert.equal(diag.audit.ok, undefined);
     assert.equal(diag.summary.coreStats.ChaosMaximumHitTaken, null);
     assert.equal(diag.summary.defence.ChaosMaximumHitTaken, null);
+  });
+
+  it("slims long notes.text in diagnoseBuild by default and preserves full text under --full", async () => {
+    const longNote = `${"Long PoB2 guide paragraph with detailed gearing notes.\n".repeat(400)}`;
+    assert.ok(Buffer.byteLength(longNote, "utf8") > 20_000);
+    const transport = createChaosInoculationTransport("inf");
+    const preloadedNotes = {
+      text: longNote,
+      preview: longNote.slice(0, 120),
+      lineCount: 401,
+      rawLength: longNote.length,
+      hasNotes: true,
+    };
+
+    const slimDiag = await diagnoseBuild(transport, { preloadedNotes });
+    assert.ok(Array.from(slimDiag.notes.text).length <= DEFAULT_DIAGNOSE_NOTES_MAX_CHARS);
+    assert.equal(slimDiag.notes.truncated, true);
+    assert.equal(slimDiag.notes.preview, preloadedNotes.preview);
+    assert.equal(slimDiag.notes.rawLength, longNote.length);
+    assert.ok((slimDiag.truncatedCount ?? 0) >= 1);
+
+    const fullDiag = await diagnoseBuild(transport, { preloadedNotes, full: true });
+    assert.equal(fullDiag.notes.text, longNote);
+    assert.equal(fullDiag.notes.truncated, undefined);
   });
 });

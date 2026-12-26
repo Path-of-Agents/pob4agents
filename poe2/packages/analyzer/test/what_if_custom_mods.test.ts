@@ -11,7 +11,7 @@ import {
   runWhatIfVariants,
   whatIfConfig,
 } from "@pob4agents/analyzer";
-import { xmlToShareCode } from "@pob4agents/core";
+import { AppError, EXIT_CODES, xmlToShareCode } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
 import { WhatIfOutputSchema } from "@pob4agents/schema";
 import { extractNormalizedCustomMods } from "../src/what_if/helpers.js";
@@ -174,7 +174,7 @@ describe("@pob4agents/analyzer — what-if customMods real-engine calculation, C
     assert.equal(variants.results[3]?.label, HYPOTHETICAL_LABEL);
   });
 
-  it("only routes string customMods configKey/configVars values to set_custom_mods and preserves set_config for non-strings", async () => {
+  it("rejects non-string customMods configKey/configVars values with POE2-INVALID-ARGS before set_custom_mods or set_config", async () => {
     const mock = createStatefulMockBridge();
     const seenCalls: Array<{ readonly method: string; readonly params: unknown }> = [];
     const baseTransport = mock.transport;
@@ -187,8 +187,20 @@ describe("@pob4agents/analyzer — what-if customMods real-engine calculation, C
     };
     const worker = createTransportWorkerAdapter(spyTransport, { pobVersion: "0.26.0" });
 
-    await whatIfConfig(worker, { configKey: "customMods", configValue: 42 });
-    await whatIfConfig(worker, { configVars: { customMods: true } });
+    await assert.rejects(
+      () => whatIfConfig(worker, { configKey: "customMods", configValue: 42 }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.exitCode === EXIT_CODES.INVALID_ARGS,
+    );
+    await assert.rejects(
+      () => whatIfConfig(worker, { configVars: { customMods: true } }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.exitCode === EXIT_CODES.INVALID_ARGS,
+    );
 
     assert.equal(
       seenCalls.some((c) => c.method === "set_custom_mods"),
@@ -197,8 +209,8 @@ describe("@pob4agents/analyzer — what-if customMods real-engine calculation, C
     );
     assert.equal(
       seenCalls.filter((c) => c.method === "set_config").length,
-      2,
-      "non-string customMods values must fall back to set_config",
+      0,
+      "non-string customMods values must not fall through to Lua set_config",
     );
   });
 

@@ -264,7 +264,7 @@ export async function bootstrapEngine(
   const engDir = path.resolve(
     explicitTargetDir !== undefined && explicitTargetDir.length > 0
       ? explicitTargetDir
-      : resolveEngineRoot(rtDir, { env, platform: plat }),
+      : resolveEngineRoot(rtDir, { env, platform: plat, fallbackToDefaultDataDir: false }),
   );
 
   // Every fetch below runs under the engine lock, which each GitCode wait checks.
@@ -426,7 +426,7 @@ export async function checkAndApplyUpdates(
   const activeDir = path.resolve(
     explicitEngineDir !== undefined && explicitEngineDir.length > 0
       ? explicitEngineDir
-      : resolveEngineRoot(rtDir, { env, platform: plat }),
+      : resolveEngineRoot(rtDir, { env, platform: plat, fallbackToDefaultDataDir: false }),
   );
   const prev = loadUpdateStateForEngine(activeDir, rtDir, { env, platform: plat });
 

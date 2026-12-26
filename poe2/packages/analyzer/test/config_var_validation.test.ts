@@ -190,6 +190,63 @@ describe("dynamic ConfigOptions.lua config variable validation", () => {
             err.exitCode === EXIT_CODES.INVALID_ARGS,
         );
       }
+
+      const oversizedKey = "x".repeat(200);
+      assert.throws(
+        () => assertValidConfigVar(oversizedKey, vars),
+        (err: unknown) => {
+          assert.ok(err instanceof AppError);
+          assert.equal(err.code, "POE2-INVALID-FIELD");
+          assert.equal(err.category, "InvalidArgs");
+          assert.equal(err.exitCode, EXIT_CODES.INVALID_ARGS);
+          assert.deepEqual(err.details?.suggestions, []);
+          return true;
+        },
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects non-string customMods values in what-if specs with POE2-INVALID-ARGS before Lua set_config", async () => {
+    const { tmp, engineDir } = createMockEngineWithConfigOptions();
+    try {
+      const { transport, setConfigCalls } = createTrackingTransport(engineDir);
+      const worker = createTransportWorkerAdapter(transport, { engineDir });
+
+      await assert.rejects(
+        () => whatIfConfig(worker, { configKey: "customMods", configValue: true }),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-INVALID-ARGS" &&
+          err.category === "InvalidArgs" &&
+          err.exitCode === EXIT_CODES.INVALID_ARGS,
+      );
+
+      await assert.rejects(
+        () => whatIfConfig(worker, { configVars: { customMods: true } }),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-INVALID-ARGS" &&
+          err.exitCode === EXIT_CODES.INVALID_ARGS,
+      );
+
+      await assert.rejects(
+        () =>
+          runWhatIf(worker, {
+            ops: [{ config_vars: { custom_mods: 42 } }],
+          }),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-INVALID-ARGS" &&
+          err.exitCode === EXIT_CODES.INVALID_ARGS,
+      );
+
+      assert.equal(
+        setConfigCalls.length,
+        0,
+        "non-string customMods must never reach Lua set_config",
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

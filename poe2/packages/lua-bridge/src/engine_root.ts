@@ -9,6 +9,7 @@ export function resolveEngineRoot(
     readonly legacyDir?: string | null | undefined;
     readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
     readonly platform?: NodeJS.Platform | undefined;
+    readonly fallbackToDefaultDataDir?: boolean | undefined;
   } = {},
 ): string {
   const env = options.env ?? process.env;
@@ -24,19 +25,23 @@ export function resolveEngineRoot(
     return managed;
   }
   // When an isolated POB2_RUNTIME_DIR (or explicit runtimeDir) has no local engine/,
-  // probe the env-derived platform default data dir (<defaultDataDir>/engine) without
-  // piercing test-home.mjs / sea-e2e sandbox isolation.
-  const defaultDataDir = resolveDefaultDataDir({
-    env: options.env,
-    platform: options.platform,
-  });
-  if (defaultDataDir !== null) {
-    const defaultEngine = path.join(defaultDataDir, "engine");
-    if (
-      path.resolve(defaultEngine) !== path.resolve(managed) &&
-      isValidEngineDir(defaultEngine, { env, platform: options.platform })
-    ) {
-      return defaultEngine;
+  // read/runtime discovery callers probe the env-derived platform default data dir
+  // (<defaultDataDir>/engine) without piercing test-home.mjs / sea-e2e sandbox isolation.
+  // Install/update mutators disable this fallback so they never short-circuit or write
+  // into the host default engine dir.
+  if (options.fallbackToDefaultDataDir !== false) {
+    const defaultDataDir = resolveDefaultDataDir({
+      env: options.env,
+      platform: options.platform,
+    });
+    if (defaultDataDir !== null) {
+      const defaultEngine = path.join(defaultDataDir, "engine");
+      if (
+        path.resolve(defaultEngine) !== path.resolve(managed) &&
+        isValidEngineDir(defaultEngine, { env, platform: options.platform })
+      ) {
+        return defaultEngine;
+      }
     }
   }
   const legacyRaw = options.legacyDir?.trim() || (env.POB2_LEGACY_DIR ?? "").trim();

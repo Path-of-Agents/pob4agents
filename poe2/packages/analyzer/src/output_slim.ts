@@ -14,9 +14,19 @@ import type { BuildSummaryResult } from "./inspect.js";
 export const DEFAULT_IMPACTFUL_RED_TEXT_CAP = 8;
 export const DEFAULT_MISSED_QUEST_CAP = 1;
 export const DEFAULT_DIAGNOSE_FINDINGS_CAP = 12;
+export const DEFAULT_DIAGNOSE_NOTES_MAX_CHARS = 1024;
 export const DEFAULT_TREE_OVERRIDES_CAP = 15;
 export const DEFAULT_WHAT_IF_DELTAS_CAP = 12;
 export const DEFAULT_WHAT_IF_VARIANT_DELTAS_CAP = 6;
+
+export interface DiagnoseNotesPayload {
+  readonly text: string;
+  readonly preview: string;
+  readonly lineCount: number;
+  readonly rawLength: number;
+  readonly hasNotes: boolean;
+  readonly truncated?: boolean | undefined;
+}
 
 export const DIAGNOSE_SUGGESTED_FIELDS: readonly string[] = [
   "summary",
@@ -205,6 +215,28 @@ function compactFindingDetails(
     });
   }
   return out;
+}
+
+export function slimDiagnoseNotes(
+  notes: DiagnoseNotesPayload,
+  full = false,
+): { readonly notes: DiagnoseNotesPayload; readonly truncated: number } {
+  if (full) {
+    return { notes, truncated: 0 };
+  }
+  const codepoints = Array.from(notes.text);
+  if (codepoints.length <= DEFAULT_DIAGNOSE_NOTES_MAX_CHARS) {
+    return { notes, truncated: 0 };
+  }
+  const capped = `${codepoints.slice(0, DEFAULT_DIAGNOSE_NOTES_MAX_CHARS - 3).join("")}...`;
+  return {
+    notes: {
+      ...notes,
+      text: capped,
+      truncated: true,
+    },
+    truncated: 1,
+  };
 }
 
 export function slimDiagnoseFindings(

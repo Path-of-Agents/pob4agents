@@ -24,8 +24,10 @@ import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../i
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
 import {
   DIAGNOSE_SUGGESTED_FIELDS,
+  type DiagnoseNotesPayload,
   type SlimmedDiagnoseAudit,
   slimDiagnoseAuditBundle,
+  slimDiagnoseNotes,
   slimDiagnoseSummary,
 } from "../output_slim.js";
 import { resolveLockedNodeIdsForWorker } from "../tree/unlock_guard.js";
@@ -133,15 +135,7 @@ export interface DiagnoseOptions extends DeepAuditOptions {
   readonly full?: boolean | undefined;
   readonly include?: readonly DiagnoseIncludeSection[] | undefined;
   readonly preloadedBuildInfo?: Readonly<Record<string, unknown>> | undefined;
-  readonly preloadedNotes?:
-    | {
-        readonly text: string;
-        readonly preview: string;
-        readonly lineCount: number;
-        readonly rawLength: number;
-        readonly hasNotes: boolean;
-      }
-    | undefined;
+  readonly preloadedNotes?: DiagnoseNotesPayload | undefined;
 }
 
 export type DiagnoseAuditResult = SlimmedDiagnoseAudit;
@@ -153,13 +147,7 @@ export interface DiagnoseResult extends VersionStampMeta {
   readonly summary: BuildSummaryResult;
   readonly audit: DiagnoseAuditResult;
   readonly cookbookNotes: readonly DiagnoseCookbookNote[];
-  readonly notes: {
-    readonly text: string;
-    readonly preview: string;
-    readonly lineCount: number;
-    readonly rawLength: number;
-    readonly hasNotes: boolean;
-  };
+  readonly notes: DiagnoseNotesPayload;
   readonly findings: readonly DiagnoseFinding[];
   readonly truncatedCount?: number | undefined;
   readonly suggestedFields?: readonly string[] | undefined;
@@ -562,8 +550,9 @@ export async function diagnoseBuild(
   }
 
   const slimmed = slimDiagnoseAuditBundle(audit, { full, allRed: options.allRed });
+  const notesSlim = slimDiagnoseNotes(notes, full);
   let auditPayload: DiagnoseAuditResult = slimmed.audit;
-  const totalTruncatedCount = slimmed.truncatedCount;
+  const totalTruncatedCount = slimmed.truncatedCount + notesSlim.truncated;
   const effectiveFindings = slimmed.findings;
   const summaryWarnings = summary.warnings ?? [];
   if (diagWarnings.length !== audit.warnings.length || summaryWarnings.length > 0) {
@@ -614,7 +603,7 @@ export async function diagnoseBuild(
       summary: slimDiagnoseSummary(summary, full),
       audit: auditPayload,
       cookbookNotes: audit.cookbookNotes,
-      notes,
+      notes: notesSlim.notes,
       findings: effectiveFindings,
       ...(totalTruncatedCount > 0 ? { truncatedCount: totalTruncatedCount } : {}),
       ...(!full ? { suggestedFields: DIAGNOSE_SUGGESTED_FIELDS } : {}),

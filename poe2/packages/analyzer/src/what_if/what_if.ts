@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, isRecord, readStringOr } from "@pob4agents/core";
+import {
+  AppError,
+  type BridgeTransport,
+  EXIT_CODES,
+  echoArg,
+  GAME_ID,
+  isRecord,
+  readStringOr,
+} from "@pob4agents/core";
 import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import {
   DERIVED_CACHE_STAT_KEYS,
@@ -319,13 +327,35 @@ async function validateSpecConfigVars(
       await validateSpecConfigVars(worker, sub);
     }
   }
-  if (spec.configKey !== undefined && !CUSTOM_MODS_KEY_RE.test(spec.configKey.trim())) {
-    await validateConfigVarForWorker(worker, spec.configKey, { engineDir: worker.engineDir });
+  if (spec.configKey !== undefined) {
+    const key = spec.configKey.trim();
+    if (CUSTOM_MODS_KEY_RE.test(key)) {
+      if (typeof spec.configValue !== "string") {
+        throw new AppError(
+          "POE2-INVALID-ARGS",
+          "InvalidArgs",
+          `Config key '${echoArg(key)}' requires a string value.`,
+          { exitCode: EXIT_CODES.INVALID_ARGS },
+        );
+      }
+    } else {
+      await validateConfigVarForWorker(worker, spec.configKey, { engineDir: worker.engineDir });
+    }
   }
   if (spec.configVars !== undefined) {
-    for (const rawK of Object.keys(spec.configVars)) {
+    for (const [rawK, val] of Object.entries(spec.configVars)) {
       const key = rawK.trim();
-      if (key.length > 0 && !CUSTOM_MODS_KEY_RE.test(key)) {
+      if (key.length === 0) continue;
+      if (CUSTOM_MODS_KEY_RE.test(key)) {
+        if (typeof val !== "string") {
+          throw new AppError(
+            "POE2-INVALID-ARGS",
+            "InvalidArgs",
+            `Config key '${echoArg(key)}' requires a string value.`,
+            { exitCode: EXIT_CODES.INVALID_ARGS },
+          );
+        }
+      } else {
         await validateConfigVarForWorker(worker, key, { engineDir: worker.engineDir });
       }
     }

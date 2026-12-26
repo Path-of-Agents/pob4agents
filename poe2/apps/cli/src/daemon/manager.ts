@@ -90,6 +90,7 @@ export class DaemonManager implements DaemonRpcHost {
   readonly publicKeys: readonly string[] | undefined;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
   private readonly platform: NodeJS.Platform;
+  private readonly updateEngineDir: string;
   private readonly slots = new Map<string, DaemonSlotRecord>();
   private readonly customHandlers = new Map<DaemonRpcAction, DaemonRpcHandler>();
   private readonly bridgePool: BridgePool | null;
@@ -106,6 +107,14 @@ export class DaemonManager implements DaemonRpcHost {
     this.engineDir = path.resolve(
       options.engineDir ??
         resolveEngineRoot(this.runtimeDir, { env: this.env, platform: this.platform }),
+    );
+    this.updateEngineDir = path.resolve(
+      options.engineDir ??
+        resolveEngineRoot(this.runtimeDir, {
+          env: this.env,
+          platform: this.platform,
+          fallbackToDefaultDataDir: false,
+        }),
     );
     this.assetsDir = resolveEffectiveAssetsDir({ assetsDir: options.assetsDir, env: this.env });
     this.luaDir = options.luaDir !== undefined ? path.resolve(options.luaDir) : undefined;
@@ -188,6 +197,10 @@ export class DaemonManager implements DaemonRpcHost {
    */
   registerRpcHandler(action: DaemonRpcAction, handler: DaemonRpcHandler): void {
     this.customHandlers.set(action, handler);
+  }
+
+  getUpdateEngineDir(): string {
+    return this.updateEngineDir;
   }
 
   getEnv(): Readonly<NodeJS.ProcessEnv> {

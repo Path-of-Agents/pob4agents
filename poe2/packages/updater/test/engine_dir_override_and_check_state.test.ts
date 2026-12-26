@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
+import { APP_DIR_NAME, AppError } from "@pob4agents/core";
 import { isValidEngineDir } from "@pob4agents/lua-bridge";
 import {
   bootstrapEngine,
@@ -17,6 +18,7 @@ import {
   POB2_MANIFEST_URL,
   POBTOOLS_LATEST_URL,
   SIG_NAME,
+  STATE_BOOTSTRAP_MISSING,
   STATE_UP_TO_DATE,
   STATE_UPDATE_AVAILABLE,
   STATE_UPDATED,
@@ -404,6 +406,50 @@ describe("bootstrap POB2_ENGINE_DIR resolution and update --check state invarian
       assert.equal(snap.updateAvailable, true);
       assert.equal(snap.localPobVersion, "0.27.0");
       assert.equal(snap.remotePobVersion, "0.28.0");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps bootstrapEngine and checkAndApplyUpdates isolated to POB2_RUNTIME_DIR without falling back to default data dir", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-updater-no-fallback-"));
+    try {
+      const isolatedRt = path.join(tmp, "isolated-rt");
+      const fakeLocalAppData = path.join(tmp, "LocalAppData");
+      const defaultEngine = path.join(fakeLocalAppData, APP_DIR_NAME, "engine");
+      fs.mkdirSync(isolatedRt, { recursive: true });
+      writeMinimalWin32Engine(defaultEngine, "0.28.1");
+
+      const env: NodeJS.ProcessEnv = {
+        POB2_RUNTIME_DIR: isolatedRt,
+        LOCALAPPDATA: fakeLocalAppData,
+      };
+
+      const offlineUpdate = await checkAndApplyUpdates({
+        runtimeDir: isolatedRt,
+        offline: true,
+        checkOnly: true,
+        platform: "win32",
+        env,
+      });
+      assert.equal(offlineUpdate.state, STATE_BOOTSTRAP_MISSING);
+      assert.equal(
+        path.resolve(offlineUpdate.engineDir),
+        path.resolve(path.join(isolatedRt, "engine")),
+      );
+
+      // bootstrapEngine must NOT short-circuit to STATE_UP_TO_DATE against defaultEngine;
+      // it must proceed into precheck (and fail cleanly when offline/unreachable proxy is given).
+      await assert.rejects(
+        () =>
+          bootstrapEngine({
+            runtimeDir: isolatedRt,
+            proxy: "http://user:pass@127.0.0.1:notaport",
+            platform: "win32",
+            env,
+          }),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-BOOTSTRAP-PRECHECK-FAILED",
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

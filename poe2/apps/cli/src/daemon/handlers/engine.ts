@@ -114,7 +114,7 @@ async function handleUpdate(
   const engineRef = readOptionalString(params, "engine_ref");
   const run = () =>
     checkAndApplyUpdates({
-      engineDir: host.engineDir,
+      engineDir: host.getUpdateEngineDir(),
       runtimeDir: host.runtimeDir,
       offline: readOptionalBoolean(params, "offline") ?? host.offline,
       checkOnly,

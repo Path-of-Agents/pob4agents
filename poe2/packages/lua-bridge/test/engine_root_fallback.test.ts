@@ -143,4 +143,29 @@ describe("resolveEngineRoot isolated POB2_RUNTIME_DIR fallback and sandbox isola
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("skips platform default engine fallback when fallbackToDefaultDataDir is false", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-eng-no-fb-"));
+    try {
+      const isolatedRt = path.join(tmp, "isolated-rt");
+      const fakeLocalAppData = path.join(tmp, "LocalAppData");
+      const defaultEngine = path.join(fakeLocalAppData, APP_DIR_NAME, "engine");
+      fs.mkdirSync(isolatedRt, { recursive: true });
+      createFakeWinEngine(defaultEngine);
+
+      const env: NodeJS.ProcessEnv = {
+        POB2_RUNTIME_DIR: isolatedRt,
+        LOCALAPPDATA: fakeLocalAppData,
+      };
+      const resolved = resolveEngineRoot(undefined, {
+        env,
+        platform: "win32",
+        fallbackToDefaultDataDir: false,
+      });
+      assert.equal(path.resolve(resolved), path.resolve(path.join(isolatedRt, "engine")));
+      assert.equal(isValidEngineDir(resolved, { env, platform: "win32" }), false);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

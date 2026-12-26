@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { APP_DIR_NAME } from "@pob4agents/core";
 import { formatLoadMarkdown } from "../src/cli/commands/builds/build_io_format.js";
 import { DaemonManager } from "../src/index.js";
 
@@ -64,6 +65,52 @@ describe("pob2 load explicit [engine-missing] warning when no engine exists", ()
       );
 
       await manager.shutdownAll();
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps daemon update engineDir isolated to POB2_RUNTIME_DIR even when read discovery falls back", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-daemon-upd-iso-"));
+    try {
+      const rt = path.join(tmp, "isolated-rt");
+      const fakeLocalAppData = path.join(tmp, "LocalAppData");
+      const defaultEngine = path.join(fakeLocalAppData, APP_DIR_NAME, "engine");
+      fs.mkdirSync(rt, { recursive: true });
+      fs.mkdirSync(path.join(defaultEngine, "PoE2"), { recursive: true });
+      fs.mkdirSync(path.join(defaultEngine, "Data", "bridge"), { recursive: true });
+      fs.writeFileSync(path.join(defaultEngine, "PoE2", "Launch.lua"), "-- stub\n", "utf8");
+      fs.writeFileSync(path.join(defaultEngine, "PoE2", "lua51.dll"), "MZ", "utf8");
+      fs.writeFileSync(path.join(defaultEngine, "PoE2", "zlib1.dll"), "MZ", "utf8");
+      fs.writeFileSync(
+        path.join(defaultEngine, "Data", "bridge", "bridge.lua"),
+        "-- stub\n",
+        "utf8",
+      );
+
+      const env: NodeJS.ProcessEnv = {
+        POB2_RUNTIME_DIR: rt,
+        LOCALAPPDATA: fakeLocalAppData,
+      };
+      const manager = new DaemonManager({
+        runtimeDir: rt,
+        token: "test-token",
+        env,
+        platform: "win32",
+        offline: true,
+      });
+      try {
+        assert.equal(path.resolve(manager.engineDir), path.resolve(defaultEngine));
+        assert.equal(
+          path.resolve(manager.getUpdateEngineDir()),
+          path.resolve(path.join(rt, "engine")),
+        );
+        const upd = await manager.dispatch("update", { offline: true, check_only: true });
+        assert.equal(upd.state, "bootstrap_missing");
+        assert.equal(path.resolve(String(upd.engineDir)), path.resolve(path.join(rt, "engine")));
+      } finally {
+        await manager.shutdownAll();
+      }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

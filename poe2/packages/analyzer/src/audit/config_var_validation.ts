@@ -171,9 +171,15 @@ export async function resolveValidConfigVarsForWorker(
   return new Set<string>();
 }
 
+const MAX_CONFIG_VAR_KEY_LENGTH = 128;
+
 export function assertValidConfigVar(key: string, validVars: ReadonlySet<string>): void {
   const trimmed = key.trim();
-  if (trimmed.length === 0 || isPrototypePollutionKey(trimmed)) {
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_CONFIG_VAR_KEY_LENGTH ||
+    isPrototypePollutionKey(trimmed)
+  ) {
     throw new AppError(
       "POE2-INVALID-FIELD",
       "InvalidArgs",
