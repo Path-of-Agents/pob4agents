@@ -376,6 +376,19 @@ export interface QueryFactCardsOptions {
   readonly patch?: string | undefined;
 }
 
+function toRelatedFactCandidates(
+  weakCandidates: ReadonlyArray<{ readonly score: number; readonly card: FactCard }>,
+  limit: number,
+): RelatedFactCandidate[] {
+  return weakCandidates.slice(0, limit).map((item) => ({
+    slug: item.card.slug,
+    title: item.card.title,
+    category: item.card.category,
+    score: item.score,
+    reason: "scattered_body_match",
+  }));
+}
+
 /**
  * Pure guardrail-checked PoE2 mechanics grounding query matching Python Oracle scoring semantics.
  */
@@ -558,13 +571,8 @@ export function queryFactCards(
   scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index));
   weakCandidates.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index));
   const matched = scored.slice(0, limit).map((item) => item.card);
-  const relatedCandidates: RelatedFactCandidate[] = weakCandidates.slice(0, limit).map((item) => ({
-    slug: item.card.slug,
-    title: item.card.title,
-    category: item.card.category,
-    score: item.score,
-    reason: "scattered_body_match",
-  }));
+  const relatedCandidates =
+    matched.length === 0 ? toRelatedFactCandidates(weakCandidates, limit) : [];
 
   return {
     game: "poe2",
