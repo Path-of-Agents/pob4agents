@@ -405,7 +405,7 @@ describe("pob2 SEA binary, black box", () => {
       assert.deepEqual(readJsonPath(parseJson(again.result), "refreshed"), []);
     });
 
-    it("an online text-mode command restores a drifted home skill once per version and says so; --json or offline leaves it", async () => {
+    it("read-only and general commands never implicitly overwrite a drifted home skill; explicit setup --refresh-existing restores it", async () => {
       const room = createRoom(stage, "setup-auto-refresh");
       await run(room, ["setup", "--global-only", "--json"]);
       const changed = "userhome/.claude/skills/pob2/SKILL.md";
@@ -423,30 +423,22 @@ describe("pob2 SEA binary, black box", () => {
       assert.equal(offline.result.stderr, "");
       assert.deepEqual(offline.diff, NO_DIFF);
 
+      // Online read-only/general commands never implicitly overwrite global skill directories.
       const text = await run(room, ["lang"], ONLINE);
       assert.equal(text.result.exitCode, 0, text.result.stderr);
-      const [readyStamp = "", backup = "", ...runtimeFiles] = addedFiles(text.diff);
-      assert.equal(readyStamp, "rt/.ready-version");
-      assert.match(backup, skillBackupPattern("global-claude"));
-      assert.deepEqual(runtimeFiles, ["rt/changelog_seen.txt", "rt/skill_synced_version.txt"]);
-      assert.deepEqual([text.diff.changed, text.diff.removed], [[changed], []]);
-      assert.equal(readRoomFile(room, backup), "locally edited\n");
+      assert.equal(text.result.stderr, "");
+      assert.deepEqual(addedFiles(text.diff), ["rt/.ready-version", "rt/changelog_seen.txt"]);
+      assert.deepEqual([text.diff.changed, text.diff.removed], [[], []]);
+      assert.equal(readRoomFile(room, changed), "locally edited\n");
+
+      const groundOnline = await run(room, ["ground", "Spirit"], ONLINE);
+      assert.equal(groundOnline.result.exitCode, 0, groundOnline.result.stderr);
+      assert.equal(readRoomFile(room, changed), "locally edited\n");
+
+      // Only explicit `pob2 setup --refresh-existing` restores drifted global skills.
+      const refreshed = await run(room, ["setup", "--refresh-existing", "--json"], ONLINE);
+      assert.equal(refreshed.result.exitCode, 0, refreshed.result.stderr);
       assert.equal(readRoomFile(room, changed), original);
-      const notice = normalizeOutput(text.result.stderr, [], normalizeContext(ctx, room));
-      assert.equal(
-        notice.text,
-        "[pob2] Auto-refreshed global agent skill: <ROOM>/userhome/.claude/skills/pob2\n",
-      );
-
-      const settled = await run(room, ["lang"], ONLINE);
-      assert.equal(settled.result.stderr, "");
-      assert.deepEqual(settled.diff, NO_DIFF);
-
-      // This version has checked: a later edit waits for the next version or `pob2 setup`.
-      writeRoomFile(room, changed, "edited again\n");
-      const recorded = await run(room, ["lang"], ONLINE);
-      assert.equal(recorded.result.stderr, "");
-      assert.deepEqual(recorded.diff, NO_DIFF);
     });
   });
 

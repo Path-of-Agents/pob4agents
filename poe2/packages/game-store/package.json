@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
+    },
+    "./gz-cache": {
+      "types": "./dist/src/gz_json_cache.d.ts",
+      "default": "./dist/src/gz_json_cache.js"
     }
   },
   "scripts": {

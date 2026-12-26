@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import zlib from "node:zlib";
 import {
   foldHan,
   isRecord,
@@ -62,6 +61,7 @@ import {
 } from "./engine_data_loaders.js";
 import { loadGemQualitySource, SKIPPED_SKILLS_LUA_FILES } from "./gem_quality_loader.js";
 import { loadEngineUniques } from "./generated_uniques_loader.js";
+import { readCachedJsonFileSync } from "./gz_json_cache.js";
 import {
   isBundledSsotDataDir,
   parseCookbookRuntimeBundleFast,
@@ -118,12 +118,7 @@ function applyBaseRenameAliases(
 }
 
 function readJsonFileSync(filePath: string): unknown {
-  const buf = fs.readFileSync(filePath);
-  const text = filePath.endsWith(".gz")
-    ? zlib.gunzipSync(buf).toString("utf8")
-    : buf.toString("utf8");
-  const parsed: unknown = JSON.parse(text);
-  return parsed;
+  return readCachedJsonFileSync(filePath);
 }
 
 /**

@@ -14,14 +14,6 @@ export const SUBCOMMANDS_OWNING_SHORT_Q: ReadonlySet<string> = new Set([
   "data translate",
 ]);
 
-function commandOwnsShortQ(rest: readonly string[]): boolean {
-  const first = rest[0];
-  if (first === undefined) return false;
-  if (SUBCOMMANDS_OWNING_SHORT_Q.has(first)) return true;
-  const second = rest[1];
-  return second !== undefined && SUBCOMMANDS_OWNING_SHORT_Q.has(`${first} ${second}`);
-}
-
 export interface ParsedGlobalArgs {
   readonly flags: GlobalCliFlags;
   readonly command: string | undefined;
@@ -136,7 +128,7 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
       autonomous = true;
       continue;
     }
-    if (token === "--quiet" || (token === "-q" && !commandOwnsShortQ(rest))) {
+    if (token === "--quiet" || (token === "-q" && rest.length === 0)) {
       quiet = true;
       continue;
     }

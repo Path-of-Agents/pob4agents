@@ -353,7 +353,6 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
     const wsAgentsDir = path.join(wsDir, ".agents", "skills", "pob2");
     const wsAgentsSkill = path.join(wsAgentsDir, "SKILL.md");
     const sourceRepoSkill = path.join(tmp, "repo", "poe2", "skill");
-    let lockedPath: string | null = null;
 
     try {
       fs.mkdirSync(agentsDir, { recursive: true });
@@ -408,13 +407,12 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       assert.equal(suppressedRes.stderr, "");
       assert.equal(fs.readFileSync(agentsSkill, "utf8"), "# stale global skill\n");
 
-      // 2. Human mode detects drift, refreshes global copy, leaves workspace/symlinks/absent dirs untouched, emits 1-line stderr notice.
+      // 2. Read-only human-mode commands NEVER implicitly write/overwrite global skill dirs.
       const firstHuman = await captureCli(["about"], { homeDir, cwd: wsDir, runtimeDir, env });
       assert.equal(firstHuman.code, 0, firstHuman.stdout + firstHuman.stderr);
       assert.match(firstHuman.stdout, /GPL-3\.0-only/);
-      assert.match(firstHuman.stderr, /Auto-refreshed global agent skill/);
-      assert.equal(firstHuman.stderr.trim().includes("\n"), false, "notice must be single-line");
-      assert.ok(fs.readFileSync(agentsSkill, "utf8").includes("skills [supports]"));
+      assert.equal(firstHuman.stderr, "");
+      assert.equal(fs.readFileSync(agentsSkill, "utf8"), "# stale global skill\n");
       assert.equal(fs.readFileSync(wsAgentsSkill, "utf8"), "# stale workspace skill\n");
       assert.equal(
         fs.readFileSync(path.join(sourceRepoSkill, "SKILL.md"), "utf8"),
@@ -423,58 +421,21 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       assert.equal(fs.existsSync(path.join(homeDir, ".dsh")), false);
       assert.equal(fs.existsSync(path.join(homeDir, ".codex")), false);
 
-      // 3. Second human-mode run when already up-to-date: zero disk writes and zero stderr output.
-      const mtimeAfterRefresh = fs.statSync(agentsSkill).mtimeMs;
-      const secondHuman = await captureCli(["about"], { homeDir, cwd: wsDir, runtimeDir, env });
-      assert.equal(secondHuman.code, 0, secondHuman.stdout + secondHuman.stderr);
-      assert.equal(secondHuman.stderr, "");
-      assert.equal(fs.statSync(agentsSkill).mtimeMs, mtimeAfterRefresh);
-
-      // 4. Read-only / permission-denied target degrades cleanly to 1-line `pob2 setup --global` hint with exit 0.
-      // Step 2 recorded this version as synced; a new version would check again, so drop the record.
-      fs.rmSync(path.join(runtimeDir, SKILL_SYNCED_VERSION_FILENAME));
-      fs.writeFileSync(agentsSkill, "# stale locked skill\n", "utf8");
-      const canTestPosixReadOnlyDir =
-        process.platform !== "win32" && typeof process.getuid === "function"
-          ? process.getuid() !== 0
-          : false;
-      if (process.platform === "win32") {
-        fs.chmodSync(agentsSkill, 0o444);
-        lockedPath = agentsSkill;
-      } else if (canTestPosixReadOnlyDir) {
-        fs.chmodSync(agentsDir, 0o555);
-        lockedPath = agentsDir;
-      }
-      if (lockedPath !== null) {
-        const roRes = await captureCli(["about"], { homeDir, cwd: wsDir, runtimeDir, env });
-        assert.equal(roRes.code, 0, roRes.stdout + roRes.stderr);
-        assert.match(roRes.stdout, /GPL-3\.0-only/);
-        assert.match(roRes.stderr, /pob2 setup --global/);
-        assert.equal(roRes.stderr.trim().includes("\n"), false);
-        assert.equal(fs.readFileSync(agentsSkill, "utf8"), "# stale locked skill\n");
-        fs.chmodSync(lockedPath, process.platform === "win32" ? 0o666 : 0o755);
-        lockedPath = null;
-      }
-
-      // Also verify non-fatal degradation on missing bundled skill source (works even under root).
-      const errRes = await captureCli(["about"], {
+      // 3. Explicit `pob2 setup --refresh-existing` refreshes the global copy while leaving workspace/symlinks untouched.
+      const explicitRefresh = await captureCli(["setup", "--refresh-existing", "--json"], {
         homeDir,
         cwd: wsDir,
         runtimeDir,
-        skillsSourceDir: path.join(tmp, "missing-source"),
         env,
       });
-      assert.equal(errRes.code, 0, errRes.stdout + errRes.stderr);
-      assert.match(errRes.stderr, /pob2 setup --global/);
-      assert.equal(errRes.stderr.trim().includes("\n"), false);
+      assert.equal(explicitRefresh.code, 0, explicitRefresh.stdout + explicitRefresh.stderr);
+      assert.ok(fs.readFileSync(agentsSkill, "utf8").includes("skills [supports]"));
+      assert.equal(fs.readFileSync(wsAgentsSkill, "utf8"), "# stale workspace skill\n");
+      assert.equal(
+        fs.readFileSync(path.join(sourceRepoSkill, "SKILL.md"), "utf8"),
+        "# symlink canary\n",
+      );
     } finally {
-      if (lockedPath !== null) {
-        try {
-          fs.chmodSync(lockedPath, process.platform === "win32" ? 0o666 : 0o755);
-        } catch {
-          // Best-effort cleanup.
-        }
-      }
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

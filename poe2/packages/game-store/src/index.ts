@@ -29,6 +29,7 @@ export {
   reconcileBatchQueryStatuses,
   verifyGroundFactCards,
 } from "./ground_query.js";
+export { getCachedGzReadCount, readCachedJsonFileSync } from "./gz_json_cache.js";
 export { clearGameDataStoreCache, GameDataStore, getGameDataStore } from "./store.js";
 export {
   buildSupportMetaLookup,

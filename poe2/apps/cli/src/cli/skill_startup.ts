@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { EXIT_CODES, echoPath, isTruthyEnv, POB2_ENV_KEYS } from "@pob4agents/core";
+import { echoPath, isTruthyEnv, POB2_ENV_KEYS } from "@pob4agents/core";
 import {
   hasGlobalSkillSyncCandidate,
   type SkillSyncErrorEntry,
@@ -14,23 +14,6 @@ import {
 } from "./setup.js";
 import type { GlobalCliFlags } from "./types.js";
 
-const STARTUP_SKILL_SYNC_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
-  "setup",
-  "update",
-  "help",
-  "changelog",
-  "version",
-  "--version",
-  "-V",
-  "-v",
-  "--help",
-  "-h",
-  "_lua-host",
-  "_daemon",
-  "serve",
-  "stop",
-]);
-
 export interface StartupSkillSyncOptions {
   readonly runtimeDir: string;
   /** The running CLI's version; the check runs once for each. */
@@ -42,56 +25,16 @@ export interface StartupSkillSyncOptions {
   readonly platform?: NodeJS.Platform | undefined;
 }
 
-function hasJsonFormatFlag(argv: readonly string[]): boolean {
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token === undefined) {
-      continue;
-    }
-    if (token === "--") {
-      break;
-    }
-    const low = token.toLowerCase();
-    if (low === "--format=json") {
-      return true;
-    }
-    if (low === "--format" && argv[i + 1]?.toLowerCase() === "json") {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function shouldRunStartupSkillSync(
-  parsedCommand: string | undefined,
-  effectiveCommand: string,
-  flags: GlobalCliFlags,
-  argv: readonly string[],
-  exitCode: number,
+  _parsedCommand: string | undefined,
+  _effectiveCommand: string,
+  _flags: GlobalCliFlags,
+  _argv: readonly string[],
+  _exitCode: number,
 ): boolean {
-  if (exitCode !== EXIT_CODES.OK || parsedCommand === undefined) {
-    return false;
-  }
-  if (
-    flags.json ||
-    flags.quiet ||
-    flags.compact ||
-    flags.outPath !== undefined ||
-    flags.help ||
-    flags.version
-  ) {
-    return false;
-  }
-  if (
-    STARTUP_SKILL_SYNC_EXCLUDED_COMMANDS.has(parsedCommand) ||
-    STARTUP_SKILL_SYNC_EXCLUDED_COMMANDS.has(effectiveCommand)
-  ) {
-    return false;
-  }
-  if (hasJsonFormatFlag(argv)) {
-    return false;
-  }
-  return true;
+  // Read-only and general CLI commands never implicitly write/overwrite global
+  // `~/.agents|~/.claude|~/.codex/skills`; only explicit `pob2 setup` / `pob2 update` sync skills.
+  return false;
 }
 
 function formatStartupSkillSyncNotice(

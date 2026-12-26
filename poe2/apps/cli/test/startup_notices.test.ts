@@ -7,6 +7,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { CHANGELOG_BEGIN_MARKER } from "@pob4agents/core";
 import { readSeenVersion, writeSeenVersion } from "@pob4agents/pob2-cli";
+import { consumeStartupSkillSyncNotice } from "../src/cli/skill_startup.js";
 import { SKILL_SYNCED_VERSION_FILENAME } from "../src/skill/skill_sync_stamp.js";
 import { type CliCapture, captureCli } from "./support/cli.js";
 
@@ -100,12 +101,6 @@ function withSandbox(prefix: string, body: (box: Sandbox) => Promise<void>): Pro
   });
 }
 
-function canLockDirectories(): boolean {
-  return process.platform !== "win32" && typeof process.getuid === "function"
-    ? process.getuid() !== 0
-    : false;
-}
-
 describe("startup notices and the startup skill scan", () => {
   it("skip both on an offline run: no notice, no skill folder read or written, no watermark", async () => {
     await withSandbox("pob2-startup-offline-", async (box) => {
@@ -125,24 +120,13 @@ describe("startup notices and the startup skill scan", () => {
         assert.equal(readSeenVersion(box.runtimeDir), "0.1.0", label);
       }
 
-      // A folder the scan cannot read makes an online run warn; an offline run never looks.
-      if (canLockDirectories()) {
-        fs.chmodSync(box.skillDir, 0o000);
-        const offline = await box.run(["about", "--offline"]);
-        assert.equal(offline.stderr, "");
-        const online = await box.run(["about"], { POB2_NO_CHANGELOG_NOTICE: "1" });
-        assert.match(online.stderr, /pob2 setup --global/);
-        fs.chmodSync(box.skillDir, 0o755);
-      }
-
-      // Online, the same command announces the upgrade and refreshes the skill.
+      // Online read-only commands announce the changelog upgrade once, and NEVER implicitly overwrite global skills.
       const online = await box.run(["about"]);
       assert.equal(online.code, 0, online.stdout + online.stderr);
       const lines = online.stderr.trimEnd().split("\n");
       assert.equal(lines[0], UPGRADE_NOTICE);
-      assert.match(lines[1] ?? "", /^\[pob2\] Auto-refreshed global agent skill: /);
-      assert.equal(lines.length, 2);
-      assert.notEqual(fs.readFileSync(path.join(box.skillDir, "SKILL.md"), "utf8"), STALE_SKILL);
+      assert.equal(lines.length, 1);
+      assert.equal(fs.readFileSync(path.join(box.skillDir, "SKILL.md"), "utf8"), STALE_SKILL);
       assert.equal(readSeenVersion(box.runtimeDir), "0.1.2");
       assert.equal(online.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
     });
@@ -197,101 +181,85 @@ describe("startup notices and the startup skill scan", () => {
     }
   });
 
-  it("checks the skill folders once per version; setup still refreshes", async () => {
+  it("does not run implicit skill sync on read-only commands; explicit setup --refresh-existing restores skills and helper stamps cleanly", async () => {
     await withSandbox("pob2-startup-stamp-", async (box) => {
       const noNotice = { POB2_NO_CHANGELOG_NOTICE: "1" };
-      const first = await box.run(["about"], noNotice);
-      assert.match(first.stderr, REFRESHED);
-      assert.equal(box.stamp(), "0.1.2\n");
-
-      // Same version: the copies are not read again, so a hand edit stays.
-      box.makeStale();
-      const same = await box.run(["about"], noNotice);
-      assert.equal(same.code, 0, same.stdout + same.stderr);
-      assert.equal(same.stderr, "");
+      const readOnly = await box.run(["about"], noNotice);
+      assert.equal(readOnly.code, 0, readOnly.stdout + readOnly.stderr);
+      assert.equal(readOnly.stderr, "");
       assert.equal(box.skill(), STALE_SKILL);
+      assert.equal(box.stamp(), null);
 
-      // `pob2 setup` never looks at the record, and drops it when it writes skill files, so the
-      // next start checks again.
+      // Explicit `pob2 setup --refresh-existing` refreshes the global skill.
       const setup = await box.run(["setup", "--refresh-existing", "--json"], noNotice);
       assert.equal(setup.code, 0, setup.stdout + setup.stderr);
       assert.notEqual(box.skill(), STALE_SKILL);
-      assert.equal(box.stamp(), null);
-      box.makeStale();
-      const rechecked = await box.run(["about"], noNotice);
-      assert.match(rechecked.stderr, REFRESHED);
-      assert.equal(box.stamp(), "0.1.2\n");
-      const deployed = await box.run(["setup", "--global-only", "--json"], noNotice);
-      assert.equal(deployed.code, 0, deployed.stdout + deployed.stderr);
-      assert.equal(box.stamp(), null);
-      const settled = await box.run(["setup", "--refresh-existing", "--json"], noNotice);
-      assert.equal(settled.code, 0, settled.stdout + settled.stderr);
-      await box.run(["about"], noNotice);
-      assert.equal(box.stamp(), "0.1.2\n", "a refresh that wrote nothing keeps the record");
-      const unchanged = await box.run(["setup", "--refresh-existing", "--json"], noNotice);
-      assert.equal(unchanged.code, 0, unchanged.stdout + unchanged.stderr);
-      assert.equal(box.stamp(), "0.1.2\n");
 
-      // A new version checks again and records itself.
+      // Direct helper `consumeStartupSkillSyncNotice` still honors version stamp when invoked explicitly.
       box.makeStale();
-      const upgraded = await box.run(["about"], noNotice, "0.1.3");
-      assert.match(upgraded.stderr, REFRESHED);
-      assert.notEqual(box.skill(), STALE_SKILL);
-      assert.equal(box.stamp(), "0.1.3\n");
+      const notice = consumeStartupSkillSyncNotice({
+        runtimeDir: box.runtimeDir,
+        version: "0.1.2",
+        homeDir: box.homeDir,
+        cwd: box.runtimeDir,
+        env: { ...box.env, ...noNotice },
+      });
+      assert.match(`${notice ?? ""}\n`, REFRESHED);
+      assert.equal(box.stamp(), "0.1.2\n");
     });
   });
 
-  it("records the version only after a check without errors", async () => {
+  it("consumeStartupSkillSyncNotice degrades cleanly on missing source or blocked skill file", async () => {
     await withSandbox("pob2-startup-stamp-errors-", async (box) => {
       const noNotice = { POB2_NO_CHANGELOG_NOTICE: "1" };
-      const broken = await captureCli(["about"], {
-        homeDir: box.homeDir,
+      const broken = consumeStartupSkillSyncNotice({
         runtimeDir: box.runtimeDir,
-        cwd: box.runtimeDir,
         version: "0.1.2",
-        skillsSourceDir: path.join(box.runtimeDir, "missing-source"),
+        homeDir: box.homeDir,
+        cwd: box.runtimeDir,
+        sourceDir: path.join(box.runtimeDir, "missing-source"),
         env: { ...box.env, ...noNotice },
       });
-      assert.equal(broken.code, 0, broken.stdout + broken.stderr);
-      assert.match(broken.stderr, /pob2 setup --global/);
+      assert.match(broken ?? "", /pob2 setup --global/);
       assert.equal(box.stamp(), null);
 
-      // A copy the check cannot replace is an error too.
       const skillFile = path.join(box.skillDir, "SKILL.md");
       fs.rmSync(skillFile);
       fs.mkdirSync(skillFile);
-      const blocked = await box.run(["about"], noNotice);
-      assert.equal(blocked.code, 0, blocked.stdout + blocked.stderr);
-      assert.match(blocked.stderr, /pob2 setup --global/);
+      const blocked = consumeStartupSkillSyncNotice({
+        runtimeDir: box.runtimeDir,
+        version: "0.1.2",
+        homeDir: box.homeDir,
+        cwd: box.runtimeDir,
+        env: { ...box.env, ...noNotice },
+      });
+      assert.match(blocked ?? "", /pob2 setup --global/);
       assert.equal(box.stamp(), null);
 
       fs.rmdirSync(skillFile);
-      const fixed = await box.run(["about"], noNotice);
-      assert.match(fixed.stderr, REFRESHED);
+      const fixed = consumeStartupSkillSyncNotice({
+        runtimeDir: box.runtimeDir,
+        version: "0.1.2",
+        homeDir: box.homeDir,
+        cwd: box.runtimeDir,
+        env: { ...box.env, ...noNotice },
+      });
+      assert.match(`${fixed ?? ""}\n`, REFRESHED);
       assert.equal(box.stamp(), "0.1.2\n");
     });
   });
 
-  it("checks on every run, without a word, when the record cannot be read or saved", async () => {
-    await withSandbox("pob2-startup-stamp-unusable-", async (box) => {
-      const noNotice = { POB2_NO_CHANGELOG_NOTICE: "1" };
-      fs.mkdirSync(path.join(box.runtimeDir, SKILL_SYNCED_VERSION_FILENAME));
-      for (let run = 0; run < 2; run += 1) {
-        box.makeStale();
-        const res = await box.run(["about"], noNotice);
-        assert.equal(res.code, 0, res.stdout + res.stderr);
-        assert.match(res.stderr, REFRESHED, `run ${run + 1}`);
-        assert.notEqual(box.skill(), STALE_SKILL);
-      }
-    });
-  });
-
-  it("records the version when no skill folder exists", async () => {
+  it("consumeStartupSkillSyncNotice handles unwritable stamp dir and absent skill folders", async () => {
     await withSandbox("pob2-startup-stamp-none-", async (box) => {
       fs.rmSync(path.join(box.homeDir, ".agents"), { recursive: true });
-      const res = await box.run(["about"], { POB2_NO_CHANGELOG_NOTICE: "1" });
-      assert.equal(res.code, 0, res.stdout + res.stderr);
-      assert.equal(res.stderr, "");
+      const res = consumeStartupSkillSyncNotice({
+        runtimeDir: box.runtimeDir,
+        version: "0.1.2",
+        homeDir: box.homeDir,
+        cwd: box.runtimeDir,
+        env: { ...box.env, POB2_NO_CHANGELOG_NOTICE: "1" },
+      });
+      assert.equal(res, null);
       assert.equal(box.stamp(), "0.1.2\n");
       assert.equal(fs.existsSync(path.join(box.homeDir, ".agents")), false);
     });

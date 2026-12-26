@@ -264,7 +264,8 @@ async function runStartupReadinessNotices(params: {
     }
   }
 
-  if (wantsChangelog && wantsSkillSync && changelogSettled && skillSyncSettled) {
+  const readyToStamp = wantsChangelog && changelogSettled && (!wantsSkillSync || skillSyncSettled);
+  if (readyToStamp) {
     let assetsReady = true;
     if (isSea()) {
       const { checkPackagedAssetsHealth } = await import("../assets/ssot_assets.js");
