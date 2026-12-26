@@ -453,7 +453,9 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 	end
 	if ok_c and main_sg_dropped and type(out) == "table" then
 		-- Prevent CalcSetup.lua's synthetic Default Attack fallback from fabricating weapon DPS
-		-- after the player's item-granted main skill was lost.
+		-- after the player's item-granted main skill was lost (both CombinedDPS and FullDPS).
+		out.FullDPS = 0
+		out.FullDotDPS = 0
 		out.CombinedDPS = 0
 		out.TotalDPS = 0
 		out.AverageDamage = 0

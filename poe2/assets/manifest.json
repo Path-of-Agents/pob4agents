@@ -115,8 +115,8 @@
     },
     {
       "file": "lua/poe2_item_skill_carry_shield.lua",
-      "bytes": 16809,
-      "sha256": "d9ff4569749f36ad300ed9ca6b50efc4631d4e2721af7c9611448aa76961055e"
+      "bytes": 16879,
+      "sha256": "28f0dff17daf100692b84f15eec873c8aee37e1fb7a9cd87da17ff6003a894ba"
     },
     {
       "file": "lua/poe2_keystone_radius_shield.lua",
@@ -200,8 +200,8 @@
     },
     {
       "file": "lua/unique_rank_kernel.lua",
-      "bytes": 10625,
-      "sha256": "adb3a18a2b3dc3d412ecc6d2424ca8d381b00d3d3faa654ff1e3eb51bd1c1bdf"
+      "bytes": 10781,
+      "sha256": "71ccf4ce9c68c937eb345f5953a94925bfc1ea35ed15153d5c4f26d05683a726"
     },
     {
       "file": "lua/unsimulated_skill_probe.lua",

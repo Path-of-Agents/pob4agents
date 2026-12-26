@@ -164,6 +164,7 @@ local function run_rank_uniques_slot(params, gc_tick)
 	local req_stat = tostring(params.stat or "")
 	local top_n = math.max(1, math.min(tonumber(params.top) or 15, 50))
 	local eval_sanctified = params.evalSanctified ~= false
+	local include_raw = params.includeRaw == true
 	local raw_max_scan = tonumber(params.maxScan)
 	local max_scan = (raw_max_scan ~= nil and raw_max_scan > 0) and math.max(top_n, math.floor(raw_max_scan)) or nil
 
@@ -242,6 +243,9 @@ local function run_rank_uniques_slot(params, gc_tick)
 		local base_clean = type(row.baseName) == "string" and row.baseName:gsub(" %(.+%)$", "") or ""
 		local base_zh = tr_zh(row.baseName) or tr_zh(base_clean)
 		if base_zh ~= nil then row.baseNameZh = base_zh end
+		if include_raw and item and type(item.raw) == "string" and item.raw ~= "" then
+			row.raw = item.raw
+		end
 		if eval_sanctified and item then
 			local hi_item = build_corrupted_roll_variant(item, 1.22)
 			local lo_item = build_corrupted_roll_variant(item, 0.78)

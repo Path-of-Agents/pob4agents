@@ -45,6 +45,7 @@ export interface RankUniquesOptions {
   readonly stat?: string | undefined;
   readonly top?: number | undefined;
   readonly evalSanctified?: boolean | undefined;
+  readonly includeRaw?: boolean | undefined;
   readonly maxScan?: number | undefined;
 }
 
@@ -79,6 +80,7 @@ export async function rankUniquesForBuild(
     slot: canonSlot,
     top,
     evalSanctified,
+    ...(options.includeRaw === true ? { includeRaw: true } : {}),
     ...(maxScan !== undefined ? { maxScan } : {}),
     ...(stat.length > 0 ? { stat } : {}),
   };
