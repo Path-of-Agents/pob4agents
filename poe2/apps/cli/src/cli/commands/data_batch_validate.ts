@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
-import path from "node:path";
 import {
   AppError,
   EXIT_CODES,
   echoArg,
-  echoPath,
   isPrototypePollutionKey,
   isRecord,
   ownValue,
-  stripUtf8Bom,
 } from "@pob4agents/core";
 import {
   type DataQueryKind,
@@ -18,23 +14,18 @@ import {
 } from "@pob4agents/game-store";
 import type { Trade2Realm } from "@pob4agents/schema";
 import { parseTrade2RealmFlag } from "../realm_flag.js";
-import type { CliCommandContext } from "../types.js";
 
 export const MAX_DATA_BATCH_QUERIES = 25;
-export const MAX_BATCH_QUERIES_BYTES = 1024 * 1024;
-const STDIN_READ_CHUNK_BYTES = 16 * 1024;
 
-const UNREADABLE_QUERY_FILE_CODES: ReadonlySet<string> = new Set([
-  "EISDIR",
-  "EACCES",
-  "EPERM",
-  "EBUSY",
-  "ENOTDIR",
-  "ELOOP",
-  "ENAMETOOLONG",
-  "ERR_FS_FILE_TOO_LARGE",
-  "ERR_STRING_TOO_LONG",
-]);
+export function isPositiveNumericTreeQuery(raw: string): boolean {
+  const trimmed = raw.trim();
+  const digits = trimmed.startsWith("#") ? trimmed.slice(1).trim() : trimmed;
+  if (!/^\d+$/.test(digits)) {
+    return false;
+  }
+  const parsed = Number.parseInt(digits, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0;
+}
 
 export type DataBatchDomain = DataQueryKind | "supports";
 
@@ -252,191 +243,6 @@ export interface ParsedBatchQueryEntry {
   readonly supportsOpts?: ParsedBatchSupportsOpts | undefined;
 }
 
-function readBoundedFdStdin(): string {
-  const chunks: Buffer[] = [];
-  let totalBytes = 0;
-  const buf = Buffer.allocUnsafe(STDIN_READ_CHUNK_BYTES);
-  for (;;) {
-    let bytesRead: number;
-    try {
-      bytesRead = fs.readSync(0, buf, 0, buf.length, null);
-    } catch (err) {
-      const code = isRecord(err) && typeof err.code === "string" ? err.code : "";
-      if (code === "EOF") {
-        break;
-      }
-      if (code === "EAGAIN") {
-        continue;
-      }
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Failed to read stdin for '--queries -'${code.length > 0 ? ` (${code})` : ""}.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS, cause: err },
-      );
-    }
-    if (bytesRead <= 0) {
-      break;
-    }
-    totalBytes += bytesRead;
-    if (totalBytes > MAX_BATCH_QUERIES_BYTES) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Stdin input for '--queries -' exceeds maximum allowed size of ${MAX_BATCH_QUERIES_BYTES} bytes (1 MiB).`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    chunks.push(Buffer.from(buf.subarray(0, bytesRead)));
-  }
-  return Buffer.concat(chunks, totalBytes).toString("utf8");
-}
-
-function readBoundedStdinText(ctx: CliCommandContext): string {
-  if (ctx.io.readStdin !== undefined) {
-    const raw = ctx.io.readStdin();
-    const byteLen = Buffer.byteLength(raw, "utf8");
-    if (byteLen > MAX_BATCH_QUERIES_BYTES) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Stdin input for '--queries -' exceeds maximum allowed size of ${MAX_BATCH_QUERIES_BYTES} bytes (1 MiB, got ${byteLen} bytes).`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    return raw;
-  }
-  return readBoundedFdStdin();
-}
-
-export function readBatchQueriesPayload(rawSpec: string, ctx: CliCommandContext): unknown {
-  const trimmed = rawSpec.trim();
-  if (trimmed === "-") {
-    const stdinText = stripUtf8Bom(readBoundedStdinText(ctx)).trim();
-    if (stdinText.length === 0) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        "Option '--queries -' received empty stdin.",
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    try {
-      const parsed: unknown = JSON.parse(stdinText);
-      return parsed;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Invalid JSON from stdin for '--queries -': ${msg}`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-  }
-  if (trimmed.length === 0) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "Expected JSON array string, @file path, or '-' for '--queries'.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
-    const inlineBytes = Buffer.byteLength(trimmed, "utf8");
-    if (inlineBytes > MAX_BATCH_QUERIES_BYTES) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Inline JSON for '--queries' exceeds maximum allowed size of ${MAX_BATCH_QUERIES_BYTES} bytes (1 MiB).`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    try {
-      const parsed: unknown = JSON.parse(stripUtf8Bom(trimmed));
-      return parsed;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", `Invalid inline JSON: ${msg}`, {
-        exitCode: EXIT_CODES.INVALID_ARGS,
-      });
-    }
-  }
-  const relPath = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
-  if (relPath.length === 0) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "Missing file path after '@' for '--queries'.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  const resolved = path.resolve(ctx.cwd, relPath);
-  let stat: fs.Stats;
-  try {
-    stat = fs.statSync(resolved);
-  } catch (err) {
-    const code = isRecord(err) && typeof err.code === "string" ? err.code : "";
-    if (code === "ENOENT") {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `JSON input file not found: ${echoPath(resolved)}`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `JSON input file cannot be accessed${code.length > 0 ? ` (${code})` : ""}: ${echoPath(resolved)}`,
-      { exitCode: EXIT_CODES.INVALID_ARGS, cause: err },
-    );
-  }
-  if (!stat.isFile()) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `JSON input path is not a regular file: ${echoPath(resolved)}`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  if (stat.size > MAX_BATCH_QUERIES_BYTES) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `JSON input file exceeds maximum allowed size of ${MAX_BATCH_QUERIES_BYTES} bytes (1 MiB, got ${stat.size} bytes): ${echoPath(resolved)}`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  let raw: string;
-  try {
-    raw = stripUtf8Bom(fs.readFileSync(resolved, "utf8"));
-  } catch (err) {
-    const code = isRecord(err) && typeof err.code === "string" ? err.code : "";
-    if (!UNREADABLE_QUERY_FILE_CODES.has(code)) {
-      throw err;
-    }
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `JSON input file cannot be read (${code}): ${echoPath(resolved)}`,
-      { exitCode: EXIT_CODES.INVALID_ARGS, cause: err },
-    );
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Failed to parse JSON file '${echoPath(resolved)}': ${msg}`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-}
-
 function parseSupportsEntryFields(
   raw: Readonly<Record<string, unknown>>,
   query: string,
@@ -564,9 +370,10 @@ export function validateBatchQueryItem(
     );
   }
   if (includeNeighbors === true) {
-    const numStr = query.startsWith("#") ? query.slice(1).trim() : query;
-    const hasNumericQuery = /^\d+$/.test(numStr) && Number.parseInt(numStr, 10) > 0;
-    if ((treeNodeIds === undefined || treeNodeIds.length === 0) && !hasNumericQuery) {
+    if (
+      (treeNodeIds === undefined || treeNodeIds.length === 0) &&
+      !isPositiveNumericTreeQuery(query)
+    ) {
       invalidBatchItem(
         index,
         "Field 'neighbors: true' requires 'id'/'ids' or a numeric node ID 'query'.",

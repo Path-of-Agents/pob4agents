@@ -15,10 +15,11 @@ import { parseIntFlag, parseSubFlags } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import { parseTrade2RealmFlag } from "../realm_flag.js";
 import type { CliCommandContext } from "../types.js";
+import { readBatchQueriesPayload } from "./data_batch_io.js";
 import {
+  isPositiveNumericTreeQuery,
   MAX_DATA_BATCH_QUERIES,
   type ParsedBatchQueryEntry,
-  readBatchQueriesPayload,
   validateBatchQueryItem,
 } from "./data_batch_validate.js";
 import { formatDataItemLines } from "./data_format.js";
@@ -196,7 +197,7 @@ function executeSupportsBatchEntry(
   };
 }
 
-export function handleDataMultiDomainBatch(ctx: CliCommandContext): number {
+export async function handleDataMultiDomainBatch(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
@@ -225,7 +226,7 @@ export function handleDataMultiDomainBatch(ctx: CliCommandContext): number {
   const defaultSupportsLimit =
     explicitLimit ?? (full ? FULL_SUPPORTS_BATCH_LIMIT : DEFAULT_SUPPORTS_BATCH_LIMIT);
 
-  const rawPayload = readBatchQueriesPayload(queriesRaw, ctx);
+  const rawPayload = await readBatchQueriesPayload(queriesRaw, ctx);
   if (!Array.isArray(rawPayload)) {
     throw new AppError(
       "POE2-INVALID-ARGS",
@@ -385,6 +386,17 @@ export function handleDataSubcommandBatch(
       `'data ${options.kind}' accepts at most ${MAX_DATA_BATCH_QUERIES} '-q'/'--query' terms per call (got ${queries.length}).`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
+  }
+  if (options.kind === "tree" && options.includeNeighbors) {
+    const invalidTerm = queries.find((term) => !isPositiveNumericTreeQuery(term));
+    if (invalidTerm !== undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Option '--neighbors' with 'data tree -q' requires every '-q' term to be a positive numeric node ID (got '${echoArg(invalidTerm)}').`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
   }
 
   const limit = options.explicitLimit ?? (options.full ? FULL_BATCH_LIMIT : DEFAULT_BATCH_LIMIT);

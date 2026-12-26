@@ -506,6 +506,25 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
+  if (includeNeighbors && hasBatchQueries) {
+    const nonNumeric = batchQueries.find((raw) => {
+      const trimmed = raw.trim();
+      const digits = trimmed.startsWith("#") ? trimmed.slice(1).trim() : trimmed;
+      if (!/^\d+$/.test(digits)) {
+        return true;
+      }
+      const n = Number.parseInt(digits, 10);
+      return !Number.isSafeInteger(n) || n <= 0;
+    });
+    if (nonNumeric !== undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Option '--neighbors' with 'data tree -q' requires every '-q' term to be a positive numeric node ID (got '${echoArg(nonNumeric)}').`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+  }
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const explicitLimit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
     min: 1,

@@ -4,9 +4,13 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";
-import { isRecord } from "@pob4agents/core";
-import { MAX_BATCH_QUERIES_BYTES } from "../src/cli/commands/data_batch_validate.js";
+import { AppError, isRecord } from "@pob4agents/core";
+import {
+  MAX_BATCH_QUERIES_BYTES,
+  readBoundedStreamText,
+} from "../src/cli/commands/data_batch_io.js";
 import { type CaptureCliOptions, captureCli as captureCliWith } from "./support/cli.js";
 
 function captureCli(argv: readonly string[], options: CaptureCliOptions = {}) {
@@ -136,14 +140,14 @@ describe("pob2 data --queries cross-domain batch & subcommand multi -q", () => {
     assert.equal(uniqOut.kind, "unique");
     assert.equal(uniqOut.queryCount, 2);
 
-    // Multi -q on data tree with numeric IDs and --neighbors
+    // Multi -q on data tree with numeric IDs and --neighbors (returns real neighbors on both)
     const treeBatch = await captureCli([
       "data",
       "tree",
       "-q",
-      "54447",
+      "32905",
       "-q",
-      "50986",
+      "479",
       "--neighbors",
       "--json",
     ]);
@@ -152,6 +156,25 @@ describe("pob2 data --queries cross-domain batch & subcommand multi -q", () => {
     assert.equal(treeOut.batch, true);
     assert.equal(treeOut.kind, "tree");
     assert.equal(treeOut.queryCount, 2);
+    assert.ok(Array.isArray(treeOut.results) && treeOut.results.length === 2);
+    for (const entry of treeOut.results) {
+      assert.ok(isRecord(entry) && Array.isArray(entry.items) && entry.items.length === 1);
+      const firstNode = entry.items[0];
+      assert.ok(
+        isRecord(firstNode) && Array.isArray(firstNode.neighbors) && firstNode.neighbors.length > 0,
+      );
+    }
+
+    // Reject --neighbors with text-only or mixed text+ID data tree -q batches
+    for (const badTreeArgv of [
+      ["data", "tree", "-q", "Life", "--neighbors", "--json"],
+      ["data", "tree", "-q", "32905", "-q", "Life", "--neighbors", "--json"],
+    ]) {
+      const badTree = await captureCli(badTreeArgv);
+      assert.equal(badTree.code, 1, `Expected exit 1 for ${badTreeArgv.join(" ")}`);
+      const badTreeOut = parseJsonObj(badTree.stdout);
+      assert.equal(badTreeOut.code, "POE2-INVALID-ARGS");
+    }
 
     // Single positional query remains 100% backward-compatible
     const singleGem = await captureCli(["data", "gem", "Arc", "--json"]);
@@ -249,6 +272,31 @@ describe("pob2 data --queries cross-domain batch & subcommand multi -q", () => {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("collects async chunked streams without busy-looping and aborts oversized streams cleanly", async () => {
+    const delayed = new PassThrough();
+    const readPromise = readBoundedStreamText(delayed, { maxBytes: 1024, timeoutMs: 5_000 });
+    queueMicrotask(() => {
+      delayed.write('[{"domain":"gem",');
+      setTimeout(() => {
+        delayed.write('"query":"Arc"}]');
+        delayed.end();
+      }, 15);
+    });
+    const collected = await readPromise;
+    assert.equal(collected, '[{"domain":"gem","query":"Arc"}]');
+    assert.equal(delayed.listenerCount("data"), 0);
+
+    const oversized = new PassThrough();
+    const rejectPromise = assert.rejects(
+      () => readBoundedStreamText(oversized, { maxBytes: 32, timeoutMs: 5_000 }),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+    );
+    oversized.write("x".repeat(20));
+    oversized.write("y".repeat(20));
+    await rejectPromise;
+    assert.equal(oversized.listenerCount("data"), 0);
   });
 
   it("renders supports item lines in pob2 data --queries Markdown output", async () => {
