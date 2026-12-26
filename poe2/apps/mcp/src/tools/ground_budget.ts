@@ -262,19 +262,16 @@ export function shrinkSingleResultToBudget<T extends GroundLookupResult>(
   const referenceEntries = [...result.referenceEntries];
   const cookbookEntries = [...result.cookbookEntries];
   const cards = [...result.cards];
+  let relatedCandidates = result.relatedCandidates;
   let warnings = result.warnings;
 
-  const assemble = (): T & {
-    readonly truncated: true;
-    readonly referenceEntriesOmitted?: number | undefined;
-    readonly cookbookEntriesOmitted?: number | undefined;
-    readonly cardsOmitted?: number | undefined;
-  } => {
+  const assemble = (): Record<string, unknown> => {
     const refOmitted = origRefCount - referenceEntries.length;
     const cbOmitted = origCookbookCount - cookbookEntries.length;
     const cardOmitted = origCardCount - cards.length;
+    const { relatedCandidates: _origRelated, ...restResult } = result;
     return {
-      ...result,
+      ...restResult,
       count: cards.length,
       cards,
       cookbookCount: cookbookEntries.length,
@@ -283,11 +280,23 @@ export function shrinkSingleResultToBudget<T extends GroundLookupResult>(
       referenceEntries,
       warnings,
       truncated: true,
+      ...(relatedCandidates !== undefined && relatedCandidates.length > 0
+        ? { relatedCandidates }
+        : {}),
       ...(refOmitted > 0 ? { referenceEntriesOmitted: refOmitted } : {}),
       ...(cbOmitted > 0 ? { cookbookEntriesOmitted: cbOmitted } : {}),
       ...(cardOmitted > 0 ? { cardsOmitted: cardOmitted } : {}),
     };
   };
+
+  // Phase -1: shed weak relatedCandidates before touching primary hits or references.
+  if (relatedCandidates !== undefined && relatedCandidates.length > 0) {
+    relatedCandidates = undefined;
+    const cand = assemble();
+    if (fitsUtf8Budget(cand, budget)) {
+      return cand;
+    }
+  }
 
   // Phase 0: shed lower-priority offline reference entries first.
   while (referenceEntries.length > 0) {
@@ -405,6 +414,47 @@ function collectBatchPrioritySlugs(
   };
 }
 
+function buildTrimmedBatchCandidate(
+  result: GroundBatchLookupResult,
+  cards: GroundBatchLookupResult["cards"],
+  cookbookEntries: GroundBatchLookupResult["cookbookEntries"],
+  referenceEntries: GroundBatchLookupResult["referenceEntries"],
+  warnings: GroundBatchLookupResult["warnings"],
+  keepRelatedCandidates: boolean,
+  overrides: Partial<Pick<GroundBatchLookupResult, "results" | "warnings">> = {},
+): GroundBatchLookupResult {
+  const baseResults = overrides.results ?? result.results;
+  const reconciledResults = reconcileBatchQueryStatuses(
+    baseResults,
+    cards,
+    cookbookEntries,
+    referenceEntries,
+  ).map((item) => {
+    if (keepRelatedCandidates || item.relatedCandidates === undefined) {
+      return item;
+    }
+    const { relatedCandidates: _omitItemRelated, ...restItem } = item;
+    return restItem;
+  });
+  const { relatedCandidates: _omitTopRelated, ...restTop } = result;
+  return {
+    ...restTop,
+    ...(keepRelatedCandidates && result.relatedCandidates !== undefined
+      ? { relatedCandidates: result.relatedCandidates }
+      : {}),
+    count: cards.length,
+    cards,
+    cookbookCount: cookbookEntries.length,
+    cookbookEntries,
+    referenceCount: referenceEntries.length,
+    referenceEntries,
+    warnings,
+    truncated: true,
+    ...overrides,
+    results: reconciledResults,
+  };
+}
+
 export function shrinkBatchResultToBudget(
   rawResult: GroundBatchLookupResult,
   maxResponseBytes: number,
@@ -435,33 +485,35 @@ export function shrinkBatchResultToBudget(
   const cards = [...result.cards];
   const cookbookEntries = [...result.cookbookEntries];
   const referenceEntries = [...result.referenceEntries];
+  let keepRelatedCandidates =
+    (result.relatedCandidates !== undefined && result.relatedCandidates.length > 0) ||
+    result.results.some(
+      (item) => item.relatedCandidates !== undefined && item.relatedCandidates.length > 0,
+    );
   let warnings = result.warnings;
   let candidate: GroundBatchLookupResult = result;
 
   const rebuild = (
     overrides: Partial<Pick<GroundBatchLookupResult, "results" | "warnings">> = {},
-  ): GroundBatchLookupResult => {
-    const baseResults = overrides.results ?? result.results;
-    const reconciledResults = reconcileBatchQueryStatuses(
-      baseResults,
+  ): GroundBatchLookupResult =>
+    buildTrimmedBatchCandidate(
+      result,
       cards,
       cookbookEntries,
-      referenceEntries,
-    );
-    return {
-      ...result,
-      count: cards.length,
-      cards,
-      cookbookCount: cookbookEntries.length,
-      cookbookEntries,
-      referenceCount: referenceEntries.length,
       referenceEntries,
       warnings,
-      truncated: true,
-      ...overrides,
-      results: reconciledResults,
-    };
-  };
+      keepRelatedCandidates,
+      overrides,
+    );
+
+  // Phase -1: shed weak relatedCandidates before touching primary hits or references.
+  if (keepRelatedCandidates) {
+    keepRelatedCandidates = false;
+    candidate = rebuild();
+    if (fitsUtf8Budget(candidate, budget)) {
+      return { ...candidate };
+    }
+  }
 
   // Phase 0: shed offline reference entries before touching verified fact cards or cookbook entries.
   while (referenceEntries.length > 0) {

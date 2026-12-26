@@ -379,7 +379,7 @@ describe("PoE2 MCP poe2_export_build with share='poe2db'", () => {
     }
   });
 
-  it("warns on <WeaponSet3> when sharing to PoE2DB and supports side-effect-free drop_weapon_set", async () => {
+  it("shares <WeaponSet3> builds to PoE2DB without stale WS3 warnings and supports side-effect-free drop_weapon_set", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-poe2db-ws3-"));
     const ws3Xml = [
       '<?xml version="1.0" encoding="UTF-8"?>',
@@ -424,14 +424,12 @@ describe("PoE2 MCP poe2_export_build with share='poe2db'", () => {
         sourceLabel: "ws3-test",
       });
 
-      const warnRes = await callModernTool(server, "token-alice", "poe2_export_build", {
+      const shareRes = await callModernTool(server, "token-alice", "poe2_export_build", {
         build_id: buildId,
         share: "poe2db",
       });
-      assert.equal(warnRes.isError, false);
-      assert.ok(Array.isArray(warnRes.payload.warnings));
-      assert.equal(warnRes.payload.warnings.length, 1);
-      assert.ok(String(warnRes.payload.warnings[0]).includes("poe2db.tw"));
+      assert.equal(shareRes.isError, false);
+      assert.equal(shareRes.payload.warnings, undefined);
 
       const droppedRes = await callModernTool(server, "token-alice", "poe2_export_build", {
         build_id: buildId,
