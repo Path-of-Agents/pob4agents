@@ -138,6 +138,7 @@ export {
   stripPobColorCodes,
   stripRichLinks,
   stripUtf8Bom,
+  toAsciiLower,
   trimOuterChars,
   trimTrailingChars,
 } from "./text.js";

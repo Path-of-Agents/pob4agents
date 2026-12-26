@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { AppError, EXIT_CODES, echoText, toAsciiLower } from "@pob4agents/core";
+import { resolvePoe2ClassSpecForBuild } from "../classes/class_specs.js";
 
 export interface XmlSkeletonCompletionResult {
   readonly xml: string;
@@ -20,10 +22,11 @@ function isTagNameBoundary(code: number): boolean {
 
 /**
  * Strip `<!-- ... -->` comments, `<![CDATA[...]]>` sections, and `<Notes>...</Notes>` bodies
- * linearly in O(n) so section checks never mistake commentary/CDATA/notes text for real PoB2 XML sections.
+ * linearly in O(n) using length-preserving ASCII lowercasing so section checks never mistake
+ * commentary/CDATA/notes text for real PoB2 XML sections or drift on non-ASCII code points.
  */
 function stripCommentsAndNotesLinear(xml: string): string {
-  const lower = xml.toLowerCase();
+  const lower = toAsciiLower(xml);
   const chunks: string[] = [];
   let pos = 0;
   while (pos < xml.length) {
@@ -107,21 +110,8 @@ function hasTopLevelXmlTag(strippedLower: string, tagNameLower: string): boolean
 
 const LIVE_TARGET_VERSION = "0_1";
 
-const POE2_CLASS_NAME_TO_ID: ReadonlyMap<string, number> = new Map([
-  ["witch", 1],
-  ["ranger", 2],
-  ["duelist", 3],
-  ["shadow", 4],
-  ["warrior", 6],
-  ["sorceress", 7],
-  ["huntress", 8],
-  ["mercenary", 9],
-  ["monk", 10],
-  ["druid", 11],
-]);
-
 function extractQuotedAttrLinear(tagText: string, attrNameLower: string): string | null {
-  const lower = tagText.toLowerCase();
+  const lower = toAsciiLower(tagText);
   const needle = `${attrNameLower}=`;
   let pos = 0;
   while (pos < lower.length) {
@@ -156,7 +146,7 @@ function findFirstOpenTagRange(
   toIdx: number,
   tagNameLower: string,
 ): { readonly start: number; readonly end: number; readonly selfClosing: boolean } | null {
-  const lower = xml.toLowerCase();
+  const lower = toAsciiLower(xml);
   const needle = `<${tagNameLower}`;
   let pos = fromIdx;
   while (pos < toIdx) {
@@ -209,10 +199,12 @@ function findFirstOpenTagRange(
  * 1. Injects `targetVersion="0_1"` on `<Build ...>` when omitted so headless PoB2 never aborts
  *    `buildMode:Init` at `OpenConversionPopup()` leaving `self.savers == nil` (`Modules/Common.lua:684`).
  * 2. Auto-completes missing `<Tree>`, `<Skills>`, and `<Items>` sections before `</PathOfBuilding2>`,
- *    preserving `<Build className="...">` on synthesized `<Spec classId="...">`.
+ *    preserving `<Build className="..." ascendClassName="..."/>` on synthesized `<Spec .../>` and
+ *    refusing unrecognised/mismatched ascendancies with `POE2-INVALID-XML` instead of silently
+ *    downgrading `ascendClassId="0"`.
  */
 export function ensurePoe2XmlSkeletonSections(xml: string): XmlSkeletonCompletionResult {
-  const lower = xml.toLowerCase();
+  const lower = toAsciiLower(xml);
   const rootOpen = lower.indexOf("<pathofbuilding2");
   if (rootOpen < 0 || !isTagNameBoundary(lower.charCodeAt(rootOpen + 16))) {
     return { xml, changed: false, addedSections: [] };
@@ -225,18 +217,14 @@ export function ensurePoe2XmlSkeletonSections(xml: string): XmlSkeletonCompletio
   let working = xml;
   let rootClose = initialRootClose;
   let buildChanged = false;
-  let classIdAttr = "";
+  let buildClassNameRaw: string | null = null;
+  let buildAscendClassNameRaw: string | null = null;
 
   const buildTag = findFirstOpenTagRange(working, rootOpen, rootClose, "build");
   if (buildTag !== null) {
     const tagText = working.slice(buildTag.start, buildTag.end + 1);
-    const classNameRaw = extractQuotedAttrLinear(tagText, "classname");
-    if (classNameRaw !== null) {
-      const mappedId = POE2_CLASS_NAME_TO_ID.get(classNameRaw.trim().toLowerCase());
-      if (mappedId !== undefined) {
-        classIdAttr = ` classId="${mappedId}" ascendClassId="0"`;
-      }
-    }
+    buildClassNameRaw = extractQuotedAttrLinear(tagText, "classname");
+    buildAscendClassNameRaw = extractQuotedAttrLinear(tagText, "ascendclassname");
     if (extractQuotedAttrLinear(tagText, "targetversion") === null) {
       const insertAt = buildTag.selfClosing ? buildTag.end - 1 : buildTag.end;
       const attrSnippet = ` targetVersion="${LIVE_TARGET_VERSION}"`;
@@ -247,13 +235,35 @@ export function ensurePoe2XmlSkeletonSections(xml: string): XmlSkeletonCompletio
   }
 
   const inner = working.slice(rootOpen, rootClose);
-  const strippedLower = stripCommentsAndNotesLinear(inner).toLowerCase();
+  const strippedLower = toAsciiLower(stripCommentsAndNotesLinear(inner));
   const added: ("Tree" | "Skills" | "Items")[] = [];
   const snippets: string[] = [];
 
   if (!hasTopLevelXmlTag(strippedLower, "tree")) {
+    let specClassAttrs = "";
+    const resolvedClass = resolvePoe2ClassSpecForBuild(buildClassNameRaw, buildAscendClassNameRaw);
+    if (resolvedClass.kind === "invalid_ascendancy") {
+      const clsDisplay =
+        resolvedClass.className.length > 0 ? echoText(resolvedClass.className) : "(none)";
+      const ascDisplay = echoText(resolvedClass.ascendClassName);
+      throw new AppError(
+        "POE2-INVALID-XML",
+        "ImportError",
+        `Minimal PoB2 XML omits <Tree> and specifies unrecognised or mismatched ascendClassName '${ascDisplay}' for className '${clsDisplay}'.`,
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          hint: "Provide a valid PoE2 1.0 className/ascendClassName pair or include an explicit <Tree><Spec .../></Tree> section.",
+        },
+      );
+    }
+    if (resolvedClass.kind === "matched") {
+      const s = resolvedClass.spec;
+      specClassAttrs = ` classId="${s.classId}" classInternalId="${s.classId}" ascendClassId="${s.ascendId}" ascendancyInternalId="${s.ascendancyInternalId}"`;
+    }
     added.push("Tree");
-    snippets.push(`<Tree activeSpec="1"><Spec treeVersion="1_0"${classIdAttr} nodes=""/></Tree>`);
+    snippets.push(
+      `<Tree activeSpec="1"><Spec treeVersion="1_0"${specClassAttrs} nodes=""/></Tree>`,
+    );
   }
   if (!hasTopLevelXmlTag(strippedLower, "skills")) {
     added.push("Skills");

@@ -61,7 +61,7 @@ import {
 } from "./engine_data_loaders.js";
 import { loadGemQualitySource, SKIPPED_SKILLS_LUA_FILES } from "./gem_quality_loader.js";
 import { loadEngineUniques } from "./generated_uniques_loader.js";
-import { readCachedJsonFileSync } from "./gz_json_cache.js";
+import { clearGzJsonCache, readCachedJsonFileSync } from "./gz_json_cache.js";
 import {
   isBundledSsotDataDir,
   parseCookbookRuntimeBundleFast,
@@ -258,8 +258,26 @@ export class GameDataStore {
     }
     const baseToSlug: Record<string, string> = { ...this.getEnBases() };
     const zhToBase: Record<string, string> = {};
+    const zhToBasesMap = new Map<string, string[]>();
     const zhStatTemplates: Record<string, string> = {};
     let version = "1.0.0";
+
+    const addZhBaseCandidate = (rawZh: string, rawEn: string, overwritePrimary = false): void => {
+      const cleanZh = rawZh.trim();
+      const cleanEn = rawEn.trim();
+      if (cleanZh.length === 0 || cleanEn.length === 0) {
+        return;
+      }
+      if (overwritePrimary || ownValue(zhToBase, cleanZh) === undefined) {
+        zhToBase[cleanZh] = cleanEn;
+      }
+      const list = zhToBasesMap.get(cleanZh);
+      if (list === undefined) {
+        zhToBasesMap.set(cleanZh, [cleanEn]);
+      } else if (!list.includes(cleanEn)) {
+        list.push(cleanEn);
+      }
+    };
 
     const filePath = path.join(this.dataDir, "poe2_craft_l10n.json.gz");
     if (fs.existsSync(filePath)) {
@@ -273,7 +291,7 @@ export class GameDataStore {
         }
         if (isRecord(raw.zh_to_base)) {
           for (const [k, v] of Object.entries(raw.zh_to_base)) {
-            if (typeof v === "string") zhToBase[k] = v;
+            if (typeof v === "string") addZhBaseCandidate(k, v, true);
           }
         }
         if (isRecord(raw.zh_stat_templates)) {
@@ -287,26 +305,26 @@ export class GameDataStore {
     applyBaseRenameAliases(baseToSlug, this.getRenamedBases());
     // #34-B6 overlay: ensure all 8 Tablet bases & 7 Relic bases tri-realm names resolve.
     for (const [zh, en] of Object.entries(buildTabletRelicZhToEnMap())) {
-      zhToBase[zh] = en;
-      zhToBase[foldHan(zh)] = en;
+      addZhBaseCandidate(zh, en, true);
+      addZhBaseCandidate(foldHan(zh), en, true);
     }
     // Overlay official CN base names from wegame_cn_stat_patch so `data base <cn> --realm cn`
-    // and WeGame translation always resolve every canonical CN base (incl. all 1.0 Charm bases).
+    // and WeGame translation preserve EVERY canonical EN base per CN name (including homonyms
+    // such as `华饰手套` -> `Embellished Gloves` | `Adorned Gloves`).
     for (const [en, cn] of Object.entries(this.getWegameCnStatPatch().baseEnToCn)) {
       const cleanEn = en.trim();
       const cleanCn = cn.trim();
       if (cleanEn.length === 0 || cleanCn.length === 0) {
         continue;
       }
-      if (ownValue(zhToBase, cleanCn) === undefined) {
-        zhToBase[cleanCn] = cleanEn;
-      }
+      addZhBaseCandidate(cleanCn, cleanEn, false);
       const folded = foldHan(cleanCn);
-      if (folded.length > 0 && ownValue(zhToBase, folded) === undefined) {
-        zhToBase[folded] = cleanEn;
+      if (folded.length > 0) {
+        addZhBaseCandidate(folded, cleanEn, false);
       }
     }
-    this.craftL10nCache = { version, baseToSlug, zhToBase, zhStatTemplates };
+    const zhToBases: Record<string, readonly string[]> = Object.fromEntries(zhToBasesMap);
+    this.craftL10nCache = { version, baseToSlug, zhToBase, zhToBases, zhStatTemplates };
     return this.craftL10nCache;
   }
 
@@ -620,4 +638,5 @@ export function getGameDataStore(options: GameDataStoreOptions = {}): GameDataSt
 
 export function clearGameDataStoreCache(): void {
   STORE_CACHE.clear();
+  clearGzJsonCache();
 }

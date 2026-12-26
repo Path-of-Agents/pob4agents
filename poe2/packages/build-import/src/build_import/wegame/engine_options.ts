@@ -12,6 +12,7 @@ import {
   readTreeLuaNodes,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
+import { parseBaseItemProfilesFromLuaTexts, type WeGameBaseItemProfile } from "./base_disambig.js";
 import type { WeGameConvertOptions } from "./convert.js";
 import { createWeGameTranslatorFromStore } from "./fetch.js";
 import { type FixedUniqueTagMap, parseFixedUniqueTagsFromLuaTexts } from "./fixed_unique_tags.js";
@@ -35,6 +36,7 @@ interface CachedEngineWeGameTables {
   readonly treeGrantedSkills?: readonly TreeGrantedSkillRef[] | undefined;
   readonly treeGrantedSkillsVersion?: string | undefined;
   readonly fixedUniqueTags?: FixedUniqueTagMap | undefined;
+  readonly baseProfiles?: ReadonlyMap<string, WeGameBaseItemProfile> | undefined;
 }
 
 const MAX_ENGINE_TABLES_CACHE_PER_STORE = 8;
@@ -185,6 +187,28 @@ function loadCachedEngineWeGameTables(
       // Fall back cleanly to built-in fixed unique tag table when Uniques/*.lua is unreadable.
     }
   }
+  let baseProfiles: ReadonlyMap<string, WeGameBaseItemProfile> | undefined;
+  const basesDir = path.join(gameDir, "Data", "Bases");
+  if (fs.existsSync(basesDir)) {
+    try {
+      const luaTexts: string[] = [];
+      for (const entry of fs.readdirSync(basesDir)) {
+        if (!entry.endsWith(".lua")) continue;
+        const full = path.join(basesDir, entry);
+        if (fs.statSync(full).isFile()) {
+          luaTexts.push(fs.readFileSync(full, "utf8"));
+        }
+      }
+      if (luaTexts.length > 0) {
+        const parsed = parseBaseItemProfilesFromLuaTexts(luaTexts);
+        if (parsed.size > 0) {
+          baseProfiles = parsed;
+        }
+      }
+    } catch {
+      // Fall back cleanly to built-in colliding base profiles when Bases/*.lua is unreadable.
+    }
+  }
   const tables: CachedEngineWeGameTables = {
     treeVersion,
     questAbi,
@@ -200,6 +224,7 @@ function loadCachedEngineWeGameTables(
       ? { treeGrantedSkills, treeGrantedSkillsVersion: treeVersion }
       : {}),
     ...(fixedUniqueTags !== undefined ? { fixedUniqueTags } : {}),
+    ...(baseProfiles !== undefined ? { baseProfiles } : {}),
   };
 
   if (storeCache === undefined) {

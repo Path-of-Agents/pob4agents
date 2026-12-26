@@ -92,14 +92,15 @@ const BUILTIN_FIXED_UNIQUE_TAGS: ReadonlyMap<string, ReadonlyMap<string, string>
   ],
 ]);
 
-export type FixedUniqueTagMap = ReadonlyMap<string, ReadonlyMap<string, string>>;
+export type FixedUniqueTagMap = ReadonlyMap<string, ReadonlyMap<string, string | null>>;
 
 const TAG_DIRECTIVE_RE = /\{tags:([a-z0-9_,]+)\}/i;
 
 /**
  * Parse deterministic `{tags:...}` lines per unique title from PoB2 `Data/Uniques/*.lua` texts.
  * If a unique has two conflicting `{tags:...}` for the same normalized mod template, that key
- * is dropped (fail-closed; never guess ambiguous tags).
+ * is preserved with an explicit `null` conflict sentinel (fail-closed; never guess or fall back
+ * to built-ins when engine data itself conflicts).
  */
 export function parseFixedUniqueTagsFromLuaTexts(luaTexts: readonly string[]): FixedUniqueTagMap {
   const result = new Map<string, Map<string, string | null>>();
@@ -138,26 +139,14 @@ export function parseFixedUniqueTagsFromLuaTexts(luaTexts: readonly string[]): F
         if (existing === undefined) {
           uMap.set(tmpl, tagToken);
         } else if (existing !== tagToken) {
-          // Ambiguous across variants -> mark null so we never guess.
+          // Ambiguous across variants -> preserve explicit null sentinel so we never guess or fall back.
           uMap.set(tmpl, null);
         }
       }
     }
   }
 
-  const clean = new Map<string, ReadonlyMap<string, string>>();
-  for (const [title, uMap] of result) {
-    const filtered = new Map<string, string>();
-    for (const [tmpl, tag] of uMap) {
-      if (tag !== null) {
-        filtered.set(tmpl, tag);
-      }
-    }
-    if (filtered.size > 0) {
-      clean.set(title, filtered);
-    }
-  }
-  return clean;
+  return result;
 }
 
 /**
@@ -178,9 +167,17 @@ export function restoreDeterministicFixedUniqueTags(
   if (tmpl.length === 0) {
     return { line: renderedModLine, restored: false };
   }
-  const tagToken =
-    engineTagMap?.get(titleKey)?.get(tmpl) ?? BUILTIN_FIXED_UNIQUE_TAGS.get(titleKey)?.get(tmpl);
-  if (tagToken === undefined) {
+  const engineTitleMap = engineTagMap?.get(titleKey);
+  let tagToken: string | null | undefined;
+  if (engineTitleMap?.has(tmpl)) {
+    tagToken = engineTitleMap.get(tmpl);
+    if (tagToken === null) {
+      return { line: renderedModLine, restored: false };
+    }
+  } else {
+    tagToken = BUILTIN_FIXED_UNIQUE_TAGS.get(titleKey)?.get(tmpl);
+  }
+  if (tagToken === undefined || tagToken === null) {
     return { line: renderedModLine, restored: false };
   }
   const { tags, body } = splitLeadingModTags(renderedModLine);

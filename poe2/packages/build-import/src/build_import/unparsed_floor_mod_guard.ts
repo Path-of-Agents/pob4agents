@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan, HAS_CJK_RE } from "@pob4agents/core";
+import { foldHan, HAS_CJK_RE, toAsciiLower } from "@pob4agents/core";
 
 export const UNPARSED_FLOOR_MOD_TAG = "[UNPARSED-MOD-MAY-AFFECT-FLOOR]" as const;
 
@@ -220,7 +220,7 @@ function extractModLinesFromItemBody(body: string): readonly string[] {
 export function scanXmlUnparsedCnFloorModWarnings(xml: string): readonly string[] {
   const warnings: string[] = [];
   const seen = new Set<string>();
-  const lower = xml.toLowerCase();
+  const lower = toAsciiLower(xml);
   let pos = 0;
   while (pos < lower.length) {
     const openStart = lower.indexOf("<item", pos);

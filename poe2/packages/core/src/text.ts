@@ -316,3 +316,21 @@ export function stripNumbersToPattern(text: string): string {
     .trim()
     .toLowerCase();
 }
+
+/**
+ * Length-preserving ASCII-only lowercase (`A-Z` -> `a-z`).
+ * Unlike `String.prototype.toLowerCase()`, non-ASCII code points such as Turkish `İ` (U+0130)
+ * remain unchanged so character offsets in the lowercased string match the original 1-to-1.
+ */
+export function toAsciiLower(input: string): string {
+  let out = "";
+  let last = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code >= 65 && code <= 90) {
+      out += input.slice(last, i) + String.fromCharCode(code + 32);
+      last = i + 1;
+    }
+  }
+  return last === 0 ? input : out + input.slice(last);
+}

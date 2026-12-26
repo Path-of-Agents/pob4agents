@@ -76,6 +76,7 @@ export interface CraftL10nCatalog {
   readonly version: string;
   readonly baseToSlug: Readonly<Record<string, string>>;
   readonly zhToBase: Readonly<Record<string, string>>;
+  readonly zhToBases?: Readonly<Record<string, readonly string[]>> | undefined;
   readonly zhStatTemplates: Readonly<Record<string, string>>;
 }
 

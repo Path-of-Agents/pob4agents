@@ -15,12 +15,7 @@ import {
   splitLeadingModTags,
   WeGameStatTemplateIndex,
 } from "./stat_patterns.js";
-import {
-  BUNDLED_COMMON_BASES,
-  BUNDLED_COMMON_UNIQUES,
-  RUNE_CN_OVERRIDES,
-  RUNE_CN_TO_TW_BRIDGES,
-} from "./tables.js";
+import { BUNDLED_COMMON_BASES, BUNDLED_COMMON_UNIQUES, RUNE_CN_OVERRIDES } from "./tables.js";
 import { signVal } from "./template_tokens.js";
 import {
   cleanWeGameText,
@@ -37,8 +32,8 @@ import {
   formatWeGameQualityLine,
   type GemCandidate,
   type GemResolution,
-  RUNE_NAME_LIKE_RE,
   type TranslateGemOptions,
+  translateWeGameRunePure,
   type WeGameStatTemplateLayer,
   type WeGameTranslatorCatalog,
 } from "./translate_types.js";
@@ -74,6 +69,8 @@ export class WeGameTranslator {
   private readonly knownRuneNames = new Set<string>();
   private readonly itemsByZhExact = new Map<string, string>();
   private readonly itemsByZh = new Map<string, string>();
+  private readonly itemBasesByZhExact = new Map<string, string[]>();
+  private readonly itemBasesByZh = new Map<string, string[]>();
   private readonly uniquesByZhExact = new Map<string, string>();
   private readonly uniquesByZh = new Map<string, string>();
   private readonly instillsByZh = new Map<string, string>();
@@ -88,10 +85,29 @@ export class WeGameTranslator {
   constructor(catalog: WeGameTranslatorCatalog = {}) {
     this.validPoe2Bases = new Set(catalog.validBases ?? []);
 
-    for (const [zh, en] of Object.entries(BUNDLED_COMMON_BASES)) {
-      if (this.validPoe2Bases.size === 0 || this.validPoe2Bases.has(en)) {
-        registerDualKeyZh(this.itemsByZhExact, this.itemsByZh, zh, en);
+    const addBaseCandidate = (zh: string, en: string): void => {
+      if (this.validPoe2Bases.size > 0 && !this.validPoe2Bases.has(en)) {
+        return;
       }
+      registerDualKeyZh(this.itemsByZhExact, this.itemsByZh, zh, en);
+      const exactKey = normExactWeGameKey(zh);
+      const foldedKey = foldHan(exactKey).trim();
+      for (const [map, key] of [
+        [this.itemBasesByZhExact, exactKey],
+        [this.itemBasesByZh, foldedKey],
+      ] as const) {
+        if (key.length === 0) continue;
+        const list = map.get(key);
+        if (list === undefined) {
+          map.set(key, [en]);
+        } else if (!list.includes(en)) {
+          list.push(en);
+        }
+      }
+    };
+
+    for (const [zh, en] of Object.entries(BUNDLED_COMMON_BASES)) {
+      addBaseCandidate(zh, en);
     }
     for (const [zh, en] of Object.entries(BUNDLED_COMMON_UNIQUES)) {
       registerDualKeyZh(this.uniquesByZhExact, this.uniquesByZh, zh, en);
@@ -113,8 +129,11 @@ export class WeGameTranslator {
     }
 
     for (const [zh, en] of Object.entries(catalog.zhToBase ?? {})) {
-      if (this.validPoe2Bases.size === 0 || this.validPoe2Bases.has(en)) {
-        registerDualKeyZh(this.itemsByZhExact, this.itemsByZh, zh, en);
+      addBaseCandidate(zh, en);
+    }
+    for (const [zh, ens] of Object.entries(catalog.zhToBases ?? {})) {
+      for (const en of ens) {
+        addBaseCandidate(zh, en);
       }
     }
     for (const [zh, en] of Object.entries(catalog.zhToUnique ?? {})) {
@@ -216,47 +235,14 @@ export class WeGameTranslator {
   }
 
   translateRune(rawName: string): { readonly translated: string; readonly matched: boolean } {
-    const cleaned = cleanWeGameText(rawName);
-    if (cleaned.length === 0 || cleaned.toLowerCase() === "none") {
-      return { translated: "", matched: true };
-    }
-    if (!HAS_CJK_RE.test(cleaned)) {
-      return { translated: cleaned, matched: true };
-    }
-    const exactKey = normExactWeGameKey(cleaned);
-    const key = normWeGameKey(cleaned);
-    const hit = this.runesByZh.get(key);
-    if (hit !== undefined) {
-      return { translated: hit, matched: true };
-    }
-    let bridged = key;
-    for (const [cnTok, twTok] of RUNE_CN_TO_TW_BRIDGES) {
-      if (bridged.includes(cnTok)) {
-        const cand = bridged.replaceAll(cnTok, twTok);
-        const mapped = this.runesByZh.get(cand);
-        if (mapped !== undefined) {
-          return { translated: mapped, matched: true };
-        }
-        bridged = cand;
-      }
-    }
-    const finalHit = this.runesByZh.get(bridged);
-    if (finalHit !== undefined) {
-      return { translated: finalHit, matched: true };
-    }
-    const itemOrUniqueHit =
-      this.itemsByZhExact.get(exactKey) ??
-      this.itemsByZh.get(key) ??
-      this.itemsByZh.get(bridged) ??
-      this.uniquesByZhExact.get(exactKey) ??
-      this.uniquesByZh.get(key);
-    if (
-      itemOrUniqueHit !== undefined &&
-      (this.knownRuneNames.has(itemOrUniqueHit) || RUNE_NAME_LIKE_RE.test(itemOrUniqueHit))
-    ) {
-      return { translated: itemOrUniqueHit, matched: true };
-    }
-    return { translated: cleaned, matched: false };
+    return translateWeGameRunePure(rawName, {
+      runesByZh: this.runesByZh,
+      knownRuneNames: this.knownRuneNames,
+      itemsByZhExact: this.itemsByZhExact,
+      itemsByZh: this.itemsByZh,
+      uniquesByZhExact: this.uniquesByZhExact,
+      uniquesByZh: this.uniquesByZh,
+    });
   }
 
   get maxMultilineLines(): number {
@@ -268,6 +254,57 @@ export class WeGameTranslator {
       this.sortedBasesCache = buildSortedBaseSubstringIndex(this.itemsByZh);
     }
     return this.sortedBasesCache;
+  }
+
+  resolveItemBaseCandidates(
+    rawName: string,
+    allowSubstringFallback = false,
+  ): {
+    readonly translated: string;
+    readonly candidates: readonly string[];
+    readonly matched: boolean;
+  } {
+    const cleaned = cleanWeGameText(rawName);
+    if (cleaned.length === 0) {
+      return { translated: "", candidates: [], matched: true };
+    }
+    if (!HAS_CJK_RE.test(cleaned)) {
+      return { translated: cleaned, candidates: [cleaned], matched: true };
+    }
+    const exactKey = normExactWeGameKey(cleaned);
+    const key = foldHan(exactKey).trim();
+    const baseHit = this.resolveBaseCandidatesFromKeys(exactKey, key);
+    if (baseHit !== null) {
+      return { translated: baseHit[0] ?? cleaned, candidates: baseHit, matched: true };
+    }
+    const single = this.translateItemName(rawName, false, allowSubstringFallback);
+    return {
+      translated: single.translated,
+      candidates: single.translated.length > 0 ? [single.translated] : [],
+      matched: single.matched,
+    };
+  }
+
+  private resolveBaseCandidatesFromKeys(exactKey: string, key: string): readonly string[] | null {
+    const direct = this.itemBasesByZhExact.get(exactKey) ?? this.itemBasesByZh.get(key);
+    if (direct !== undefined && direct.length > 0) {
+      return direct;
+    }
+    for (const [zhPref, enPref] of BASE_PREFIX_BRIDGES) {
+      if (key.startsWith(zhPref)) {
+        const inner =
+          this.itemBasesByZhExact.get(exactKey.slice(zhPref.length).trim()) ??
+          this.itemBasesByZh.get(key.slice(zhPref.length).trim());
+        if (inner !== undefined && inner.length > 0) {
+          const composed = inner.map((name) => {
+            const c = `${enPref}${name}`;
+            return this.validPoe2Bases.size === 0 || this.validPoe2Bases.has(c) ? c : name;
+          });
+          return [...new Set(composed)];
+        }
+      }
+    }
+    return null;
   }
 
   translateItemName(
@@ -290,24 +327,9 @@ export class WeGameTranslator {
         return { translated: u, matched: true };
       }
     }
-    const base = this.itemsByZhExact.get(exactKey) ?? this.itemsByZh.get(key);
-    if (base !== undefined) {
-      return { translated: base, matched: true };
-    }
-    for (const [zhPref, enPref] of BASE_PREFIX_BRIDGES) {
-      if (key.startsWith(zhPref)) {
-        const innerExact = exactKey.slice(zhPref.length).trim();
-        const inner =
-          this.itemsByZhExact.get(innerExact) ??
-          this.itemsByZh.get(key.slice(zhPref.length).trim());
-        if (inner !== undefined) {
-          const composed = `${enPref}${inner}`;
-          if (this.validPoe2Bases.size === 0 || this.validPoe2Bases.has(composed)) {
-            return { translated: composed, matched: true };
-          }
-          return { translated: inner, matched: true };
-        }
-      }
+    const baseHit = this.resolveBaseCandidatesFromKeys(exactKey, key);
+    if (baseHit !== null && baseHit[0] !== undefined) {
+      return { translated: baseHit[0], matched: true };
     }
     if (!isUnique && allowSubstringFallback) {
       const subHit = matchLongestBaseSubstring(key, this.getSortedBasesForSubstring());

@@ -5,7 +5,8 @@ export interface WeGameCompletionChecklistItem {
     | "campaign_spirit_100"
     | "weapon_set_skill_bindings"
     | "persistent_spirit_toggles"
-    | "pale_sovereign_affinity_tags";
+    | "pale_sovereign_affinity_tags"
+    | "ambiguous_cn_base_names";
   readonly status: "verify_required" | "detected";
   readonly title: string;
   readonly detail: string;
@@ -19,6 +20,7 @@ export interface BuildWeGameChecklistInput {
   readonly skillGroupsCount: number;
   readonly hasPaleSovereign: boolean;
   readonly fixedUniqueTagsRestored: number;
+  readonly ambiguousCnBases?: readonly string[] | undefined;
 }
 
 const SPIRIT_QUEST_RE = /\+\d+\s+to\s+spirit|精魂/i;
@@ -74,6 +76,17 @@ export function buildWeGameCompletionChecklist(
           : "WeGame API omits PoB2 {tags:...} metadata on equipped gear; rare/magic item tags are intentionally not guessed and may leave Affinity thresholds unsettled in PoB2 v0.28.1.",
       action:
         "Run `pob2 diagnose` to review `audit.affinityAudit` slot-tag matching and confirm protected Affinity slots before optimizing.",
+    });
+  }
+
+  if (input.ambiguousCnBases !== undefined && input.ambiguousCnBases.length > 0) {
+    items.push({
+      id: "ambiguous_cn_base_names",
+      status: "verify_required",
+      title: "Ambiguous Chinese item base name(s)",
+      detail: `WeGame payload lacked distinguishing base defense/requirement signals for homonym CN base(s): ${input.ambiguousCnBases.join("; ")}.`,
+      action:
+        "Inspect equipped base items via `pob2 items` and confirm the intended English PoE2 base before evaluating defenses or crafting legality.",
     });
   }
 

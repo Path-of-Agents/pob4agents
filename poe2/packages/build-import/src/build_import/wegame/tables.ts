@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, ownValue } from "@pob4agents/core";
 import {
+  POE2_CLASS_SPECS,
   POE2_CLASSES_AND_ASCENDANCIES_I18N,
+  type Poe2ClassSpec,
   resolvePoe2ClassOrAscendancyEn,
 } from "@pob4agents/game-data";
 
-export interface ClassSpec {
-  readonly className: string;
-  readonly ascendancyName: string;
-  readonly classId: number;
-  readonly ascendId: number;
-  readonly ascendancyInternalId: string;
-}
+export type ClassSpec = Poe2ClassSpec;
 
 export const PASSIVE_JEWEL_SLOTS: Readonly<Record<number, number>> = {
   0: 26725,
@@ -47,55 +43,7 @@ export const PASSIVE_JEWEL_SLOTS: Readonly<Record<number, number>> = {
   30: 11184,
 };
 
-function spec(
-  className: string,
-  ascendancyName: string,
-  classId: number,
-  ascendId: number,
-  ascendancyInternalId: string,
-): ClassSpec {
-  return { className, ascendancyName, classId, ascendId, ascendancyInternalId };
-}
-
-export const CLASS_SPECS: readonly ClassSpec[] = [
-  spec("Ranger", "", 2, 0, ""),
-  spec("Ranger", "Deadeye", 2, 1, "Ranger1"),
-  spec("Ranger", "Pathfinder", 2, 2, "Ranger3"),
-  spec("Huntress", "", 8, 0, ""),
-  spec("Huntress", "Amazon", 8, 1, "Huntress1"),
-  spec("Huntress", "Spirit Walker", 8, 2, "Huntress2"),
-  spec("Huntress", "Ritualist", 8, 3, "Huntress3"),
-  spec("Warrior", "", 6, 0, ""),
-  spec("Warrior", "Titan", 6, 1, "Warrior1"),
-  spec("Warrior", "Warbringer", 6, 2, "Warrior2"),
-  spec("Warrior", "Smith of Kitava", 6, 3, "Warrior3"),
-  spec("Mercenary", "", 9, 0, ""),
-  spec("Mercenary", "Tactician", 9, 1, "Mercenary1"),
-  spec("Mercenary", "Witchhunter", 9, 2, "Mercenary2"),
-  spec("Mercenary", "Gemling Legionnaire", 9, 3, "Mercenary3"),
-  spec("Druid", "", 11, 0, ""),
-  spec("Druid", "Oracle", 11, 1, "Druid1"),
-  spec("Druid", "Shaman", 11, 2, "Druid2"),
-  spec("Witch", "", 1, 0, ""),
-  spec("Witch", "Infernalist", 1, 1, "Witch1"),
-  spec("Witch", "Blood Mage", 1, 2, "Witch2"),
-  spec("Witch", "Lich", 1, 3, "Witch3"),
-  spec("Witch", "Abyssal Lich", 1, 4, "Witch3b"),
-  spec("Sorceress", "", 7, 0, ""),
-  spec("Sorceress", "Stormweaver", 7, 1, "Sorceress1"),
-  spec("Sorceress", "Chronomancer", 7, 2, "Sorceress2"),
-  spec("Sorceress", "Disciple of Varashta", 7, 3, "Sorceress3"),
-  spec("Monk", "", 10, 0, ""),
-  spec("Monk", "Martial Artist", 10, 1, "Monk1"),
-  spec("Monk", "Invoker", 10, 2, "Monk2"),
-  spec("Monk", "Acolyte of Chayula", 10, 3, "Monk3"),
-  spec("Duelist", "", 3, 0, ""),
-  spec("Duelist", "Master at Arms", 3, 1, "Duelist1"),
-  spec("Duelist", "Knight", 3, 2, "Duelist2"),
-  spec("Shadow", "", 4, 0, ""),
-  spec("Shadow", "Assassin", 4, 1, "Shadow1"),
-  spec("Shadow", "Infiltrator", 4, 2, "Shadow2"),
-] as const;
+export const CLASS_SPECS: readonly ClassSpec[] = POE2_CLASS_SPECS;
 
 function buildClassZhToEnFromCore(): Readonly<Record<string, string>> {
   const out: Record<string, string> = {};

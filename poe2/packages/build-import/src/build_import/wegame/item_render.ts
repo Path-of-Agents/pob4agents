@@ -10,6 +10,7 @@ import {
   readOptionalNumber,
   readOptionalString,
 } from "@pob4agents/core";
+import { disambiguateCnBaseCandidates, type WeGameBaseItemProfile } from "./base_disambig.js";
 import { partitionEquipmentSockets } from "./equipment_jewels.js";
 import { trimTrailingColons } from "./fallback_matchers.js";
 import {
@@ -200,25 +201,29 @@ export function extractWeGameItemGrantedSkills(
 export function resolveWeGameItemDisplayName(
   item: Readonly<Record<string, unknown>>,
   translator: WeGameTranslator,
+  baseProfiles?: ReadonlyMap<string, WeGameBaseItemProfile> | undefined,
 ): string {
   const frameType = readOptionalNumber(item, "frameType") ?? 2;
   const rarity = RARITY_MAP[Math.trunc(frameType)] ?? "RARE";
   const rawBaseType = readNonBlankString(item, "baseType");
   const rawBase = rawBaseType ?? readNonBlankString(item, "typeLine") ?? "";
-  const baseRes = translator.translateItemName(
+  const candRes = translator.resolveItemBaseCandidates(
     rawBase,
-    false,
     rarity === "MAGIC" && rawBaseType === undefined,
   );
+  const resolvedBase =
+    candRes.candidates.length > 1
+      ? disambiguateCnBaseCandidates(rawBase, candRes.candidates, item, baseProfiles).chosen
+      : candRes.translated;
   if (rarity === "RARE" || rarity === "UNIQUE") {
     const rawName = (readOptionalString(item, "name") ?? "").trim();
     const nameRes = translator.translateItemName(rawName, rarity === "UNIQUE");
-    const title = nameRes.translated.length > 0 ? nameRes.translated : baseRes.translated;
-    if (title.length > 0 && baseRes.translated.length > 0) {
-      return `${title}, ${baseRes.translated}`;
+    const title = nameRes.translated.length > 0 ? nameRes.translated : resolvedBase;
+    if (title.length > 0 && resolvedBase.length > 0) {
+      return `${title}, ${resolvedBase}`;
     }
   }
-  return baseRes.translated;
+  return resolvedBase;
 }
 
 export interface WeGameTagRestoreCounter {
@@ -288,17 +293,32 @@ export function renderWeGameItemText(
   resolvedRawRunes?: Set<string> | undefined,
   fixedUniqueTags?: FixedUniqueTagMap | undefined,
   tagRestoreCounter?: WeGameTagRestoreCounter | undefined,
+  baseProfiles?: ReadonlyMap<string, WeGameBaseItemProfile> | undefined,
+  ambiguousBases?: string[] | undefined,
 ): string {
   const frameType = readOptionalNumber(item, "frameType") ?? 2;
   const rarity = RARITY_MAP[Math.trunc(frameType)] ?? "RARE";
   const rawBaseType = readNonBlankString(item, "baseType");
   const rawBase = rawBaseType ?? readNonBlankString(item, "typeLine") ?? "";
-  const baseRes = translator.translateItemName(
+  const candRes = translator.resolveItemBaseCandidates(
     rawBase,
-    false,
     rarity === "MAGIC" && rawBaseType === undefined,
   );
-  if (baseRes.translated.length === 0) {
+  let resolvedBase = candRes.translated;
+  if (candRes.candidates.length > 1) {
+    const disambig = disambiguateCnBaseCandidates(rawBase, candRes.candidates, item, baseProfiles);
+    resolvedBase = disambig.chosen;
+    if (disambig.ambiguous && disambig.warning !== null) {
+      warnings.add(disambig.warning);
+      if (ambiguousBases !== undefined) {
+        const entry = `${rawBase.trim()} -> [${disambig.candidates.join(" | ")}]`;
+        if (!ambiguousBases.includes(entry)) {
+          ambiguousBases.push(entry);
+        }
+      }
+    }
+  }
+  if (resolvedBase.length === 0) {
     throw new AppError(
       "POE2-IMPORT-ERROR",
       "ImportError",
@@ -308,8 +328,8 @@ export function renderWeGameItemText(
       },
     );
   }
-  if (!baseRes.matched) {
-    warnings.add(`Untranslated item base preserved: ${baseRes.translated}`);
+  if (!candRes.matched) {
+    warnings.add(`Untranslated item base preserved: ${resolvedBase}`);
   }
 
   const lines: string[] = [`Rarity: ${rarity}`];
@@ -321,13 +341,13 @@ export function renderWeGameItemText(
     if (rarity === "UNIQUE" && rawName.length > 0 && !nameRes.matched) {
       warnings.add(`Untranslated unique name preserved: ${nameRes.translated}`);
     }
-    const titleLine = nameRes.translated.length > 0 ? nameRes.translated : baseRes.translated;
+    const titleLine = nameRes.translated.length > 0 ? nameRes.translated : resolvedBase;
     if (rarity === "UNIQUE") {
       resolvedUniqueTitleEn = titleLine;
     }
     lines.push(titleLine);
   }
-  lines.push(baseRes.translated);
+  lines.push(resolvedBase);
 
   const charmSlotsWritten = appendWeGameItemPropertyLines(item, translator, lines);
 

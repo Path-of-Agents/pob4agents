@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ownValue } from "@pob4agents/core";
+import { HAS_CJK_RE, ownValue } from "@pob4agents/core";
 import { trimTrailingColons } from "./fallback_matchers.js";
-import { CATALYST_ZH_TO_EN } from "./tables.js";
-import { cleanWeGameText, normWeGameKey, parseLeadingInt } from "./text_normalize.js";
+import { CATALYST_ZH_TO_EN, RUNE_CN_TO_TW_BRIDGES } from "./tables.js";
+import {
+  cleanWeGameText,
+  normExactWeGameKey,
+  normWeGameKey,
+  parseLeadingInt,
+} from "./text_normalize.js";
 
 const CATALYST_PAREN_RE = /^品质\s*[（(]([^）)]+)[）)]$/;
 
@@ -57,6 +62,7 @@ export interface WeGameTranslatorCatalog {
     | undefined;
   readonly gems?: readonly GemCandidate[] | undefined;
   readonly zhToBase?: Readonly<Record<string, string>> | undefined;
+  readonly zhToBases?: Readonly<Record<string, readonly string[]>> | undefined;
   readonly zhToUnique?: Readonly<Record<string, string>> | undefined;
   readonly zhToInstill?: Readonly<Record<string, string>> | undefined;
   readonly zhToPassive?: Readonly<Record<string, string>> | undefined;
@@ -92,4 +98,60 @@ export function formatWeGameQualityLine(rawName: string, rawVal: string): string
     }
   }
   return `Note: ${name}: ${val}`;
+}
+
+export interface RuneLookupMaps {
+  readonly runesByZh: ReadonlyMap<string, string>;
+  readonly knownRuneNames: ReadonlySet<string>;
+  readonly itemsByZhExact: ReadonlyMap<string, string>;
+  readonly itemsByZh: ReadonlyMap<string, string>;
+  readonly uniquesByZhExact: ReadonlyMap<string, string>;
+  readonly uniquesByZh: ReadonlyMap<string, string>;
+}
+
+export function translateWeGameRunePure(
+  rawName: string,
+  maps: RuneLookupMaps,
+): { readonly translated: string; readonly matched: boolean } {
+  const cleaned = cleanWeGameText(rawName);
+  if (cleaned.length === 0 || cleaned.toLowerCase() === "none") {
+    return { translated: "", matched: true };
+  }
+  if (!HAS_CJK_RE.test(cleaned)) {
+    return { translated: cleaned, matched: true };
+  }
+  const exactKey = normExactWeGameKey(cleaned);
+  const key = normWeGameKey(cleaned);
+  const hit = maps.runesByZh.get(key);
+  if (hit !== undefined) {
+    return { translated: hit, matched: true };
+  }
+  let bridged = key;
+  for (const [cnTok, twTok] of RUNE_CN_TO_TW_BRIDGES) {
+    if (bridged.includes(cnTok)) {
+      const cand = bridged.replaceAll(cnTok, twTok);
+      const mapped = maps.runesByZh.get(cand);
+      if (mapped !== undefined) {
+        return { translated: mapped, matched: true };
+      }
+      bridged = cand;
+    }
+  }
+  const finalHit = maps.runesByZh.get(bridged);
+  if (finalHit !== undefined) {
+    return { translated: finalHit, matched: true };
+  }
+  const itemOrUniqueHit =
+    maps.itemsByZhExact.get(exactKey) ??
+    maps.itemsByZh.get(key) ??
+    maps.itemsByZh.get(bridged) ??
+    maps.uniquesByZhExact.get(exactKey) ??
+    maps.uniquesByZh.get(key);
+  if (
+    itemOrUniqueHit !== undefined &&
+    (maps.knownRuneNames.has(itemOrUniqueHit) || RUNE_NAME_LIKE_RE.test(itemOrUniqueHit))
+  ) {
+    return { translated: itemOrUniqueHit, matched: true };
+  }
+  return { translated: cleaned, matched: false };
 }

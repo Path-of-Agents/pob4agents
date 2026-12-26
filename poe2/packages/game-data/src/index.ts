@@ -103,6 +103,7 @@ export {
   searchPoe2ClassOrAscendancyI18n,
   translatePoe2ClassOrAscendancy,
 } from "./classes/class_i18n.js";
+export { POE2_CLASS_SPECS, type Poe2ClassSpec } from "./classes/class_specs.js";
 export {
   buildPoe2ClassNameToIdMap,
   getValidPoe2ClassNames,

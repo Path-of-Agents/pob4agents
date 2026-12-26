@@ -7,6 +7,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
+import { runBridgeLoadWithFixups } from "@pob4agents/analyzer";
 import { isRecord, isUnknownArray, readOptionalString, xmlToShareCode } from "@pob4agents/core";
 import { resolvePoe2ClassOrAscendancyEn } from "@pob4agents/game-data";
 import {
@@ -517,6 +518,66 @@ describe("PoE2 1.0 class/ascendancy localization fallback across CLI and live en
         assert.equal(treeMdRes.stdout.includes(tc.rawAscEn), false, treeMdRes.stdout);
       }
     } finally {
+      await server.stop();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves Blood Mage ascendancy on minimal <PathOfBuilding2> XML in live PoB2 engine across daemon load and runBridgeLoadWithFixups", {
+    skip: !hasRealEngine,
+  }, async () => {
+    const minimalBloodMageXml =
+      '<PathOfBuilding2><Build level="90" className="Witch" ascendClassName="Blood Mage"/></PathOfBuilding2>';
+    const assets = locatePoe2Assets();
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-min-asc-"));
+    const env = {
+      ...process.env,
+      POB2_RUNTIME_DIR: runtimeDir,
+      POB2_ENGINE_DIR: liveEngineDir,
+      POB2_ASSETS_DIR: assets.assetsRoot,
+      POB2_LANG: "en",
+      POB2_NO_CHANGELOG_NOTICE: "1",
+    };
+
+    const server = await startDaemonServer({
+      runtimeDir,
+      engineDir: liveEngineDir,
+      env,
+      disableGlobalIdle: true,
+      offline: true,
+      announceStderr: () => {},
+    });
+    const client = new BridgeClient({
+      slotName: "mcp_min_asc",
+      engineDir: liveEngineDir,
+      runtimeDir,
+      env,
+    });
+    try {
+      // Path 1: Daemon CLI load
+      const loadRes = await captureCli(["load", minimalBloodMageXml, "--json"], {
+        runtimeDir,
+        cwd: runtimeDir,
+        env,
+      });
+      assert.equal(loadRes.code, 0, loadRes.stdout + loadRes.stderr);
+      const loadJson: unknown = JSON.parse(loadRes.stdout);
+      assert.ok(isRecord(loadJson) && isRecord(loadJson.buildInfo));
+      assert.equal(loadJson.buildInfo.className, "Witch");
+      assert.equal(loadJson.buildInfo.ascendClassName, "Blood Mage");
+
+      // Path 2: Direct runBridgeLoadWithFixups (MCP load path)
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? "" : started.error.message);
+      const mcpRes = await runBridgeLoadWithFixups(
+        client,
+        xmlToShareCode(minimalBloodMageXml),
+        minimalBloodMageXml,
+      );
+      assert.equal(mcpRes.buildInfo.className, "Witch");
+      assert.equal(mcpRes.buildInfo.ascendClassName, "Blood Mage");
+    } finally {
+      await client.close();
       await server.stop();
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
