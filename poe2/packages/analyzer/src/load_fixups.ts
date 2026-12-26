@@ -12,8 +12,9 @@ import {
   partitionItemBondedLines,
   type TreeDisconnectedWarningContext,
 } from "@pob4agents/build-import";
-import { isUnknownArray, readOptionalString, readStringOr } from "@pob4agents/core";
+import { isUnknownArray, readOptionalString, readStringOr, xmlToShareCode } from "@pob4agents/core";
 import {
+  ensurePoe2XmlSkeletonSections,
   parseSquireSignalsFromXml,
   resolveLocalizedPoe2ClassName,
   resolvePoe2ClassLocale,
@@ -473,7 +474,10 @@ export async function runBridgeLoadWithFixups(
   resolvedCode: string,
   resolvedXml: string,
 ): Promise<BridgeLoadWithFixupsResult> {
-  const impRes = await client.call("import_code", { code: resolvedCode, mode: "replace" });
+  const skeleton = ensurePoe2XmlSkeletonSections(resolvedXml);
+  const loadXml = skeleton.changed ? skeleton.xml : resolvedXml;
+  const loadCode = skeleton.changed ? xmlToShareCode(loadXml) : resolvedCode;
+  const impRes = await client.call("import_code", { code: loadCode, mode: "replace" });
   const fixups = await applyPostLoadFixups({
     call: (m, p) => client.call(m, p),
     caps: client.getCaps(),
@@ -501,7 +505,7 @@ export async function runBridgeLoadWithFixups(
   }
   const ascendRaw = buildInfo.ascendClassName;
   const aug = await augmentPostLoadFixups({
-    resolvedXml,
+    resolvedXml: loadXml,
     savedXml: fixups.savedXml,
     ascendClassName: typeof ascendRaw === "string" ? ascendRaw : "",
     existingWarnings: fixups.warnings,
@@ -509,7 +513,7 @@ export async function runBridgeLoadWithFixups(
     callBridge: (m, p) => client.call(m, p),
   });
   const loadExtras = buildLoadFixupExtras(aug, impRes);
-  const squireXml = fixups.savedXml ?? resolvedXml;
+  const squireXml = fixups.savedXml ?? loadXml;
   const squireSig = parseSquireSignalsFromXml(squireXml);
   if (
     squireSig.hasAscendancyNode ||
@@ -529,7 +533,7 @@ export async function runBridgeLoadWithFixups(
       loadExtras.squire = squire;
     }
   }
-  const effectiveCode = await exportPostFixupCode(resolvedCode, aug, (m, p) => client.call(m, p));
+  const effectiveCode = await exportPostFixupCode(loadCode, aug, (m, p) => client.call(m, p));
   client.recordLoadedBuild(effectiveCode, buildInfo);
   const stateMutated = aug.mutated || aug.postLoadFixups.some(isMutatingPostLoadFixup);
   const baselineStats = stateMutated ? undefined : fixups.baselineStats;

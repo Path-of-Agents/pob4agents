@@ -75,10 +75,10 @@ describe("CLI data tree 1.0 search & stat formatting", () => {
         assert.ok(aIds.includes(expectedNotableId), `${sing} must include #${expectedNotableId}`);
       }
 
-      // 1.0 Keystone lookup renders [Keystone] tag and stat lines in Markdown
+      // 1.0 Keystone lookup renders [Keystone] tag, bundled CN name, and stat lines in Markdown
       const ksMd = await captureCli(["data", "tree", "Embrace the Night"], { env });
       assert.equal(ksMd.code, 0, ksMd.stderr);
-      assert.ok(ksMd.stdout.includes("**Embrace the Night** (#14793) [Keystone]"));
+      assert.ok(ksMd.stdout.includes("**Embrace the Night** (#14793) — 拥抱黑夜 [Keystone]"));
       assert.ok(ksMd.stdout.includes("Base Maximum Nightguard is 100"));
 
       // Non-ascendancy conditional unlock nodes render explicit Unlock: #<nodeId> badges in Markdown

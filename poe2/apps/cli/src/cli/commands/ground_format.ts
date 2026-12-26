@@ -231,6 +231,10 @@ export function renderGroundLookupMarkdown(res: GroundLookupResult): string {
     lines.push(
       `- No verified mechanics fact card or cookbook entry matched this query. ${COOKBOOK_MISS_GUIDANCE}`,
     );
+    if (res.relatedCandidates !== undefined && res.relatedCandidates.length > 0) {
+      const rel = res.relatedCandidates.map((c) => `\`${c.slug}\` (${c.title})`).join(", ");
+      lines.push(`- **Related Candidates (below hit confidence)**: ${rel}`);
+    }
   }
   appendFactCardsMarkdown(lines, res.cards);
   appendCookbookEntriesMarkdown(lines, res.cookbookEntries);
@@ -262,7 +266,11 @@ export function renderGroundBatchLookupMarkdown(
       continue;
     }
     if (!item.hit) {
-      lines.push(`  - \`${echoArg(item.query)}\` — **0 hits**`);
+      const relSuffix =
+        item.relatedCandidates !== undefined && item.relatedCandidates.length > 0
+          ? ` (relatedCandidates: ${item.relatedCandidates.map((c) => `\`${c.slug}\``).join(", ")})`
+          : "";
+      lines.push(`  - \`${echoArg(item.query)}\` — **0 hits**${relSuffix}`);
       continue;
     }
     const parts: string[] = [];

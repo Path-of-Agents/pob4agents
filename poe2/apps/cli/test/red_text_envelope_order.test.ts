@@ -337,6 +337,12 @@ describe("CLI — top-of-JSON redTextGate order, anti-self-ack banners/prompts, 
       fs.writeFileSync(xmlPath, FOX_BUILD_XML, "utf8");
       assert.equal((await captureCli(["load", xmlPath, "--json"], cliOpts)).code, 0);
 
+      // 1st read-only Markdown banner warns against running downstream optimization or self-filling --red-text-ack.
+      const diagMd = await captureCli(["diagnose"], cliOpts);
+      assert.equal(diagMd.code, 0);
+      assert.ok(diagMd.stdout.includes("未获用户明确回复前严禁跑下游优化或自填 `--red-text-ack`"));
+      assert.ok(diagMd.stdout.includes("gateKey=`"));
+
       for (const cmd of [
         ["diagnose", "--json"],
         ["audit", "--json"],
@@ -350,6 +356,8 @@ describe("CLI — top-of-JSON redTextGate order, anti-self-ack banners/prompts, 
         assert.ok(lines.slice(3, 8).some((l) => l.includes('"gateKey"')));
 
         const obj = parseJsonObj(cap.stdout);
+        assert.ok(isRecord(obj.redTextGate));
+        assert.equal(obj.redTextGate.bannerFolded, true);
         const unsup =
           cmd[0] === "diagnose" && isRecord(obj.audit) && isRecord(obj.audit.unsupportedMods)
             ? obj.audit.unsupportedMods
@@ -364,12 +372,6 @@ describe("CLI — top-of-JSON redTextGate order, anti-self-ack banners/prompts, 
           assert.ok(!p.includes("--red-text-ack"), `Unexpected --red-text-ack in prompt: ${p}`);
         }
       }
-
-      // Markdown banner warns against running downstream optimization or self-filling --red-text-ack.
-      const diagMd = await captureCli(["diagnose"], cliOpts);
-      assert.equal(diagMd.code, 0);
-      assert.ok(diagMd.stdout.includes("未获用户明确回复前严禁跑下游优化或自填 `--red-text-ack`"));
-      assert.ok(diagMd.stdout.includes("gateKey=`"));
 
       // Unacked downstream what-if blocks with exit 2 and RED_TEXT_GATE_REQUIRED.
       const blockedCfg = await captureCli(

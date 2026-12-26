@@ -285,8 +285,8 @@
     },
     {
       "file": "data/mechanics_facts.json",
-      "bytes": 146335,
-      "sha256": "ae901d43408d97e7eca4210dc3fea30b9011efaeba7ef9847547033900198f8f"
+      "bytes": 148816,
+      "sha256": "aa2e44db71e2fe17e053d84b6ba8cf93dfd00e2812203da77a365618eaa0b51b"
     },
     {
       "file": "data/modsview_weights.json.gz",
@@ -300,8 +300,8 @@
     },
     {
       "file": "data/poe2_craft_l10n.json.gz",
-      "bytes": 94543,
-      "sha256": "fe16dd84b7aa1f92ab59a03ccd8dc5349adf1d35b9e5fb3a65211457d9b69e49"
+      "bytes": 94685,
+      "sha256": "cee3e82bf3036ede8ab01a01dc9a6176a917d6d0c27df09adb028015bb1985be"
     },
     {
       "file": "data/poe2_en_bases.json.gz",
@@ -375,8 +375,8 @@
     },
     {
       "file": "data/wegame_cn_stat_patch.json.gz",
-      "bytes": 100448,
-      "sha256": "c98374718cc3545cad88ad2932368e6b194c848f145c92ece2f443a1d6733ecb"
+      "bytes": 100704,
+      "sha256": "7cf7764812a17f13e55e102ce1126e1364b5365205b3ec370af721428cb056cb"
     },
     {
       "file": "data/wegame_runes_gems.json.gz",

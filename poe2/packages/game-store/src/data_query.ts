@@ -96,6 +96,16 @@ function queryBases(
   }
   const effectiveQuery = stale?.canonicalBase ?? rawQuery;
   const l10n = store.getCraftL10n();
+  const patchBaseEnToCn = store.getWegameCnStatPatch().baseEnToCn;
+  const resolveRealmBaseLabel = (enName: string, fallbackZh?: string): string | undefined => {
+    if (realm === "cn" && Object.hasOwn(patchBaseEnToCn, enName)) {
+      const cn = patchBaseEnToCn[enName]?.trim();
+      if (cn !== undefined && cn.length > 0) {
+        return cn;
+      }
+    }
+    return fallbackZh;
+  };
   const candidates = expandActiveBasePrefixCandidates(effectiveQuery);
   let resolvedDirect: { readonly canonicalEn: string; readonly slug: string } | null = null;
   let matchedCandidate: string | null = null;
@@ -147,8 +157,10 @@ function queryBases(
     if (uo !== null) {
       warnings.push(formatUniqueOnlyBaseMessage(uo));
     }
+    const localizedName = resolveRealmBaseLabel(resolvedDirect.canonicalEn);
     items.push({
       name: resolvedDirect.canonicalEn,
+      ...(localizedName !== undefined ? { localizedName } : {}),
       slug: resolvedDirect.slug,
       ...(resolvedDirect.canonicalEn !== rawQuery.trim() ? { matchedFrom: rawQuery.trim() } : {}),
       ...uniqueOnlyFields(resolvedDirect.canonicalEn),
@@ -168,12 +180,12 @@ function queryBases(
     ) {
       seen.add(enName);
       const tri = resolveTabletOrRelicBase(enName);
+      const localizedName = tri !== null ? tri.realmNames[realm] : resolveRealmBaseLabel(enName);
       items.push({
         name: enName,
+        ...(localizedName !== undefined ? { localizedName } : {}),
         slug,
-        ...(tri !== null
-          ? { localizedName: tri.realmNames[realm], realmNames: tri.realmNames, kind: tri.kind }
-          : {}),
+        ...(tri !== null ? { realmNames: tri.realmNames, kind: tri.kind } : {}),
         ...uniqueOnlyFields(enName),
       });
     }
@@ -191,7 +203,30 @@ function queryBases(
         seen.add(enName);
         items.push({
           name: enName,
-          localizedName: zhName,
+          localizedName: resolveRealmBaseLabel(enName, zhName) ?? zhName,
+          slug: l10n.baseToSlug[enName] ?? "",
+          ...uniqueOnlyFields(enName),
+        });
+      }
+    }
+  }
+
+  // Also scan `wegame_cn_stat_patch.baseEnToCn` directly so CN-name collisions (where two distinct
+  // English bases share the same simplified CN label, e.g. `华饰手套` -> `Adorned Gloves` &
+  // `Embellished Gloves`, `隐士束衣` -> `Anchorite Garb` & `Hermit Garb`) never shadow each other.
+  if (items.length < limit) {
+    for (const [enName, cnName] of Object.entries(patchBaseEnToCn)) {
+      if (items.length >= limit) {
+        break;
+      }
+      if (seen.has(enName) || !Object.hasOwn(l10n.baseToSlug, enName)) {
+        continue;
+      }
+      if (matchesNeedle(cnName, needleLow, needleFolded)) {
+        seen.add(enName);
+        items.push({
+          name: enName,
+          localizedName: resolveRealmBaseLabel(enName, cnName) ?? cnName,
           slug: l10n.baseToSlug[enName] ?? "",
           ...uniqueOnlyFields(enName),
         });

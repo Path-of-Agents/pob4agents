@@ -42,6 +42,7 @@ import {
   readRecordArray,
   resolveWorkerPobVersion,
 } from "../worker_adapter.js";
+import { buildBlueflameElementalDischargeFinding } from "./blueflame_ed_audit.js";
 import { computeCalcConfidence } from "./calc_confidence.js";
 import {
   annotateWs2MetAttributeWarnings,
@@ -234,6 +235,14 @@ function collectCoreAndExtensionFindings(ctx: {
     findings,
     ctx.mainSocketGroup,
   );
+  const blueflameEdFinding = buildBlueflameElementalDischargeFinding({
+    equippedItems: ctx.equippedItemDetails,
+    skillGroups: ctx.skillGroups,
+    unsupportedMods: ctx.unsupportedMods,
+  });
+  if (blueflameEdFinding !== null) {
+    findings.push(blueflameEdFinding);
+  }
   return findings;
 }
 

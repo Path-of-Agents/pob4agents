@@ -14,6 +14,7 @@ import {
 } from "@pob4agents/lua-bridge";
 import type { WeGameConvertOptions } from "./convert.js";
 import { createWeGameTranslatorFromStore } from "./fetch.js";
+import { type FixedUniqueTagMap, parseFixedUniqueTagsFromLuaTexts } from "./fixed_unique_tags.js";
 import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";
 import type { QuestRewardSpecInput } from "./quest_config.js";
 import type { WeGameQuestAbi, WeGameTreeQuestNodeInput } from "./quest_passives.js";
@@ -33,6 +34,7 @@ interface CachedEngineWeGameTables {
   readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
   readonly treeGrantedSkills?: readonly TreeGrantedSkillRef[] | undefined;
   readonly treeGrantedSkillsVersion?: string | undefined;
+  readonly fixedUniqueTags?: FixedUniqueTagMap | undefined;
 }
 
 const MAX_ENGINE_TABLES_CACHE_PER_STORE = 8;
@@ -161,6 +163,28 @@ function loadCachedEngineWeGameTables(
         }))
       : undefined;
   const treeGrantedSkills = loadTreeGrantedSkillsFromTree(engineDir, treeVersion, treeOpts);
+  let fixedUniqueTags: FixedUniqueTagMap | undefined;
+  const uniquesDir = path.join(gameDir, "Data", "Uniques");
+  if (fs.existsSync(uniquesDir)) {
+    try {
+      const luaTexts: string[] = [];
+      for (const entry of fs.readdirSync(uniquesDir)) {
+        if (!entry.endsWith(".lua")) continue;
+        const full = path.join(uniquesDir, entry);
+        if (fs.statSync(full).isFile()) {
+          luaTexts.push(fs.readFileSync(full, "utf8"));
+        }
+      }
+      if (luaTexts.length > 0) {
+        const parsed = parseFixedUniqueTagsFromLuaTexts(luaTexts);
+        if (parsed.size > 0) {
+          fixedUniqueTags = parsed;
+        }
+      }
+    } catch {
+      // Fall back cleanly to built-in fixed unique tag table when Uniques/*.lua is unreadable.
+    }
+  }
   const tables: CachedEngineWeGameTables = {
     treeVersion,
     questAbi,
@@ -175,6 +199,7 @@ function loadCachedEngineWeGameTables(
     ...(treeGrantedSkills !== null
       ? { treeGrantedSkills, treeGrantedSkillsVersion: treeVersion }
       : {}),
+    ...(fixedUniqueTags !== undefined ? { fixedUniqueTags } : {}),
   };
 
   if (storeCache === undefined) {

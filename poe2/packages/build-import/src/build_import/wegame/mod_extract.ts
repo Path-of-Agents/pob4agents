@@ -6,6 +6,7 @@ import {
   readOptionalBoolean,
   readOptionalString,
 } from "@pob4agents/core";
+import { buildUnparsedCnFloorModWarning } from "../unparsed_floor_mod_guard.js";
 import { sameStringArray } from "./fallback_matchers.js";
 import { splitLeadingModTags } from "./stat_patterns.js";
 import {
@@ -233,6 +234,14 @@ function tryTranslateWrappedSingleMod(
   return { handled: true, line: fullIsBonded ? `Bonded: ${collapsed}` : collapsed };
 }
 
+function recordUntranslatedMod(warnings: Set<string>, rawLine: string): void {
+  warnings.add(`Untranslated mod preserved: ${rawLine}`);
+  const floorWarn = buildUnparsedCnFloorModWarning(rawLine);
+  if (floorWarn !== null) {
+    warnings.add(floorWarn);
+  }
+}
+
 export function extractWeGameItemMods(
   item: Readonly<Record<string, unknown>>,
   fieldName: string,
@@ -401,7 +410,7 @@ export function extractWeGameItemMods(
           }
         }
         if (!res.matched) {
-          warnings.add(`Untranslated mod preserved: ${inner}`);
+          recordUntranslatedMod(warnings, inner);
         }
         parsedLines.push(`Bonded: ${collapseSingleModLineBreaks(res.translated)}`);
         idx += 1;
@@ -414,10 +423,10 @@ export function extractWeGameItemMods(
           fidelity.untranslatedMods += 1;
         }
       }
-      if (!res.matched) {
-        warnings.add(`Untranslated mod preserved: ${collapseSingleModLineBreaks(res.translated)}`);
-      }
       const collapsed = collapseSingleModLineBreaks(res.translated);
+      if (!res.matched) {
+        recordUntranslatedMod(warnings, collapsed);
+      }
       if (collapsed.length > 0) {
         parsedLines.push(collapsed);
       }

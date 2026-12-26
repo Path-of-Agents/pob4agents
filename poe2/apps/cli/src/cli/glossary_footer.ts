@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import zlib from "node:zlib";
 import {
   buildUniqueTitleLookupList,
   hasStrictTraditionalHan,
@@ -12,6 +11,7 @@ import {
   resolveCanonicalUniqueTitle,
   selectCanonicalUniqueCn,
 } from "@pob4agents/core";
+import { readCachedJsonFileSync } from "@pob4agents/game-store/gz-cache";
 import { currentLang } from "../locale/locale_cfg.js";
 import { GAME_TEXT_FIELD_KEYS, GENERIC_SKIP_TERMS } from "./glossary_stopwords.js";
 import type { CliCommandContext } from "./types.js";
@@ -116,7 +116,7 @@ function insertGlossaryTerm(
 function readOptionalGzJson(filePath: string): unknown {
   if (!fs.existsSync(filePath)) return undefined;
   try {
-    return JSON.parse(zlib.gunzipSync(fs.readFileSync(filePath)).toString("utf8"));
+    return readCachedJsonFileSync(filePath);
   } catch {
     return undefined;
   }

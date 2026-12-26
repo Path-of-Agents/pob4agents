@@ -56,13 +56,6 @@ export function parseWeaponSetIndex(raw: string, flagName: string): WeaponSetInd
   );
 }
 
-export function buildPoe2DbWeaponSet3Warning(ws3NodeCount: number): string {
-  return (
-    `poe2db.tw does not parse <WeaponSet3> (${ws3NodeCount} node(s) detected) and will render WS3 nodes as normal yellow passives; ` +
-    "re-run with `pob2 export --share poe2db --drop-weapon-set 3` (or `pob2 tree weapon-set clear 3 --apply`) to export a clean 2-set tree."
-  );
-}
-
 function readSpecWeaponSetNodeSet(specInner: string, ws: WeaponSetIndex): Set<number> {
   const tag = findFirstXmlTag(specInner, `WeaponSet${ws}`);
   if (tag === null) {

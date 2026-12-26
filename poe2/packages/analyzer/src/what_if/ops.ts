@@ -359,11 +359,19 @@ async function applyMainSkillSelectionOps(
   }
 
   if (spec.mainSocketGroup !== undefined && skillsLoaded) {
-    if (groups.length === 0 || spec.mainSocketGroup > groups.length) {
+    if (groups.length === 0) {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        `mainSocketGroup ${spec.mainSocketGroup} is out of range (build has ${groups.length} socket group(s); valid range: 1..${Math.max(1, groups.length)}).`,
+        `mainSocketGroup ${spec.mainSocketGroup} is out of range: build has 0 socket group(s); add a skill group first.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    if (spec.mainSocketGroup > groups.length) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `mainSocketGroup ${spec.mainSocketGroup} is out of range (build has ${groups.length} socket group(s); valid range: 1..${groups.length}).`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }

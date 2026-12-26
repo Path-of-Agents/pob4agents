@@ -353,7 +353,17 @@ export function executeChangelogCommand(
   return { payload, json: parsed.json };
 }
 
+const GLOBAL_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "--fields",
+  "--section",
+  "--out",
+  "-o",
+  "--red-text-ack",
+  "--max-output-bytes",
+]);
+
 function hasMachineOrQuietFlag(argv: readonly string[]): boolean {
+  let seenCommand = false;
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (token === undefined) {
@@ -366,7 +376,7 @@ function hasMachineOrQuietFlag(argv: readonly string[]): boolean {
     if (
       low === "--json" ||
       low === "--quiet" ||
-      low === "-q" ||
+      (!seenCommand && low === "-q") ||
       low === "-o" ||
       low === "--out" ||
       low.startsWith("--out=") ||
@@ -377,6 +387,13 @@ function hasMachineOrQuietFlag(argv: readonly string[]): boolean {
     }
     if (low === "--format" && argv[i + 1]?.toLowerCase() === "json") {
       return true;
+    }
+    if (!seenCommand && GLOBAL_VALUE_FLAGS.has(low)) {
+      i += 1;
+      continue;
+    }
+    if (!token.startsWith("-")) {
+      seenCommand = true;
     }
   }
   return false;
@@ -391,6 +408,9 @@ export function shouldRunStartupChangelogNotice(
     return false;
   }
   if (WATERMARK_EXCLUDED_COMMANDS.has(cmd)) {
+    return false;
+  }
+  if (cmd === "ground" && !argv.includes("--verify")) {
     return false;
   }
   if (hasMachineOrQuietFlag(argv)) {

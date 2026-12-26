@@ -154,6 +154,7 @@ export interface RedTextGateSummary {
   readonly state?: RedTextGateState;
   readonly acknowledged?: boolean;
   readonly autonomous?: boolean;
+  readonly bannerFolded?: boolean;
   readonly coreSuspects?: readonly RedTextGateCoreItem[];
 }
 
@@ -165,6 +166,7 @@ export const RedTextGateSummarySchema = z
     state: RedTextGateStateSchema.exactOptional(),
     acknowledged: z.boolean().exactOptional(),
     autonomous: z.boolean().exactOptional(),
+    bannerFolded: z.boolean().exactOptional(),
     coreSuspects: z.array(RedTextGateCoreItemSchema).readonly().exactOptional(),
   })
   .strict();

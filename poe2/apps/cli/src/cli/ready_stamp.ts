@@ -30,23 +30,6 @@ const CHANGELOG_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
   "save",
 ]);
 
-const SKILL_SYNC_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
-  "setup",
-  "update",
-  "help",
-  "changelog",
-  "version",
-  "--version",
-  "-V",
-  "-v",
-  "--help",
-  "-h",
-  "_lua-host",
-  "_daemon",
-  "serve",
-  "stop",
-]);
-
 export function resolveReadyStampPath(runtimeDir: string): string {
   return path.join(path.resolve(runtimeDir), READY_STAMP_FILENAME);
 }
@@ -148,6 +131,17 @@ function hasJsonFormatArg(argv: readonly string[]): boolean {
   return false;
 }
 
+function isPureOfflineGroundCommand(effectiveCommand: string, argv: readonly string[]): boolean {
+  if (effectiveCommand !== "ground") {
+    return false;
+  }
+  for (const token of argv) {
+    if (token === "--") break;
+    if (token === "--verify") return false;
+  }
+  return true;
+}
+
 export function shouldConsiderStartupChangelog(
   effectiveCommand: string,
   flags: GlobalCliFlags,
@@ -163,36 +157,23 @@ export function shouldConsiderStartupChangelog(
   ) {
     return false;
   }
-  if (CHANGELOG_EXCLUDED_COMMANDS.has(effectiveCommand)) {
+  if (
+    CHANGELOG_EXCLUDED_COMMANDS.has(effectiveCommand) ||
+    isPureOfflineGroundCommand(effectiveCommand, argv)
+  ) {
     return false;
   }
   return !hasJsonFormatArg(argv);
 }
 
 export function shouldConsiderStartupSkillSync(
-  parsedCommand: string | undefined,
-  effectiveCommand: string,
-  flags: GlobalCliFlags,
-  argv: readonly string[],
-  exitCode: number,
+  _parsedCommand: string | undefined,
+  _effectiveCommand: string,
+  _flags: GlobalCliFlags,
+  _argv: readonly string[],
+  _exitCode: number,
 ): boolean {
-  if (
-    exitCode !== EXIT_CODES.OK ||
-    parsedCommand === undefined ||
-    flags.json ||
-    flags.quiet ||
-    flags.compact ||
-    flags.outPath !== undefined ||
-    flags.help ||
-    flags.version
-  ) {
-    return false;
-  }
-  if (
-    SKILL_SYNC_EXCLUDED_COMMANDS.has(parsedCommand) ||
-    SKILL_SYNC_EXCLUDED_COMMANDS.has(effectiveCommand)
-  ) {
-    return false;
-  }
-  return !hasJsonFormatArg(argv);
+  // Read-only and general CLI commands never implicitly write/overwrite global
+  // `~/.agents|~/.claude|~/.codex/skills`; only explicit `pob2 setup` / `pob2 update` sync skills.
+  return false;
 }

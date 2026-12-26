@@ -344,7 +344,7 @@ describe("pob2 export --share poe2db CLI command", () => {
     }
   });
 
-  it("warns on non-empty <WeaponSet3> during --share poe2db and strips WS3 side-effect-free with --drop-weapon-set 3", async () => {
+  it("shares non-empty <WeaponSet3> builds to PoE2DB without stale WS3 warnings and strips WS3 side-effect-free with --drop-weapon-set 3", async () => {
     const ws3Xml = [
       '<?xml version="1.0" encoding="UTF-8"?>',
       "<PathOfBuilding2>",
@@ -366,27 +366,23 @@ describe("pob2 export --share poe2db CLI command", () => {
     const poe2db = await startLoopbackPoe2Db("MaaWs3_01");
 
     try {
-      // 1. --share poe2db without --drop-weapon-set emits structured warning & Markdown warning.
-      const warnJson = await captureCli(["export", "--share", "poe2db", "--json"], {
+      // 1. --share poe2db without --drop-weapon-set succeeds with no expired <WeaponSet3> warning.
+      const shareJson = await captureCli(["export", "--share", "poe2db", "--json"], {
         runtimeDir: daemon.runtimeDir,
         env: daemon.env,
         httpTransport: poe2db.transport,
       });
-      assert.equal(warnJson.code, 0, warnJson.stderr);
-      const warnObj = parseJsonObj(warnJson.stdout);
-      assert.ok(Array.isArray(warnObj.warnings));
-      assert.equal(warnObj.warnings.length, 1);
-      assert.ok(String(warnObj.warnings[0]).includes("poe2db.tw"));
-      assert.ok(String(warnObj.warnings[0]).includes("--drop-weapon-set 3"));
+      assert.equal(shareJson.code, 0, shareJson.stderr);
+      const shareObj = parseJsonObj(shareJson.stdout);
+      assert.equal(shareObj.warnings, undefined);
 
-      const warnMd = await captureCli(["export", "--share", "poe2db", "--lang", "en"], {
+      const shareMd = await captureCli(["export", "--share", "poe2db", "--lang", "en"], {
         runtimeDir: daemon.runtimeDir,
         env: daemon.env,
         httpTransport: poe2db.transport,
       });
-      assert.equal(warnMd.code, 0, warnMd.stderr);
-      assert.ok(warnMd.stdout.includes("- [warning]"));
-      assert.ok(warnMd.stdout.includes("<WeaponSet3>"));
+      assert.equal(shareMd.code, 0, shareMd.stderr);
+      assert.ok(!shareMd.stdout.includes("does not parse <WeaponSet3>"));
 
       // 2. --share poe2db --drop-weapon-set 3 strips WS3 before upload and suppresses the warning.
       const cleanJson = await captureCli(

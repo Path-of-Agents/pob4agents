@@ -40,6 +40,7 @@ export {
   validatePoe2XmlRoot,
   validateRpcMethod,
 } from "./guards.js";
+export { classifyInvalidItemBaseError } from "./item_base_guard.js";
 export { findUpDir, isRunningAsSea, resolveRealExecPath, toPosixPath } from "./paths.js";
 export {
   type HistoryDirection,

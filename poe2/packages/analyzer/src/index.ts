@@ -122,6 +122,7 @@ export {
 } from "./audit/red_text.js";
 export {
   appendRedTextGateWarningIfNeeded,
+  applySlotSoftBannerFolding,
   buildRedTextGateRequiredError,
   clearSlotRedTextGate,
   enforceSlotRedTextGate,
@@ -306,7 +307,6 @@ export {
 } from "./tree/prune_pipeline.js";
 export { applyTreeSpecsToBuildXml, renderSpecXmlSnippet } from "./xml_tree_spec.js";
 export {
-  buildPoe2DbWeaponSet3Warning,
   inspectBuildXmlWeaponSets,
   parseWeaponSetIndex,
   stripWeaponSetFromBuildXml,

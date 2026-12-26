@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import zlib from "node:zlib";
 import {
   foldHan,
   isRecord,
@@ -62,6 +61,7 @@ import {
 } from "./engine_data_loaders.js";
 import { loadGemQualitySource, SKIPPED_SKILLS_LUA_FILES } from "./gem_quality_loader.js";
 import { loadEngineUniques } from "./generated_uniques_loader.js";
+import { readCachedJsonFileSync } from "./gz_json_cache.js";
 import {
   isBundledSsotDataDir,
   parseCookbookRuntimeBundleFast,
@@ -118,12 +118,7 @@ function applyBaseRenameAliases(
 }
 
 function readJsonFileSync(filePath: string): unknown {
-  const buf = fs.readFileSync(filePath);
-  const text = filePath.endsWith(".gz")
-    ? zlib.gunzipSync(buf).toString("utf8")
-    : buf.toString("utf8");
-  const parsed: unknown = JSON.parse(text);
-  return parsed;
+  return readCachedJsonFileSync(filePath);
 }
 
 /**
@@ -294,6 +289,22 @@ export class GameDataStore {
     for (const [zh, en] of Object.entries(buildTabletRelicZhToEnMap())) {
       zhToBase[zh] = en;
       zhToBase[foldHan(zh)] = en;
+    }
+    // Overlay official CN base names from wegame_cn_stat_patch so `data base <cn> --realm cn`
+    // and WeGame translation always resolve every canonical CN base (incl. all 1.0 Charm bases).
+    for (const [en, cn] of Object.entries(this.getWegameCnStatPatch().baseEnToCn)) {
+      const cleanEn = en.trim();
+      const cleanCn = cn.trim();
+      if (cleanEn.length === 0 || cleanCn.length === 0) {
+        continue;
+      }
+      if (ownValue(zhToBase, cleanCn) === undefined) {
+        zhToBase[cleanCn] = cleanEn;
+      }
+      const folded = foldHan(cleanCn);
+      if (folded.length > 0 && ownValue(zhToBase, folded) === undefined) {
+        zhToBase[folded] = cleanEn;
+      }
     }
     this.craftL10nCache = { version, baseToSlug, zhToBase, zhStatTemplates };
     return this.craftL10nCache;

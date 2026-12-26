@@ -66,6 +66,8 @@ export interface DaemonSlotRecord {
   /** In-memory only (never persisted to slots_recovery.json): rev where red_text_probe failed with no verified gate. */
   redTextProbeDegradedRev?: number | undefined;
   ackedGateKey?: string | undefined;
+  /** In-memory only (never persisted): `(buildHash:gateKey)` of the last full soft RED-TEXT-GATE banner shown on this slot. */
+  lastSoftBannerKey?: string | undefined;
   /** In-memory only (never persisted to slots_recovery.json): snapshot of the last live load for idempotent fast-path. */
   lastLoadSnapshot?: SlotLoadSnapshot | undefined;
 }

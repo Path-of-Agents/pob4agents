@@ -258,7 +258,7 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), false);
       assert.equal(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# stale\n");
 
-      // First online text run (A = 0.2.99) refreshes skills and writes .ready-version.
+      // First online text run (A = 0.2.99) writes .ready-version without touching global skills.
       const first = await captureCli(["lang"], {
         homeDir,
         runtimeDir,
@@ -270,9 +270,9 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), true);
       assert.equal(hasReadyStamp(runtimeDir, " 0.2.99 "), true);
       assert.equal(fs.readFileSync(resolveReadyStampPath(runtimeDir), "utf8"), "0.2.99\n");
-      assert.notEqual(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# stale\n");
+      assert.equal(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# stale\n");
 
-      // Second run with same version hits .ready-version fast-path without re-scanning skills.
+      // Second run with same version hits .ready-version fast-path without touching skills.
       fs.writeFileSync(path.join(skillDir, "SKILL.md"), "# manual-edit-A\n", "utf8");
       const second = await captureCli(["lang"], {
         homeDir,
@@ -285,7 +285,7 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       assert.equal(second.stderr, "");
       assert.equal(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# manual-edit-A\n");
 
-      // Upgrade A -> B (0.3.0) misses old stamp content, re-checks, and overwrites .ready-version.
+      // Upgrade A -> B (0.3.0) misses old stamp content and updates .ready-version without touching skills.
       const upgraded = await captureCli(["lang"], {
         homeDir,
         runtimeDir,
@@ -296,12 +296,9 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       assert.equal(upgraded.code, 0, upgraded.stderr);
       assert.equal(hasReadyStamp(runtimeDir, "0.3.0"), true);
       assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), false);
-      assert.notEqual(
-        fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"),
-        "# manual-edit-A\n",
-      );
+      assert.equal(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# manual-edit-A\n");
 
-      // Downgrade B -> A (0.2.99) MUST re-sync skills instead of hitting a stale per-version stamp.
+      // Downgrade B -> A (0.2.99) updates .ready-version back to A while still leaving global skills untouched.
       fs.writeFileSync(path.join(skillDir, "SKILL.md"), "# drifted-on-B\n", "utf8");
       const downgraded = await captureCli(["lang"], {
         homeDir,
@@ -313,7 +310,7 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
       assert.equal(downgraded.code, 0, downgraded.stderr);
       assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), true);
       assert.equal(hasReadyStamp(runtimeDir, "0.3.0"), false);
-      assert.notEqual(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# drifted-on-B\n");
+      assert.equal(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"), "# drifted-on-B\n");
 
       // Explicit setup clears only .ready-version and NEVER deletes .ready-notes or peer .tmp.* files.
       const setupRun = await captureCli(["setup", "--workspace", path.join(tmp, "ws"), "--json"], {
@@ -370,14 +367,13 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
     }
   });
 
-  it("clears both stamps before startup auto-refresh mutates skills (A->B no-changelog->A and partial-write retry)", async () => {
+  it("never implicitly mutates global skills on read-only/general commands and only refreshes via explicit setup", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-startup-invalidate-"));
     const homeDir = path.join(tmp, "home");
     const runtimeDir = path.join(tmp, "rt");
     const bundleADir = path.join(tmp, "skills-A");
     const bundleBDir = path.join(tmp, "skills-B");
     const agentsSkillDir = path.join(homeDir, ".agents", "skills", "pob2");
-    const claudeSkillDir = path.join(homeDir, ".claude", "skills", "pob2");
 
     const skillAContent = "# PoB2 Skill Bundle A\nversion-a-marker\n";
     const skillBContent = "# PoB2 Skill Bundle B\nversion-b-marker\n";
@@ -390,7 +386,7 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
     fs.writeFileSync(path.join(agentsSkillDir, "SKILL.md"), "# initial-stale\n", "utf8");
 
     try {
-      // 1. Version A runs with default env -> deploys bundle A and records both stamps = A.
+      // 1. General/read-only commands settle `.ready-version` without modifying global skills.
       const runA1 = await captureCli(["lang"], {
         homeDir,
         runtimeDir,
@@ -400,27 +396,15 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
         env: { POB2_RUNTIME_DIR: runtimeDir },
       });
       assert.equal(runA1.code, 0, runA1.stderr);
-      assert.equal(fs.readFileSync(path.join(agentsSkillDir, "SKILL.md"), "utf8"), skillAContent);
+      assert.equal(
+        fs.readFileSync(path.join(agentsSkillDir, "SKILL.md"), "utf8"),
+        "# initial-stale\n",
+      );
       assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), true);
-      assert.equal(readSkillSyncedVersion(runtimeDir), "0.2.99");
+      assert.equal(readSkillSyncedVersion(runtimeDir), null);
 
-      // 2. Version B runs with POB2_NO_CHANGELOG_NOTICE=1 -> mutates skills to B and clears stale .ready-version=A.
-      const runBNoChangelog = await captureCli(["lang"], {
-        homeDir,
-        runtimeDir,
-        cwd: tmp,
-        version: "0.3.0",
-        skillsSourceDir: bundleBDir,
-        env: { POB2_RUNTIME_DIR: runtimeDir, POB2_NO_CHANGELOG_NOTICE: "1" },
-      });
-      assert.equal(runBNoChangelog.code, 0, runBNoChangelog.stderr);
-      assert.equal(fs.readFileSync(path.join(agentsSkillDir, "SKILL.md"), "utf8"), skillBContent);
-      assert.equal(fs.existsSync(resolveReadyStampPath(runtimeDir)), false);
-      assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), false);
-      assert.equal(readSkillSyncedVersion(runtimeDir), "0.3.0");
-
-      // 3. Returning to Version A under default env MUST NOT hit stale A stamp; resyncs back to bundle A.
-      const runA2 = await captureCli(["lang"], {
+      // 2. Explicit `pob2 setup --refresh-existing` updates global skills and clears stale readiness stamp.
+      const refreshA = await captureCli(["setup", "--refresh-existing", "--json"], {
         homeDir,
         runtimeDir,
         cwd: tmp,
@@ -428,31 +412,12 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
         skillsSourceDir: bundleADir,
         env: { POB2_RUNTIME_DIR: runtimeDir },
       });
-      assert.equal(runA2.code, 0, runA2.stderr);
+      assert.equal(refreshA.code, 0, refreshA.stderr);
       assert.equal(fs.readFileSync(path.join(agentsSkillDir, "SKILL.md"), "utf8"), skillAContent);
-      assert.equal(hasReadyStamp(runtimeDir, "0.2.99"), true);
-      assert.equal(fs.readFileSync(resolveReadyStampPath(runtimeDir), "utf8"), "0.2.99\n");
-      assert.equal(readSkillSyncedVersion(runtimeDir), "0.2.99");
-
-      // 4. Partial-write failure during B startup refresh: target 1 mutates, target 2 fails on non-regular SKILL.md dir.
-      fs.mkdirSync(path.join(claudeSkillDir, "SKILL.md"), { recursive: true });
-      const runBPartial = await captureCli(["lang"], {
-        homeDir,
-        runtimeDir,
-        cwd: tmp,
-        version: "0.3.0",
-        skillsSourceDir: bundleBDir,
-        env: { POB2_RUNTIME_DIR: runtimeDir },
-      });
-      assert.equal(runBPartial.code, 0, runBPartial.stderr);
-      assert.equal(fs.readFileSync(path.join(agentsSkillDir, "SKILL.md"), "utf8"), skillBContent);
       assert.equal(fs.existsSync(resolveReadyStampPath(runtimeDir)), false);
-      assert.equal(readSkillSyncedVersion(runtimeDir), null);
 
-      // 5. Fix target 2 and re-run B -> retries cleanly, overwrites both targets to B, and settles both stamps = B.
-      fs.rmSync(path.join(claudeSkillDir, "SKILL.md"), { recursive: true, force: true });
-      fs.writeFileSync(path.join(claudeSkillDir, "SKILL.md"), "# recovered-stale\n", "utf8");
-      const runBRecovered = await captureCli(["lang"], {
+      // 3. Explicit refresh to bundle B updates global skills cleanly.
+      const refreshB = await captureCli(["setup", "--refresh-existing", "--json"], {
         homeDir,
         runtimeDir,
         cwd: tmp,
@@ -460,12 +425,8 @@ describe("@pob4agents/pob2-cli lazy command routing and readiness stamp", () => 
         skillsSourceDir: bundleBDir,
         env: { POB2_RUNTIME_DIR: runtimeDir },
       });
-      assert.equal(runBRecovered.code, 0, runBRecovered.stderr);
+      assert.equal(refreshB.code, 0, refreshB.stderr);
       assert.equal(fs.readFileSync(path.join(agentsSkillDir, "SKILL.md"), "utf8"), skillBContent);
-      assert.equal(fs.readFileSync(path.join(claudeSkillDir, "SKILL.md"), "utf8"), skillBContent);
-      assert.equal(hasReadyStamp(runtimeDir, "0.3.0"), true);
-      assert.equal(fs.readFileSync(resolveReadyStampPath(runtimeDir), "utf8"), "0.3.0\n");
-      assert.equal(readSkillSyncedVersion(runtimeDir), "0.3.0");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

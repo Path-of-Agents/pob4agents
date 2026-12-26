@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  buildPoe2DbWeaponSet3Warning,
   inspectBuildXmlWeaponSets,
   parseWeaponSetIndex,
   stripWeaponSetFromBuildXml,
@@ -99,7 +98,7 @@ describe("PoE2 XML weapon-set inspection and stripping", () => {
     assert.ok(!res.xml.includes('id="101"'));
   });
 
-  it("validates weapon set indices strictly and builds an actionable PoE2DB WS3 warning", () => {
+  it("validates weapon set indices strictly", () => {
     assert.equal(parseWeaponSetIndex("1", "--drop-weapon-set"), 1);
     assert.equal(parseWeaponSetIndex("2", "--drop-weapon-set"), 2);
     assert.equal(parseWeaponSetIndex("3", "--drop-weapon-set"), 3);
@@ -109,12 +108,6 @@ describe("PoE2 XML weapon-set inspection and stripping", () => {
         /Invalid --drop-weapon-set/,
       );
     }
-
-    const warn = buildPoe2DbWeaponSet3Warning(24);
-    assert.ok(warn.includes("poe2db.tw"));
-    assert.ok(warn.includes("24"));
-    assert.ok(warn.includes("--drop-weapon-set 3"));
-    assert.ok(warn.includes("tree weapon-set clear 3 --apply"));
   });
 
   it('marks changed=true when removing an empty <WeaponSet3 nodes=""/> tag', () => {

@@ -31,6 +31,9 @@ export function formatRedTextBanner(rawGate: unknown): string | null {
   if (autonomous) {
     return `> **[RED-TEXT-GATE: AUTONOMOUS]** 无人值守模式已显式授权放行 ${coreCount} 条核心红字/未模拟机制（gateKey=\`${gateKey}\`）；严禁静默注入 \`--custom-mods\`，所有受影响结论均附 \`NEEDS-IN-GAME-CHECK\` 边界提示。`;
   }
+  if (readBooleanOr(rawGate, "bannerFolded", false)) {
+    return `> **[RED-TEXT-GATE]** ${coreCount} 条核心红字未确认（gateKey=\`${gateKey}\`，已折叠；详见 \`pob2 diagnose\`，用户确认后传 \`--red-text-ack ${gateKey}\`）。`;
+  }
   return `> **[RED-TEXT-GATE]** 检测到 ${coreCount} 条核心红字/未模拟机制未计入 PoB2 面板（gateKey=\`${gateKey}\`）；优化/换装/改天赋/市集推荐前请先向用户确认保护范围（详见下方红字清单）；未获用户明确回复前严禁跑下游优化或自填 \`--red-text-ack\`。`;
 }
 

@@ -131,6 +131,7 @@ async function resolveWeGameShareSource(
       className: res.className,
       ascendancyName: res.ascendancyName,
       level: res.level,
+      wegameChecklist: res.checklist,
     },
   });
 }
@@ -141,7 +142,7 @@ async function resolveShareSiteBuildSource(
   options: ResolveBuildSourceOptions,
 ): Promise<ResolvedBuildSource> {
   const body = await fetchRemoteBuildText(parsedShare.downloadUrl, options);
-  const decoded = decodeBuildPayloadPure(body, parsedShare.kind, raw);
+  const decoded = decodeBuildPayloadPure(body, parsedShare.kind, raw, { isHttpSource: true });
   let finalXml = decoded.xml;
   let finalCode = decoded.code;
   const warnings: string[] = [];
@@ -270,7 +271,7 @@ export async function resolvePoe2BuildSource(
 
   if (!raw.startsWith("<") && !raw.includes("\n") && /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(raw)) {
     const body = await fetchRemoteBuildText(raw, options);
-    const decoded = decodeBuildPayloadPure(body, "https_share", raw);
+    const decoded = decodeBuildPayloadPure(body, "https_share", raw, { isHttpSource: true });
     return appendStalePre10Warnings({
       xml: decoded.xml,
       code: decoded.code,
@@ -296,7 +297,7 @@ export async function resolvePoe2BuildSource(
 
   // 4. Inline XML or PoB2 share code
   if (raw.startsWith("<")) {
-    const decoded = decodeBuildPayloadPure(raw, "inline_xml");
+    const decoded = decodeBuildPayloadPure(raw, "inline_xml", undefined, { isHttpSource: false });
     return appendStalePre10Warnings({
       xml: decoded.xml,
       code: decoded.code,
@@ -322,7 +323,7 @@ export async function resolvePoe2BuildSource(
   }
 
   assertNotInlineBuildPlannerJson(raw);
-  const decoded = decodeBuildPayloadPure(raw, "inline_code");
+  const decoded = decodeBuildPayloadPure(raw, "inline_code", undefined, { isHttpSource: false });
   return appendStalePre10Warnings({
     xml: decoded.xml,
     code: decoded.code,

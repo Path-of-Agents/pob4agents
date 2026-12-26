@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   type AnalyzerWorker,
+  applySlotSoftBannerFolding,
   buildSummary,
   diagnoseBuild,
   type ExportedBuildData,
@@ -468,11 +469,12 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         updateSlotRedTextGate(rec, res.redTextGate, res.unsupportedMods.coreSuspects);
       }
       const decision = evaluateRedTextGate(rec, res.redTextGate, { ack, autonomous });
+      const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode);
       const warnings =
         decision.state === "AUTONOMOUS" && decision.warning !== null
           ? [...res.warnings, decision.warning]
           : res.warnings;
-      return { ...res, redTextGate: decision.summary, warnings };
+      return { ...res, redTextGate: foldedSummary, warnings };
     });
   });
 
@@ -519,6 +521,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         updateSlotRedTextGate(rec, res.redTextGate, res.audit.unsupportedMods.coreSuspects);
       }
       const decision = evaluateRedTextGate(rec, res.redTextGate, { ack, autonomous });
+      const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode);
       const baseWarnings = res.warnings ?? [];
       const extraWarn =
         (decision.state === "AUTONOMOUS" ||
@@ -529,8 +532,8 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
           : [];
       return {
         ...res,
-        redTextGate: decision.summary,
-        audit: { ...res.audit, redTextGate: decision.summary },
+        redTextGate: foldedSummary,
+        audit: { ...res.audit, redTextGate: foldedSummary },
         ...(extraWarn.length > 0 ? { warnings: [...baseWarnings, ...extraWarn] } : {}),
       };
     });
