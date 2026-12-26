@@ -104,6 +104,7 @@ function toCandidateResult(
         }
       : {}),
     ...(feelTradeoff !== null ? { feelTradeoff } : {}),
+    ...(cand.tradeLink !== undefined ? { tradeLink: cand.tradeLink } : {}),
     ...(notes.length > 0 ? { notes } : {}),
   };
 }
@@ -121,7 +122,12 @@ function extractJewelSocketIdFromSlot(slot: string | undefined): number | null {
 }
 
 function extractRemovedNodeIds(cand: ExtremeCandidateInput): readonly number[] {
-  const fromMutation = cand.mutation?.kind === "tree_remove" ? cand.mutation.nodeIds : [];
+  const fromMutation =
+    cand.mutation?.kind === "tree_remove"
+      ? cand.mutation.nodeIds
+      : cand.mutation?.kind === "tree_swap"
+        ? cand.mutation.removeNodeIds
+        : [];
   const fromField = cand.removesTreeNodeIds ?? [];
   if (fromMutation.length === 0) {
     return fromField;
@@ -198,10 +204,13 @@ export function selectTierStackingCandidates(params: {
 
   const selected: SelectedTierCandidate[] = [];
   const selectedSlots = new Set<string>();
+  const selectedItemReplacedSlots = new Set<string>();
+  const selectedItemEditedSlots = new Set<string>();
   const selectedLineageNames = new Set<string>();
   const selectedSupportNames = new Set<string>();
   const filledJewelSocketIds = new Set<number>();
   const removedTreeNodeIds = new Set<number>();
+  const addedTreeNodeIds = new Set<number>();
   const slotPrefixCounts = new Map<string, number>();
   let totalSpentDiv = 0;
   let cumulativeEhpPct = 0;
@@ -215,12 +224,35 @@ export function selectTierStackingCandidates(params: {
       continue;
     }
     const removedNodes = item.raw.kind === "tree" ? extractRemovedNodeIds(item.raw) : [];
-    if (removedNodes.some((nid) => filledJewelSocketIds.has(nid))) {
+    const addedNodes =
+      item.raw.kind === "tree" && item.raw.mutation?.kind === "tree_swap"
+        ? item.raw.mutation.addNodeIds
+        : [];
+    if (
+      removedNodes.some(
+        (nid) =>
+          filledJewelSocketIds.has(nid) ||
+          removedTreeNodeIds.has(nid) ||
+          addedTreeNodeIds.has(nid),
+      )
+    ) {
+      continue;
+    }
+    if (addedNodes.some((nid) => addedTreeNodeIds.has(nid) || removedTreeNodeIds.has(nid))) {
       continue;
     }
     const jewelSockId =
       item.raw.kind === "jewel" ? extractJewelSocketIdFromSlot(item.raw.slot) : null;
     if (jewelSockId !== null && removedTreeNodeIds.has(jewelSockId)) {
+      continue;
+    }
+    const rawSlotLow = item.raw.slot?.trim().toLowerCase() ?? "";
+    if (
+      rawSlotLow.length > 0 &&
+      ((item.raw.kind === "item" && selectedItemEditedSlots.has(rawSlotLow)) ||
+        ((item.raw.kind === "rune" || item.raw.kind === "instill") &&
+          selectedItemReplacedSlots.has(rawSlotLow)))
+    ) {
       continue;
     }
     const slotKey =
@@ -300,6 +332,16 @@ export function selectTierStackingCandidates(params: {
     }
     for (const nid of removedNodes) {
       removedTreeNodeIds.add(nid);
+    }
+    for (const nid of addedNodes) {
+      addedTreeNodeIds.add(nid);
+    }
+    if (rawSlotLow.length > 0) {
+      if (item.raw.kind === "item") {
+        selectedItemReplacedSlots.add(rawSlotLow);
+      } else if (item.raw.kind === "rune" || item.raw.kind === "instill") {
+        selectedItemEditedSlots.add(rawSlotLow);
+      }
     }
     if (slotKey !== null && item.raw.kind !== "tree") {
       selectedSlots.add(slotKey);

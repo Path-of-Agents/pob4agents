@@ -4,6 +4,7 @@ import type {
   AffinityAuditResult,
   ExtremeCandidateKind,
   ExtremeTierName,
+  ExtremeTradeLink,
   ExtremeTriggerModel,
   ExtremeUserOverrides,
   ExtremeVetoEntry,
@@ -62,6 +63,22 @@ export type ExtremeCandidateMutation =
   | {
       readonly kind: "tree_remove";
       readonly nodeIds: readonly number[];
+    }
+  | {
+      readonly kind: "tree_swap";
+      readonly removeNodeIds: readonly number[];
+      readonly addNodeIds: readonly number[];
+    }
+  | {
+      readonly kind: "tree_attribute";
+      readonly nodeId: number;
+      readonly attribute: 1 | 2 | 3;
+    }
+  | {
+      readonly kind: "skill_gem_toggle";
+      readonly groupIndex: number;
+      readonly gemIndex: number;
+      readonly enabled: boolean;
     };
 
 export interface ExtremeCandidateInput {
@@ -114,6 +131,7 @@ export interface ExtremeCandidateInput {
   readonly addedAttackSpeedPct?: number | undefined;
   readonly addedSkillLevels?: number | undefined;
   readonly unverifiedZeroDps?: boolean | undefined;
+  readonly tradeLink?: ExtremeTradeLink | undefined;
   readonly mutation?: ExtremeCandidateMutation | undefined;
 }
 

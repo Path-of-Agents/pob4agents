@@ -122,8 +122,27 @@ describe("extreme mode strict schemas and Same<> equality", () => {
     };
     assert.deepEqual(ExtremeOutputSchema.parse(sample), sample);
     assert.throws(() => ExtremeOutputSchema.parse({ ...sample, unexpectedKey: true }));
+    assert.throws(() =>
+      ExtremeOutputSchema.parse({
+        ...sample,
+        priceSnapshot: { ...sample.priceSnapshot, enabled: true },
+      }),
+    );
     assert.throws(() => ExtremeUserOverridesSchema.parse({ extra: 1 }));
     assert.equal(DAEMON_RPC_PARAMS.extreme.safeParse({ budget_div: -5 }).success, false);
     assert.equal(DAEMON_RPC_PARAMS.extreme.safeParse({ budget_div: 0 }).success, true);
+    assert.equal(
+      DAEMON_RPC_PARAMS.extreme.safeParse({
+        export_formats: ["code", "build"],
+        apply: true,
+        apply_tier: "balanced",
+        realm: "intl",
+      }).success,
+      true,
+    );
+    assert.equal(
+      DAEMON_RPC_PARAMS.extreme.safeParse({ export_formats: ["invalid"] }).success,
+      false,
+    );
   });
 });

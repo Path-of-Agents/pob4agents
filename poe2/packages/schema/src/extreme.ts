@@ -15,6 +15,55 @@ export const EXTREME_TIERS = ["budget", "balanced", "endgame", "boss"] as const;
 export const ExtremeTierNameSchema = z.enum(EXTREME_TIERS);
 export type ExtremeTierName = z.infer<typeof ExtremeTierNameSchema>;
 
+export const EXTREME_EXPORT_FORMATS = ["code", "build", "poe2db"] as const;
+export const ExtremeExportFormatSchema = z.enum(EXTREME_EXPORT_FORMATS);
+export type ExtremeExportFormat = z.infer<typeof ExtremeExportFormatSchema>;
+
+export const ExtremeTradeLinkSchema = z
+  .object({
+    url: z.string().min(1),
+    realm: Trade2RealmSchema,
+    league: z.string().min(1),
+    securableLocked: z.literal(true),
+    offline: z.literal(true),
+  })
+  .strict();
+export type ExtremeTradeLink = z.infer<typeof ExtremeTradeLinkSchema>;
+
+export const ExtremeProtectedSlotSkipSchema = z
+  .object({
+    slot: z.string().min(1),
+    itemName: z.string(),
+    reasons: z.array(z.string().min(1)).min(1).readonly(),
+  })
+  .strict();
+export type ExtremeProtectedSlotSkip = z.infer<typeof ExtremeProtectedSlotSkipSchema>;
+
+export const ExtremeTierExportArtifactSchema = z
+  .object({
+    tier: ExtremeTierNameSchema,
+    code: z.string().min(1).exactOptional(),
+    codePath: z.string().min(1).exactOptional(),
+    buildFilename: z.string().min(1).exactOptional(),
+    buildPath: z.string().min(1).exactOptional(),
+    buildBytes: z.number().int().nonnegative().exactOptional(),
+    buildJson: z.string().min(1).exactOptional(),
+    poe2dbUrl: z.string().min(1).exactOptional(),
+    poe2dbId: z.string().min(1).exactOptional(),
+    warnings: z.array(z.string()).readonly().exactOptional(),
+  })
+  .strict();
+export type ExtremeTierExportArtifact = z.infer<typeof ExtremeTierExportArtifactSchema>;
+
+export const ExtremeAppliedResultSchema = z
+  .object({
+    tier: ExtremeTierNameSchema,
+    slot: z.string().min(1),
+    sha256: z.string().min(1),
+  })
+  .strict();
+export type ExtremeAppliedResult = z.infer<typeof ExtremeAppliedResultSchema>;
+
 export const EXTREME_VETO_GATE_IDS = [
   "G1_ILLUSION",
   "G2_TAG_LOCK",
@@ -201,6 +250,7 @@ export const ExtremeCandidateResultSchema = z
     verdict: z.enum(["SURVIVED", "VETOED", "NEEDS_IN_GAME_CHECK"]),
     shadowDeltas: z.record(z.string(), z.number().finite()).exactOptional(),
     feelTradeoff: ExtremeFeelTradeoffAdvisorySchema.exactOptional(),
+    tradeLink: ExtremeTradeLinkSchema.exactOptional(),
     notes: z.array(z.string()).readonly().exactOptional(),
   })
   .strict();
@@ -283,7 +333,7 @@ export type ExtremeConvergence = z.infer<typeof ExtremeConvergenceSchema>;
 
 export const ExtremePriceSnapshotSchema = z
   .object({
-    enabled: z.boolean(),
+    enabled: z.literal(false),
     statusOption: z.literal("securable"),
     priceSnapshotAt: z.string(),
     realm: Trade2RealmSchema.exactOptional(),
@@ -359,6 +409,9 @@ export const ExtremeOutputSchema = z
     inGameChecks: z.array(ExtremeInGameCheckSchema).readonly(),
     convergence: ExtremeConvergenceSchema,
     priceSnapshot: ExtremePriceSnapshotSchema,
+    protectedSlotsSkipped: z.array(ExtremeProtectedSlotSkipSchema).readonly().exactOptional(),
+    tierExports: z.array(ExtremeTierExportArtifactSchema).readonly().exactOptional(),
+    applied: ExtremeAppliedResultSchema.nullable().exactOptional(),
     userOverrides: ExtremeUserOverridesSchema.exactOptional(),
     artifacts: ExtremeArtifactsSchema.exactOptional(),
     warnings: z.array(z.string()).readonly(),

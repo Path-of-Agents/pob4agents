@@ -34,6 +34,7 @@ export {
   findBundledTrade2MetaDir,
   type LoadedTrade2MetaBundle,
   loadTrade2MetaBundle,
+  pickCurrentSoftcoreLeague,
   readTrade2RealmDocs,
   resolveTrade2MetaFixtureDir,
   validateTrade2QueryStatIds,
