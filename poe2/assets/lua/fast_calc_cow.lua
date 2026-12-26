@@ -26,9 +26,71 @@ local wipe_derived_stat_caches = DC.wipe_derived_stat_caches
 
 local MAX_SNAPS = 16
 local snapshots, snap_order, next_seq = {}, {}, 0
+local noop = function() end
+local undo_holds = {}
 
 local function get_build()
 	return H.get_build({ rebuild = false })
+end
+
+local function cow_undo_tabs(b)
+	return { b.itemsTab, b.skillsTab, b.configTab, b.spec, b.treeTab }
+end
+
+local function acquire_undo_suppression(sid, b)
+	local held = {}
+	for _, t in ipairs(cow_undo_tabs(b)) do
+		if type(t) == "table" then
+			local rec = undo_holds[t]
+			if not rec then
+				rec = { orig = rawget(t, "AddUndoState"), sids = {} }
+				undo_holds[t] = rec
+				t.AddUndoState = noop
+			end
+			rec.sids[sid] = true
+			held[#held + 1] = t
+		end
+	end
+	return held
+end
+
+local function release_undo_suppression(sid, held)
+	if type(held) ~= "table" then return end
+	for i = 1, #held do
+		local t = held[i]
+		local rec = undo_holds[t]
+		if rec then
+			rec.sids[sid] = nil
+			if next(rec.sids) == nil then
+				t.AddUndoState = rec.orig
+				undo_holds[t] = nil
+			end
+		end
+	end
+end
+
+local function capture_mod_flags(b)
+	local flags = { build = b.modFlag }
+	for i, t in ipairs(cow_undo_tabs(b)) do
+		if type(t) == "table" then flags[i] = t.modFlag end
+	end
+	return flags
+end
+
+local function restore_mod_flags(b, flags)
+	if type(flags) ~= "table" then return end
+	b.modFlag = flags.build
+	for i, t in ipairs(cow_undo_tabs(b)) do
+		if type(t) == "table" then t.modFlag = flags[i] end
+	end
+end
+
+local function get_shields()
+	local loaded = package.loaded.poe2_shields
+	if type(loaded) == "table" then return loaded end
+	local ok, mod = pcall(require, "poe2_shields")
+	if ok and type(mod) == "table" then return mod end
+	return nil
 end
 
 local function prims_eq(a, b)
@@ -37,10 +99,52 @@ local function prims_eq(a, b)
 	return true
 end
 
+local function copy_nested_map(t)
+	if type(t) ~= "table" then return nil end
+	local out = {}
+	for k, v in pairs(t) do out[k] = (type(v) == "table") and shallow_copy(v) or v end
+	return out
+end
+
+local function opt_tables_eq(a, b)
+	if a == nil and b == nil then return true end
+	if type(a) ~= "table" or type(b) ~= "table" then return false end
+	return tables_eq(a, b)
+end
+
+local function opt_nested_maps_eq(a, b)
+	if a == nil and b == nil then return true end
+	if type(a) ~= "table" or type(b) ~= "table" then return false end
+	for k, v in pairs(a) do
+		local bv = b[k]
+		if type(v) == "table" then
+			if type(bv) ~= "table" or not tables_eq(v, bv) then return false end
+		elseif bv ~= v then
+			return false
+		end
+	end
+	for k in pairs(b) do if a[k] == nil then return false end end
+	return true
+end
+
 local function copy_sg(sg)
 	local out, gl = shallow_copy(sg), {}
 	if type(sg.gemList) == "table" then
-		for i = 1, #sg.gemList do gl[i] = shallow_copy(sg.gemList[i]) end
+		for i = 1, #sg.gemList do
+			local g = sg.gemList[i]
+			local c = shallow_copy(g)
+			if type(g) == "table" then
+				if type(g.statSet) == "table" then c.statSet = shallow_copy(g.statSet) end
+				if type(g.statSetCalcs) == "table" then c.statSetCalcs = shallow_copy(g.statSetCalcs) end
+				if type(g.skillMinionSkillStatSetIndexLookup) == "table" then
+					c.skillMinionSkillStatSetIndexLookup = copy_nested_map(g.skillMinionSkillStatSetIndexLookup)
+				end
+				if type(g.skillMinionSkillStatSetIndexLookupCalcs) == "table" then
+					c.skillMinionSkillStatSetIndexLookupCalcs = copy_nested_map(g.skillMinionSkillStatSetIndexLookupCalcs)
+				end
+			end
+			gl[i] = c
+		end
 	end
 	out.gemList = gl
 	return out
@@ -69,12 +173,15 @@ local function sync_slots(itab, snap)
 	end
 	if type(aset) == "table" then
 		for sn, ss in pairs(aset) do
-			if type(ss) == "table" and ss.selItemId ~= nil and snap.setSel[sn] == nil then aset[sn] = nil end
+			if type(ss) == "table" and snap.setEntries[sn] == nil then aset[sn] = nil end
 		end
-		for sn, sel in pairs(snap.setSel) do
+		for sn, saved_ss in pairs(snap.setEntries) do
 			local ss = aset[sn]
-			if type(ss) ~= "table" then ss = {}; aset[sn] = ss end
-			ss.selItemId, ss.active = sel, snap.setAct[sn]
+			if type(ss) ~= "table" then
+				aset[sn] = shallow_copy(saved_ss)
+			else
+				replace_tbl(ss, saved_ss)
+			end
 		end
 	end
 	return j_chg
@@ -108,8 +215,9 @@ local function restore_items(b, snap)
 	end
 	for sn, sl in pairs(itab.slots or {}) do
 		local ss = aset[sn]
+		local saved_ss = snap.setEntries[sn]
 		if sl.selItemId ~= snap.slotSel[sn] or sl.active ~= snap.slotAct[sn]
-			or (ss and (ss.selItemId ~= snap.setSel[sn] or ss.active ~= snap.setAct[sn])) then
+			or (type(ss) == "table" and (saved_ss == nil or not tables_eq(ss, saved_ss))) then
 			dirty = true
 			if sl.nodeId ~= nil then j_dirty = true end
 		end
@@ -118,14 +226,14 @@ local function restore_items(b, snap)
 		if itab.slots[sn] == nil then dirty, j_dirty = true, true; break end
 	end
 	if not dirty then
-		for sn, sel in pairs(snap.setSel) do
+		for sn, saved_ss in pairs(snap.setEntries) do
 			local ss = aset[sn]
-			if type(ss) ~= "table" or ss.selItemId ~= sel or ss.active ~= snap.setAct[sn] then dirty = true; break end
+			if type(ss) ~= "table" or not tables_eq(ss, saved_ss) then dirty = true; break end
 		end
 	end
 	if not dirty then
 		for sn, ss in pairs(aset) do
-			if type(ss) == "table" and ss.selItemId ~= nil and snap.setSel[sn] == nil then dirty = true; break end
+			if type(ss) == "table" and snap.setEntries[sn] == nil then dirty = true; break end
 		end
 	end
 	if not dirty then return false, false, false end
@@ -168,7 +276,14 @@ local function skills_differ(b, snap)
 		local cgl, sgl = sg.gemList or {}, ssg.gemList or {}
 		if #cgl ~= #sgl then return true end
 		for ji = 1, #sgl do
-			if not prims_eq(cgl[ji], sgl[ji]) then return true end
+			local cg, sg_saved = cgl[ji], sgl[ji]
+			if not prims_eq(cg, sg_saved)
+				or not opt_tables_eq(cg.statSet, sg_saved.statSet)
+				or not opt_tables_eq(cg.statSetCalcs, sg_saved.statSetCalcs)
+				or not opt_nested_maps_eq(cg.skillMinionSkillStatSetIndexLookup, sg_saved.skillMinionSkillStatSetIndexLookup)
+				or not opt_nested_maps_eq(cg.skillMinionSkillStatSetIndexLookupCalcs, sg_saved.skillMinionSkillStatSetIndexLookupCalcs) then
+				return true
+			end
 		end
 	end
 	return false
@@ -237,28 +352,43 @@ local function set_sig(b)
 end
 
 local function forget(sid)
-	snapshots[sid] = nil
+	local snap = snapshots[sid]
+	if snap then
+		release_undo_suppression(sid, snap.undoHeldTabs)
+		snapshots[sid] = nil
+	end
 	for i = #snap_order, 1, -1 do if snap_order[i] == sid then t_remove(snap_order, i) end end
 end
 
+local function prune_stale_builds(cur_build)
+	for i = #snap_order, 1, -1 do
+		local sid = snap_order[i]
+		local snap = snapshots[sid]
+		if snap and snap.build ~= cur_build then forget(sid) end
+	end
+end
+
 local function remember(sid, snap)
-	forget(sid)
+	local existing = snapshots[sid]
+	if existing and existing ~= snap then forget(sid) end
 	snapshots[sid] = snap
+	for i = #snap_order, 1, -1 do if snap_order[i] == sid then t_remove(snap_order, i) end end
 	t_insert(snap_order, sid)
-	while #snap_order > MAX_SNAPS do snapshots[t_remove(snap_order, 1)] = nil end
+	while #snap_order > MAX_SNAPS do forget(snap_order[1]) end
 end
 
 local function rpc_cow_snapshot(params)
 	local b = get_build()
+	prune_stale_builds(b)
 	local sp, it, st, ct = b.spec, b.itemsTab, b.skillsTab, b.configTab
 	local cs = ct.configSets and ct.activeConfigSetId and ct.configSets[ct.activeConfigSetId]
-	local sl_s, sl_a, st_s, st_a, j_ids, i_ref, i_raw, i_sc, i_rc, grps = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+	local sl_s, sl_a, st_entries, j_ids, i_ref, i_raw, i_sc, i_rc, grps = {}, {}, {}, {}, {}, {}, {}, {}, {}
 	for sn, sl in pairs(it.slots or {}) do
 		sl_s[sn], sl_a[sn] = sl.selItemId, sl.active
 		if sl.nodeId ~= nil and sl.selItemId and sl.selItemId ~= 0 then j_ids[sl.selItemId] = true end
 	end
 	for sn, ss in pairs(it.activeItemSet or {}) do
-		if type(ss) == "table" and ss.selItemId ~= nil then st_s[sn], st_a[sn] = ss.selItemId, ss.active end
+		if type(ss) == "table" then st_entries[sn] = shallow_copy(ss) end
 	end
 	for id, o in pairs(it.items or {}) do
 		i_ref[id], i_raw[id] = o, type(o) == "table" and o.raw or nil
@@ -269,24 +399,38 @@ local function rpc_cow_snapshot(params)
 	local raw_iso = type(params) == "table" and params.isolateDerivedStats or nil
 	local iso_keys = normalize_stat_keys(raw_iso, raw_iso == nil and DC.DEFAULT_DERIVED_STATS or nil)
 	local iso_vals, iso_pres = capture_derived_values(b, iso_keys)
+	local shields = get_shields()
+	local shield_state = (shields and type(shields.snapshot_cow_state) == "function")
+		and shields.snapshot_cow_state() or nil
 	next_seq = next_seq + 1
 	local sid = "cow_" .. next_seq
-	local snap = {
-		build = b, treeTabRef = b.treeTab, specRef = sp, itemsTabRef = it, skillsTabRef = st, configTabRef = ct,
-		sets = set_sig(b), charLvl = b.characterLevel, charLvlAuto = b.characterLevelAutoMode,
-		mainSG = b.mainSocketGroup, calcsSkillNum = b.calcsTab and b.calcsTab.input and b.calcsTab.input.skill_number,
-		slotSel = sl_s, slotAct = sl_a, setSel = st_s, setAct = st_a,
-		weaponSetSnap = WS.capture_active_weapon_set(it.activeItemSet, it),
-		jewelIds = j_ids, itemsRef = i_ref, itemRaw = i_raw, itemSockCnt = i_sc, itemRunesCnt = i_rc,
-		itemOrderList = copy_array(it.itemOrderList),
-		groups = grps, cfgIn = shallow_copy((cs and cs.input) or ct.input),
-		cmods = clone_cmods(cs and cs.customModsList),
-		isolatedDerivedKeys = iso_keys,
-		isolatedDerivedBaseline = iso_vals,
-		isolatedDerivedPresent = iso_pres,
-	}
-	SP.capture_spec_into(snap, sp, j_ids)
-	remember(sid, snap)
+	local held_tabs = acquire_undo_suppression(sid, b)
+	local ok_cap, snap_or_err = pcall(function()
+		local snap = {
+			build = b, treeTabRef = b.treeTab, specRef = sp, itemsTabRef = it, skillsTabRef = st, configTabRef = ct,
+			sets = set_sig(b), charLvl = b.characterLevel, charLvlAuto = b.characterLevelAutoMode,
+			mainSG = b.mainSocketGroup, calcsSkillNum = b.calcsTab and b.calcsTab.input and b.calcsTab.input.skill_number,
+			slotSel = sl_s, slotAct = sl_a, setEntries = st_entries,
+			weaponSetSnap = WS.capture_active_weapon_set(it.activeItemSet, it),
+			jewelIds = j_ids, itemsRef = i_ref, itemRaw = i_raw, itemSockCnt = i_sc, itemRunesCnt = i_rc,
+			itemOrderList = copy_array(it.itemOrderList),
+			groups = grps, cfgIn = shallow_copy((cs and cs.input) or ct.input),
+			cmods = clone_cmods(cs and cs.customModsList),
+			isolatedDerivedKeys = iso_keys,
+			isolatedDerivedBaseline = iso_vals,
+			isolatedDerivedPresent = iso_pres,
+			modFlags = capture_mod_flags(b),
+			shieldState = shield_state,
+			undoHeldTabs = held_tabs,
+		}
+		SP.capture_spec_into(snap, sp, j_ids)
+		return snap
+	end)
+	if not ok_cap then
+		release_undo_suppression(sid, held_tabs)
+		error(snap_or_err, 0)
+	end
+	remember(sid, snap_or_err)
 	return { snapId = sid, isolatedDerivedStats = iso_keys }
 end
 
@@ -297,6 +441,7 @@ local function req_sid(p, fn)
 end
 
 local function rpc_cow_restore(params)
+	params = type(params) == "table" and params or {}
 	local sid = req_sid(params, "cow_restore")
 	local snap = snapshots[sid] or error("Unknown cow snapshot: " .. sid, 0)
 	local b = get_build()
@@ -305,47 +450,60 @@ local function rpc_cow_restore(params)
 		or (set_sig(b) ~= snap.sets and "the active tree, item, skill or config set changed")
 	if stale then forget(sid); error("Stale cow snapshot " .. sid .. ": " .. stale .. " since it was taken", 0) end
 
-	local sc_d = b.characterLevel ~= snap.charLvl or b.characterLevelAutoMode ~= snap.charLvlAuto
-	if sc_d then
-		b.characterLevel, b.characterLevelAutoMode = snap.charLvl, snap.charLvlAuto
-		local cl = b.controls and b.controls.characterLevel
-		if cl and type(cl.SetText) == "function" then cl:SetText(tostring(snap.charLvl)) end
-	end
-	local it_d, j_d, tb_d = restore_items(b, snap)
-	local aset = b.itemsTab and b.itemsTab.activeItemSet
-	local sw_d = WS.restore_active_weapon_set(aset, snap.weaponSetSnap)
-	local sp_d = SP.restore_spec(b, snap, j_d)
-	local it = b.itemsTab
-	if (it_d or tb_d or j_d or sp_d or sw_d) and type(it) == "table" then
-		if type(it.PopulateSlots) == "function" then it:PopulateSlots() end
-		sync_slots(it, snap)
-		if type(it.UpdateSockets) == "function" then it:UpdateSockets() end
-	end
-	local sk_d, cf_d = restore_skills(b, snap), restore_config(b, snap)
-	if sw_d and not sk_d and type(b.skillsTab) == "table" then
-		if type(b.skillsTab.weaponSetValidityCache) == "table" then b.skillsTab.weaponSetValidityCache = {} end
-		if type(b.skillsTab.ReconcileSocketGroupWeaponSets) == "function" then
-			pcall(b.skillsTab.ReconcileSocketGroupWeaponSets, b.skillsTab)
+	local ok_res, res_or_err = pcall(function()
+		local sc_d = b.characterLevel ~= snap.charLvl or b.characterLevelAutoMode ~= snap.charLvlAuto
+		if sc_d then
+			b.characterLevel, b.characterLevelAutoMode = snap.charLvl, snap.charLvlAuto
+			local cl = b.controls and b.controls.characterLevel
+			if cl and type(cl.SetText) == "function" then cl:SetText(tostring(snap.charLvl)) end
 		end
+		local it_d, j_d, tb_d = restore_items(b, snap)
+		local aset = b.itemsTab and b.itemsTab.activeItemSet
+		local sw_d = WS.restore_active_weapon_set(aset, snap.weaponSetSnap)
+		local sp_d = SP.restore_spec(b, snap, j_d)
+		local it = b.itemsTab
+		if (it_d or tb_d or j_d or sp_d or sw_d) and type(it) == "table" then
+			if type(it.PopulateSlots) == "function" then it:PopulateSlots() end
+			sync_slots(it, snap)
+			if type(it.UpdateSockets) == "function" then it:UpdateSockets() end
+		end
+		local sk_d, cf_d = restore_skills(b, snap), restore_config(b, snap)
+		if sw_d and not sk_d and type(b.skillsTab) == "table" then
+			if type(b.skillsTab.weaponSetValidityCache) == "table" then b.skillsTab.weaponSetValidityCache = {} end
+			if type(b.skillsTab.ReconcileSocketGroupWeaponSets) == "function" then
+				pcall(b.skillsTab.ReconcileSocketGroupWeaponSets, b.skillsTab)
+			end
+		end
+		if sc_d and not cf_d and b.configTab and type(b.configTab.BuildModList) == "function" then
+			b.configTab:BuildModList()
+		end
+		local iso_keys = snap.isolatedDerivedKeys or {}
+		local req_clear = normalize_stat_keys(params.clearDerivedStats)
+		local clear_keys = merge_stat_keys(iso_keys, req_clear)
+		local drv_d = (#iso_keys > 0) and derived_values_differ(b, iso_keys, snap.isolatedDerivedBaseline or {}, snap.isolatedDerivedPresent or {})
+		local extra_clear = #clear_keys > #iso_keys
+		if (drv_d or extra_clear) and not sp_d and b.spec and type(b.spec.BuildAllDependsAndPaths) == "function" then
+			b.spec:BuildAllDependsAndPaths()
+		end
+		if sc_d or sw_d or it_d or sp_d or sk_d or cf_d or drv_d or extra_clear then
+			wipe_derived_stat_caches(b, clear_keys)
+			b.buildFlag = true
+			if params.rebuild ~= false then H.frame() end
+		end
+		local shields = get_shields()
+		if snap.shieldState ~= nil and shields and type(shields.restore_cow_state) == "function" then
+			shields.restore_cow_state(snap.shieldState)
+		end
+		restore_mod_flags(b, snap.modFlags)
+		return { ok = true, clearedDerivedStats = clear_keys }
+	end)
+	if params.drop == true or not ok_res then
+		forget(sid)
+	else
+		remember(sid, snap)
 	end
-	if sc_d and not cf_d and b.configTab and type(b.configTab.BuildModList) == "function" then
-		b.configTab:BuildModList()
-	end
-	local iso_keys = snap.isolatedDerivedKeys or {}
-	local req_clear = normalize_stat_keys(type(params) == "table" and params.clearDerivedStats or nil)
-	local clear_keys = merge_stat_keys(iso_keys, req_clear)
-	local drv_d = (#iso_keys > 0) and derived_values_differ(b, iso_keys, snap.isolatedDerivedBaseline or {}, snap.isolatedDerivedPresent or {})
-	local extra_clear = #clear_keys > #iso_keys
-	if (drv_d or extra_clear) and not sp_d and b.spec and type(b.spec.BuildAllDependsAndPaths) == "function" then
-		b.spec:BuildAllDependsAndPaths()
-	end
-	if sc_d or sw_d or it_d or sp_d or sk_d or cf_d or drv_d or extra_clear then
-		wipe_derived_stat_caches(b, clear_keys)
-		b.buildFlag = true
-		if params.rebuild ~= false then H.frame() end
-	end
-	if params.drop == true then forget(sid) else remember(sid, snap) end
-	return { ok = true, clearedDerivedStats = clear_keys }
+	if not ok_res then error(res_or_err, 0) end
+	return res_or_err
 end
 
 local function rpc_cow_drop(params)

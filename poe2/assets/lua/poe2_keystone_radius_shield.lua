@@ -103,6 +103,18 @@ function M.create()
 		get_warnings = function()
 			return st.warnings
 		end,
+		snapshot_warnings = function()
+			local copy = {}
+			for i = 1, #st.warnings do copy[i] = st.warnings[i] end
+			return copy
+		end,
+		restore_warnings = function(saved)
+			local next_w = {}
+			if type(saved) == "table" then
+				for i = 1, #saved do next_w[i] = saved[i] end
+			end
+			st.warnings = next_w
+		end,
 		get_diagnostics = function()
 			return { installed = st.installed, warningCount = #st.warnings, warnings = st.warnings }
 		end,

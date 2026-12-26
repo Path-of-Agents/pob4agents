@@ -566,6 +566,25 @@ local function rpc_probe_main_output_shield(params)
 	}
 end
 
+function M.snapshot_cow_state()
+	local dropped = {}
+	for i = 1, #state.droppedItems do dropped[i] = state.droppedItems[i] end
+	return {
+		droppedItems = dropped,
+		keystoneWarnings = keystone_radius.snapshot_warnings(),
+	}
+end
+
+function M.restore_cow_state(saved)
+	if type(saved) ~= "table" then return end
+	local next_dropped = {}
+	if type(saved.droppedItems) == "table" then
+		for i = 1, #saved.droppedItems do next_dropped[i] = saved.droppedItems[i] end
+	end
+	state.droppedItems = next_dropped
+	keystone_radius.restore_warnings(saved.keystoneWarnings)
+end
+
 M.rpc_handlers = {
 	get_engine_diagnostics = function(_p) return M.get_diagnostics() end,
 	probe_main_output_shield = rpc_probe_main_output_shield,
