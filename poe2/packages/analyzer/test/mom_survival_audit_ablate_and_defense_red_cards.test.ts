@@ -9,7 +9,10 @@ import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lu
 import type { DiagnoseFinding, ExtremeOutput } from "@pob4agents/schema";
 import { evaluatePoe2PruneGuardrails } from "@pob4agents/solvers";
 import { appendCoreProbeFindings } from "../src/audit/deep_audit_findings.js";
-import { buildMomStaticEhpBlindspotFinding } from "../src/audit/mom_defense_findings.js";
+import {
+  appendEsChaosCiFinding,
+  buildMomStaticEhpBlindspotFinding,
+} from "../src/audit/mom_defense_findings.js";
 import { ablateItemAffixes } from "../src/eval/items_eval.js";
 import { enrichItemAblationSacrifice } from "../src/eval/items_sacrifice.js";
 import { formatExtremeMarkdownReport } from "../src/extreme/p6_report.js";
@@ -262,6 +265,59 @@ describe("@pob4agents/analyzer — MoM chaos_2x_es exemption, blindspot notice, 
       auditWithGuard,
     );
     assert.equal(nonMomFinding, null);
+
+    // Additive split-damage MoM (CalcDefence.lua:3052-3054): min(100, shared + perType)
+    const findings100: DiagnoseFinding[] = [];
+    appendEsChaosCiFinding(
+      {
+        chaosDoubleEsDamage: true,
+        energyShield: 1_500,
+        life: 1_200,
+        lifeUnreserved: 1_200,
+        manaUnreserved: 4_000,
+        sharedMindOverMatter: 40,
+        chaosMindOverMatter: 60,
+      },
+      findings100,
+    );
+    assert.equal(findings100.length, 1);
+    assert.equal(findings100[0]?.severity, "advisory");
+    assert.ok(findings100[0]?.message.includes("100% Chaos MoM"));
+    assert.equal(findings100[0]?.message.includes("with 60% absorbed"), false);
+
+    const findings70: DiagnoseFinding[] = [];
+    appendEsChaosCiFinding(
+      {
+        chaosDoubleEsDamage: true,
+        energyShield: 1_500,
+        life: 1_200,
+        lifeUnreserved: 1_200,
+        manaUnreserved: 4_000,
+        sharedMindOverMatter: 40,
+        chaosMindOverMatter: 30,
+      },
+      findings70,
+    );
+    assert.equal(findings70.length, 1);
+    assert.equal(findings70[0]?.severity, "warning");
+    assert.ok(findings70[0]?.message.includes("70% Chaos MoM"));
+    assert.ok(findings70[0]?.message.includes("with 70% absorbed by Mana before Life"));
+
+    const r06Mixed = buildMomStaticEhpBlindspotFinding(
+      {
+        life: 1_200,
+        lifeUnreserved: 1_200,
+        manaUnreserved: 4_000,
+        manaRegenRecovery: 120,
+        sharedMindOverMatter: 40,
+        chaosMindOverMatter: 30,
+      },
+      auditWithGuard,
+    );
+    assert.ok(r06Mixed !== null);
+    assert.ok(r06Mixed.message.includes("Chaos 70%"));
+    assert.deepEqual(r06Mixed.details?.splitMindOverMatter, ["Chaos 70%"]);
+    assert.equal(r06Mixed.details?.effectiveMindOverMatter, 70);
   });
 
   it("values marginalMana and marginalManaRegen in MoM affix sacrifice ranking (M-05)", () => {

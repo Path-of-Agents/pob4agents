@@ -462,14 +462,15 @@ export async function ablateItemAffixes(
   const baselineMana = readFiniteNumber(baseDigest.stats, "Mana", 0);
   const baselineEs = readFiniteNumber(baseDigest.stats, "EnergyShield", 0);
   const baselineManaRegen = readFiniteNumber(baseDigest.stats, "ManaRegenRecovery", 0);
-  const baselineMomPct = Math.max(
-    readFiniteNumber(baseDigest.stats, "sharedMindOverMatter", 0),
+  const baselineSharedMom = readFiniteNumber(baseDigest.stats, "sharedMindOverMatter", 0);
+  const baselineSplitMomAddon = Math.max(
     readFiniteNumber(baseDigest.stats, "PhysicalMindOverMatter", 0),
     readFiniteNumber(baseDigest.stats, "FireMindOverMatter", 0),
     readFiniteNumber(baseDigest.stats, "ColdMindOverMatter", 0),
     readFiniteNumber(baseDigest.stats, "LightningMindOverMatter", 0),
     readFiniteNumber(baseDigest.stats, "ChaosMindOverMatter", 0),
   );
+  const baselineMomPct = Math.min(100, baselineSharedMom + baselineSplitMomAddon);
   const isMomOrManaPrimary =
     baselineMomPct > 0 ||
     (baselineMana >= 1500 && baselineMana >= Math.max(baselineLife, baselineEs) * 1.5);

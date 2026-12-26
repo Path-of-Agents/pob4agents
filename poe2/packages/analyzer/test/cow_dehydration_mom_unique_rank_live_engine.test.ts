@@ -548,6 +548,82 @@ describe("live PoB2 engine regression suite: unique rank carry, CoW integrity, C
       // Site 5: items_eval.ts (ablateItemAffixes succeeds and recognizes split-damage MoM)
       const ablateRes = await ablateItemAffixes(client, { slot: "Body Armour" });
       assert.equal(ablateRes.ok, true);
+
+      // Additive mixed MoM on live PoB2 engine: 40% shared + Chaos MoM (PoB2 caps Chaos addon to 100-40=60) -> effective 100%
+      const mixed100Mods = [
+        "40% of Damage is taken from Mana before Life",
+        "Chaos Damage is taken from Mana before Life",
+      ].join("\n");
+      await client.call(
+        "set_custom_mods",
+        {
+          text: mixed100Mods,
+          list: [{ title: "Default", enabled: true, text: mixed100Mods }],
+        },
+        20_000,
+      );
+      const probeMixed100 = await client.call("deep_audit_probe", {}, 30_000);
+      const esCiMixed100 = isRecord(probeMixed100.esChaosCi) ? probeMixed100.esChaosCi : {};
+      assert.equal(readOptionalNumber(esCiMixed100, "sharedMindOverMatter"), 40);
+      assert.equal(readOptionalNumber(esCiMixed100, "chaosMindOverMatter"), 60);
+      assert.equal(readOptionalNumber(esCiMixed100, "effectiveMindOverMatter"), 100);
+      const mixed100Findings: Array<{
+        readonly category: string;
+        readonly severity: "critical" | "warning" | "advisory" | "info";
+        readonly message: string;
+      }> = [];
+      appendEsChaosCiFinding(esCiMixed100, mixed100Findings);
+      const mixed100Warn = mixed100Findings.find(
+        (f) => f.category === "chaos_2x_es_and_poison_bypass",
+      );
+      if (mixed100Warn !== undefined) {
+        assert.equal(mixed100Warn.severity, "advisory");
+        assert.ok(mixed100Warn.message.includes("100% Chaos MoM"));
+        assert.equal(mixed100Warn.message.includes("with 60% absorbed"), false);
+      }
+
+      // Additive mixed MoM on live PoB2 engine: 40% shared + 30% Lightning MoM -> effective 70%
+      const mixed70Mods = [
+        "40% of Damage is taken from Mana before Life",
+        "30% of Lightning Damage is taken from Mana before Life",
+      ].join("\n");
+      await client.call(
+        "set_custom_mods",
+        {
+          text: mixed70Mods,
+          list: [{ title: "Default", enabled: true, text: mixed70Mods }],
+        },
+        20_000,
+      );
+      const probeMixed70 = await client.call("deep_audit_probe", {}, 30_000);
+      const esCiMixed70 = isRecord(probeMixed70.esChaosCi) ? probeMixed70.esChaosCi : {};
+      assert.equal(readOptionalNumber(esCiMixed70, "sharedMindOverMatter"), 40);
+      assert.equal(readOptionalNumber(esCiMixed70, "lightningMindOverMatter"), 30);
+      assert.equal(readOptionalNumber(esCiMixed70, "effectiveMindOverMatter"), 70);
+      const r06Mixed70 = buildMomStaticEhpBlindspotFinding(
+        { ...esCiMixed70, manaRegenRecovery: 80 },
+        {
+          totalRawCount: 0,
+          filteredLowNoiseCount: 0,
+          filteredByRule: {
+            qol: 0,
+            comment: 0,
+            zero: 0,
+            duplicate: 0,
+            comboConsumed: 0,
+          },
+          lowRelevanceCount: 0,
+          coreSuspects: [],
+          impactful: [],
+          gate: { required: false, coreCount: 0, gateKey: null },
+          confirmPrompts: [],
+          guardrailNotice: "none",
+        },
+      );
+      assert.ok(r06Mixed70 !== null);
+      assert.ok(r06Mixed70.message.includes("Lightning 70%"));
+      assert.deepEqual(r06Mixed70.details?.splitMindOverMatter, ["Lightning 70%"]);
+      assert.equal(r06Mixed70.details?.effectiveMindOverMatter, 70);
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

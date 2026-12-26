@@ -584,5 +584,24 @@ Implicits: 1
       (g) => parseXmlAttributes(g.header).nameSpec,
     );
     assert.deepEqual(gemsAfter, ["Arcane Tempo"]);
+
+    // 5. Hand-crafted item-granted Skill with an explicit active <Gem> still copies source and slot
+    const refGrantedExplicitActive = `<PathOfBuilding2>
+  <Build level="95" className="Sorceress" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" slot="Weapon 1" source="Item:1:Withered Wand">
+        <Gem nameSpec="Chaos Bolt" skillId="ChaosBoltPlayer" level="20" quality="0" enabled="true"/>
+        <Gem nameSpec="Considered Casting" support="true" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+    const splicedExplicit = spliceDimensionXml(mainSpark, refGrantedExplicitActive, "main_skill");
+    const explicitSkillAfter = findXmlTagBlocks(splicedExplicit, "Skill")[0];
+    assert.ok(explicitSkillAfter !== undefined);
+    const explicitAttrs = parseXmlAttributes(explicitSkillAfter.header);
+    assert.equal(explicitAttrs.source, "Item:1:Withered Wand");
+    assert.equal(explicitAttrs.slot, "Weapon 1");
   });
 });

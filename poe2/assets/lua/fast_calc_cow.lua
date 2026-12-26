@@ -33,13 +33,17 @@ local function get_build()
 	return H.get_build({ rebuild = false })
 end
 
+local COW_UNDO_TAB_COUNT = 5
+
 local function cow_undo_tabs(b)
 	return { b.itemsTab, b.skillsTab, b.configTab, b.spec, b.treeTab }
 end
 
 local function acquire_undo_suppression(sid, b)
 	local held = {}
-	for _, t in ipairs(cow_undo_tabs(b)) do
+	local tabs = cow_undo_tabs(b)
+	for i = 1, COW_UNDO_TAB_COUNT do
+		local t = tabs[i]
 		if type(t) == "table" then
 			local rec = undo_holds[t]
 			if not rec then
@@ -71,7 +75,9 @@ end
 
 local function capture_mod_flags(b)
 	local flags = { build = b.modFlag }
-	for i, t in ipairs(cow_undo_tabs(b)) do
+	local tabs = cow_undo_tabs(b)
+	for i = 1, COW_UNDO_TAB_COUNT do
+		local t = tabs[i]
 		if type(t) == "table" then flags[i] = t.modFlag end
 	end
 	return flags
@@ -80,7 +86,9 @@ end
 local function restore_mod_flags(b, flags)
 	if type(flags) ~= "table" then return end
 	b.modFlag = flags.build
-	for i, t in ipairs(cow_undo_tabs(b)) do
+	local tabs = cow_undo_tabs(b)
+	for i = 1, COW_UNDO_TAB_COUNT do
+		local t = tabs[i]
 		if type(t) == "table" then t.modFlag = flags[i] end
 	end
 end

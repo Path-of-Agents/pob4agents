@@ -17,20 +17,27 @@ function readMomProfile(esCi: Readonly<Record<string, unknown>>): {
   readonly maxPct: number;
   readonly splitLabels: readonly string[];
 } {
-  const shared = readFiniteNumber(esCi, "sharedMindOverMatter", 0);
+  const shared = Math.max(0, Math.min(100, readFiniteNumber(esCi, "sharedMindOverMatter", 0)));
   let chaos = shared;
-  let maxPct = Math.max(shared, readFiniteNumber(esCi, "effectiveMindOverMatter", 0));
+  let maxPct = Math.max(
+    shared,
+    Math.min(100, readFiniteNumber(esCi, "effectiveMindOverMatter", 0)),
+  );
   const splitLabels: string[] = [];
   for (const [camelKey, pascalKey, label] of SPLIT_MOM_KEYS) {
-    const val = Math.max(readFiniteNumber(esCi, camelKey, 0), readFiniteNumber(esCi, pascalKey, 0));
-    if (val > maxPct) {
-      maxPct = val;
-    }
-    if (label === "Chaos" && val > chaos) {
-      chaos = val;
-    }
-    if (val > shared) {
-      splitLabels.push(`${label} ${Math.round(val)}%`);
+    const addon = Math.max(
+      readFiniteNumber(esCi, camelKey, 0),
+      readFiniteNumber(esCi, pascalKey, 0),
+    );
+    if (addon > 0) {
+      const eff = Math.min(100, shared + addon);
+      if (eff > maxPct) {
+        maxPct = eff;
+      }
+      if (label === "Chaos" && eff > chaos) {
+        chaos = eff;
+      }
+      splitLabels.push(`${label} ${Math.round(eff)}%`);
     }
   }
   return { shared, chaos, maxPct, splitLabels };
@@ -66,7 +73,7 @@ export function appendEsChaosCiFinding(
   const mom = readMomProfile(esCi);
   const chaosMomPct = mom.chaos;
   const momLabel =
-    mom.shared >= chaosMomPct
+    chaosMomPct <= mom.shared
       ? `${Math.round(chaosMomPct)}% MoM`
       : `${Math.round(chaosMomPct)}% Chaos MoM`;
 

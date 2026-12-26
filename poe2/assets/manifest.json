@@ -60,8 +60,8 @@
     },
     {
       "file": "lua/deep_audit_probe.lua",
-      "bytes": 18627,
-      "sha256": "23ff369480f41925c1b8b911bf1bdea73aa9b6b8b423af344c3e99cb43d3f110"
+      "bytes": 18643,
+      "sha256": "b9f295caaed143f3100fb5153fc1aa324538049541a9523806b0b0c5a556aad1"
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
@@ -80,8 +80,8 @@
     },
     {
       "file": "lua/fast_calc_cow.lua",
-      "bytes": 22940,
-      "sha256": "f37626d454ef4f874bc7a08e0aaf83749382c4cbd1f5dd44b8ec040a88a86692"
+      "bytes": 23102,
+      "sha256": "98b0ef0beef9bfc9b88ed7d58043f58cab4691fb626b181bba01008d300c40c5"
     },
     {
       "file": "lua/headless_runner.lua",

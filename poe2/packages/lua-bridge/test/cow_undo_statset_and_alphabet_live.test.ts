@@ -133,6 +133,28 @@ local addUndoRestored = (itemsTab.AddUndoState == orig_items_add)
 itemsTab:AddUndoState()
 local undoAfterNormalEdit = #itemsTab.undo
 
+-- Sparse build with a nil hole before treeTab (spec = nil) must still suppress treeTab undo,
+-- read treeTab.modFlag past the nil hole, and restore treeTab.AddUndoState on pcall cleanup
+local savedSpec = fake_build.spec
+fake_build.spec = nil
+local origTreeAdd = treeTab.AddUndoState
+local sawTreeSuppressedPastNilHole = false
+treeTab.modFlag = nil
+setmetatable(treeTab, {
+  __index = function(t, k)
+    if k == "modFlag" then
+      sawTreeSuppressedPastNilHole = (rawget(t, "AddUndoState") ~= origTreeAdd)
+      return false
+    end
+    return nil
+  end,
+})
+local okHole = pcall(cow.rpc_handlers.cow_snapshot, { isolateDerivedStats = {} })
+setmetatable(treeTab, nil)
+treeTab.modFlag = false
+fake_build.spec = savedSpec
+local sparseHoleOk = (not okHole) and sawTreeSuppressedPastNilHole and (treeTab.AddUndoState == origTreeAdd)
+
 io.stdout:write(dkjson.encode({
   undoAfterCow = undoAfterCow,
   jewelPbUrl = jewelPbUrl,
@@ -141,6 +163,7 @@ io.stdout:write(dkjson.encode({
   restoredStatSetCalcs = restoredStatSetCalcs,
   addUndoRestored = addUndoRestored,
   undoAfterNormalEdit = undoAfterNormalEdit,
+  sparseHoleOk = sparseHoleOk,
 }), "\\n")
 io.stdout:flush()
 `;
@@ -161,6 +184,7 @@ io.stdout:flush()
       assert.equal(ownValue(res, "restoredStatSetCalcs"), 1);
       assert.equal(ownValue(res, "addUndoRestored"), true);
       assert.equal(ownValue(res, "undoAfterNormalEdit"), 2);
+      assert.equal(ownValue(res, "sparseHoleOk"), true);
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }

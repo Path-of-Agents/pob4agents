@@ -323,13 +323,13 @@ export function spliceDimensionXml(
         escapeXmlText(decodeXmlEntities(rMainActive)),
       );
     }
-    if (rActive.length === 0 && rIsItemGranted) {
+    if (rIsItemGranted) {
       newOpen = setTagAttribute(newOpen, "source", escapeXmlText(rSource));
       const rSlot = rAttrs.slot !== undefined ? decodeXmlEntities(rAttrs.slot).trim() : "";
       if (rSlot.length > 0) {
         newOpen = setTagAttribute(newOpen, "slot", escapeXmlText(rSlot));
       }
-    } else if (rActive.length > 0 && !rIsItemGranted && mIsItemGranted) {
+    } else if (rActive.length > 0 && mIsItemGranted) {
       newOpen = removeTagAttribute(newOpen, "source");
     }
   }

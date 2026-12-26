@@ -253,7 +253,7 @@ local function handle_deep_audit_probe(_params)
 	local mom_cold = num(output.ColdMindOverMatter)
 	local mom_light = num(output.LightningMindOverMatter)
 	local mom_chaos = num(output.ChaosMindOverMatter)
-	local mom_eff = math.max(mom_pct, mom_phys, mom_fire, mom_cold, mom_light, mom_chaos)
+	local mom_eff = math.min(100, mom_pct + math.max(mom_phys, mom_fire, mom_cold, mom_light, mom_chaos))
 	local ch_raw = tonumber(output.ChaosMaximumHitTaken)
 	local is_ci = (life <= 1 and es > 0) or (mod_db and mod_db:Flag(nil, "ChaosInoculation") or false) or (ch_raw == math.huge)
 	local raw_chaos_hit = (not is_ci and ch_raw ~= nil and ch_raw == ch_raw and ch_raw ~= math.huge and ch_raw ~= -math.huge) and ch_raw or nil
