@@ -80,6 +80,7 @@ const LoadParams = z.object({
   chaos_floor: num,
   red_text_ack: str,
   autonomous: bool,
+  consume_soft_banner: bool,
   buildInfo: record,
 });
 
@@ -143,6 +144,7 @@ export const DAEMON_RPC_PARAMS = {
     all_red: bool,
     red_text_ack: str,
     autonomous: bool,
+    consume_soft_banner: bool,
   }),
   slot_red_text_gate: z.object({ ...target, red_text_ack: str, autonomous: bool }),
   diagnose: z.object({
@@ -160,6 +162,7 @@ export const DAEMON_RPC_PARAMS = {
     include: z.array(DiagnoseIncludeSectionSchema).readonly().nullish(),
     red_text_ack: str,
     autonomous: bool,
+    consume_soft_banner: bool,
   }),
   compare: z.object({
     ...target,

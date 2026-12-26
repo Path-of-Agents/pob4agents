@@ -108,7 +108,7 @@ pob2 update --check --source gitcode  # 仅检查更新
 | Codex / Antigravity / OpenCode / 通用 | `~/.agents/skills/pob2` |
 | DeepSeek Harness (DSH) | `~/.dsh/skills/pob2` |
 
-首次安装建议直接运行 `pob2 setup --global`（仅装当前工作区用 `pob2 setup`，两处同时安装用 `pob2 setup --all`）。后续无论通过 `install-poe2.ps1` / `install-poe2.sh`、Scoop 更新（`scoop update pob2`）、`pob2 update`，还是人类模式启动时的漂移检测，都会自动刷新本机已安装的全局 Skill 副本（覆盖 `~/.agents`、`~/.claude`、`~/.dsh`、`~/.pi/agent`、`~/.codex`、`~/.gemini/antigravity`，自动跳过软链与源码仓，不会替未安装的客户端新建目录）。
+首次安装建议直接运行 `pob2 setup --global`（仅装当前工作区用 `pob2 setup`，两处同时安装用 `pob2 setup --all`）。后续通过 `install-poe2.ps1` / `install-poe2.sh`、Scoop 更新（`scoop update pob2`）、`pob2 update` 或 `pob2 setup --refresh-existing` 可刷新本机已安装的全局 Skill 副本（覆盖 `~/.agents`、`~/.claude`、`~/.dsh`、`~/.pi/agent`、`~/.codex`、`~/.gemini/antigravity`，自动跳过软链与源码仓，不会替未安装的客户端新建目录）；只读与常规 CLI 命令启动时不会隐式写入或覆盖全局 Skill 目录。
 
 ---
 

@@ -269,6 +269,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
           ? { red_text_ack: ctx.flags.redTextAck }
           : {}),
         ...(intake && ctx.flags.autonomous ? { autonomous: true } : {}),
+        ...(intake && ctx.flags.json ? { consume_soft_banner: false } : {}),
       },
       { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
     );

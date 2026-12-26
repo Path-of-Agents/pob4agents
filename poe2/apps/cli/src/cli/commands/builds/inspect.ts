@@ -91,6 +91,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
       ...(allRed ? { all_red: true } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
+      ...(ctx.flags.json ? { consume_soft_banner: false } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
@@ -144,6 +145,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     ...(isOffline ? { offline: true } : {}),
     ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
     ...(ctx.flags.autonomous ? { autonomous: true } : {}),
+    ...(ctx.flags.json ? { consume_soft_banner: false } : {}),
   };
 
   if (useClipboard || fileFlag !== undefined || inlinePos !== undefined) {

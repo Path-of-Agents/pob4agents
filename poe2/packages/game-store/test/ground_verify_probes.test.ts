@@ -821,4 +821,52 @@ describe("@pob4agents/game-store ground --verify 1.0 playable-class and transiti
     }
     assert.equal(fullReport.entries.filter((e) => e.assertionsFailed > 0).length, 0);
   });
+
+  it("re-probes engine patch cache when switching POB2_TREE_1_0_LUA_PATH or mutating the overlay file in-place", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-overlay-cache-key-"));
+    try {
+      const engDir = path.join(tmp, "eng");
+      const emptyAssets = path.join(tmp, "empty-assets");
+      fs.mkdirSync(path.join(engDir, "PoE2", "TreeData", "0_5"), { recursive: true });
+      fs.mkdirSync(emptyAssets, { recursive: true });
+      fs.writeFileSync(path.join(engDir, "PoE2", "TreeData", "0_5", "tree.lua"), "return {}\n");
+
+      const overlayA = path.join(tmp, "overlay_a.lua");
+      const overlayB = path.join(tmp, "overlay_b.lua");
+      fs.writeFileSync(overlayA, "return { classes = {} }\n", "utf8");
+      fs.writeFileSync(overlayB, "", "utf8"); // empty -> non-usable overlay
+
+      // 1. Valid explicit POB2_TREE_1_0_LUA_PATH A -> detects 1.0
+      assert.equal(
+        detectInstalledEnginePatch(engDir, {
+          assetsDir: emptyAssets,
+          env: { POB2_TREE_1_0_LUA_PATH: overlayA },
+        }),
+        "1.0",
+      );
+
+      // 2. Switch to distinct path B (empty) in the same process -> must NOT serve stale 1.0 cache
+      assert.equal(
+        detectInstalledEnginePatch(engDir, {
+          assetsDir: emptyAssets,
+          env: { POB2_TREE_1_0_LUA_PATH: overlayB },
+        }),
+        "0.5",
+      );
+
+      // 3. Mutate overlay B in-place to non-empty -> must re-probe and detect 1.0
+      fs.writeFileSync(overlayB, "return { classes = { [1] = { name = 'Witch' } } }\n", "utf8");
+      const future = new Date(Date.now() + 2000);
+      fs.utimesSync(overlayB, future, future);
+      assert.equal(
+        detectInstalledEnginePatch(engDir, {
+          assetsDir: emptyAssets,
+          env: { POB2_TREE_1_0_LUA_PATH: overlayB },
+        }),
+        "1.0",
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

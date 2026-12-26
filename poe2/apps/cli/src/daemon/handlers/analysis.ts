@@ -469,7 +469,10 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         updateSlotRedTextGate(rec, res.redTextGate, res.unsupportedMods.coreSuspects);
       }
       const decision = evaluateRedTextGate(rec, res.redTextGate, { ack, autonomous });
-      const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode);
+      const consumeSoftBanner = readOptionalBoolean(params, "consume_soft_banner") !== false;
+      const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode, {
+        consumeSoftBanner,
+      });
       const warnings =
         decision.state === "AUTONOMOUS" && decision.warning !== null
           ? [...res.warnings, decision.warning]
@@ -521,7 +524,10 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         updateSlotRedTextGate(rec, res.redTextGate, res.audit.unsupportedMods.coreSuspects);
       }
       const decision = evaluateRedTextGate(rec, res.redTextGate, { ack, autonomous });
-      const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode);
+      const consumeSoftBanner = readOptionalBoolean(params, "consume_soft_banner") !== false;
+      const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode, {
+        consumeSoftBanner,
+      });
       const baseWarnings = res.warnings ?? [];
       const extraWarn =
         (decision.state === "AUTONOMOUS" ||

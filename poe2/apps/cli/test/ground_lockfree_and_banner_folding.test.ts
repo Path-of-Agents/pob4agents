@@ -371,9 +371,18 @@ describe("offline ground lock-free concurrency and RED-TEXT-GATE soft-banner fol
       const blockedJson: unknown = JSON.parse(blocked.stdout);
       assert.ok(isRecord(blockedJson) && blockedJson.code === "RED_TEXT_GATE_REQUIRED");
 
-      // Loading a changed build XML resets folding -> full banner restored once again!
+      // Loading a changed build XML resets folding; a JSON read-only call MUST NOT consume
+      // the first human-readable full banner, while the following human audit folds to 1 line!
       const load2 = await run(["load", BUILD_B_XML, "--json"]);
       assert.equal(load2.code, 0, load2.stderr);
+      const diagJsonFirst = await run(["diagnose", "--json"]);
+      assert.equal(diagJsonFirst.code, 0, diagJsonFirst.stderr);
+      const diagJsonPayload: unknown = JSON.parse(diagJsonFirst.stdout);
+      assert.ok(
+        isRecord(diagJsonPayload) &&
+          isRecord(diagJsonPayload.redTextGate) &&
+          diagJsonPayload.redTextGate.bannerFolded === undefined,
+      );
       const diag3 = await run(["diagnose"]);
       assert.equal(diag3.code, 0, diag3.stderr);
       assert.ok(
@@ -381,6 +390,9 @@ describe("offline ground lock-free concurrency and RED-TEXT-GATE soft-banner fol
         diag3.stdout.slice(0, 300),
       );
       assert.equal(diag3.stdout.includes("已折叠"), false);
+      const auditAfter = await run(["audit"]);
+      assert.equal(auditAfter.code, 0, auditAfter.stderr);
+      assert.ok(auditAfter.stdout.includes("已折叠"), auditAfter.stdout.slice(0, 300));
     } finally {
       await daemon.stop();
       fs.rmSync(tmp, { recursive: true, force: true });

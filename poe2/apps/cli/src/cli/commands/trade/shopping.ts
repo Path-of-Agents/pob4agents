@@ -369,7 +369,7 @@ async function resolveShoppingListInput(
   const [skillsRes, summaryRes, auditRes, gradRes, probeRes, statsRes] = await Promise.all([
     callDaemon("skills", { target }, daemonOpts).catch(() => ({ groups: [] })),
     callDaemon("summary", { target }, daemonOpts).catch(() => ({})),
-    callDaemon("audit", { target }, daemonOpts).catch(() => ({})),
+    callDaemon("audit", { target, consume_soft_banner: false }, daemonOpts).catch(() => ({})),
     callDaemon(
       "rpc",
       { target, method: "compute_grad_build", params: { includeResists: true } },

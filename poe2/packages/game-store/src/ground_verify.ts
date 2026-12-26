@@ -21,6 +21,7 @@ import {
   detectLatestTreeVersion,
   findTreeLua,
   parseClassSpecsFromLua,
+  probeTree10OverlayAvailability,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
 import { type GameDataStore, type GameDataStoreOptions, getGameDataStore } from "./store.js";
@@ -30,6 +31,8 @@ export interface VerifyGroundFactCardsOptions extends GameDataStoreOptions {
   readonly category?: string | null | undefined;
   readonly activeEnginePatch?: string | undefined;
   readonly runtimeDir?: string | undefined;
+  readonly cacheDir?: string | undefined;
+  readonly execPath?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly riskHook?: GroundRiskOverrideHook | undefined;
   readonly store?: GameDataStore | undefined;
@@ -38,6 +41,8 @@ export interface VerifyGroundFactCardsOptions extends GameDataStoreOptions {
 interface EngineTreeLookupOptions {
   readonly assetsDir?: string | undefined;
   readonly runtimeDir?: string | undefined;
+  readonly cacheDir?: string | undefined;
+  readonly execPath?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
 }
 
@@ -89,8 +94,32 @@ function detectEnginePatchFromDir(
   const resolvedRoot = path.resolve(engineDir.trim());
   const effectiveEnv = treeOptions?.env ?? process.env;
   const overlayDisabled = effectiveEnv.POB2_DISABLE_TREE_1_0_OVERLAY ?? "";
-  const cacheDirEnv = effectiveEnv.POB2_CACHE_DIR ?? "";
-  const cacheKey = `${resolvedRoot}\0${allowOverlay === false ? "native" : "overlay"}\0${overlayDisabled}\0${cacheDirEnv}\0${treeOptions?.runtimeDir ?? ""}\0${treeOptions?.assetsDir ?? ""}`;
+  const explicitOverlayEnvPath = effectiveEnv.POB2_TREE_1_0_LUA_PATH?.trim() ?? "";
+  const cacheDirKey = treeOptions?.cacheDir ?? effectiveEnv.POB2_CACHE_DIR ?? "";
+  const execPathKey = treeOptions?.execPath ?? "";
+  const overlayProbe =
+    allowOverlay === false
+      ? null
+      : probeTree10OverlayAvailability({
+          engineDir,
+          assetsDir: treeOptions?.assetsDir,
+          runtimeDir: treeOptions?.runtimeDir,
+          cacheDir: treeOptions?.cacheDir,
+          execPath: treeOptions?.execPath,
+          env: effectiveEnv,
+        });
+  const cacheKey = [
+    resolvedRoot,
+    allowOverlay === false ? "native" : "overlay",
+    overlayDisabled,
+    explicitOverlayEnvPath,
+    cacheDirKey,
+    execPathKey,
+    treeOptions?.runtimeDir ?? "",
+    treeOptions?.assetsDir ?? "",
+    overlayProbe?.source ?? "",
+    overlayProbe?.filePath ?? "",
+  ].join("\0");
   try {
     const gameDir = resolveGameDir(engineDir);
     const sig = [
@@ -98,6 +127,8 @@ function detectEnginePatchFromDir(
       statStamp(path.join(gameDir, "TreeData", "1_0", "tree.lua")),
       statStamp(path.join(gameDir, "TreeData", "0_5", "tree.lua")),
       statStamp(path.join(gameDir, "manifest.xml")),
+      overlayProbe !== null ? statStamp(overlayProbe.filePath) : "none",
+      explicitOverlayEnvPath.length > 0 ? statStamp(path.resolve(explicitOverlayEnvPath)) : "none",
     ].join("|");
     const cached = ENGINE_PATCH_PROBE_CACHE.get(cacheKey);
     if (cached !== undefined && cached.signature === sig) {
@@ -159,6 +190,8 @@ export function detectInstalledEnginePatch(
   options?: {
     readonly assetsDir?: string | undefined;
     readonly runtimeDir?: string | undefined;
+    readonly cacheDir?: string | undefined;
+    readonly execPath?: string | undefined;
     readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   },
 ): string | null {
@@ -460,6 +493,8 @@ export async function verifyGroundFactCards(
   const treeLookupOptions: EngineTreeLookupOptions = {
     assetsDir: options.assetsDir,
     runtimeDir: options.runtimeDir,
+    cacheDir: options.cacheDir,
+    execPath: options.execPath,
     env: options.env,
   };
   const explicitEnginePatch = normalizePatchArg(options.activeEnginePatch);

@@ -71,7 +71,10 @@ export async function runLoadIntakeOnClient(
   }
 
   const decision = evaluateRedTextGate(rec, diag.redTextGate, { ack, autonomous });
-  const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode);
+  const consumeSoftBanner = readOptionalBoolean(params, "consume_soft_banner") !== false;
+  const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode, {
+    consumeSoftBanner,
+  });
   const extraWarnings =
     decision.warning !== null && (decision.state === "AUTONOMOUS" || decision.state === "BLOCKED")
       ? [decision.warning]

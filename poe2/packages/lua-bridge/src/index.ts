@@ -87,6 +87,7 @@ export {
   type TreeLuaNode,
   type TreeNodeSwitchContext,
 } from "./tree/nodes.js";
+export { probeTree10OverlayAvailability } from "./tree/overlay.js";
 export {
   detectLatestTreeVersion,
   discoverLatestTreeVersion,

@@ -147,6 +147,7 @@ export function applySlotSoftBannerFolding(
   rec: RedTextGateSlotState,
   summary: RedTextGateSummary,
   buildFingerprint?: string | null | undefined,
+  options?: { readonly consumeSoftBanner?: boolean | undefined },
 ): RedTextGateSummary {
   if (
     !summary.required ||
@@ -167,7 +168,9 @@ export function applySlotSoftBannerFolding(
   if (rec.lastSoftBannerKey === compositeKey) {
     return { ...summary, bannerFolded: true };
   }
-  rec.lastSoftBannerKey = compositeKey;
+  if (options?.consumeSoftBanner !== false) {
+    rec.lastSoftBannerKey = compositeKey;
+  }
   return summary;
 }
 
