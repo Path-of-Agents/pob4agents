@@ -238,6 +238,7 @@ export function createDefaultMockState(overrides: Partial<MockBuildState> = {}):
         items: [
           { var: "enemyIsBoss", value: "Pinnacle", isShown: true },
           { var: "conditionUsingCharm", value: false, isShown: true },
+          { var: "usePowerCharges", value: false, isShown: true },
         ],
       },
     ],

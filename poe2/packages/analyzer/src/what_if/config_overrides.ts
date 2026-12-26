@@ -9,6 +9,7 @@ import {
 } from "@pob4agents/core";
 import { checkInput } from "@pob4agents/game-data";
 import { DERIVED_CACHE_STAT_KEYS, withCowSnapshot } from "@pob4agents/lua-bridge";
+import { validateConfigVarForWorker } from "../audit/config_var_validation.js";
 import type { AnalyzerWorker } from "../worker_adapter.js";
 import { parseConfigValue } from "./spec.js";
 
@@ -190,6 +191,10 @@ export async function withShadowConfigOverrides<T>(
   const validatedEntries = validated !== undefined ? Object.entries(validated) : [];
   if (validatedEntries.length === 0) {
     return { result: await fn(worker), shadowVerified: true };
+  }
+
+  for (const [key] of validatedEntries) {
+    await validateConfigVarForWorker(worker, key, { engineDir: worker.engineDir });
   }
 
   const cowRes = await withCowSnapshot(

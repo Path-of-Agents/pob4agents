@@ -9,6 +9,12 @@ import {
 } from "@pob4agents/lua-bridge";
 import type { WhatIfMetricDelta, WhatIfOpResult } from "@pob4agents/schema";
 import { computeWeaponSetSparePoints, detectEhpMonotonicityAnomaly } from "@pob4agents/solvers";
+import { validateConfigVarForWorker } from "../audit/config_var_validation.js";
+import {
+  DEFAULT_WHAT_IF_VARIANT_DELTAS_CAP,
+  slimWhatIfDiff,
+  WHAT_IF_SUGGESTED_FIELDS,
+} from "../output_slim.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -45,6 +51,7 @@ const WHAT_IF_HYPOTHETICAL_LABEL = "[用户假设推演，非 PoB2 原生实算]
 
 export interface WhatIfExecutionOptions {
   readonly apply?: boolean | undefined;
+  readonly full?: boolean | undefined;
   readonly target?: string | undefined;
   readonly verifyRestore?: boolean | undefined;
   readonly isolatedDerivedStats?: readonly string[] | undefined;
@@ -62,6 +69,8 @@ export interface WhatIfExecutionResult extends VersionStampMeta {
   readonly after: HeadlineDigest;
   readonly diff: DigestDiff;
   readonly verified: boolean;
+  readonly truncatedCount?: number | undefined;
+  readonly suggestedFields?: readonly string[] | undefined;
   readonly restoreFallback?: string | undefined;
   readonly hypothetical?: boolean | undefined;
   readonly label?: string | undefined;
@@ -301,6 +310,28 @@ async function evaluateMultiEquipOrderPreCheck(
   }
 }
 
+async function validateSpecConfigVars(
+  worker: AnalyzerWorker,
+  spec: WhatIfMutationSpec,
+): Promise<void> {
+  if (spec.ops !== undefined) {
+    for (const sub of spec.ops) {
+      await validateSpecConfigVars(worker, sub);
+    }
+  }
+  if (spec.configKey !== undefined && !CUSTOM_MODS_KEY_RE.test(spec.configKey.trim())) {
+    await validateConfigVarForWorker(worker, spec.configKey, { engineDir: worker.engineDir });
+  }
+  if (spec.configVars !== undefined) {
+    for (const rawK of Object.keys(spec.configVars)) {
+      const key = rawK.trim();
+      if (key.length > 0 && !CUSTOM_MODS_KEY_RE.test(key)) {
+        await validateConfigVarForWorker(worker, key, { engineDir: worker.engineDir });
+      }
+    }
+  }
+}
+
 /**
  * Execute a CoW transactional `what-if` mutation (`equip | tree | skill | config | apply`)
  * with strict `#TG-TS3` `POE2-NO-OP` fail-fast (exit 1), `#34-B4` derived-stat (`Tribute`)
@@ -322,6 +353,7 @@ export async function runWhatIf(
   if (spec.ops !== undefined && spec.ops.length === 0) {
     throw makeNoOpError("Empty `ops` provided to `what-if` (POE2-NO-OP).");
   }
+  await validateSpecConfigVars(worker, spec);
 
   const beforeCodeForHistory = doApply ? worker.lastGoodCode : null;
   const equipOrderCheck = await evaluateMultiEquipOrderPreCheck(worker, spec);
@@ -390,6 +422,8 @@ export async function runWhatIf(
   }
 
   const isHypothetical = specUsesCustomMods(spec);
+  const full = options.full === true;
+  const slimmedDiff = slimWhatIfDiff(cowRes.diff, full);
   return attachVersionStamp(
     {
       ok: true as const,
@@ -401,8 +435,10 @@ export async function runWhatIf(
       delta: buildDeltaMap(cowRes.diff),
       before: cowRes.before,
       after: cowRes.after,
-      diff: cowRes.diff,
+      diff: slimmedDiff.diff,
       verified: cowRes.verified,
+      ...(slimmedDiff.truncated > 0 ? { truncatedCount: slimmedDiff.truncated } : {}),
+      ...(!full ? { suggestedFields: WHAT_IF_SUGGESTED_FIELDS } : {}),
       ...(cowRes.restoreFallback !== undefined ? { restoreFallback: cowRes.restoreFallback } : {}),
       ...(isHypothetical ? { hypothetical: true, label: WHAT_IF_HYPOTHETICAL_LABEL } : {}),
       ...(undoDepth !== undefined ? { undoDepth } : {}),
@@ -416,6 +452,25 @@ export async function runWhatIf(
   );
 }
 
+export interface SlimWhatIfVariantResult {
+  readonly ok: true;
+  readonly game: "poe2";
+  readonly target: string;
+  readonly applied: boolean;
+  readonly mode: string;
+  readonly ops: readonly WhatIfOpResult[];
+  readonly delta: Readonly<Record<string, WhatIfMetricDelta>>;
+  readonly after: HeadlineDigest;
+  readonly verified: boolean;
+  readonly truncatedCount?: number | undefined;
+  readonly newWarnings?: readonly string[] | undefined;
+  readonly resolvedWarnings?: readonly string[] | undefined;
+  readonly restoreFallback?: string | undefined;
+  readonly hypothetical?: boolean | undefined;
+  readonly label?: string | undefined;
+  readonly warnings?: readonly string[] | undefined;
+}
+
 export async function runWhatIfVariants(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   variants: readonly (Readonly<Record<string, unknown>> | WhatIfMutationSpec)[],
@@ -426,23 +481,69 @@ export async function runWhatIfVariants(
   readonly variantCount: number;
   readonly hypothetical?: boolean | undefined;
   readonly label?: string | undefined;
-  readonly results: readonly WhatIfExecutionResult[];
+  readonly truncatedCount?: number | undefined;
+  readonly suggestedFields?: readonly string[] | undefined;
+  readonly results: readonly (WhatIfExecutionResult | SlimWhatIfVariantResult)[];
 }> {
   if (variants.length === 0) {
     throw makeNoOpError("Empty `variants` array passed to `what-if` (POE2-NO-OP).");
   }
+  const full = options.full === true;
   const worker = ensureAnalyzerWorker(workerOrTransport);
-  const results: WhatIfExecutionResult[] = [];
+  const fullResults: WhatIfExecutionResult[] = [];
   for (const v of variants) {
-    results.push(await runWhatIf(worker, v, { ...options, apply: false }));
+    fullResults.push(await runWhatIf(worker, v, { ...options, apply: false, full: true }));
   }
-  const anyHypothetical = results.some((r) => r.hypothetical === true);
+  const anyHypothetical = fullResults.some((r) => r.hypothetical === true);
+  if (full) {
+    return {
+      ok: true,
+      game: GAME_ID,
+      variantCount: fullResults.length,
+      ...(anyHypothetical ? { hypothetical: true, label: WHAT_IF_HYPOTHETICAL_LABEL } : {}),
+      results: fullResults,
+    };
+  }
+  let truncatedTotal = 0;
+  const slimResults: SlimWhatIfVariantResult[] = fullResults.map((entry) => {
+    const slimDiff = slimWhatIfDiff(entry.diff, false, DEFAULT_WHAT_IF_VARIANT_DELTAS_CAP);
+    truncatedTotal += slimDiff.truncated;
+    const compactDelta: Record<string, WhatIfMetricDelta> = {};
+    for (const row of slimDiff.diff.deltas) {
+      const m = entry.delta[row.stat];
+      if (m !== undefined) {
+        compactDelta[row.stat] = m;
+      }
+    }
+    return {
+      ok: entry.ok,
+      game: entry.game,
+      target: entry.target,
+      applied: entry.applied,
+      mode: entry.mode,
+      ops: entry.ops,
+      delta: compactDelta,
+      after: entry.after,
+      verified: entry.verified,
+      ...(slimDiff.truncated > 0 ? { truncatedCount: slimDiff.truncated } : {}),
+      ...(slimDiff.diff.newWarnings.length > 0 ? { newWarnings: slimDiff.diff.newWarnings } : {}),
+      ...(slimDiff.diff.resolvedWarnings.length > 0
+        ? { resolvedWarnings: slimDiff.diff.resolvedWarnings }
+        : {}),
+      ...(entry.restoreFallback !== undefined ? { restoreFallback: entry.restoreFallback } : {}),
+      ...(entry.hypothetical !== undefined ? { hypothetical: entry.hypothetical } : {}),
+      ...(entry.label !== undefined ? { label: entry.label } : {}),
+      ...(entry.warnings !== undefined ? { warnings: entry.warnings } : {}),
+    };
+  });
   return {
     ok: true,
     game: GAME_ID,
-    variantCount: results.length,
+    variantCount: fullResults.length,
     ...(anyHypothetical ? { hypothetical: true, label: WHAT_IF_HYPOTHETICAL_LABEL } : {}),
-    results,
+    ...(truncatedTotal > 0 ? { truncatedCount: truncatedTotal } : {}),
+    suggestedFields: ["variantCount", "results.ops", "results.delta", "results.warnings"],
+    results: slimResults,
   };
 }
 

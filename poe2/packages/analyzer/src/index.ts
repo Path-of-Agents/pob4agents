@@ -95,6 +95,7 @@ export {
   type NativeConfigOptionMeta,
   parseConfigOptionsLuaText,
 } from "./audit/config_options.js";
+export { validateConfigVarFromEngine } from "./audit/config_var_validation.js";
 export { diagnoseBuild, runDeepAudit } from "./audit/deep_audit.js";
 export { parseDiagnoseIncludeSections } from "./audit/intake_sections.js";
 export {
