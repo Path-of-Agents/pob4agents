@@ -255,4 +255,197 @@ io.stdout:flush()
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("snapshots and restores distinct configSet.input and configTab.input tables independently across normal return and injected calc error", {
+    skip: !hasRealEngine,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-dehyd-cfg-targets-"));
+    try {
+      const assets = locatePoe2Assets();
+      const luaDir = assets.luaDir.replaceAll("\\", "/");
+      const body = `
+package.path = ${JSON.stringify(`${luaDir}/?.lua;`)} .. package.path
+local csInput = {
+  enemyIsBoss = "Pinnacle",
+  onlyInConfigSet = "keep_cs",
+  conflictKey = "cs_val",
+  explicitFalse = false,
+  usePowerCharges = false,
+}
+local ctInput = {
+  enemyIsBoss = "None",
+  onlyInConfigTab = "keep_ct",
+  conflictKey = "ct_val",
+  explicitFalse = false,
+  ctFalse = false,
+}
+local fake_build = {
+  configTab = {
+    activeConfigSetId = 1,
+    configSets = { [1] = { input = csInput } },
+    input = ctInput,
+    BuildModList = function() end,
+  },
+  itemsTab = { slots = {}, activeItemSet = {}, modFlag = false },
+  calcsTab = { BuildOutput = function() end },
+}
+local throwOnCall = 0
+local callCount = 0
+package.loaded["Modules.Calcs"] = {
+  buildOutput = function()
+    callCount = callCount + 1
+    if throwOnCall > 0 and callCount == throwOnCall then
+      error("injected scenario calc failure", 0)
+    end
+    local dps = (csInput.enemyIsBoss == "None") and 300 or 100
+    return { player = { output = { FullDPS = dps, TotalEHP = 5000 } } }
+  end,
+}
+package.loaded.pob_host = {
+  now_ms = function() return 1 end,
+  json_obj = function(t) return t or {} end,
+  get_build = function() return fake_build end,
+}
+
+local function snapshot_eq(t, expected)
+  local n1, n2 = 0, 0
+  for k, v in pairs(t) do
+    n1 = n1 + 1
+    if expected[k] ~= v then return false end
+  end
+  for _ in pairs(expected) do n2 = n2 + 1 end
+  return n1 == n2
+end
+
+local expectedCs = {
+  enemyIsBoss = "Pinnacle",
+  onlyInConfigSet = "keep_cs",
+  conflictKey = "cs_val",
+  explicitFalse = false,
+  usePowerCharges = false,
+}
+local expectedCt = {
+  enemyIsBoss = "None",
+  onlyInConfigTab = "keep_ct",
+  conflictKey = "ct_val",
+  explicitFalse = false,
+  ctFalse = false,
+}
+
+local df = dofile(${JSON.stringify(`${luaDir}/dehydration_and_fixup.lua`)})
+local res = df.rpc_handlers.eval_honest_dehydration({})
+local normalCsSameRef = (fake_build.configTab.configSets[1].input == csInput)
+local normalCtSameRef = (fake_build.configTab.input == ctInput)
+local normalCsExact = snapshot_eq(csInput, expectedCs)
+local normalCtExact = snapshot_eq(ctInput, expectedCt)
+
+-- Now inject a calc error mid-scenario and verify BOTH tables and references are restored verbatim
+callCount = 0
+throwOnCall = 3
+local okErr = pcall(df.rpc_handlers.eval_honest_dehydration, {})
+local errCsSameRef = (fake_build.configTab.configSets[1].input == csInput)
+local errCtSameRef = (fake_build.configTab.input == ctInput)
+local errCsExact = snapshot_eq(csInput, expectedCs)
+local errCtExact = snapshot_eq(ctInput, expectedCt)
+
+io.stdout:write(dkjson.encode({
+  normalCsSameRef = normalCsSameRef,
+  normalCtSameRef = normalCtSameRef,
+  normalCsExact = normalCsExact,
+  normalCtExact = normalCtExact,
+  okErr = okErr,
+  errCsSameRef = errCsSameRef,
+  errCtSameRef = errCtSameRef,
+  errCsExact = errCsExact,
+  errCtExact = errCtExact,
+  asLoadedDps = res.scenarios.asLoaded.dps,
+  fullBuffedDps = res.scenarios.fullBuffedCeiling.dps,
+  rawDps = res.scenarios.Raw.dps,
+  dpsInflationRatio = res.dpsInflationRatio,
+}), "\\n")
+io.stdout:flush()
+`;
+      const res = runLuajitHarness(liveEngineDir, runtimeDir, "dehyd-cfg-targets", body);
+      assert.equal(ownValue(res, "normalCsSameRef"), true);
+      assert.equal(ownValue(res, "normalCtSameRef"), true);
+      assert.equal(ownValue(res, "normalCsExact"), true);
+      assert.equal(ownValue(res, "normalCtExact"), true);
+      assert.equal(ownValue(res, "okErr"), false);
+      assert.equal(ownValue(res, "errCsSameRef"), true);
+      assert.equal(ownValue(res, "errCtSameRef"), true);
+      assert.equal(ownValue(res, "errCsExact"), true);
+      assert.equal(ownValue(res, "errCtExact"), true);
+      assert.equal(ownValue(res, "asLoadedDps"), 100);
+      assert.equal(ownValue(res, "fullBuffedDps"), 300);
+      assert.equal(ownValue(res, "rawDps"), 300);
+      assert.equal(ownValue(res, "dpsInflationRatio"), 1);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("restores Charm/Flask slot active flags and modFlag unconditionally when unique_rank_kernel eval errors", {
+    skip: !hasRealEngine,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-unique-err-restore-"));
+    try {
+      const assets = locatePoe2Assets();
+      const luaDir = assets.luaDir.replaceAll("\\", "/");
+      const body = `
+_G.launch = {
+  main = {
+    uniqueDB = {
+      loading = false,
+      list = {
+        k1 = {
+          title = "Exploding Charm",
+          baseName = "Ruby Charm",
+          base = { name = "Ruby Charm", type = "Charm", charm = {} },
+          raw = "Rarity: UNIQUE\\nExploding Charm\\nRuby Charm",
+        },
+      },
+    },
+  },
+}
+local sl = { active = false, controls = { activate = { state = false } } }
+local aset = { ["Charm 1"] = { selItemId = 1, active = false } }
+local build = {
+  itemsTab = { slots = { ["Charm 1"] = sl }, activeItemSet = aset, modFlag = false },
+  calcsTab = {
+    GetMiscCalculator = function()
+      return function()
+        error("simulated charm calc explosion", 0)
+      end, { CombinedDPS = 1000, TotalEHP = 5000 }
+    end,
+  },
+}
+package.loaded.pob_host = {
+  now_ms = function() return 0 end,
+  get_build = function() return build end,
+  frame = function() end,
+  with_batch_gc = function(fn) return fn(function() end) end,
+}
+local k = dofile(${JSON.stringify(`${luaDir}/unique_rank_kernel.lua`)})
+local res = k.rpc_handlers.rank_uniques_slot({ slot = "Charm 1", top = 5, evalSanctified = false })
+io.stdout:write(dkjson.encode({
+  scanned = res.scannedCount,
+  results = #res.results,
+  slActive = sl.active,
+  ctrlState = sl.controls.activate.state,
+  asetActive = aset["Charm 1"].active,
+  modFlag = build.itemsTab.modFlag,
+}), "\\n")
+io.stdout:flush()
+`;
+      const res = runLuajitHarness(liveEngineDir, runtimeDir, "unique-err-restore", body);
+      assert.equal(readOptionalNumber(res, "scanned"), 1);
+      assert.equal(readOptionalNumber(res, "results"), 0);
+      assert.equal(ownValue(res, "slActive"), false);
+      assert.equal(ownValue(res, "ctrlState"), false);
+      assert.equal(ownValue(res, "asetActive"), false);
+      assert.equal(ownValue(res, "modFlag"), false);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });

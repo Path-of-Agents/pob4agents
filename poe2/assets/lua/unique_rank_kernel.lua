@@ -116,12 +116,14 @@ local function eval_unique(build, calc_func, item, slot_name, use_full_dps)
 	end
 
 	local carry = (not is_cf) and get_carry_shield() or nil
-	local ok, out
-	if carry then
-		ok, out = carry.eval_with_item_skill_carry(build, slot_name, item, run_calc)
-	else
-		ok, out = pcall(run_calc)
-	end
+	local ok, out = pcall(function()
+		if carry then
+			local c_ok, c_out = carry.eval_with_item_skill_carry(build, slot_name, item, run_calc)
+			if not c_ok then error(c_out, 0) end
+			return c_out
+		end
+		return run_calc()
+	end)
 
 	if sl then
 		sl.active = saved_sl_active

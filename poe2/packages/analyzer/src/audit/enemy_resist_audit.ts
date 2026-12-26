@@ -6,7 +6,7 @@ import {
   type EnemyEleResistsContext,
   EnemyEleResistsContextSchema,
 } from "@pob4agents/schema";
-import { readFiniteNumber, readRecord, roundTo } from "../worker_adapter.js";
+import { readFiniteNumber, readOptionalRecord, readRecord, roundTo } from "../worker_adapter.js";
 import type { QualityBreakpointsAudit } from "./quality_breakpoints.js";
 
 const ELE_ORDER: readonly EnemyEleResistElement[] = ["Fire", "Cold", "Lightning"] as const;
@@ -317,28 +317,33 @@ function appendPanelInversionFinding(
   findings: DiagnoseFinding[],
 ): void {
   const scenarios = readRecord(dehydration, "scenarios");
+  const asLoadedSc = readOptionalRecord(scenarios, "asLoaded");
   const rawSc = readRecord(scenarios, "Raw");
   const pinSc = readRecord(scenarios, "PinnacleSustained");
   const burstSc = readRecord(scenarios, "Burst");
-  const fullBuffSc = readRecord(scenarios, "fullBuffedCeiling");
-  const rawDps = readFiniteNumber(rawSc, "dps", 0);
+  const fullBuffSc = readOptionalRecord(scenarios, "fullBuffedCeiling") ?? rawSc;
+  const loadedDps = readFiniteNumber(asLoadedSc ?? rawSc, "dps", 0);
   const pinDps = readFiniteNumber(pinSc, "dps", 0);
   const burstDps = readFiniteNumber(burstSc, "dps", 0);
   const fullBuffDps = readFiniteNumber(fullBuffSc, "dps", 0);
 
   const reportedRatio = readFiniteNumber(dehydration, "dpsInflationRatio", 0);
   const loadedRatio =
-    reportedRatio > 0 ? reportedRatio : rawDps > 0 && pinDps > 0 ? roundTo(rawDps / pinDps, 2) : 0;
+    reportedRatio > 0
+      ? reportedRatio
+      : loadedDps > 0 && pinDps > 0
+        ? roundTo(loadedDps / pinDps, 2)
+        : 0;
   const hasInversion = effectiveInvertChance > 0;
   const fullBuffRatio =
     hasInversion && fullBuffDps > 0 && pinDps > 0 ? roundTo(fullBuffDps / pinDps, 2) : 0;
 
   let effectiveRatio = 0;
   let comparedDps = 0;
-  let comparedLabel = "Raw (asLoaded)";
+  let comparedLabel = "asLoaded";
   if (loadedRatio > 0 && loadedRatio < 1.0) {
     effectiveRatio = loadedRatio;
-    comparedDps = rawDps;
+    comparedDps = loadedDps;
   } else if (fullBuffRatio > 0 && fullBuffRatio < 1.0) {
     effectiveRatio = fullBuffRatio;
     comparedDps = fullBuffDps;

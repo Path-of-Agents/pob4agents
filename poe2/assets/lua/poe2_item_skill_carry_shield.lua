@@ -378,6 +378,8 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 
 	local cand_grants = collect_candidate_grants(build, slot_name, rep_item)
 
+	local main_sg = list[tonumber(build.mainSocketGroup) or 1]
+	local main_sg_dropped = false
 	local saved, carried, dropped = {}, {}, {}
 	for _, sg in ipairs(slot_groups) do
 		local g1 = sg.gemList[1]
@@ -426,6 +428,7 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 			-- sg.enabled == false, checking gemInstance.enabled inside the loop.
 			sg.enabled = false
 			g1.enabled = false
+			if sg == main_sg then main_sg_dropped = true end
 			dropped[#dropped + 1] = {
 				slot = slot_name,
 				skillId = sid,
@@ -447,6 +450,17 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 		s.g1.reqStr = s.reqStr
 		s.g1.reqDex = s.reqDex
 		s.g1.reqInt = s.reqInt
+	end
+	if ok_c and main_sg_dropped and type(out) == "table" then
+		-- Prevent CalcSetup.lua's synthetic Default Attack fallback from fabricating weapon DPS
+		-- after the player's item-granted main skill was lost.
+		out.CombinedDPS = 0
+		out.TotalDPS = 0
+		out.AverageDamage = 0
+		out.TotalDotDPS = 0
+		out.WithBleedDPS = 0
+		out.WithIgniteDPS = 0
+		out.WithPoisonDPS = 0
 	end
 	return ok_c, out, (#carried > 0 and carried or nil), (#dropped > 0 and dropped or nil)
 end

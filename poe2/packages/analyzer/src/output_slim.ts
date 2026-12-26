@@ -481,9 +481,11 @@ function slimDehydrationRecord(
     if (k === "scenarios" && isRecord(v)) {
       const compactScenarios: Record<string, unknown> = {};
       if (Object.hasOwn(v, "asLoaded")) compactScenarios.asLoaded = v.asLoaded;
-      if (Object.hasOwn(v, "Raw")) compactScenarios.Raw = v.Raw;
       if (Object.hasOwn(v, "PinnacleSustained")) {
         compactScenarios.PinnacleSustained = v.PinnacleSustained;
+      }
+      if (Object.hasOwn(v, "fullBuffedCeiling")) {
+        compactScenarios.fullBuffedCeiling = v.fullBuffedCeiling;
       }
       out.scenarios = compactScenarios;
       continue;

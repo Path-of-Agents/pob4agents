@@ -9,7 +9,7 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import type { DiagnoseFinding, RedTextGateSummary } from "@pob4agents/schema";
-import { readFiniteNumber } from "../worker_adapter.js";
+import { readFiniteNumber, readOptionalRecord, readRecord } from "../worker_adapter.js";
 import type { DiagnoseResult } from "./deep_audit.js";
 import { extractAttrDeficits, truncateUtf8Text } from "./intake_sections.js";
 import { RED_TEXT_PROBE_DEGRADED_PREFIX } from "./red_text_gate.js";
@@ -132,9 +132,9 @@ function buildIntakePanel(
   const summary = diagnoseResult.summary;
   const def = summary.defence;
   const dehydration = diagnoseResult.audit.dehydration;
-  const scenarios = isRecord(dehydration.scenarios) ? dehydration.scenarios : {};
-  const pinSc = isRecord(scenarios.PinnacleSustained) ? scenarios.PinnacleSustained : {};
-  const rawSc = isRecord(scenarios.Raw) ? scenarios.Raw : {};
+  const scenarios = readRecord(dehydration, "scenarios");
+  const pinSc = readRecord(scenarios, "PinnacleSustained");
+  const rawSc = readOptionalRecord(scenarios, "asLoaded") ?? readRecord(scenarios, "Raw");
   const pinDps = readFiniteNumber(pinSc, "dps", Number.NaN);
   const pinEhp = readFiniteNumber(pinSc, "totalEhp", Number.NaN);
   const rawDps = readFiniteNumber(rawSc, "dps", Number.NaN);

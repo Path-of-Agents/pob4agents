@@ -93,13 +93,12 @@ local function handle_eval_honest_dehydration(_params)
 		if type(ct) == "table" and type(ct.input) == "table" and ct.input ~= (cs and cs.input) then
 			cfg_targets[#cfg_targets + 1] = ct.input
 		end
-		local primary_cfg = cfg_targets[1] or {}
 		local items_tab = build.itemsTab
 		local aset = items_tab and items_tab.activeItemSet
-		local saved_cfg, saved_charms, saved_mod_flag = {}, {}, nil
+		local saved_cfgs, saved_charms, saved_mod_flag = {}, {}, nil
 		if items_tab then saved_mod_flag = items_tab.modFlag end
 		local charm_slots = WS.collect_numbered_slots(items_tab, "^Charm (%d+)$")
-		for k, v in pairs(primary_cfg) do saved_cfg[k] = v end
+		for i = 1, #cfg_targets do saved_cfgs[i] = copy_scenario(cfg_targets[i]) end
 		for _, c in ipairs(charm_slots) do
 			local sl = items_tab and items_tab.slots and items_tab.slots[c.name]
 			if sl then
@@ -113,9 +112,10 @@ local function handle_eval_honest_dehydration(_params)
 		end
 
 		local function apply_overlay(overlay, disable_charms, restore_mod_flag)
-			for _, cfg_in in ipairs(cfg_targets) do
+			for i = 1, #cfg_targets do
+				local cfg_in = cfg_targets[i]
 				for k in pairs(cfg_in) do cfg_in[k] = nil end
-				for k, v in pairs(saved_cfg) do cfg_in[k] = v end
+				for k, v in pairs(saved_cfgs[i]) do cfg_in[k] = v end
 				for k, v in pairs(overlay or {}) do
 					if not tostring(k):match("^quest") and k ~= "resistancePenalty" then
 						cfg_in[k] = v
@@ -189,12 +189,13 @@ local function handle_eval_honest_dehydration(_params)
 			end
 		end)
 		apply_overlay(nil, false, true)
-		build.configTab:BuildModList()
-		build.calcsTab:BuildOutput()
+		pcall(function()
+			build.configTab:BuildModList()
+			build.calcsTab:BuildOutput()
+		end)
 		if not ok then error(err, 0) end
 
-		-- Keep `Raw` aligned with the player's true `asLoaded` build (never fabricated from fullBuffedCeiling).
-		out_sc.Raw = copy_scenario(out_sc.asLoaded)
+		out_sc.Raw = copy_scenario(out_sc.fullBuffedCeiling)
 
 		local as_loaded_d = (out_sc.asLoaded and out_sc.asLoaded.dps) or 0
 		local pin_d = (out_sc.PinnacleSustained and out_sc.PinnacleSustained.dps) or 0

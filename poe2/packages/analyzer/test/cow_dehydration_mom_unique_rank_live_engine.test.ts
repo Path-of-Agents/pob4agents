@@ -58,21 +58,185 @@ const WITHERED_WAND_CHAOS_BOLT_XML = `<?xml version="1.0" encoding="UTF-8"?>
   <Items activeItemSet="1">
     <Item id="1">Rarity: NORMAL
 Withered Wand
-Implicits: 0
+Implicits: 1
+Grants Skill: Level 1 Chaos Bolt
 </Item>
-    <Item id="2">Rarity: MAGIC
+    <Item id="2">Rarity: RARE
+Test Belt
+Rawhide Belt
+Implicits: 1
+Has 1 Charm Slot
++50 to maximum Life
+</Item>
+    <Item id="3">Rarity: MAGIC
 Ruby Charm
 Implicits: 0
 </Item>
     <ItemSet id="1">
       <Slot name="Weapon 1" itemId="1"/>
-      <Slot name="Charm 1" itemId="2" active="true"/>
+      <Slot name="Belt" itemId="2"/>
+      <Slot name="Charm 1" itemId="3" active="true"/>
     </ItemSet>
   </Items>
   <Config activeConfigSet="1">
     <ConfigSet id="1" title="Default"/>
   </Config>
 </PathOfBuilding2>`;
+
+const SCREAMCATCHER_RAW = [
+  "Rarity: UNIQUE",
+  "Screamcatcher",
+  "Roaring Staff",
+  "Implicits: 2",
+  "Grants Skill: Level 20 Unleash",
+  "Grants Skill: Level 20 Eternal Screams",
+  "90% more Spell Damage",
+  "+30 to Intelligence",
+  "+3 to Level of all Physical Spell Skills",
+  "Debuffs you inflict have 25% increased Slow Magnitude",
+  "Deal no Elemental Damage",
+  "Enemies Pinned by you are Pacified",
+  "50% increased Pin Buildup",
+  "Trigger Eternal Screams when you Pin a target",
+].join("\n");
+
+const FORSAKEN_BANGLE_RAW = [
+  "Rarity: UNIQUE",
+  "Forsaken Bangle",
+  "Amethyst Charm",
+  "Implicits: 1",
+  "Used when you take Chaos damage from a Hit",
+  "20% increased Duration",
+  "50% of Chaos damage you prevent when Hit Recouped as Life and Mana during effect",
+].join("\n");
+
+const NGAMAHU_CHOSEN_RAW = [
+  "Rarity: UNIQUE",
+  "Ngamahu's Chosen",
+  "Ruby Charm",
+  "Implicits: 1",
+  "Used when you take Fire damage from a Hit",
+  "35% increased maximum Charges",
+  "Grants up to your maximum Rage on use",
+].join("\n");
+
+const OLROTH_RESOLVE_RAW = [
+  "Rarity: UNIQUE",
+  "Olroth's Resolve",
+  "Ultimate Life Flask",
+  "Quality: 20",
+  "Implicits: 0",
+  "125% increased Charges per use",
+  "Regenerate 3% of maximum Runic Ward per second during Effect",
+  "Gain Guard equal to Current Runic Ward for 10 seconds when Effect ends",
+].join("\n");
+
+async function equipRawAndReadStat(
+  client: BridgeClient,
+  raw: string,
+  slotName: string,
+  statKey: string,
+  activateSlot?: boolean,
+): Promise<number> {
+  await client.call("add_item", { raw, slotName }, 20_000);
+  if (activateSlot === true) {
+    await client.call("set_slot_active", { slotName, active: true }, 20_000);
+  }
+  const res = await client.call("get_stats", {}, 20_000);
+  return readOptionalNumber(isRecord(res.stats) ? res.stats : {}, statKey) ?? -1;
+}
+
+async function verifyInactiveCharmLiveParity(client: BridgeClient): Promise<void> {
+  const inactiveCharmXml = WITHERED_WAND_CHAOS_BOLT_XML.replace(
+    '<Slot name="Charm 1" itemId="3" active="true"/>',
+    '<Slot name="Charm 1" itemId="3" active="false"/>',
+  );
+  await client.call(
+    "import_code",
+    { code: xmlToShareCode(inactiveCharmXml), mode: "replace" },
+    30_000,
+  );
+  const baseRes = await client.call("get_stats", {}, 20_000);
+  const inactiveBaseEhp =
+    readOptionalNumber(isRecord(baseRes.stats) ? baseRes.stats : {}, "TotalEHP") ?? 0;
+  const rank = await client.call(
+    "rank_uniques_slot",
+    { slot: "Charm 1", stat: "TotalEHP", top: 15, evalSanctified: false },
+    30_000,
+  );
+  const rows = isUnknownArray(rank.results) ? rank.results : [];
+  const ngamahu = rows.find(
+    (r) => isRecord(r) && readOptionalString(r, "name") === "Ngamahu's Chosen",
+  );
+  assert.ok(ngamahu !== undefined && isRecord(ngamahu));
+  const rankedDelta = readOptionalNumber(ngamahu, "deltaEhp") ?? 0;
+  assert.ok(
+    rankedDelta > 20,
+    `Inactive Charm 1 Ngamahu's Chosen expected >20 EHP, got ${rankedDelta}`,
+  );
+  const afterRankRes = await client.call("get_stats", {}, 20_000);
+  assert.equal(
+    readOptionalNumber(isRecord(afterRankRes.stats) ? afterRankRes.stats : {}, "TotalEHP"),
+    inactiveBaseEhp,
+    "Inactive Charm 1 must remain inactive after rank_uniques_slot",
+  );
+  const equippedEhp = await equipRawAndReadStat(
+    client,
+    NGAMAHU_CHOSEN_RAW,
+    "Charm 1",
+    "TotalEHP",
+    true,
+  );
+  assert.ok(
+    Math.abs(rankedDelta - (equippedEhp - inactiveBaseEhp)) < 0.05,
+    `Inactive Charm 1 ranked deltaEhp (${rankedDelta}) must match equip_item (${equippedEhp - inactiveBaseEhp})`,
+  );
+}
+
+async function verifyDehydrationFullAndSlim(
+  client: BridgeClient,
+  engineDir: string,
+): Promise<void> {
+  const cocXml = canaryFixtureXml("02_sorceress_meta_coc.xml");
+  await client.call("import_code", { code: xmlToShareCode(cocXml), mode: "replace" }, 30_000);
+  const dehyd = await client.call("eval_honest_dehydration", {}, 30_000);
+  const dpsRatio = readOptionalNumber(dehyd, "dpsInflationRatio") ?? -1;
+  assert.ok(
+    dpsRatio >= 0.99 && dpsRatio <= 1.01,
+    `Already-dehydrated 02_sorceress_meta_coc.xml should report ~1.0x inflation, got ${dpsRatio}`,
+  );
+  const diagCoc = await diagnoseBuild(client, { engineDir, full: true });
+  assert.equal(
+    diagCoc.findings.some((f) => f.category === "panel_inflation"),
+    false,
+    "Already-dehydrated Pinnacle build must not emit false panel_inflation warning",
+  );
+  const fullDehyd = isRecord(diagCoc.audit.dehydration) ? diagCoc.audit.dehydration : {};
+  assert.equal(readOptionalString(fullDehyd, "baselineMode"), "asLoaded");
+  const fullSc = isRecord(fullDehyd.scenarios) ? fullDehyd.scenarios : {};
+  const asLoadedDps =
+    readOptionalNumber(isRecord(fullSc.asLoaded) ? fullSc.asLoaded : {}, "dps") ?? 0;
+  const ceilingDps =
+    readOptionalNumber(isRecord(fullSc.fullBuffedCeiling) ? fullSc.fullBuffedCeiling : {}, "dps") ??
+    0;
+  const rawDps = readOptionalNumber(isRecord(fullSc.Raw) ? fullSc.Raw : {}, "dps") ?? 0;
+  assert.ok(
+    asLoadedDps > 0 && ceilingDps > 0 && Math.abs(asLoadedDps - ceilingDps) > 1,
+    `Expected asLoaded (${asLoadedDps}) != fullBuffedCeiling (${ceilingDps})`,
+  );
+  assert.equal(rawDps, ceilingDps, "Legacy full scenarios.Raw must match fullBuffedCeiling");
+
+  const diagSlim = await diagnoseBuild(client, { engineDir, full: false });
+  const slimDehyd = isRecord(diagSlim.audit.dehydration) ? diagSlim.audit.dehydration : {};
+  assert.equal(readOptionalString(slimDehyd, "baselineMode"), "asLoaded");
+  const slimRatio = readOptionalNumber(slimDehyd, "dpsInflationRatio") ?? -1;
+  assert.ok(slimRatio >= 0.99 && slimRatio <= 1.01);
+  const slimSc = isRecord(slimDehyd.scenarios) ? slimDehyd.scenarios : {};
+  assert.equal(Object.hasOwn(slimSc, "asLoaded"), true);
+  assert.equal(Object.hasOwn(slimSc, "PinnacleSustained"), true);
+  assert.equal(Object.hasOwn(slimSc, "fullBuffedCeiling"), true);
+  assert.equal(Object.hasOwn(slimSc, "Raw"), false, "Slim dehydration must omit duplicate Raw");
+}
 
 const INCINERATE_MULTI_STATSET_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
@@ -158,9 +322,33 @@ describe("live PoB2 engine regression suite: unique rank carry, CoW integrity, C
       const baseStatsRes = await client.call("get_stats", {}, 20_000);
       const baseStats = isRecord(baseStatsRes.stats) ? baseStatsRes.stats : {};
       const baseDps = readOptionalNumber(baseStats, "CombinedDPS") ?? 0;
-      assert.ok(baseDps > 0, `Expected positive Withered Wand Chaos Bolt DPS, got ${baseDps}`);
+      const baseEhp = readOptionalNumber(baseStats, "TotalEHP") ?? 0;
+      assert.ok(baseDps > 5, `Expected positive Withered Wand Chaos Bolt DPS, got ${baseDps}`);
+      assert.equal(readOptionalNumber(baseStats, "CharmLimit"), 1);
 
-      // Omit maxScan so all legal Weapon 1 uniques are evaluated (no 300-item blind cap)
+      // 1. Unconditional Screamcatcher assertion: rank by Int so Screamcatcher (+30 Int) is guaranteed in results,
+      //    and verify its DPS matches genuine equip_item (drops ghost Chaos Bolt instead of boosting +289.5%).
+      const weaponIntRank = await client.call(
+        "rank_uniques_slot",
+        { slot: "Weapon 1", stat: "Int", top: 50, evalSanctified: false },
+        60_000,
+      );
+      const weaponIntRows = isUnknownArray(weaponIntRank.results) ? weaponIntRank.results : [];
+      const screamcatcher = weaponIntRows.find(
+        (r) => isRecord(r) && readOptionalString(r, "name") === "Screamcatcher",
+      );
+      assert.ok(
+        screamcatcher !== undefined && isRecord(screamcatcher),
+        "Screamcatcher (+30 Int) must be found unconditionally in uncapped Weapon 1 scan",
+      );
+      assert.equal(readOptionalNumber(screamcatcher, "deltaStat"), 30);
+      const rankedScreamDps = readOptionalNumber(screamcatcher, "dps") ?? -1;
+      assert.ok(
+        rankedScreamDps < baseDps,
+        `Screamcatcher must drop ghost Chaos Bolt DPS below baseline ${baseDps}, got ${rankedScreamDps}`,
+      );
+
+      // Also verify DPS-ranked top results never place Screamcatcher with positive ghost Chaos Bolt delta
       const weaponRank = await client.call(
         "rank_uniques_slot",
         { slot: "Weapon 1", top: 50, evalSanctified: false },
@@ -168,39 +356,46 @@ describe("live PoB2 engine regression suite: unique rank carry, CoW integrity, C
       );
       const weaponRows = isUnknownArray(weaponRank.results) ? weaponRank.results : [];
       assert.ok(weaponRows.length > 0, "expected non-empty Weapon 1 unique ranking");
-      const screamcatcher = weaponRows.find(
-        (r) => isRecord(r) && readOptionalString(r, "name") === "Screamcatcher",
-      );
-      if (screamcatcher !== undefined && isRecord(screamcatcher)) {
-        const scDps = readOptionalNumber(screamcatcher, "dps") ?? -1;
-        assert.equal(scDps, 0, `Screamcatcher must drop ghost Chaos Bolt DPS to 0, got ${scDps}`);
-      }
-      // Every top positive-delta unique in Weapon 1 must NOT be a Roaring Staff keeping ghost Chaos Bolt
-      for (const row of weaponRows.slice(0, 10)) {
+      for (const row of weaponRows) {
         if (!isRecord(row)) continue;
-        const baseName = readOptionalString(row, "baseName") ?? "";
-        const deltaDps = readOptionalNumber(row, "deltaDps") ?? 0;
-        if (baseName === "Roaring Staff") {
+        if (readOptionalString(row, "name") === "Screamcatcher") {
           assert.ok(
-            deltaDps <= 0,
-            `Roaring Staff (${readOptionalString(row, "name")}) must not show positive ghost Chaos Bolt deltaDps=${deltaDps}`,
+            (readOptionalNumber(row, "deltaDps") ?? 1) < 0,
+            "Screamcatcher must never report positive ghost Chaos Bolt deltaDps",
           );
         }
       }
 
-      // Charm 1 replacement must replace Charm 1 cleanly and restore active state afterward
+      // 2. Active Charm 1 live parity: ranking Forsaken Bangle replaces Ruby Charm with exact equip_item EHP parity
       const charm1Rank = await client.call(
         "rank_uniques_slot",
-        { slot: "Charm 1", top: 10, evalSanctified: false },
+        { slot: "Charm 1", stat: "TotalEHP", top: 15, evalSanctified: false },
         30_000,
       );
       const charm1Rows = isUnknownArray(charm1Rank.results) ? charm1Rank.results : [];
-      assert.ok(charm1Rows.length > 0, "expected unique charms for Charm 1");
+      const forsakenRow = charm1Rows.find(
+        (r) => isRecord(r) && readOptionalString(r, "name") === "Forsaken Bangle",
+      );
+      assert.ok(forsakenRow !== undefined && isRecord(forsakenRow));
+      const rankedForsakenDeltaEhp = readOptionalNumber(forsakenRow, "deltaEhp") ?? 0;
+      assert.ok(
+        rankedForsakenDeltaEhp < -10,
+        `Expected negative EHP delta replacing Ruby Charm with Forsaken Bangle, got ${rankedForsakenDeltaEhp}`,
+      );
+      const afterCharm1RankStats = await client.call("get_stats", {}, 20_000);
+      assert.equal(
+        readOptionalNumber(
+          isRecord(afterCharm1RankStats.stats) ? afterCharm1RankStats.stats : {},
+          "TotalEHP",
+        ),
+        baseEhp,
+        "Active Charm 1 baseline EHP must be fully restored after rank_uniques_slot",
+      );
 
-      // Charm 2 with default CharmLimit=1 and active Charm 1 must NOT displace Charm 1
+      // Over-limit Charm 2 with CharmLimit=1 and active Charm 1 must NOT displace Charm 1
       const charm2Rank = await client.call(
         "rank_uniques_slot",
-        { slot: "Charm 2", top: 10, evalSanctified: false },
+        { slot: "Charm 2", stat: "TotalEHP", top: 15, evalSanctified: false },
         30_000,
       );
       const charm2Rows = isUnknownArray(charm2Rank.results) ? charm2Rank.results : [];
@@ -208,11 +403,75 @@ describe("live PoB2 engine regression suite: unique rank carry, CoW integrity, C
       for (const row of charm2Rows) {
         if (!isRecord(row)) continue;
         assert.equal(
+          readOptionalNumber(row, "deltaEhp") ?? 0,
+          0,
+          "Charm 2 beyond CharmLimit=1 must not displace Charm 1 or stack EHP",
+        );
+        assert.equal(
           readOptionalNumber(row, "deltaDps") ?? 0,
           0,
           "Charm 2 beyond CharmLimit=1 must not displace Charm 1 or stack DPS",
         );
       }
+
+      // 3. Flask 1 positive parity: Olroth's Resolve LifeFlaskRecovery delta matches genuine equip_item
+      const flask1Rank = await client.call(
+        "rank_uniques_slot",
+        { slot: "Flask 1", stat: "LifeFlaskRecovery", top: 10, evalSanctified: false },
+        30_000,
+      );
+      const flask1Rows = isUnknownArray(flask1Rank.results) ? flask1Rank.results : [];
+      const olrothRow = flask1Rows.find(
+        (r) => isRecord(r) && readOptionalString(r, "name") === "Olroth's Resolve",
+      );
+      assert.ok(olrothRow !== undefined && isRecord(olrothRow));
+      const rankedOlrothRec = readOptionalNumber(olrothRow, "deltaStat") ?? 0;
+      assert.ok(
+        rankedOlrothRec > 1000,
+        `Expected positive Olroth's Resolve LifeFlaskRecovery delta, got ${rankedOlrothRec}`,
+      );
+
+      // Verify exact equip_item parity for Screamcatcher, Forsaken Bangle (active Charm 1), and Olroth's Resolve (Flask 1)
+      const equippedScreamDps = await equipRawAndReadStat(
+        client,
+        SCREAMCATCHER_RAW,
+        "Weapon 1",
+        "CombinedDPS",
+      );
+      assert.ok(
+        Math.abs(rankedScreamDps - equippedScreamDps) < 0.01,
+        `Ranked Screamcatcher DPS (${rankedScreamDps}) must match equip_item DPS (${equippedScreamDps})`,
+      );
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(WITHERED_WAND_CHAOS_BOLT_XML), mode: "replace" },
+        30_000,
+      );
+      const equippedForsakenEhp = await equipRawAndReadStat(
+        client,
+        FORSAKEN_BANGLE_RAW,
+        "Charm 1",
+        "TotalEHP",
+        true,
+      );
+      assert.ok(
+        Math.abs(rankedForsakenDeltaEhp - (equippedForsakenEhp - baseEhp)) < 0.05,
+        `Active Charm 1 ranked deltaEhp (${rankedForsakenDeltaEhp}) must match equip_item (${equippedForsakenEhp - baseEhp})`,
+      );
+      const equippedOlrothRec = await equipRawAndReadStat(
+        client,
+        OLROTH_RESOLVE_RAW,
+        "Flask 1",
+        "LifeFlaskRecovery",
+        true,
+      );
+      assert.ok(
+        Math.abs(rankedOlrothRec - equippedOlrothRec) < 0.05,
+        `Flask 1 ranked LifeFlaskRecovery (${rankedOlrothRec}) must match equip_item (${equippedOlrothRec})`,
+      );
+
+      // 4. Inactive Charm 1 live parity + state preservation
+      await verifyInactiveCharmLiveParity(client);
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });
@@ -459,21 +718,8 @@ describe("live PoB2 engine regression suite: unique rank carry, CoW integrity, C
       const started = await client.start();
       assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
 
-      // 1. T4-C: Already-dehydrated Pinnacle build -> ~1.0x ratio, ZERO false panel_inflation warning
-      const cocXml = canaryFixtureXml("02_sorceress_meta_coc.xml");
-      await client.call("import_code", { code: xmlToShareCode(cocXml), mode: "replace" }, 30_000);
-      const dehyd = await client.call("eval_honest_dehydration", {}, 30_000);
-      const dpsRatio = readOptionalNumber(dehyd, "dpsInflationRatio") ?? -1;
-      assert.ok(
-        dpsRatio >= 0.99 && dpsRatio <= 1.01,
-        `Already-dehydrated 02_sorceress_meta_coc.xml should report ~1.0x inflation, got ${dpsRatio}`,
-      );
-      const diagCoc = await diagnoseBuild(client, { engineDir: liveEngineDir, full: true });
-      assert.equal(
-        diagCoc.findings.some((f) => f.category === "panel_inflation"),
-        false,
-        "Already-dehydrated Pinnacle build must not emit false panel_inflation warning",
-      );
+      // 1. T4-C + P2-2: Already-dehydrated Pinnacle build -> ~1.0x ratio, full vs slim dehydration contract
+      await verifyDehydrationFullAndSlim(client, liveEngineDir);
 
       // 2. T4-D: 100% Chaos MoM (sharedMindOverMatter == 0) recognized across all 5 sites
       const witchXml = canaryFixtureXml("04_witch_es_chaos_spell.xml");
