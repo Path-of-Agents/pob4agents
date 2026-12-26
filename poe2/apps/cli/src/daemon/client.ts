@@ -16,8 +16,9 @@ import { CLI_VERSION } from "../version.js";
 import {
   acquireDaemonStartLock,
   clearDaemonBootError,
+  type DaemonBootErrorSnapshot,
   isPidAlive,
-  readDaemonBootError,
+  readDaemonBootErrorSnapshot,
   readDaemonState,
   releaseDaemonStartLock,
   removeDaemonStateIfOwned,
@@ -287,14 +288,43 @@ function unwrapRpcReply(reply: HttpRpcReply): Record<string, unknown> {
   });
 }
 
+function isFreshDaemonBootError(
+  bootErr: DaemonBootErrorSnapshot,
+  waitStartedAtMs: number,
+  initialBootErr: DaemonBootErrorSnapshot | null,
+  ownsLock: boolean,
+): boolean {
+  if (ownsLock) {
+    return true;
+  }
+  if (bootErr.ts !== null && bootErr.ts < waitStartedAtMs) {
+    return false;
+  }
+  if (bootErr.ts === null && bootErr.mtimeMs < waitStartedAtMs) {
+    return false;
+  }
+  if (
+    initialBootErr !== null &&
+    bootErr.mtimeMs <= initialBootErr.mtimeMs &&
+    bootErr.ts === initialBootErr.ts &&
+    bootErr.data.error === initialBootErr.data.error
+  ) {
+    return false;
+  }
+  return true;
+}
+
 async function ensureDaemonStarted(
   runtimeDir: string,
   options: DaemonClientOptions,
 ): Promise<{ readonly state: DaemonStateFile; readonly statusResult: Record<string, unknown> }> {
+  const waitStartedAtMs = Date.now();
+  let initialBootErr = readDaemonBootErrorSnapshot(runtimeDir);
   const lockToken = acquireDaemonStartLock(runtimeDir);
   const startupTimeoutMs = options.startupTimeoutMs ?? 20_000;
   try {
     if (lockToken !== null) {
+      initialBootErr = null;
       // Another CLI may have started one between our look and the lock.
       const current = readDaemonState(runtimeDir);
       if (current !== null && isCompatibleDaemon(current)) {
@@ -317,11 +347,18 @@ async function ensureDaemonStarted(
     }
 
     const deadline = Date.now() + startupTimeoutMs;
+    let pollDelayMs = 25;
     while (Date.now() < deadline) {
-      const bootErr = readDaemonBootError(runtimeDir);
-      if (bootErr !== null) {
+      const bootErr = readDaemonBootErrorSnapshot(runtimeDir);
+      if (bootErr === null) {
+        initialBootErr = null;
+      } else if (
+        isFreshDaemonBootError(bootErr, waitStartedAtMs, initialBootErr, lockToken !== null)
+      ) {
         const msg =
-          typeof bootErr.error === "string" ? bootErr.error : "PoB2 daemon failed during startup.";
+          typeof bootErr.data.error === "string"
+            ? bootErr.data.error
+            : "PoB2 daemon failed during startup.";
         throw new AppError("POE2-DAEMON-ERROR", "DaemonError", msg, {
           exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
         });
@@ -333,7 +370,10 @@ async function ensureDaemonStarted(
           return { state, statusResult: probed };
         }
       }
-      await sleep(25);
+      await sleep(pollDelayMs);
+      if (lockToken === null) {
+        pollDelayMs = Math.min(100, pollDelayMs + 25);
+      }
     }
 
     throw new AppError(

@@ -21,7 +21,13 @@ import {
   BridgeClient,
   type BridgeClientFactory,
 } from "@pob4agents/lua-bridge";
-import { startDaemonServer } from "@pob4agents/pob2-cli";
+import {
+  acquireDaemonStartLock,
+  getDaemonStatus,
+  releaseDaemonStartLock,
+  startDaemonServer,
+  writeDaemonBootError,
+} from "@pob4agents/pob2-cli";
 import type { RedTextGateSummary } from "@pob4agents/schema";
 import { formatRedTextBanner } from "../src/cli/commands/builds/audit_format.js";
 import { captureCli } from "./support/cli.js";
@@ -46,7 +52,11 @@ const BUILD_B_XML = `<?xml version="1.0" encoding="UTF-8"?>
   <Config />
 </PathOfBuilding2>`;
 
-function createFakeRedTextBridgeFactory(tmpDir: string): BridgeClientFactory {
+function createFakeRedTextBridgeFactory(
+  tmpDir: string,
+  opts?: { readonly failDeepAuditOnce?: boolean | undefined },
+): BridgeClientFactory {
+  let remainingDeepAuditFails = opts?.failDeepAuditOnce === true ? 1 : 0;
   return (slotName) => {
     let curXml = BUILD_A_XML;
     let curLevel = 92;
@@ -141,6 +151,14 @@ function createFakeRedTextBridgeFactory(tmpDir: string): BridgeClientFactory {
               result: { treeVersion: "1_0", nodes: [100, 101], classId: 1, ascendClassId: 1 },
             });
           } else if (method === "deep_audit_probe") {
+            if (remainingDeepAuditFails > 0) {
+              remainingDeepAuditFails -= 1;
+              emit({
+                id,
+                error: { code: "lua_error", message: "simulated deep_audit_probe failure" },
+              });
+              continue;
+            }
             emit({
               id,
               ok: true,
@@ -395,6 +413,112 @@ describe("offline ground lock-free concurrency and RED-TEXT-GATE soft-banner fol
       assert.ok(auditAfter.stdout.includes("已折叠"), auditAfter.stdout.slice(0, 300));
     } finally {
       await daemon.stop();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves the first human-readable red-text banner after a degraded load --intake --json call", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-degraded-banner-fold-"));
+    const runtimeDir = path.join(tmp, "runtime");
+    const engineDir = path.join(tmp, "engine");
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    fs.mkdirSync(engineDir, { recursive: true });
+    const env = { POB2_RUNTIME_DIR: runtimeDir, POB2_ENGINE_DIR: engineDir };
+
+    const daemon = await startDaemonServer({
+      runtimeDir,
+      engineDir,
+      env,
+      offline: true,
+      disableGlobalIdle: true,
+      announceStderr: () => {},
+      bridgeClientFactory: createFakeRedTextBridgeFactory(tmp, { failDeepAuditOnce: true }),
+    });
+    try {
+      const run = (argv: readonly string[]) => captureCli(argv, { runtimeDir, cwd: tmp, env });
+
+      // 1. Degraded load --intake --json MUST NOT consume the first human-readable banner
+      const degradedJson = await run(["load", BUILD_A_XML, "--intake", "--json"]);
+      assert.equal(degradedJson.code, 0, degradedJson.stderr);
+      const degradedParsed: unknown = JSON.parse(degradedJson.stdout);
+      assert.ok(isRecord(degradedParsed));
+      assert.equal(degradedParsed.intakeDegraded, true);
+      assert.ok(
+        isRecord(degradedParsed.redTextGate) &&
+          degradedParsed.redTextGate.bannerFolded === undefined,
+      );
+
+      // 2. First human-readable Markdown diagnose MUST still show the full banner (not folded)
+      const firstMd = await run(["diagnose"]);
+      assert.equal(firstMd.code, 0, firstMd.stderr);
+      assert.ok(
+        firstMd.stdout.includes("检测到 1 条核心红字/未模拟机制"),
+        firstMd.stdout.slice(0, 300),
+      );
+      assert.equal(firstMd.stdout.includes("已折叠"), false);
+
+      // 3. Second human-readable Markdown diagnose folds to 1 line
+      const secondMd = await run(["diagnose"]);
+      assert.equal(secondMd.code, 0, secondMd.stderr);
+      assert.ok(secondMd.stdout.includes("已折叠"), secondMd.stdout.slice(0, 300));
+    } finally {
+      await daemon.stop();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores stale daemon_boot_error.json while waiting on a concurrent startup lock holder", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-stale-boot-err-"));
+    const runtimeDir = path.join(tmp, "runtime");
+    const engineDir = path.join(tmp, "engine");
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    fs.mkdirSync(engineDir, { recursive: true });
+    const env = { POB2_RUNTIME_DIR: runtimeDir, POB2_ENGINE_DIR: engineDir };
+
+    const lockToken = acquireDaemonStartLock(runtimeDir);
+    assert.ok(lockToken !== null, "expected test harness to hold daemon startup lock");
+
+    let daemon: Awaited<ReturnType<typeof startDaemonServer>> | null = null;
+    try {
+      // Write a stale boot error from before the waiter starts
+      writeDaemonBootError(runtimeDir, {
+        game: "poe2",
+        code: "POE2-DAEMON-ERROR",
+        error: "stale prior boot error before winner cleared it",
+        ts: Date.now() - 5_000,
+      });
+
+      const waiterPromise = getDaemonStatus({
+        runtimeDir,
+        engineDir,
+        env,
+        autoStart: true,
+        startupTimeoutMs: 5_000,
+      });
+
+      // Give waiter time to poll while lock is held and stale boot error is still on disk
+      await new Promise((r) => setTimeout(r, 90));
+
+      // Winner starts daemon cleanly and releases the startup lock
+      daemon = await startDaemonServer({
+        runtimeDir,
+        engineDir,
+        env,
+        offline: true,
+        disableGlobalIdle: true,
+        announceStderr: () => {},
+        bridgeClientFactory: createFakeRedTextBridgeFactory(tmp),
+      });
+      releaseDaemonStartLock(runtimeDir, lockToken);
+
+      const status = await waiterPromise;
+      assert.equal(status.ok, true);
+      assert.equal(status.alive, true);
+    } finally {
+      releaseDaemonStartLock(runtimeDir, lockToken);
+      if (daemon !== null) {
+        await daemon.stop();
+      }
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

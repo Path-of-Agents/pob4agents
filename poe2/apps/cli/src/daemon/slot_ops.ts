@@ -151,7 +151,10 @@ async function runIntakeWithGateFallback(
     const ack = readOptionalString(input.params, "red_text_ack");
     const autonomous = readOptionalBoolean(input.params, "autonomous") === true;
     const decision = evaluateRedTextGate(rec, gateSummary, { ack, autonomous });
-    const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode);
+    const consumeSoftBanner = readOptionalBoolean(input.params, "consume_soft_banner") !== false;
+    const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode, {
+      consumeSoftBanner,
+    });
     const rawMsg = err instanceof Error ? err.message : String(err);
     const safeMsg = sanitizeDegradedErrorMessage(rawMsg);
     const degradedWarn =

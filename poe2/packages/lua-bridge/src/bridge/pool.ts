@@ -559,16 +559,40 @@ export class BridgePool {
 
   async closeSlot(slot: string): Promise<void> {
     const norm = normalizeSlotName(slot);
-    const client = this.namedSlots.get(norm);
-    this.namedSlots.delete(norm);
-    this.slotMutexes.delete(norm);
-    this.slotLastUsed.delete(norm);
-    this.activeSlots.delete(norm);
-    this.startingSlots.delete(norm);
-    this.evictingSlots.delete(norm);
-    if (client !== undefined) {
-      await client.close();
+    if (this.closed) {
+      return;
     }
+    while (this.exclusiveActive) {
+      await this.waitNextExclusiveRelease();
+      if (this.closed) {
+        return;
+      }
+    }
+    const existingMutex = this.slotMutexes.get(norm);
+    if (existingMutex === undefined && !this.namedSlots.has(norm)) {
+      return;
+    }
+    const mutex = existingMutex ?? this.getSlotMutex(norm);
+    await mutex.runExclusive(async () => {
+      if (this.closed) {
+        return;
+      }
+      const client = this.namedSlots.get(norm);
+      this.namedSlots.delete(norm);
+      this.slotLastUsed.delete(norm);
+      this.activeSlots.delete(norm);
+      this.startingSlots.delete(norm);
+      this.evictingSlots.delete(norm);
+      try {
+        if (client !== undefined) {
+          await client.close();
+        }
+      } finally {
+        if (this.slotMutexes.get(norm) === mutex && mutex.pendingCount() === 0) {
+          this.slotMutexes.delete(norm);
+        }
+      }
+    });
   }
 
   async closeAll(): Promise<void> {
@@ -576,6 +600,9 @@ export class BridgePool {
     const closedErr = this.createClosedError();
     this.rejectAllExclusiveWaiters(closedErr);
     this.rejectAllPoolWaiters(closedErr);
+    for (const mutex of this.slotMutexes.values()) {
+      mutex.rejectWaiters(closedErr);
+    }
     const closers: Array<Promise<void>> = [];
     for (const client of this.namedSlots.values()) {
       closers.push(client.close());

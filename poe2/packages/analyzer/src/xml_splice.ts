@@ -2,20 +2,21 @@
 import { decodeXmlEntities, escapeXmlText } from "@pob4agents/build-import";
 import type { CatalogGemEntry } from "@pob4agents/game-data";
 import { type GameDataStore, getGameDataStore } from "@pob4agents/game-store";
-import { removeTagWithIndentLine } from "./xml_spec_helpers.js";
+import {
+  parseItemCatalogFromXml,
+  reconcileSkillItemSources,
+  reconcileTreeSockets,
+  SKILL_ITEM_SOURCE_RE,
+} from "./xml_splice_reconcile.js";
 import {
   findFirstXmlTag,
+  findXmlOpenTagEnd,
   findXmlTagBlocks,
   parseXmlAttributes,
   removeTagAttribute,
   setTagAttribute,
   type XmlTagBlock,
 } from "./xml_utils.js";
-
-const JEWEL_SLOT_RE = /^Jewel\s+(\d+)$/i;
-const SKILL_ITEM_SOURCE_RE = /^Item:(\d+):(.*)$/;
-const ITEM_META_LINE_RE =
-  /^(?:Rarity|Unique ID|Item Level|Quality|Sockets|LevelReq|Implicits|Variant|Selected Variant|Crafted|Prefix|Suffix|Radius|Limited to|----)/i;
 
 export type CompareDimensionKey = "items" | "tree" | "main_skill" | "supports" | "config";
 
@@ -31,18 +32,6 @@ interface GemRoleIndex {
   readonly bySkillId: ReadonlyMap<string, boolean>;
   readonly byVariantId: ReadonlyMap<string, boolean>;
   readonly byName: ReadonlyMap<string, boolean | "ambiguous">;
-}
-
-interface ParsedItemMeta {
-  readonly id: number;
-  readonly name: string;
-  readonly grantsSkill: boolean;
-}
-
-interface ParsedItemCatalog {
-  readonly itemsById: ReadonlyMap<number, ParsedItemMeta>;
-  readonly slotItemByName: ReadonlyMap<string, number>;
-  readonly socketItemByNodeId: ReadonlyMap<number, number>;
 }
 
 const EMPTY_GEM_ROLE_INDEX: GemRoleIndex = {
@@ -68,11 +57,6 @@ function replaceXmlSection(mainXml: string, refXml: string, tagName: string): st
     return `${mainXml.slice(0, rootCloseIdx)}${refBlock.full}${mainXml.slice(rootCloseIdx)}`;
   }
   return mainXml;
-}
-
-function parsePositiveInt(raw: string | undefined): number {
-  const trimmed = raw?.trim() ?? "";
-  return /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : 0;
 }
 
 function normalizeGemIdKey(raw: string): string {
@@ -225,209 +209,6 @@ function isSupportGemTag(header: string, roleIndex: GemRoleIndex): boolean {
   );
 }
 
-function extractItemDisplayName(rawItemText: string): string {
-  const lines = rawItemText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  const headerLines: string[] = [];
-  for (const line of lines) {
-    if (line.startsWith("Rarity:")) continue;
-    if (ITEM_META_LINE_RE.test(line)) break;
-    headerLines.push(line);
-    if (headerLines.length >= 2) break;
-  }
-  return decodeXmlEntities(headerLines.join(", "));
-}
-
-function parseItemCatalogFromXml(xml: string): ParsedItemCatalog {
-  const itemsById = new Map<number, ParsedItemMeta>();
-  const slotItemByName = new Map<string, number>();
-  const socketItemByNodeId = new Map<number, number>();
-
-  const itemsBlock = findFirstXmlTag(xml, "Items");
-  if (itemsBlock !== null) {
-    for (const itemBlock of findXmlTagBlocks(itemsBlock.inner, "Item")) {
-      const id = parsePositiveInt(parseXmlAttributes(itemBlock.header).id);
-      if (id <= 0) continue;
-      itemsById.set(id, {
-        id,
-        name: extractItemDisplayName(itemBlock.inner),
-        grantsSkill: /\bGrants Skill:/i.test(itemBlock.inner),
-      });
-    }
-
-    const applySlotBlock = (slotBlock: XmlTagBlock): void => {
-      const sAttrs = parseXmlAttributes(slotBlock.header);
-      const slotName = decodeXmlEntities(sAttrs.name ?? "").trim();
-      const itemId = parsePositiveInt(sAttrs.itemId);
-      if (slotName.length === 0 || itemId <= 0 || !itemsById.has(itemId)) return;
-      slotItemByName.set(slotName, itemId);
-      const jewelMatch = JEWEL_SLOT_RE.exec(slotName);
-      if (jewelMatch?.[1] !== undefined) {
-        socketItemByNodeId.set(Number.parseInt(jewelMatch[1], 10), itemId);
-      }
-    };
-
-    const itemSets = findXmlTagBlocks(itemsBlock.inner, "ItemSet");
-    // Apply top-level <Slot> entries outside any <ItemSet>, then override with the active <ItemSet>.
-    for (const slotBlock of findXmlTagBlocks(itemsBlock.inner, "Slot")) {
-      const insideItemSet = itemSets.some(
-        (set) => slotBlock.start >= set.start && slotBlock.end <= set.end,
-      );
-      if (!insideItemSet) {
-        applySlotBlock(slotBlock);
-      }
-    }
-    if (itemSets.length > 0) {
-      const activeSetId = (parseXmlAttributes(itemsBlock.header).activeItemSet ?? "1").trim();
-      const chosenSet =
-        itemSets.find((s) => (parseXmlAttributes(s.header).id ?? "").trim() === activeSetId) ??
-        itemSets[0];
-      if (chosenSet !== undefined) {
-        for (const slotBlock of findXmlTagBlocks(chosenSet.inner, "Slot")) {
-          applySlotBlock(slotBlock);
-        }
-      }
-    }
-  }
-
-  const treeBlock = findFirstXmlTag(xml, "Tree");
-  if (treeBlock !== null) {
-    const specs = findXmlTagBlocks(treeBlock.inner, "Spec");
-    if (specs.length > 0) {
-      const activeIdx = parsePositiveInt(parseXmlAttributes(treeBlock.header).activeSpec) || 1;
-      const chosen = activeIdx >= 1 && activeIdx <= specs.length ? specs[activeIdx - 1] : specs[0];
-      if (chosen !== undefined) {
-        for (const sc of findXmlTagBlocks(chosen.inner, "Sockets")) {
-          if (sc.selfClosing) continue;
-          for (const sock of findXmlTagBlocks(sc.inner, "Socket")) {
-            const attrs = parseXmlAttributes(sock.header);
-            const nodeId = parsePositiveInt(attrs.nodeId);
-            if (nodeId <= 0) continue;
-            const itemId = parsePositiveInt(attrs.itemId);
-            if (itemId > 0 && itemsById.has(itemId)) {
-              socketItemByNodeId.set(nodeId, itemId);
-            } else if (attrs.itemId !== undefined && itemId === 0) {
-              socketItemByNodeId.delete(nodeId);
-            }
-          }
-        }
-      }
-    }
-  }
-
-  return { itemsById, slotItemByName, socketItemByNodeId };
-}
-
-function reconcileTreeSockets(
-  xml: string,
-  targetSocketItemByNodeId: ReadonlyMap<number, number>,
-): string {
-  const treeBlock = findFirstXmlTag(xml, "Tree");
-  if (treeBlock === null || treeBlock.selfClosing) {
-    return xml;
-  }
-  let treeInner = treeBlock.inner;
-  const specs = findXmlTagBlocks(treeInner, "Spec");
-  for (let si = specs.length - 1; si >= 0; si -= 1) {
-    const spec = specs[si];
-    if (spec === undefined || spec.selfClosing) continue;
-    let specInner = spec.inner;
-    const sockBlocks = findXmlTagBlocks(specInner, "Sockets");
-    let specChanged = false;
-    for (let bi = sockBlocks.length - 1; bi >= 0; bi -= 1) {
-      const sc = sockBlocks[bi];
-      if (sc === undefined || sc.selfClosing) continue;
-      let scInner = sc.inner;
-      const sockets = findXmlTagBlocks(scInner, "Socket");
-      let scChanged = false;
-      for (let ki = sockets.length - 1; ki >= 0; ki -= 1) {
-        const sock = sockets[ki];
-        if (sock === undefined) continue;
-        const attrs = parseXmlAttributes(sock.header);
-        const nodeId = parsePositiveInt(attrs.nodeId);
-        const curItemId = parsePositiveInt(attrs.itemId);
-        if (nodeId <= 0) continue;
-        const mapped = targetSocketItemByNodeId.get(nodeId);
-        if (mapped !== undefined) {
-          if (mapped !== curItemId) {
-            const openEnd = sock.full.indexOf(">") + 1;
-            const newOpen = setTagAttribute(sock.full.slice(0, openEnd), "itemId", String(mapped));
-            const rebuilt = sock.selfClosing ? newOpen : `${newOpen}${sock.inner}</Socket>`;
-            scInner = `${scInner.slice(0, sock.start)}${rebuilt}${scInner.slice(sock.end)}`;
-            scChanged = true;
-          }
-        } else if (curItemId > 0) {
-          scInner = removeTagWithIndentLine(scInner, sock.start, sock.end);
-          scChanged = true;
-        }
-      }
-      if (scChanged) {
-        const openEnd = sc.full.indexOf(">") + 1;
-        const rebuiltSc = `${sc.full.slice(0, openEnd)}${scInner}</Sockets>`;
-        specInner = `${specInner.slice(0, sc.start)}${rebuiltSc}${specInner.slice(sc.end)}`;
-        specChanged = true;
-      }
-    }
-    if (specChanged) {
-      const openEnd = spec.full.indexOf(">") + 1;
-      const rebuiltSpec = `${spec.full.slice(0, openEnd)}${specInner}</Spec>`;
-      treeInner = `${treeInner.slice(0, spec.start)}${rebuiltSpec}${treeInner.slice(spec.end)}`;
-    }
-  }
-  if (treeInner === treeBlock.inner) {
-    return xml;
-  }
-  const treeOpenEnd = treeBlock.full.indexOf(">") + 1;
-  const rebuiltTree = `${treeBlock.full.slice(0, treeOpenEnd)}${treeInner}</Tree>`;
-  return `${xml.slice(0, treeBlock.start)}${rebuiltTree}${xml.slice(treeBlock.end)}`;
-}
-
-function reconcileSkillItemSources(xml: string, refItems: ParsedItemCatalog): string {
-  const skillsBlock = findFirstXmlTag(xml, "Skills");
-  if (skillsBlock === null || skillsBlock.selfClosing) {
-    return xml;
-  }
-  let skillsInner = skillsBlock.inner;
-  const groups = findXmlTagBlocks(skillsInner, "Skill");
-  for (let i = groups.length - 1; i >= 0; i -= 1) {
-    const grp = groups[i];
-    if (grp === undefined) continue;
-    const attrs = parseXmlAttributes(grp.header);
-    const rawSource = attrs.source !== undefined ? decodeXmlEntities(attrs.source) : undefined;
-    if (rawSource === undefined) continue;
-    const match = SKILL_ITEM_SOURCE_RE.exec(rawSource);
-    if (match === null) continue;
-    const oldItemName = (match[2] ?? "").trim();
-    const slotName = attrs.slot !== undefined ? decodeXmlEntities(attrs.slot).trim() : "";
-    const refItemId = slotName.length > 0 ? refItems.slotItemByName.get(slotName) : undefined;
-    const refItem = refItemId !== undefined ? refItems.itemsById.get(refItemId) : undefined;
-    const openEnd = grp.full.indexOf(">") + 1;
-    const origOpen = grp.full.slice(0, openEnd);
-    let newOpen: string;
-    if (
-      refItem !== undefined &&
-      (refItem.grantsSkill || (oldItemName.length > 0 && refItem.name === oldItemName))
-    ) {
-      const nextSource = `Item:${refItem.id}:${refItem.name}`;
-      newOpen = setTagAttribute(origOpen, "source", escapeXmlText(nextSource));
-    } else {
-      newOpen = removeTagAttribute(origOpen, "source");
-    }
-    if (newOpen !== origOpen) {
-      const rebuilt = grp.selfClosing ? newOpen : `${newOpen}${grp.inner}</Skill>`;
-      skillsInner = `${skillsInner.slice(0, grp.start)}${rebuilt}${skillsInner.slice(grp.end)}`;
-    }
-  }
-  if (skillsInner === skillsBlock.inner) {
-    return xml;
-  }
-  const skillsOpenEnd = skillsBlock.full.indexOf(">") + 1;
-  const rebuiltSkills = `${skillsBlock.full.slice(0, skillsOpenEnd)}${skillsInner}</Skills>`;
-  return `${xml.slice(0, skillsBlock.start)}${rebuiltSkills}${xml.slice(skillsBlock.end)}`;
-}
-
 function locateMainSkillBlock(xml: string): {
   readonly block: XmlTagBlock;
   readonly offsetInRoot: number;
@@ -441,7 +222,7 @@ function locateMainSkillBlock(xml: string): {
   if (skillsBlock === null) {
     return null;
   }
-  const skillsOpenLen = skillsBlock.full.indexOf(">") + 1;
+  const skillsOpenLen = findXmlOpenTagEnd(skillsBlock.full);
   const skillsInnerStart = skillsBlock.start + skillsOpenLen;
 
   const activeSetId = parseXmlAttributes(skillsBlock.header).activeSkillSet ?? "1";
@@ -452,7 +233,7 @@ function locateMainSkillBlock(xml: string): {
   const containerXml = chosenSet !== undefined ? chosenSet.inner : skillsBlock.inner;
   const containerOffset =
     chosenSet !== undefined
-      ? skillsInnerStart + chosenSet.start + chosenSet.full.indexOf(">") + 1
+      ? skillsInnerStart + chosenSet.start + findXmlOpenTagEnd(chosenSet.full)
       : skillsInnerStart;
 
   const groups = findXmlTagBlocks(containerXml, "Skill");
@@ -488,7 +269,7 @@ export function spliceDimensionXml(
     const rBuild = findFirstXmlTag(refXml, "Build");
     if (mBuild !== null && rBuild !== null) {
       const rAttrs = parseXmlAttributes(rBuild.header);
-      const openEnd = mBuild.full.indexOf(">") + 1;
+      const openEnd = findXmlOpenTagEnd(mBuild.full);
       let newOpen = mBuild.full.slice(0, openEnd);
       for (const attr of ["className", "ascendClassName", "level"] as const) {
         const val = rAttrs[attr];
@@ -515,21 +296,41 @@ export function spliceDimensionXml(
   const rActive = rGems.filter((g) => !isSupportGemTag(g.header, roleIndex));
   const rSupps = rGems.filter((g) => isSupportGemTag(g.header, roleIndex));
 
+  const rAttrs = parseXmlAttributes(rLoc.block.header);
+  const mAttrs = parseXmlAttributes(mLoc.block.header);
+  const rSource = rAttrs.source !== undefined ? decodeXmlEntities(rAttrs.source).trim() : "";
+  const mSource = mAttrs.source !== undefined ? decodeXmlEntities(mAttrs.source).trim() : "";
+  const rIsItemGranted = rSource === "Default Attack" || SKILL_ITEM_SOURCE_RE.test(rSource);
+  const mIsItemGranted = mSource === "Default Attack" || SKILL_ITEM_SOURCE_RE.test(mSource);
+
   const newGems =
     dimension === "main_skill"
-      ? [...(rActive.length > 0 ? rActive : mActive), ...mSupps]
+      ? rActive.length > 0
+        ? [...rActive, ...mSupps]
+        : rIsItemGranted
+          ? [...mSupps]
+          : [...mActive, ...mSupps]
       : [...mActive, ...rSupps];
 
-  const openEnd = mLoc.block.full.indexOf(">") + 1;
+  const openEnd = findXmlOpenTagEnd(mLoc.block.full);
   let newOpen = mLoc.block.full.slice(0, openEnd);
   if (dimension === "main_skill") {
-    const rMainActive = parseXmlAttributes(rLoc.block.header).mainActiveSkill;
+    const rMainActive = rAttrs.mainActiveSkill;
     if (rMainActive !== undefined && rMainActive.length > 0) {
       newOpen = setTagAttribute(
         newOpen,
         "mainActiveSkill",
         escapeXmlText(decodeXmlEntities(rMainActive)),
       );
+    }
+    if (rActive.length === 0 && rIsItemGranted) {
+      newOpen = setTagAttribute(newOpen, "source", escapeXmlText(rSource));
+      const rSlot = rAttrs.slot !== undefined ? decodeXmlEntities(rAttrs.slot).trim() : "";
+      if (rSlot.length > 0) {
+        newOpen = setTagAttribute(newOpen, "slot", escapeXmlText(rSlot));
+      }
+    } else if (rActive.length > 0 && !rIsItemGranted && mIsItemGranted) {
+      newOpen = removeTagAttribute(newOpen, "source");
     }
   }
   let newSkillXml: string;

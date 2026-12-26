@@ -22,9 +22,14 @@ export function normalizeSlotName(slot?: string | null): string {
   return cleaned.toLowerCase();
 }
 
+interface MutexWaiter {
+  readonly resolve: () => void;
+  readonly reject: (err: unknown) => void;
+}
+
 export class AsyncMutex {
   private locked = false;
-  private readonly waiters: Array<() => void> = [];
+  private readonly waiters: MutexWaiter[] = [];
 
   isLocked(): boolean {
     return this.locked;
@@ -47,16 +52,23 @@ export class AsyncMutex {
       this.locked = true;
       return () => this.release();
     }
-    await new Promise<void>((resolve) => {
-      this.waiters.push(resolve);
+    await new Promise<void>((resolve, reject) => {
+      this.waiters.push({ resolve, reject });
     });
     return () => this.release();
+  }
+
+  rejectWaiters(err: unknown): void {
+    while (this.waiters.length > 0) {
+      const waiter = this.waiters.shift();
+      waiter?.reject(err);
+    }
   }
 
   private release(): void {
     const next = this.waiters.shift();
     if (next !== undefined) {
-      next();
+      next.resolve();
     } else {
       this.locked = false;
     }

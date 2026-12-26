@@ -144,56 +144,151 @@ export interface XmlTagBlock {
   readonly selfClosing: boolean;
 }
 
+function isXmlTagBoundary(xml: string, idx: number): boolean {
+  if (idx >= xml.length) {
+    return true;
+  }
+  const code = xml.charCodeAt(idx);
+  return (
+    code === 32 ||
+    code === 9 ||
+    code === 10 ||
+    code === 13 ||
+    code === 47 || // '/'
+    code === 62 // '>'
+  );
+}
+
+/**
+ * Locate the exclusive end offset (index right after `>`) of an XML tag starting at `openStart`,
+ * linearly ignoring any `>` that appears inside single- or double-quoted attribute values.
+ */
+export function findXmlOpenTagEnd(xml: string, openStart = 0): number {
+  const len = xml.length;
+  let quote: 0 | 34 | 39 = 0;
+  for (let i = openStart + 1; i < len; i += 1) {
+    const code = xml.charCodeAt(i);
+    if (quote !== 0) {
+      if (code === quote) {
+        quote = 0;
+      }
+      continue;
+    }
+    if (code === 34 || code === 39) {
+      quote = code;
+    } else if (code === 62) {
+      return i + 1;
+    }
+  }
+  return -1;
+}
+
+interface ScannedXmlTagToken {
+  readonly isClose: boolean;
+  readonly start: number;
+  readonly end: number;
+  readonly header: string;
+  readonly selfClosing: boolean;
+}
+
+function scanNextXmlTagToken(
+  xml: string,
+  tagName: string,
+  from: number,
+): ScannedXmlTagToken | null {
+  const len = xml.length;
+  const tagLen = tagName.length;
+  let pos = from;
+  while (pos < len) {
+    const lt = xml.indexOf("<", pos);
+    if (lt < 0) {
+      return null;
+    }
+    if (xml.startsWith("<!--", lt)) {
+      const commentEnd = xml.indexOf("-->", lt + 4);
+      if (commentEnd < 0) {
+        return null;
+      }
+      pos = commentEnd + 3;
+      continue;
+    }
+    if (xml.startsWith("<![CDATA[", lt)) {
+      const cdataEnd = xml.indexOf("]]>", lt + 9);
+      if (cdataEnd < 0) {
+        return null;
+      }
+      pos = cdataEnd + 3;
+      continue;
+    }
+    const isClose = lt + 1 < len && xml.charCodeAt(lt + 1) === 47;
+    const nameStart = isClose ? lt + 2 : lt + 1;
+    if (
+      nameStart + tagLen <= len &&
+      xml.startsWith(tagName, nameStart) &&
+      isXmlTagBoundary(xml, nameStart + tagLen)
+    ) {
+      const end = findXmlOpenTagEnd(xml, lt);
+      if (end < 0) {
+        return null;
+      }
+      if (isClose) {
+        return { isClose: true, start: lt, end, header: "", selfClosing: false };
+      }
+      const selfClosing = end >= lt + 2 && xml.charCodeAt(end - 2) === 47;
+      const headerEnd = selfClosing ? end - 2 : end - 1;
+      const header = xml.slice(nameStart + tagLen, headerEnd);
+      return { isClose: false, start: lt, end, header, selfClosing };
+    }
+    pos = lt + 1;
+  }
+  return null;
+}
+
 export function findXmlTagBlocks(xml: string, tagName: string): XmlTagBlock[] {
   const out: XmlTagBlock[] = [];
-  const openRe = new RegExp(`<${tagName}\\b([^>]*?)(\\/?)>`, "g");
   let pos = 0;
 
   while (pos < xml.length) {
-    openRe.lastIndex = pos;
-    const m = openRe.exec(xml);
-    if (m === null) {
+    const openTok = scanNextXmlTagToken(xml, tagName, pos);
+    if (openTok === null) {
       break;
     }
-    const start = m.index;
-    const header = m[1] ?? "";
-    const selfClosing = m[2] === "/";
-    const openEnd = openRe.lastIndex;
-
-    if (selfClosing) {
+    if (openTok.isClose) {
+      pos = openTok.end;
+      continue;
+    }
+    if (openTok.selfClosing) {
       out.push({
-        full: xml.slice(start, openEnd),
-        header,
+        full: xml.slice(openTok.start, openTok.end),
+        header: openTok.header,
         inner: "",
-        start,
-        end: openEnd,
+        start: openTok.start,
+        end: openTok.end,
         selfClosing: true,
       });
-      pos = openEnd;
+      pos = openTok.end;
       continue;
     }
 
-    const nestedRe = new RegExp(`<(\\/?)${tagName}\\b[^>]*?(\\/?)>`, "g");
-    nestedRe.lastIndex = openEnd;
     let depth = 1;
     let closeStart = -1;
     let closeEnd = -1;
+    let scanPos = openTok.end;
 
     while (depth > 0) {
-      const nm = nestedRe.exec(xml);
-      if (nm === null) {
+      const tok = scanNextXmlTagToken(xml, tagName, scanPos);
+      if (tok === null) {
         break;
       }
-      const isClose = nm[1] === "/";
-      const isSelf = nm[2] === "/";
-      if (isClose) {
+      scanPos = tok.end;
+      if (tok.isClose) {
         depth -= 1;
         if (depth === 0) {
-          closeStart = nm.index;
-          closeEnd = nestedRe.lastIndex;
+          closeStart = tok.start;
+          closeEnd = tok.end;
           break;
         }
-      } else if (!isSelf) {
+      } else if (!tok.selfClosing) {
         depth += 1;
       }
     }
@@ -202,10 +297,10 @@ export function findXmlTagBlocks(xml: string, tagName: string): XmlTagBlock[] {
       break;
     }
     out.push({
-      full: xml.slice(start, closeEnd),
-      header,
-      inner: xml.slice(openEnd, closeStart),
-      start,
+      full: xml.slice(openTok.start, closeEnd),
+      header: openTok.header,
+      inner: xml.slice(openTok.end, closeStart),
+      start: openTok.start,
       end: closeEnd,
       selfClosing: false,
     });

@@ -153,8 +153,31 @@ export function removeDaemonStateIfOwned(runtimeDir: string, ownerPid?: number):
   }
 }
 
+export interface DaemonBootErrorSnapshot {
+  readonly data: Record<string, unknown>;
+  readonly ts: number | null;
+  readonly mtimeMs: number;
+}
+
 export function readDaemonBootError(runtimeDir: string): Record<string, unknown> | null {
   return readJsonRecord(resolveDaemonBootErrorPath(runtimeDir));
+}
+
+export function readDaemonBootErrorSnapshot(runtimeDir: string): DaemonBootErrorSnapshot | null {
+  const errPath = resolveDaemonBootErrorPath(runtimeDir);
+  let mtimeMs: number;
+  try {
+    mtimeMs = fs.statSync(errPath).mtimeMs;
+  } catch {
+    return null;
+  }
+  const data = readJsonRecord(errPath);
+  if (data === null) {
+    return null;
+  }
+  const rawTs = data.ts;
+  const ts = typeof rawTs === "number" && Number.isFinite(rawTs) ? rawTs : null;
+  return { data, ts, mtimeMs };
 }
 
 export function writeDaemonBootError(

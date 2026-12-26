@@ -8,6 +8,8 @@ import { auditCampaignQuestRewards } from "../src/audit/quest_rewards.js";
 import { spliceDimensionXml } from "../src/xml_splice.js";
 import {
   findXmlTagBlocks,
+  parseActiveConfigSetInputsFromXml,
+  parseActiveTreeSpecFromXml,
   parseXmlAttributes,
   removeTagAttribute,
   setTagAttribute,
@@ -449,5 +451,138 @@ Ashen Staff
     assert.equal(decodeXmlEntities(buildAttrs.className ?? ""), 'Witch "Alt"');
     assert.equal(decodeXmlEntities(buildAttrs.ascendClassName ?? ""), "Blood & Bone");
     assert.equal(buildAttrs.level, "95");
+  });
+
+  it("scans quoted '>' attributes linearly without dropping Spec nodes or Config inputs, expands self-closing Sockets, preserves zh-CN granted sources, and clears item-granted main_skill residue", () => {
+    // 1. Unescaped '>' inside quoted XML attributes in <Spec> and <Config>
+    const arrowXml = `<PathOfBuilding2>
+  <Build level="92" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec title="Act 1 -> Endgame" treeVersion="1_0" nodes="50986,59915,7741,97,62386"/>
+  </Tree>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Act 1 -> Boss">
+      <Input name="enemyIsBoss" string="Pinnacle"/>
+      <Input name="usePowerCharges" boolean="false"/>
+    </ConfigSet>
+  </Config>
+</PathOfBuilding2>`;
+
+    const parsedTree = parseActiveTreeSpecFromXml(arrowXml);
+    assert.equal(parsedTree.treeVersion, "1_0");
+    assert.deepEqual(
+      [...parsedTree.nodes].sort((a, b) => a - b),
+      [97, 7741, 50986, 59915, 62386],
+    );
+    const parsedCfg = parseActiveConfigSetInputsFromXml(arrowXml);
+    assert.equal(parsedCfg.get("enemyIsBoss"), "Pinnacle");
+    assert.equal(parsedCfg.get("usePowerCharges"), false);
+
+    // 2. Self-closing <Sockets/> must expand to preserve allocated jewels on BOTH tree and items splices
+    const buildWithJewel = `<PathOfBuilding2>
+  <Build level="92" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" nodes="10,26725">
+      <Sockets>
+        <Socket nodeId="26725" itemId="3"/>
+      </Sockets>
+    </Spec>
+  </Tree>
+  <Items activeItemSet="1">
+    <Item id="3">Rarity: RARE\nMy Emerald\nEmerald\nImplicits: 0\n+10% to Critical Damage Bonus</Item>
+    <ItemSet id="1"><Slot name="Jewel 26725" itemId="3"/></ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+
+    const buildWithSelfClosingSockets = `<PathOfBuilding2>
+  <Build level="95" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec title="Act 1 -> Endgame" treeVersion="1_0" nodes="10,26725">
+      <Sockets/>
+    </Spec>
+  </Tree>
+  <Items activeItemSet="1">
+    <ItemSet id="1"/>
+  </Items>
+</PathOfBuilding2>`;
+
+    const afterTreeSplice = spliceDimensionXml(buildWithJewel, buildWithSelfClosingSockets, "tree");
+    const treeSockAfter = findXmlTagBlocks(afterTreeSplice, "Socket").map((s) => ({
+      ...parseXmlAttributes(s.header),
+    }));
+    assert.deepEqual(treeSockAfter, [{ nodeId: "26725", itemId: "3" }]);
+
+    const afterItemsSplice = spliceDimensionXml(
+      buildWithSelfClosingSockets,
+      buildWithJewel,
+      "items",
+    );
+    const itemsSockAfter = findXmlTagBlocks(afterItemsSplice, "Socket").map((s) => ({
+      ...parseXmlAttributes(s.header),
+    }));
+    assert.deepEqual(itemsSockAfter, [{ nodeId: "26725", itemId: "3" }]);
+
+    // 3. Chinese 赋予技能: preserves source="Item:1:..." across items splice
+    const zhBuild = `<PathOfBuilding2>
+  <Build level="90" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="10"/></Tree>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+虚空之杖
+枯萎法杖
+Implicits: 1
+赋予技能: 等级 20 力量抽取
+    </Item>
+    <ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" slot="Weapon 1" source="Item:1:虚空之杖, 枯萎法杖">
+        <Gem nameSpec="Arcane Tempo" support="true" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+
+    const zhSpliced = spliceDimensionXml(zhBuild, zhBuild, "items");
+    const zhSkill = findXmlTagBlocks(zhSpliced, "Skill")[0];
+    assert.ok(zhSkill !== undefined);
+    assert.equal(parseXmlAttributes(zhSkill.header).source, "Item:1:虚空之杖, 枯萎法杖");
+
+    // 4. main_skill splice when ref uses an item-granted skill must NOT retain main's Spark gem
+    const mainSpark = `<PathOfBuilding2>
+  <Build level="90" className="Sorceress" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1">
+        <Gem nameSpec="Spark" skillId="SparkPlayer" level="20" quality="20" enabled="true"/>
+        <Gem nameSpec="Arcane Tempo" support="true" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+
+    const refGranted = `<PathOfBuilding2>
+  <Build level="95" className="Sorceress" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" slot="Weapon 1" source="Item:1:Attuned Wand">
+        <Gem nameSpec="Considered Casting" support="true" level="20" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>`;
+
+    const splicedMain = spliceDimensionXml(mainSpark, refGranted, "main_skill");
+    const mainSkillAfter = findXmlTagBlocks(splicedMain, "Skill")[0];
+    assert.ok(mainSkillAfter !== undefined);
+    const mainSkillAttrs = parseXmlAttributes(mainSkillAfter.header);
+    assert.equal(mainSkillAttrs.source, "Item:1:Attuned Wand");
+    assert.equal(mainSkillAttrs.slot, "Weapon 1");
+    const gemsAfter = findXmlTagBlocks(mainSkillAfter.inner, "Gem").map(
+      (g) => parseXmlAttributes(g.header).nameSpec,
+    );
+    assert.deepEqual(gemsAfter, ["Arcane Tempo"]);
   });
 });
