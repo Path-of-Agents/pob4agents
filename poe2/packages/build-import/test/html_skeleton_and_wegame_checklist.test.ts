@@ -56,6 +56,8 @@ describe("Import HTML error split, minimal XML skeleton completion, and WeGame c
     const completed = ensurePoe2XmlSkeletonSections(minimal);
     assert.equal(completed.changed, true);
     assert.deepEqual(completed.addedSections, ["Tree", "Skills", "Items"]);
+    assert.ok(completed.xml.includes('targetVersion="0_1"'));
+    assert.ok(completed.xml.includes('classId="1"'));
     assert.ok(completed.xml.includes("<Tree "));
     assert.ok(completed.xml.includes("<Skills "));
     assert.ok(completed.xml.includes("<Items "));
