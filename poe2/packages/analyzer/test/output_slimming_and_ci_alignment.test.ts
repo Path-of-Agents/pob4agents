@@ -157,7 +157,7 @@ describe("output slimming defaults, --full opt-in, and Chaos Inoculation coreSta
             id: req.id,
             result: {
               activeWeaponSet: 1,
-              nodeModes: { "1001": 0 },
+              nodeModes: { "1001": 0, "1002": 2 },
               hashOverrides: { "1001": 5 },
             },
             durationMs: 1,
@@ -190,7 +190,7 @@ describe("output slimming defaults, --full opt-in, and Chaos Inoculation coreSta
     assert.equal(Object.keys(slimTree.overrides).length, 2);
     assert.equal(slimTree.truncatedCount, 28);
     assert.ok(Array.isArray(slimTree.suggestedFields) && slimTree.suggestedFields.length > 0);
-    assert.equal(Object.hasOwn(slimTree.weaponSetState, "nodeModes"), false);
+    assert.deepEqual(slimTree.weaponSetState.nodeModes, { "1002": 2 });
     assert.equal(Object.hasOwn(slimTree.weaponSetState, "hashOverrides"), false);
 
     const fullTree = await inspectAllocatedTree(transport, {
@@ -199,7 +199,8 @@ describe("output slimming defaults, --full opt-in, and Chaos Inoculation coreSta
     });
     assert.equal(Object.keys(fullTree.overrides).length, 30);
     assert.equal(fullTree.truncatedCount, undefined);
-    assert.equal(Object.hasOwn(fullTree.weaponSetState, "nodeModes"), true);
+    assert.deepEqual(fullTree.weaponSetState.nodeModes, { "1001": 0, "1002": 2 });
+    assert.equal(Object.hasOwn(fullTree.weaponSetState, "hashOverrides"), true);
   });
 
   it("slims what-if variants by default and preserves full per-variant payloads under --full", async () => {

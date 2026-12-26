@@ -107,12 +107,26 @@ function setOwnEntry(out: Record<string, unknown>, key: string, value: unknown):
 
 export function slimWeaponSetState(
   ws: Readonly<Record<string, unknown>>,
+  options: { readonly keepNonZeroNodeModes?: boolean | undefined } = {},
 ): Readonly<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(ws)) {
-    if (k !== "hashOverrides" && k !== "nodeModes") {
-      setOwnEntry(out, k, v);
+    if (k === "hashOverrides") {
+      continue;
     }
+    if (k === "nodeModes") {
+      if (options.keepNonZeroNodeModes === true && isRecord(v)) {
+        const nonZero: Record<string, unknown> = {};
+        for (const [nid, mode] of Object.entries(v)) {
+          if (typeof mode === "number" && mode !== 0) {
+            setOwnEntry(nonZero, nid, mode);
+          }
+        }
+        setOwnEntry(out, k, nonZero);
+      }
+      continue;
+    }
+    setOwnEntry(out, k, v);
   }
   return out;
 }
