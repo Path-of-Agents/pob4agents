@@ -23,8 +23,13 @@ import {
   POB2_ENV_KEYS,
   readOptionalBoolean,
   readOptionalString,
+  xmlToShareCode,
 } from "@pob4agents/core";
-import { validateBuildXml, validateUrl } from "@pob4agents/game-data";
+import {
+  ensurePoe2XmlSkeletonSections,
+  validateBuildXml,
+  validateUrl,
+} from "@pob4agents/game-data";
 import {
   type BridgeClient,
   type BridgePool,
@@ -286,19 +291,20 @@ export async function executeDaemonSlotLoad(
     platform: host.getPlatform(),
   });
   const sourceLabel = readOptionalString(params, "sourceLabel") ?? resolved.sourceLabel;
+  const skeleton = ensurePoe2XmlSkeletonSections(resolved.xml);
+  const loadXml = skeleton.changed ? skeleton.xml : resolved.xml;
+  const loadCode = skeleton.changed ? xmlToShareCode(loadXml) : resolved.code;
   const rec = host.getSlotRecord(target);
 
   const forceReload = readOptionalBoolean(params, "force") === true;
   const intakeRequested = readOptionalBoolean(params, "intake") === true;
   const explicitBuildInfo = isRecord(params.buildInfo) ? params.buildInfo : null;
   let buildInfo: Record<string, unknown> =
-    explicitBuildInfo !== null
-      ? { ...explicitBuildInfo }
-      : { ...parseBuildInfoFromXml(resolved.xml) };
-  let notes: Record<string, unknown> = { ...extractNotesFromXmlFallback(resolved.xml) };
+    explicitBuildInfo !== null ? { ...explicitBuildInfo } : { ...parseBuildInfoFromXml(loadXml) };
+  let notes: Record<string, unknown> = { ...extractNotesFromXmlFallback(loadXml) };
   let fixupWarnings: readonly string[] = [];
   let loadExtras: Record<string, unknown> = {};
-  let effectiveCode = resolved.code;
+  let effectiveCode = loadCode;
   let reused = false;
   let baselineStats: Record<string, unknown> | undefined;
   let intakePayload: Record<string, unknown> | null = null;
@@ -351,7 +357,7 @@ export async function executeDaemonSlotLoad(
           host.persistSlotsRecovery();
         }
       } else {
-        const res = await runBridgeLoadWithFixups(client, resolved.code, resolved.xml);
+        const res = await runBridgeLoadWithFixups(client, loadCode, loadXml);
         effectiveCode = res.effectiveCode;
         buildInfo = res.buildInfo;
         notes = { ...res.notes };

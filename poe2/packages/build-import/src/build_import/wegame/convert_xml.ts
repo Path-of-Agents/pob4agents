@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
+import type { WeGameCompletionChecklistItem } from "./checklist.js";
 import type { ParsedWeGameTree } from "./quest_passives.js";
 import type { RenderedSkillGroup } from "./skill_binding.js";
 import { buildWeGameNotesText } from "./skill_notes.js";
@@ -21,6 +22,7 @@ export interface FormatWeGamePob2XmlParams {
   readonly questOptEntries: ReadonlyArray<readonly [string, string]>;
   readonly customMods: readonly string[];
   readonly warnings: readonly string[];
+  readonly checklist?: readonly WeGameCompletionChecklistItem[] | undefined;
   readonly existingNotes?: string | undefined;
   readonly preservedSkillNotes: readonly string[];
   readonly resolvedRawRunes: ReadonlySet<string>;
@@ -123,6 +125,7 @@ export function formatWeGamePob2Xml(params: FormatWeGamePob2XmlParams): string {
   const notesText = buildWeGameNotesText({
     existingNotes: params.existingNotes,
     warnings: params.warnings,
+    checklist: params.checklist,
     preservedSkillNotes: params.preservedSkillNotes,
     resolvedRunes: params.resolvedRawRunes,
     translator: params.translator,

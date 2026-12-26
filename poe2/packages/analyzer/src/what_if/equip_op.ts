@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, readOptionalBoolean, readStringOr } from "@pob4agents/core";
 import { checkInputItemRaw } from "@pob4agents/game-data";
-import type { SnapshotWorker } from "@pob4agents/lua-bridge";
+import { classifyInvalidItemBaseError, type SnapshotWorker } from "@pob4agents/lua-bridge";
 import type { CarriedGrantedSkill, DroppedGrantedSkill, WhatIfOpResult } from "@pob4agents/schema";
 import { readInteger, readRecord, readRecordArray, readStringArray } from "../worker_adapter.js";
 import {
@@ -111,10 +111,19 @@ export async function applyEquipItemOp(
     }
   }
 
-  const addRes = await worker.call("add_item", {
-    raw: rawItem,
-    ...(slot !== undefined ? { slotName: slot } : {}),
-  });
+  let addRes: Record<string, unknown>;
+  try {
+    addRes = await worker.call("add_item", {
+      raw: rawItem,
+      ...(slot !== undefined ? { slotName: slot } : {}),
+    });
+  } catch (error) {
+    const classified = classifyInvalidItemBaseError(error, rawItem);
+    if (classified !== null) {
+      throw classified;
+    }
+    throw error;
+  }
   if (addRes.noOp === true || addRes.changed === false) {
     return {
       changed: false,

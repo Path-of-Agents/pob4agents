@@ -459,6 +459,7 @@ export async function resolveFullPoe2BuildSource(
     if (
       err instanceof AppError &&
       (err.code === "POE2-CROSS-GAME-BLOCK" ||
+        err.code === "POE2-INVALID-XML" ||
         err.code === "POE2-OFFLINE-BLOCKED" ||
         err.code === "POE2-ZIP-BOMB" ||
         err.category === "CrossGameBlock" ||

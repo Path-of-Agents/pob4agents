@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import {
-  buildPoe2DbWeaponSet3Warning,
   ensureCodeAndXml,
   exportBuildFromWorker,
-  inspectBuildXmlWeaponSets,
   stripWeaponSetFromBuildXml,
   type WeaponSetIndex,
 } from "@pob4agents/analyzer";
@@ -167,12 +165,6 @@ async function captureLockedExportSnapshot(
     const safeCode = finalXml === validatedPair.xml ? validatedPair.code : xmlToShareCode(finalXml);
     const codeBytes = Buffer.byteLength(safeCode, "utf8");
     const warnings: string[] = [];
-    if (opts.share === "poe2db") {
-      const wsInfo = inspectBuildXmlWeaponSets(finalXml);
-      if (wsInfo.hasWeaponSet3) {
-        warnings.push(buildPoe2DbWeaponSet3Warning(wsInfo.totalWs3Count));
-      }
-    }
     return {
       format: "code",
       buildId: cached.buildId,

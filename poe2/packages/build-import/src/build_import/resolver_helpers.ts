@@ -336,10 +336,11 @@ export function resolveLocalFileBuildSource(
         className: res.className,
         ascendancyName: res.ascendancyName,
         level: res.level,
+        wegameChecklist: res.checklist,
       },
     });
   }
-  const decoded = decodeBuildPayloadPure(content, fileName, fileName);
+  const decoded = decodeBuildPayloadPure(content, fileName, fileName, { isHttpSource: false });
   return appendStalePre10Warnings({
     xml: decoded.xml,
     code: decoded.code,

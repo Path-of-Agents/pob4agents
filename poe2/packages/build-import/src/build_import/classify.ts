@@ -502,6 +502,27 @@ export const INLINE_SHARE_CODE_WRAPPER_KEYS = [
   "xml",
 ] as const;
 
+const REMOTE_HTTP_SITE_KINDS: ReadonlySet<string> = new Set([
+  "pobb_in",
+  "poe2db",
+  "poe_ninja",
+  "maxroll",
+  "mobalytics",
+  "solved_exile",
+  "https_share",
+  "https_share_url",
+  "d2core",
+]);
+
+function isRemoteHttpSiteKind(siteKind: string): boolean {
+  const low = siteKind.trim().toLowerCase();
+  return REMOTE_HTTP_SITE_KINDS.has(low) || low.startsWith("http://") || low.startsWith("https://");
+}
+
+export interface DecodeBuildPayloadOptions {
+  readonly isHttpSource?: boolean | undefined;
+}
+
 /**
  * Pure decoder for inline PoB2 XML, JSON-wrapped share codes, or base64url zlib/gzip share codes.
  * Hard-blocks PoE1 `<PathOfBuilding>` XML with `POE2-CROSS-GAME-BLOCK` (exit 1).
@@ -510,6 +531,7 @@ export function decodeBuildPayloadPure(
   body: string,
   siteKind: string,
   sourceHint?: string | undefined,
+  options?: DecodeBuildPayloadOptions | undefined,
 ): DecodedBuildPayload {
   let text = body.trim();
   if (text.length === 0) {
@@ -529,10 +551,19 @@ export function decodeBuildPayloadPure(
     );
   }
   if (looksLikeHtmlChallengePage(text)) {
+    const isHttpSource = options?.isHttpSource ?? isRemoteHttpSiteKind(siteKind);
+    if (isHttpSource) {
+      throw new AppError(
+        "POE2-IMPORT-ERROR",
+        "ImportError",
+        `[POE2-FETCH-BLOCKED] '${siteKind}' returned an HTML page (anti-bot / Cloudflare challenge or invalid link). Export the PoB2 share code manually and pass it to 'pob2 load'.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
     throw new AppError(
-      "POE2-IMPORT-ERROR",
+      "POE2-INVALID-XML",
       "ImportError",
-      `[POE2-FETCH-BLOCKED] '${siteKind}' returned an HTML page (anti-bot / Cloudflare challenge or invalid link). Export the PoB2 share code manually and pass it to 'pob2 load'.`,
+      `Input '${siteKind}' contains an HTML page instead of PoB2 <PathOfBuilding2> XML or a share code. Export the build as PoB2 XML or a share code and pass it to 'pob2 load' or 'pob2 import'.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }

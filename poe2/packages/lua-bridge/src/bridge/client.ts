@@ -15,6 +15,7 @@ import {
 } from "@pob4agents/core";
 import type { EvalNodePathsRequest, EvalNodePathsResponse } from "@pob4agents/schema";
 import { buildEngineLaunchSpec, type EngineLaunchSpec } from "../engine_command.js";
+import { maybeClassifyAddItemError } from "../item_base_guard.js";
 import { BuildStateTracker } from "./build_state.js";
 import type { EngineCaps } from "./caps.js";
 import {
@@ -532,8 +533,11 @@ export class BridgeClient implements BridgeTransport {
     timeoutMs?: number | undefined,
   ): Promise<Record<string, unknown>> {
     const effTimeout = resolveRpcTimeoutMs(method, timeoutMs, this.defaultTimeoutMs);
-    const results = await this.callBatchRaw([{ method, params }], effTimeout);
-    return results[0] ?? {};
+    try {
+      return (await this.callBatchRaw([{ method, params }], effTimeout))[0] ?? {};
+    } catch (error) {
+      throw maybeClassifyAddItemError(method, params, error, this.options.assetsDir) ?? error;
+    }
   }
 
   private async resetWorkerForCleanReload(): Promise<void> {

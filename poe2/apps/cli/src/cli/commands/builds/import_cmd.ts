@@ -81,6 +81,7 @@ function formatImportSummaryMarkdown(params: {
   readonly statsSource: string;
   readonly writtenXmlPath: string | null;
   readonly warnings: readonly string[];
+  readonly wegameChecklist?: readonly unknown[] | undefined;
   readonly loadedResult: Record<string, unknown> | undefined;
 }): string {
   const isTwLocale = resolvePoe2ClassLocale(params.lang) === "tw";
@@ -111,6 +112,19 @@ function formatImportSummaryMarkdown(params: {
   ];
   if (params.writtenXmlPath !== null) {
     lines.push(`- Written XML: ${params.writtenXmlPath}`);
+  }
+  if (params.wegameChecklist !== undefined && params.wegameChecklist.length > 0) {
+    lines.push("#### WeGame Completion Checklist");
+    for (const entry of params.wegameChecklist) {
+      if (!isRecord(entry)) continue;
+      const title = readStringOr(entry, "title");
+      const action = readStringOr(entry, "action");
+      const status = readStringOr(entry, "status", "verify_required");
+      const tag = status === "detected" ? "[CHECK]" : "[TODO]";
+      if (title.length > 0) {
+        lines.push(`- ${tag} **${title}**${action.length > 0 ? `: ${action}` : ""}`);
+      }
+    }
   }
   for (const w of params.warnings) {
     lines.push(`- [warning] ${w}`);
@@ -311,6 +325,9 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
       statsSource,
       writtenXmlPath,
       warnings: resolved.warnings,
+      wegameChecklist: Array.isArray(mergedSummary.wegameChecklist)
+        ? mergedSummary.wegameChecklist
+        : undefined,
       loadedResult,
     }),
   );

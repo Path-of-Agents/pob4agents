@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { countCodepoints, sliceCodepoints } from "@pob4agents/core";
 import { stripIllegalXmlChars } from "../xml_text.js";
+import { formatWeGameChecklistMarkdown, type WeGameCompletionChecklistItem } from "./checklist.js";
 import { cleanWeGameText, type WeGameTranslator } from "./translate.js";
 
 const MAX_SKILL_TOKEN_CHARS = 80;
@@ -201,6 +202,7 @@ function isStaleResolvedRuneWarning(
 export function buildWeGameNotesText(params: {
   readonly existingNotes?: string | undefined;
   readonly warnings: readonly string[];
+  readonly checklist?: readonly WeGameCompletionChecklistItem[] | undefined;
   readonly preservedSkillNotes: readonly string[];
   readonly resolvedRunes?: ReadonlySet<string> | undefined;
   readonly translator?: WeGameTranslator | undefined;
@@ -243,6 +245,11 @@ export function buildWeGameNotesText(params: {
   }
   for (const note of boundPreservedSkillNotes(params.preservedSkillNotes)) {
     appendUnique(`[import] ${note}`);
+  }
+  if (params.checklist !== undefined && params.checklist.length > 0) {
+    for (const line of formatWeGameChecklistMarkdown(params.checklist)) {
+      appendUnique(line);
+    }
   }
   return lines.join("\n");
 }

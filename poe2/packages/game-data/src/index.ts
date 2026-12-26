@@ -160,6 +160,10 @@ export {
   type UniqueOnlyBaseInfo,
 } from "./guardrails/unique_only_bases.js";
 export {
+  ensurePoe2XmlSkeletonSections,
+  type XmlSkeletonCompletionResult,
+} from "./guardrails/xml_skeleton.js";
+export {
   evaluateFactCardAssertionValue,
   FACT_CARD_PROBE_ASSERTIONS,
   type FactCardProbeAssertion,

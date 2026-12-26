@@ -307,7 +307,6 @@ export {
 } from "./tree/prune_pipeline.js";
 export { applyTreeSpecsToBuildXml, renderSpecXmlSnippet } from "./xml_tree_spec.js";
 export {
-  buildPoe2DbWeaponSet3Warning,
   inspectBuildXmlWeaponSets,
   parseWeaponSetIndex,
   stripWeaponSetFromBuildXml,
