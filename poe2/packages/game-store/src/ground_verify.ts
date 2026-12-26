@@ -87,11 +87,16 @@ function detectEnginePatchFromDir(
     return null;
   }
   const resolvedRoot = path.resolve(engineDir.trim());
-  const cacheKey = `${resolvedRoot}\0${allowOverlay === false ? "native" : "overlay"}\0${treeOptions?.runtimeDir ?? ""}\0${treeOptions?.assetsDir ?? ""}`;
+  const effectiveEnv = treeOptions?.env ?? process.env;
+  const overlayDisabled = effectiveEnv.POB2_DISABLE_TREE_1_0_OVERLAY ?? "";
+  const cacheDirEnv = effectiveEnv.POB2_CACHE_DIR ?? "";
+  const cacheKey = `${resolvedRoot}\0${allowOverlay === false ? "native" : "overlay"}\0${overlayDisabled}\0${cacheDirEnv}\0${treeOptions?.runtimeDir ?? ""}\0${treeOptions?.assetsDir ?? ""}`;
   try {
     const gameDir = resolveGameDir(engineDir);
     const sig = [
       statStamp(path.join(gameDir, "TreeData")),
+      statStamp(path.join(gameDir, "TreeData", "1_0", "tree.lua")),
+      statStamp(path.join(gameDir, "TreeData", "0_5", "tree.lua")),
       statStamp(path.join(gameDir, "manifest.xml")),
     ].join("|");
     const cached = ENGINE_PATCH_PROBE_CACHE.get(cacheKey);
