@@ -23,7 +23,7 @@ import {
 } from "./data_batch_validate.js";
 import { formatDataItemLines } from "./data_format.js";
 
-const DEFAULT_BATCH_LIMIT = 5;
+const DEFAULT_BATCH_LIMIT = 3;
 const FULL_BATCH_LIMIT = 20;
 const DEFAULT_SUPPORTS_BATCH_LIMIT = 8;
 const FULL_SUPPORTS_BATCH_LIMIT = 25;
@@ -69,12 +69,33 @@ function appendMarkdownItemsCapped(
   }
 }
 
+function appendRawLinesCapped(
+  lines: string[],
+  itemLines: readonly string[],
+  state: { chars: number; truncated: boolean },
+): void {
+  for (const ln of itemLines) {
+    const delta = ln.length + 1;
+    if (state.chars + delta > MAX_BATCH_MD_CHARS) {
+      state.truncated = true;
+      return;
+    }
+    lines.push(ln);
+    state.chars += delta;
+  }
+}
+
 function executeSupportsBatchEntry(
   ctx: CliCommandContext,
   entry: ParsedBatchQueryEntry,
   effectiveAssetsDir: string | undefined,
   engineDir: string,
-): { readonly payload: Record<string, unknown>; readonly header: string; readonly count: number } {
+): {
+  readonly payload: Record<string, unknown>;
+  readonly header: string;
+  readonly itemLines: readonly string[];
+  readonly count: number;
+} {
   const sOpts = entry.supportsOpts ?? {};
   if (sOpts.by !== undefined) {
     const rev = querySupportsReverse(sOpts.by, {
@@ -87,9 +108,23 @@ function executeSupportsBatchEntry(
       realm: entry.realm,
       limit: entry.limit,
     });
+    const itemLines: string[] = [];
+    if (rev.targetSkill !== undefined) {
+      for (const p of rev.targetSkill.parts) {
+        const status = p.supported ? "SUPPORTED" : `REJECTED (${p.reason ?? "unknown"})`;
+        itemLines.push(`- #${p.partIndex} **${p.name}**: ${status}`);
+      }
+    } else if (rev.items.length === 0) {
+      itemLines.push("- (no supported active skills)");
+    } else {
+      for (const item of rev.items) {
+        itemLines.push(`- **${item.name}**${item.zhCn ? ` (${item.zhCn})` : ""}`);
+      }
+    }
     return {
       count: rev.count,
       header: `\n#### #${entry.index + 1} \`supports\` (by=\`${echoArg(sOpts.by)}\`, count=${rev.count}/${rev.totalCount})`,
+      itemLines,
       payload: {
         index: entry.index,
         domain: "supports",
@@ -129,9 +164,18 @@ function executeSupportsBatchEntry(
     realm: entry.realm,
     limit: entry.limit,
   });
+  const itemLines: string[] =
+    fwd.items.length === 0
+      ? ["- (no matching supports)"]
+      : fwd.items.map((sup) => {
+          const badge = sup.isLineage ? "Lineage" : sup.tier !== undefined ? `T${sup.tier}` : "T?";
+          const zh = sup.zhCn && sup.zhCn !== sup.name ? ` (${sup.zhCn})` : "";
+          return `- **${sup.name}**${zh} [${badge}]`;
+        });
   return {
     count: fwd.count,
     header: `\n#### #${entry.index + 1} \`supports\` (skill=\`${echoArg(fwd.skill.name)}\`, count=${fwd.count}/${fwd.totalCount})`,
+    itemLines,
     payload: {
       index: entry.index,
       domain: "supports",
@@ -245,6 +289,9 @@ export function handleDataMultiDomainBatch(ctx: CliCommandContext): number {
       results.push(supRes.payload);
       mdLines.push(supRes.header);
       mdState.chars += supRes.header.length + 1;
+      if (!mdState.truncated) {
+        appendRawLinesCapped(mdLines, supRes.itemLines, mdState);
+      }
       continue;
     }
 

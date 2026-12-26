@@ -146,6 +146,28 @@ function collectInspectRawHighlights(rep: ItemInspectionReport): {
   return { metadataParts, implicitLines };
 }
 
+export function formatBuildAffinityAuditMarkdown(affinityAudit: AffinityAuditResult): string {
+  const lines: string[] = ["#### Build Affinity Audit"];
+  for (const entry of affinityAudit.affinities) {
+    const nextPart =
+      entry.nextThreshold !== null
+        ? ` (next ${entry.nextThreshold}, missing ${entry.missingForNext})`
+        : " (MAX)";
+    lines.push(
+      `- ${entry.nameEn} (\`${entry.statId}\`): ${entry.matchedSlotCount} items -> tier ${entry.unlockedThreshold}/${entry.maxThreshold}${nextPart}`,
+    );
+    if (entry.matchedSlots.length > 0) {
+      lines.push(
+        `  - Matched slots: ${entry.matchedSlots.map((s) => `${s.slotName} (${s.matchedModLine})`).join("; ")}`,
+      );
+    }
+  }
+  for (const c of affinityAudit.conflicts) {
+    lines.push(`- [${c.severity.toUpperCase()} CONFLICT] ${c.message}`);
+  }
+  return lines.join("\n");
+}
+
 export function formatInspectMarkdown(
   rep: ItemInspectionReport,
   affinityAudit?: AffinityAuditResult | null,

@@ -50,18 +50,46 @@ const RING_RAW = [
   "+35% to Cold Resistance",
 ].join("\n");
 
+const SQUIRE_HELM_RAW = [
+  "Rarity: RARE",
+  "Squire Crown",
+  "Kamasan Tiara",
+  "--------",
+  "Item Level: 82",
+  "+110 to maximum Energy Shield",
+  "+30% to Fire Resistance",
+].join("\n");
+
+const AFFINITY_JEWEL_RAW = [
+  "Rarity: UNIQUE",
+  "Pale Sovereign's Demand",
+  "Diamond",
+  "--------",
+  "Item Level: 82",
+  "Radius: Medium",
+  "Grants Moderate Reaper Affinity",
+].join("\n");
+
 const SAMPLE_XML = [
   '<?xml version="1.0" encoding="UTF-8"?>',
   "<PathOfBuilding2>",
   '  <Build level="90" className="Witch" ascendClassName="Blood Mage" mainSocketGroup="1" />',
-  '  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447" /></Tree>',
+  '  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447,40415,40416" /></Tree>',
   '  <Items activeItemSet="1">',
   `    <Item id="1">${WEAPON_RAW}</Item>`,
   `    <Item id="2">${RING_RAW}</Item>`,
-  '    <ItemSet id="1">',
+  `    <Item id="3">${SQUIRE_HELM_RAW}</Item>`,
+  `    <Item id="4">${AFFINITY_JEWEL_RAW}</Item>`,
+  `    <Item id="5">${AFFINITY_JEWEL_RAW}</Item>`,
+  '    <ItemSet id="1" title="Default">',
   '      <Slot name="Weapon 1" itemId="1" />',
   '      <Slot name="Ring 1" itemId="2" />',
   '      <Slot name="Ring 2" itemId="0" />',
+  '      <Slot name="Jewel 40415" itemId="4" />',
+  '      <Slot name="Jewel 40416" itemId="5" />',
+  "    </ItemSet>",
+  '    <ItemSet id="2" title="[Squire] Equipment">',
+  '      <Slot name="Helmet" itemId="3" />',
   "    </ItemSet>",
   "  </Items>",
   "</PathOfBuilding2>",
@@ -99,10 +127,16 @@ function createMultiSlotSpawner(counter: { listItemsCalls: number }): BridgeChil
           counter.listItemsCalls += 1;
           return {
             activeItemSetId: "1",
+            itemSets: [
+              { id: "1", title: "Default" },
+              { id: "2", title: "[Squire] Equipment" },
+            ],
             slots: [
               { name: "Weapon 1", selItemId: 1 },
               { name: "Ring 1", selItemId: 2 },
               { name: "Ring 2", selItemId: 0 },
+              { name: "Jewel 40415", selItemId: 4 },
+              { name: "Jewel 40416", selItemId: 5 },
             ],
             items: [
               {
@@ -118,6 +152,27 @@ function createMultiSlotSpawner(counter: { listItemsCalls: number }): BridgeChil
                 baseName: "Gold Ring",
                 rarity: "RARE",
                 raw: RING_RAW,
+              },
+              {
+                id: 3,
+                name: "Squire Crown",
+                baseName: "Kamasan Tiara",
+                rarity: "RARE",
+                raw: SQUIRE_HELM_RAW,
+              },
+              {
+                id: 4,
+                name: "Pale Sovereign's Demand",
+                baseName: "Diamond",
+                rarity: "UNIQUE",
+                raw: AFFINITY_JEWEL_RAW,
+              },
+              {
+                id: 5,
+                name: "Pale Sovereign's Demand",
+                baseName: "Diamond",
+                rarity: "UNIQUE",
+                raw: AFFINITY_JEWEL_RAW,
               },
             ],
           };
@@ -254,6 +309,34 @@ describe("pob2 item inspect --slots multi-slot inspection", () => {
       assert.ok(mdRes.stdout.includes("### PoE2 Multi-Slot Item Inspection"));
       assert.ok(mdRes.stdout.includes("#### [Weapon 1]"));
       assert.ok(mdRes.stdout.includes("#### [Ring 2] (empty)"));
+
+      // Knight Squire slot merged from loaded.squire when player slot is absent/empty
+      const sqRes = await captureCli(["item", "inspect", "--slots", "Helmet,Ring 1", "--json"], {
+        runtimeDir: tmp,
+        env,
+      });
+      assert.equal(sqRes.code, 0, sqRes.stderr);
+      const sqOut = parseJsonObj(sqRes.stdout);
+      assert.equal(sqOut.inspectedCount, 2);
+      assert.equal(sqOut.emptyCount, 0);
+      assert.ok(Array.isArray(sqOut.slots) && isRecord(sqOut.slots[0]));
+      assert.equal(sqOut.slots[0].slot, "Helmet");
+      assert.equal(sqOut.slots[0].empty, false);
+      assert.equal(sqOut.slots[0].squire, true);
+      assert.equal(sqOut.slots[0].baseType, "Kamasan Tiara");
+
+      // Multi-slot affinity items render build-level affinity audit exactly ONCE in Markdown
+      const affMd = await captureCli(["item", "inspect", "--slots", "Jewel 40415,Jewel 40416"], {
+        runtimeDir: tmp,
+        env,
+      });
+      assert.equal(affMd.code, 0, affMd.stderr);
+      const auditHeadingCount = affMd.stdout.split("#### Build Affinity Audit").length - 1;
+      assert.equal(
+        auditHeadingCount,
+        1,
+        `Expected Build Affinity Audit heading once in multi-slot Markdown, got ${auditHeadingCount}`,
+      );
     } finally {
       await daemon.stop();
       fs.rmSync(tmp, { recursive: true, force: true });

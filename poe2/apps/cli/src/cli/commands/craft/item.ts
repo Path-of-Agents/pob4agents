@@ -17,12 +17,7 @@ import { priceSingleItem } from "@pob4agents/market";
 import { lockSecurableQuery } from "@pob4agents/market/pure";
 import type { AffinityAuditResult } from "@pob4agents/schema";
 import { parseRealm } from "@pob4agents/solvers";
-import {
-  loadAffinityCatalogAsset,
-  loadCraftEngine,
-  loadRuneInstillCatalog,
-  loadTrade2MetaBundle,
-} from "../../../assets/data_loader.js";
+import { loadCraftEngine, loadTrade2MetaBundle } from "../../../assets/data_loader.js";
 import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
@@ -43,7 +38,7 @@ import {
   formatInspectMarkdown,
   serializeInspectionReport,
 } from "./format.js";
-import { handleItemInspectMultiSlots } from "./item_multi_slot.js";
+import { handleItemInspectMultiSlots, loadItemInspectAssets } from "./item_multi_slot.js";
 import { inspectTabletWithCraftPool } from "./tablet.js";
 
 const TABLET_CLASS_OR_BASE_RE =
@@ -438,31 +433,7 @@ async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]
     );
   }
 
-  const engine = loadCraftEngine({
-    assetsDir: ctx.options.assetsDir,
-    cwd: ctx.cwd,
-    env: ctx.env,
-  });
-  let socketBoundRuneNames: ReadonlySet<string> | undefined;
-  try {
-    socketBoundRuneNames = loadRuneInstillCatalog({
-      assetsDir: ctx.options.assetsDir,
-      cwd: ctx.cwd,
-      env: ctx.env,
-    }).socketBoundNames;
-  } catch {
-    socketBoundRuneNames = undefined;
-  }
-  let affinityCatalog: AffinityCatalogIndex | undefined;
-  try {
-    affinityCatalog = loadAffinityCatalogAsset({
-      assetsDir: ctx.options.assetsDir,
-      cwd: ctx.cwd,
-      env: ctx.env,
-    });
-  } catch {
-    affinityCatalog = undefined;
-  }
+  const { engine, socketBoundRuneNames, affinityCatalog } = loadItemInspectAssets(ctx);
   let rep: ReturnType<typeof inspectItemText>;
   try {
     rep = inspectItemText(rawText, engine, {

@@ -8,7 +8,12 @@ import {
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
-import { type CraftDataStore, type ItemInspectionReport, inspectItemText } from "@pob4agents/craft";
+import {
+  type CraftDataStore,
+  type ItemInspectionReport,
+  inspectItemText,
+  type ModPoolEngine,
+} from "@pob4agents/craft";
 import { type AffinityCatalogIndex, normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import type { AffinityAuditResult } from "@pob4agents/schema";
 import {
@@ -20,9 +25,48 @@ import { callDaemon } from "../../../daemon/index.js";
 import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
-import { formatInspectMarkdown, serializeInspectionReport } from "./format.js";
+import {
+  formatBuildAffinityAuditMarkdown,
+  formatInspectMarkdown,
+  serializeInspectionReport,
+} from "./format.js";
 
 const MAX_ITEM_INSPECT_SLOTS = 25;
+
+export interface LoadedItemInspectAssets {
+  readonly engine: ModPoolEngine;
+  readonly socketBoundRuneNames: ReadonlySet<string> | undefined;
+  readonly affinityCatalog: AffinityCatalogIndex | undefined;
+}
+
+export function loadItemInspectAssets(ctx: CliCommandContext): LoadedItemInspectAssets {
+  const engine = loadCraftEngine({
+    assetsDir: ctx.options.assetsDir,
+    cwd: ctx.cwd,
+    env: ctx.env,
+  });
+  let socketBoundRuneNames: ReadonlySet<string> | undefined;
+  try {
+    socketBoundRuneNames = loadRuneInstillCatalog({
+      assetsDir: ctx.options.assetsDir,
+      cwd: ctx.cwd,
+      env: ctx.env,
+    }).socketBoundNames;
+  } catch {
+    socketBoundRuneNames = undefined;
+  }
+  let affinityCatalog: AffinityCatalogIndex | undefined;
+  try {
+    affinityCatalog = loadAffinityCatalogAsset({
+      assetsDir: ctx.options.assetsDir,
+      cwd: ctx.cwd,
+      env: ctx.env,
+    });
+  } catch {
+    affinityCatalog = undefined;
+  }
+  return { engine, socketBoundRuneNames, affinityCatalog };
+}
 
 export function parseMultiSlotCsv(rawSlots: string): readonly string[] {
   const rawTokens = rawSlots
@@ -72,24 +116,25 @@ export interface MultiSlotInspectOptions {
   ) => Promise<AffinityAuditResult | null>;
 }
 
+interface ResolvedSlotRawItem {
+  readonly rawVal: string;
+  readonly fallbackBase: string | undefined;
+  readonly fromSquire: boolean;
+}
+
 interface InspectedSlotRecord {
   readonly slot: string;
   readonly empty: boolean;
+  readonly fromSquire: boolean;
   readonly report?: ItemInspectionReport | undefined;
   readonly payload: Readonly<Record<string, unknown>>;
 }
 
-export async function handleItemInspectMultiSlots(
-  ctx: CliCommandContext,
-  options: MultiSlotInspectOptions,
-): Promise<number> {
-  const canonSlots = parseMultiSlotCsv(options.rawSlots);
-
-  const loaded = await callDaemon(
-    "items",
-    { target: options.target, include_raw: true },
-    { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
-  );
+function indexLoadedSlotsAndSquire(loaded: Readonly<Record<string, unknown>>): {
+  readonly itemsById: ReadonlyMap<number, Readonly<Record<string, unknown>>>;
+  readonly slotRecByLower: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+  readonly squireSlotByLower: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+} {
   const rawSlotList: readonly unknown[] = isUnknownArray(loaded.slots) ? loaded.slots : [];
   const rawItemList: readonly unknown[] = isUnknownArray(loaded.items) ? loaded.items : [];
 
@@ -106,36 +151,103 @@ export async function handleItemInspectMultiSlots(
   for (const sl of rawSlotList) {
     if (!isRecord(sl)) continue;
     const slotName = readStringOr(sl, "name").trim();
-    if (slotName.length > 0 && !slotRecByLower.has(slotName.toLowerCase())) {
-      slotRecByLower.set(slotName.toLowerCase(), sl);
+    if (slotName.length === 0) continue;
+    const key = slotName.toLowerCase();
+    const selId = Math.trunc(
+      readNumberOr(sl, "selItemId", 0) ||
+        readNumberOr(sl, "selectedId", 0) ||
+        readNumberOr(sl, "itemId", 0),
+    );
+    const prev = slotRecByLower.get(key);
+    if (prev === undefined || selId > 0) {
+      slotRecByLower.set(key, sl);
     }
   }
 
-  const engine = loadCraftEngine({
-    assetsDir: ctx.options.assetsDir,
-    cwd: ctx.cwd,
-    env: ctx.env,
-  });
-  let socketBoundRuneNames: ReadonlySet<string> | undefined;
-  try {
-    socketBoundRuneNames = loadRuneInstillCatalog({
-      assetsDir: ctx.options.assetsDir,
-      cwd: ctx.cwd,
-      env: ctx.env,
-    }).socketBoundNames;
-  } catch {
-    socketBoundRuneNames = undefined;
+  const squireSlotByLower = new Map<string, Readonly<Record<string, unknown>>>();
+  const squireObj = isRecord(loaded.squire) ? loaded.squire : null;
+  if (squireObj !== null) {
+    const sqItems = isUnknownArray(squireObj.items) ? squireObj.items : [];
+    for (const it of sqItems) {
+      if (!isRecord(it)) continue;
+      const id = Math.trunc(readNumberOr(it, "id", 0) || readNumberOr(it, "itemId", 0));
+      if (id > 0 && (!itemsById.has(id) || readStringOr(it, "raw").length > 0)) {
+        itemsById.set(id, it);
+      }
+    }
+    const sqSlots = isUnknownArray(squireObj.slots) ? squireObj.slots : [];
+    for (const sq of sqSlots) {
+      if (!isRecord(sq)) continue;
+      const sqSlotName = (readStringOr(sq, "slot") || readStringOr(sq, "name")).trim();
+      if (sqSlotName.length === 0) continue;
+      squireSlotByLower.set(sqSlotName.toLowerCase(), sq);
+      const sqId = Math.trunc(readNumberOr(sq, "itemId", 0) || readNumberOr(sq, "selItemId", 0));
+      if (sqId > 0 && (!itemsById.has(sqId) || readStringOr(sq, "raw").length > 0)) {
+        itemsById.set(sqId, sq);
+      }
+    }
   }
-  let affinityCatalog: AffinityCatalogIndex | undefined;
-  try {
-    affinityCatalog = loadAffinityCatalogAsset({
-      assetsDir: ctx.options.assetsDir,
-      cwd: ctx.cwd,
-      env: ctx.env,
-    });
-  } catch {
-    affinityCatalog = undefined;
+
+  return { itemsById, slotRecByLower, squireSlotByLower };
+}
+
+function lookupSlotRawItem(
+  canonSlot: string,
+  index: ReturnType<typeof indexLoadedSlotsAndSquire>,
+): ResolvedSlotRawItem | null {
+  const key = canonSlot.toLowerCase();
+  const slotRec = index.slotRecByLower.get(key);
+  if (slotRec !== undefined) {
+    const selId = Math.trunc(
+      readNumberOr(slotRec, "selItemId", 0) ||
+        readNumberOr(slotRec, "selectedId", 0) ||
+        readNumberOr(slotRec, "itemId", 0),
+    );
+    const meta = selId > 0 ? index.itemsById.get(selId) : undefined;
+    const rawVal =
+      readStringOr(slotRec, "raw") || (meta !== undefined ? readStringOr(meta, "raw") : "");
+    if (rawVal.trim().length > 0) {
+      const fallbackBase =
+        (meta !== undefined ? readStringOr(meta, "baseName").trim() : "") ||
+        readStringOr(slotRec, "baseName").trim() ||
+        undefined;
+      return { rawVal, fallbackBase, fromSquire: false };
+    }
   }
+
+  const sqRec = index.squireSlotByLower.get(key);
+  if (sqRec !== undefined) {
+    const sqId = Math.trunc(
+      readNumberOr(sqRec, "itemId", 0) || readNumberOr(sqRec, "selItemId", 0),
+    );
+    const meta = sqId > 0 ? index.itemsById.get(sqId) : undefined;
+    const rawVal =
+      readStringOr(sqRec, "raw") || (meta !== undefined ? readStringOr(meta, "raw") : "");
+    if (rawVal.trim().length > 0) {
+      const fallbackBase =
+        readStringOr(sqRec, "baseName").trim() ||
+        (meta !== undefined ? readStringOr(meta, "baseName").trim() : "") ||
+        undefined;
+      return { rawVal, fallbackBase, fromSquire: true };
+    }
+  }
+
+  return null;
+}
+
+export async function handleItemInspectMultiSlots(
+  ctx: CliCommandContext,
+  options: MultiSlotInspectOptions,
+): Promise<number> {
+  const canonSlots = parseMultiSlotCsv(options.rawSlots);
+
+  const loaded = await callDaemon(
+    "items",
+    { target: options.target, include_raw: true },
+    { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
+  );
+  const index = indexLoadedSlotsAndSquire(loaded);
+  const { engine, socketBoundRuneNames, affinityCatalog } = loadItemInspectAssets(ctx);
 
   const inspectedRecords: InspectedSlotRecord[] = [];
   let inspectedCount = 0;
@@ -143,40 +255,29 @@ export async function handleItemInspectMultiSlots(
   let anyAffinities = false;
 
   for (const canonSlot of canonSlots) {
-    const slotRec = slotRecByLower.get(canonSlot.toLowerCase());
-    const selId =
-      slotRec !== undefined
-        ? Math.trunc(
-            readNumberOr(slotRec, "selItemId", 0) ||
-              readNumberOr(slotRec, "selectedId", 0) ||
-              readNumberOr(slotRec, "itemId", 0),
-          )
-        : 0;
-    const meta = selId > 0 ? itemsById.get(selId) : undefined;
-    const rawVal = meta !== undefined ? readStringOr(meta, "raw") : "";
-    if (rawVal.trim().length === 0) {
+    const resolved = lookupSlotRawItem(canonSlot, index);
+    if (resolved === null) {
       emptyCount += 1;
       inspectedRecords.push({
         slot: canonSlot,
         empty: true,
+        fromSquire: false,
         payload: { slot: canonSlot, empty: true },
       });
       continue;
     }
 
-    const fallbackBase =
-      meta !== undefined ? readStringOr(meta, "baseName").trim() || undefined : undefined;
     let rep: ItemInspectionReport;
     try {
-      rep = inspectItemText(rawVal, engine, {
+      rep = inspectItemText(resolved.rawVal, engine, {
         ...(options.ilvlOverride !== undefined ? { ilvlOverride: options.ilvlOverride } : {}),
         ...(socketBoundRuneNames !== undefined ? { socketBoundRuneNames } : {}),
         ...(affinityCatalog !== undefined ? { affinityCatalog } : {}),
       });
     } catch (err) {
-      if (fallbackBase !== undefined) {
-        rep = inspectItemText(rawVal, engine, {
-          baseOverride: fallbackBase,
+      if (resolved.fallbackBase !== undefined) {
+        rep = inspectItemText(resolved.rawVal, engine, {
+          baseOverride: resolved.fallbackBase,
           ...(options.ilvlOverride !== undefined ? { ilvlOverride: options.ilvlOverride } : {}),
           ...(socketBoundRuneNames !== undefined ? { socketBoundRuneNames } : {}),
           ...(affinityCatalog !== undefined ? { affinityCatalog } : {}),
@@ -193,10 +294,12 @@ export async function handleItemInspectMultiSlots(
     inspectedRecords.push({
       slot: canonSlot,
       empty: false,
+      fromSquire: resolved.fromSquire,
       report: rep,
       payload: {
         slot: canonSlot,
         empty: false,
+        ...(resolved.fromSquire ? { squire: true } : {}),
         ...serializeInspectionReport(rep),
       },
     });
@@ -214,9 +317,13 @@ export async function handleItemInspectMultiSlots(
     if (rec.empty || rec.report === undefined) {
       mdLines.push(`\n#### [${rec.slot}] (empty)`);
     } else {
-      mdLines.push(`\n#### [${rec.slot}]`);
-      mdLines.push(formatInspectMarkdown(rec.report, liveAffinityAudit, { engine, lang }));
+      const squireTag = rec.fromSquire ? " [Squire]" : "";
+      mdLines.push(`\n#### [${rec.slot}]${squireTag}`);
+      mdLines.push(formatInspectMarkdown(rec.report, null, { engine, lang }));
     }
+  }
+  if (liveAffinityAudit !== null) {
+    mdLines.push(`\n${formatBuildAffinityAuditMarkdown(liveAffinityAudit)}`);
   }
 
   const payload: Record<string, unknown> = {
