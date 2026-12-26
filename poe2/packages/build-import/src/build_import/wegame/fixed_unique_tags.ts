@@ -8,7 +8,7 @@ import { splitLeadingModTags } from "./stat_patterns.js";
 export function normalizeUniqueModTemplate(line: string): string {
   const { body } = splitLeadingModTags(line.trim());
   return body
-    .replace(/\([+-]?\d+(?:\.\d+)?-[+-]?\d+(?:\.\d+)?\)/g, "#")
+    .replace(/[+-]?\([+-]?\d+(?:\.\d+)?-[+-]?\d+(?:\.\d+)?\)/g, "#")
     .replace(/[+-]?\d+(?:\.\d+)?/g, "#")
     .replace(/\s+/g, " ")
     .trim()

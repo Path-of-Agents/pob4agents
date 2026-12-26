@@ -142,7 +142,7 @@ async function resolveShareSiteBuildSource(
   options: ResolveBuildSourceOptions,
 ): Promise<ResolvedBuildSource> {
   const body = await fetchRemoteBuildText(parsedShare.downloadUrl, options);
-  const decoded = decodeBuildPayloadPure(body, parsedShare.kind, raw);
+  const decoded = decodeBuildPayloadPure(body, parsedShare.kind, raw, { isHttpSource: true });
   let finalXml = decoded.xml;
   let finalCode = decoded.code;
   const warnings: string[] = [];

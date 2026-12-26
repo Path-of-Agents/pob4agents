@@ -171,7 +171,9 @@ export function decodeSolvedExileHtmlBuild(
 
   let decoded: { readonly xml: string; readonly code: string };
   try {
-    decoded = decodeBuildPayloadPure(payload.code, "solvedexile", sourceUrl);
+    decoded = decodeBuildPayloadPure(payload.code, "solvedexile", sourceUrl, {
+      isHttpSource: true,
+    });
   } catch (err) {
     if (
       err instanceof CrossGameError ||

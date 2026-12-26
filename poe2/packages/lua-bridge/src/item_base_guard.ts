@@ -10,19 +10,39 @@ const ITEM_BASE_NOT_RECOGNISED_RE = /item base not recognised/i;
 
 const NON_BASE_HEADER_PREFIXES: readonly string[] = [
   "item class:",
+  "物品类别:",
+  "物品類別:",
+  "物品种类:",
+  "物品種類:",
   "rarity:",
+  "稀有度:",
   "item level:",
+  "物品等级:",
+  "物品等級:",
   "levelreq:",
   "quality:",
+  "品质:",
+  "品質:",
   "armour:",
+  "护甲:",
+  "護甲:",
   "evasion:",
+  "闪避值:",
+  "閃避值:",
   "energy shield:",
+  "能量护盾:",
+  "能量護盾:",
   "ward:",
   "spirit:",
+  "精魂:",
   "sockets:",
+  "插槽:",
   "rune:",
+  "符文:",
   "radius:",
   "charm slots:",
+  "咒符栏:",
+  "咒符栏位:",
   "unique id:",
   "variant:",
   "selected variant:",
@@ -31,13 +51,59 @@ const NON_BASE_HEADER_PREFIXES: readonly string[] = [
   "implicits:",
   "requirements:",
   "requires:",
+  "需求:",
   "--------",
 ];
 
 let cachedBundledBaseNames: readonly string[] | null = null;
 
+function normalizeHeaderColon(line: string): string {
+  return line.replace(/：/g, ":").trim();
+}
+
+function isItemClassHeaderLine(line: string): boolean {
+  const norm = normalizeHeaderColon(line).toLowerCase();
+  return (
+    norm.startsWith("item class:") ||
+    norm.startsWith("物品类别:") ||
+    norm.startsWith("物品類別:") ||
+    norm.startsWith("物品种类:") ||
+    norm.startsWith("物品種類:")
+  );
+}
+
+function extractRarityValue(line: string): string | null {
+  const norm = normalizeHeaderColon(line);
+  const colonIdx = norm.indexOf(":");
+  if (colonIdx < 0) {
+    return null;
+  }
+  const keyCompact = norm.slice(0, colonIdx).replace(/\s+/g, "").toLowerCase();
+  if (keyCompact === "rarity" || keyCompact === "稀有度") {
+    return norm
+      .slice(colonIdx + 1)
+      .trim()
+      .toUpperCase();
+  }
+  return null;
+}
+
+function isTwoLineNameAndBaseRarity(rarityUpper: string): boolean {
+  return (
+    rarityUpper === "RARE" ||
+    rarityUpper === "UNIQUE" ||
+    rarityUpper === "稀有" ||
+    rarityUpper === "传奇" ||
+    rarityUpper === "傳奇"
+  );
+}
+
 function isNonBaseHeaderLine(line: string): boolean {
-  const low = line.toLowerCase();
+  const norm = normalizeHeaderColon(line);
+  if (extractRarityValue(norm) !== null) {
+    return true;
+  }
+  const low = norm.toLowerCase();
   for (const prefix of NON_BASE_HEADER_PREFIXES) {
     if (low.startsWith(prefix)) {
       return true;
@@ -48,27 +114,24 @@ function isNonBaseHeaderLine(line: string): boolean {
 
 /**
  * Extract the actual base-type line from PoB2 item text in linear `O(n)` time.
- * For `RARE`/`UNIQUE` items (`Rarity: RARE\n<Name>\n<Base>`), returns `<Base>` (line 2),
- * NOT the custom item name (line 1).
+ * Supports EN and CN/TW clipboard headers (`Item Class:` / `物品类别:` / `物品種類:`,
+ * `Rarity:` / `稀有度:` / `稀 有 度:`). For `RARE`/`UNIQUE` (`稀有`/`传奇`/`傳奇`) items,
+ * returns `<Base>` (line 2 after Rarity), NOT the custom item name (line 1).
  */
 export function extractItemBaseLineFromRaw(rawItemText: string): string {
   const lines = rawItemText
     .split(/\r?\n/)
     .map((ln) => ln.trim())
-    .filter((ln) => ln.length > 0 && !ln.toLowerCase().startsWith("item class:"));
+    .filter((ln) => ln.length > 0 && !isItemClassHeaderLine(ln));
   if (lines.length === 0) {
     return "";
   }
   const first = lines[0] ?? "";
-  if (first.toLowerCase().startsWith("rarity:")) {
-    const rarity = first.slice("rarity:".length).trim().toUpperCase();
+  const rarity = extractRarityValue(first);
+  if (rarity !== null) {
     const line1 = lines[1] ?? "";
     const line2 = lines[2] ?? "";
-    if (
-      (rarity === "RARE" || rarity === "UNIQUE") &&
-      line2.length > 0 &&
-      !isNonBaseHeaderLine(line2)
-    ) {
+    if (isTwoLineNameAndBaseRarity(rarity) && line2.length > 0 && !isNonBaseHeaderLine(line2)) {
       return line2;
     }
     if (line1.length > 0 && !isNonBaseHeaderLine(line1)) {

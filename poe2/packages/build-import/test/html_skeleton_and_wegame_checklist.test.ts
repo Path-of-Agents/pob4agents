@@ -27,13 +27,16 @@ describe("Import HTML error split, minimal XML skeleton completion, and WeGame c
         !err.message.includes("POE2-FETCH-BLOCKED"),
     );
 
-    assert.throws(
-      () => decodeBuildPayloadPure(html, "pobb_in"),
-      (err: unknown) =>
-        err instanceof AppError &&
-        err.code === "POE2-IMPORT-ERROR" &&
-        err.message.includes("[POE2-FETCH-BLOCKED]"),
-    );
+    for (const remoteKind of ["pobb_in", "pob_codes", "pastebin", "rentry", "solvedexile"]) {
+      assert.throws(
+        () => decodeBuildPayloadPure(html, remoteKind),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-IMPORT-ERROR" &&
+          err.message.includes("[POE2-FETCH-BLOCKED]"),
+        `expected POE2-FETCH-BLOCKED for remote HTTP kind '${remoteKind}'`,
+      );
+    }
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-html-import-"));
     try {
@@ -77,6 +80,29 @@ describe("Import HTML error split, minimal XML skeleton completion, and WeGame c
     const resolved = await resolvePoe2BuildSource(minimal);
     assert.equal(resolved.xml, minimal);
     assert.ok(ensurePoe2XmlSkeletonSections(resolved.xml).xml.includes("<Items "));
+
+    // Single-quoted attributes on <Build> must not receive a duplicate targetVersion
+    const singleQuoted =
+      "<PathOfBuilding2><Build level='90' className='Witch' targetVersion='0_1'/></PathOfBuilding2>";
+    const sqDone = ensurePoe2XmlSkeletonSections(singleQuoted);
+    assert.equal(sqDone.xml.match(/targetVersion=/gi)?.length ?? 0, 1);
+    assert.ok(sqDone.xml.includes('classId="1"'));
+
+    // CDATA sections mentioning <Tree/>/<Skills/>/<Items/> must be ignored when checking sections
+    const withCdata =
+      '<PathOfBuilding2><Build level="90" className="Witch"/><Notes><![CDATA[<Tree/><Skills/><Items/>]]></Notes></PathOfBuilding2>';
+    const cdataDone = ensurePoe2XmlSkeletonSections(withCdata);
+    assert.deepEqual(cdataDone.addedSections, ["Tree", "Skills", "Items"]);
+
+    // Commented-out <Build/> before the live <Build/> must not be mutated
+    const commentedBuild =
+      '<PathOfBuilding2><!-- <Build level="1"/> --><Build level="90" className="Witch"/></PathOfBuilding2>';
+    const commentDone = ensurePoe2XmlSkeletonSections(commentedBuild);
+    assert.ok(commentDone.xml.includes('<!-- <Build level="1"/> -->'));
+    assert.ok(
+      commentDone.xml.includes('<Build level="90" className="Witch" targetVersion="0_1"/>'),
+    );
+    assert.ok(commentDone.xml.includes('classId="1"'));
   });
 
   it("emits structured WeGame completion checklist and deterministically restores fixed-unique {tags:...} without guessing rare rolls", () => {
@@ -99,6 +125,22 @@ Goldcast Cuffs
       restored.line,
       "{tags:elemental_resistance,fire_resistance,elemental,fire,resistance}+22% to Fire Resistance",
     );
+
+    // Non-builtin unique with `+(20-30)` range in Data/Uniques/*.lua must match `+25` rendered line
+    const customLuaTagMap = parseFixedUniqueTagsFromLuaTexts([
+      `[[
+Synthetic Unlisted Band
+Ruby Ring
+{tags:resource,life}+(20-30) to maximum Life
+]]`,
+    ]);
+    const customRestored = restoreDeterministicFixedUniqueTags(
+      "Synthetic Unlisted Band",
+      "+25 to maximum Life",
+      customLuaTagMap,
+    );
+    assert.equal(customRestored.restored, true);
+    assert.equal(customRestored.line, "{tags:resource,life}+25 to maximum Life");
 
     const bundle = {
       format: "wegame",

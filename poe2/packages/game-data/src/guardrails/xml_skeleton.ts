@@ -19,8 +19,8 @@ function isTagNameBoundary(code: number): boolean {
 }
 
 /**
- * Strip `<!-- ... -->` comments and `<Notes>...</Notes>` bodies linearly in O(n)
- * so section checks never mistake commentary/notes text for real PoB2 XML sections.
+ * Strip `<!-- ... -->` comments, `<![CDATA[...]]>` sections, and `<Notes>...</Notes>` bodies
+ * linearly in O(n) so section checks never mistake commentary/CDATA/notes text for real PoB2 XML sections.
  */
 function stripCommentsAndNotesLinear(xml: string): string {
   const lower = xml.toLowerCase();
@@ -28,16 +28,19 @@ function stripCommentsAndNotesLinear(xml: string): string {
   let pos = 0;
   while (pos < xml.length) {
     const commentIdx = lower.indexOf("<!--", pos);
+    const cdataIdx = lower.indexOf("<![cdata[", pos);
     const notesIdx = lower.indexOf("<notes", pos);
     let nextIdx = -1;
-    let mode: "comment" | "notes" | null = null;
-    if (commentIdx >= 0 && (notesIdx < 0 || commentIdx < notesIdx)) {
-      nextIdx = commentIdx;
-      mode = "comment";
-    } else if (notesIdx >= 0) {
-      nextIdx = notesIdx;
-      mode = "notes";
-    }
+    let mode: "comment" | "cdata" | "notes" | null = null;
+    const consider = (idx: number, kind: "comment" | "cdata" | "notes"): void => {
+      if (idx >= 0 && (nextIdx < 0 || idx < nextIdx)) {
+        nextIdx = idx;
+        mode = kind;
+      }
+    };
+    consider(commentIdx, "comment");
+    consider(cdataIdx, "cdata");
+    consider(notesIdx, "notes");
     if (nextIdx < 0 || mode === null) {
       chunks.push(xml.slice(pos));
       break;
@@ -45,6 +48,15 @@ function stripCommentsAndNotesLinear(xml: string): string {
     if (mode === "comment") {
       chunks.push(xml.slice(pos, nextIdx));
       const end = lower.indexOf("-->", nextIdx + 4);
+      if (end < 0) {
+        break;
+      }
+      pos = end + 3;
+      continue;
+    }
+    if (mode === "cdata") {
+      chunks.push(xml.slice(pos, nextIdx));
+      const end = lower.indexOf("]]>", nextIdx + 9);
       if (end < 0) {
         break;
       }
@@ -108,9 +120,9 @@ const POE2_CLASS_NAME_TO_ID: ReadonlyMap<string, number> = new Map([
   ["druid", 11],
 ]);
 
-function extractDoubleQuotedAttrLinear(tagText: string, attrNameLower: string): string | null {
+function extractQuotedAttrLinear(tagText: string, attrNameLower: string): string | null {
   const lower = tagText.toLowerCase();
-  const needle = `${attrNameLower}="`;
+  const needle = `${attrNameLower}=`;
   let pos = 0;
   while (pos < lower.length) {
     const idx = lower.indexOf(needle, pos);
@@ -119,12 +131,19 @@ function extractDoubleQuotedAttrLinear(tagText: string, attrNameLower: string): 
     }
     const prev = idx > 0 ? lower.charCodeAt(idx - 1) : 32;
     if (prev === 32 || prev === 9 || prev === 10 || prev === 13) {
-      const valStart = idx + needle.length;
-      const valEnd = tagText.indexOf('"', valStart);
-      if (valEnd >= valStart) {
-        return tagText.slice(valStart, valEnd);
+      let quotePos = idx + needle.length;
+      while (quotePos < tagText.length && tagText.charCodeAt(quotePos) === 32) {
+        quotePos += 1;
       }
-      return null;
+      const quoteChar = tagText.charAt(quotePos);
+      if (quoteChar === '"' || quoteChar === "'") {
+        const valStart = quotePos + 1;
+        const valEnd = tagText.indexOf(quoteChar, valStart);
+        if (valEnd >= valStart) {
+          return tagText.slice(valStart, valEnd);
+        }
+        return null;
+      }
     }
     pos = idx + needle.length;
   }
@@ -141,18 +160,46 @@ function findFirstOpenTagRange(
   const needle = `<${tagNameLower}`;
   let pos = fromIdx;
   while (pos < toIdx) {
-    const idx = lower.indexOf(needle, pos);
-    if (idx < 0 || idx >= toIdx) {
+    const tagIdx = lower.indexOf(needle, pos);
+    if (tagIdx < 0 || tagIdx >= toIdx) {
       return null;
     }
-    if (isTagNameBoundary(lower.charCodeAt(idx + needle.length))) {
-      const end = xml.indexOf(">", idx + needle.length);
+    const commentIdx = lower.indexOf("<!--", pos);
+    const cdataIdx = lower.indexOf("<![cdata[", pos);
+    let skipIdx = -1;
+    let skipKind: "comment" | "cdata" | null = null;
+    if (commentIdx >= 0 && commentIdx < tagIdx) {
+      skipIdx = commentIdx;
+      skipKind = "comment";
+    }
+    if (cdataIdx >= 0 && cdataIdx < tagIdx && (skipIdx < 0 || cdataIdx < skipIdx)) {
+      skipIdx = cdataIdx;
+      skipKind = "cdata";
+    }
+    if (skipKind === "comment") {
+      const commentEnd = lower.indexOf("-->", skipIdx + 4);
+      if (commentEnd < 0 || commentEnd >= toIdx) {
+        return null;
+      }
+      pos = commentEnd + 3;
+      continue;
+    }
+    if (skipKind === "cdata") {
+      const cdataEnd = lower.indexOf("]]>", skipIdx + 9);
+      if (cdataEnd < 0 || cdataEnd >= toIdx) {
+        return null;
+      }
+      pos = cdataEnd + 3;
+      continue;
+    }
+    if (isTagNameBoundary(lower.charCodeAt(tagIdx + needle.length))) {
+      const end = xml.indexOf(">", tagIdx + needle.length);
       if (end < 0 || end >= toIdx) {
         return null;
       }
-      return { start: idx, end, selfClosing: xml.charCodeAt(end - 1) === 47 };
+      return { start: tagIdx, end, selfClosing: xml.charCodeAt(end - 1) === 47 };
     }
-    pos = idx + needle.length;
+    pos = tagIdx + needle.length;
   }
   return null;
 }
@@ -183,14 +230,14 @@ export function ensurePoe2XmlSkeletonSections(xml: string): XmlSkeletonCompletio
   const buildTag = findFirstOpenTagRange(working, rootOpen, rootClose, "build");
   if (buildTag !== null) {
     const tagText = working.slice(buildTag.start, buildTag.end + 1);
-    const classNameRaw = extractDoubleQuotedAttrLinear(tagText, "classname");
+    const classNameRaw = extractQuotedAttrLinear(tagText, "classname");
     if (classNameRaw !== null) {
       const mappedId = POE2_CLASS_NAME_TO_ID.get(classNameRaw.trim().toLowerCase());
       if (mappedId !== undefined) {
         classIdAttr = ` classId="${mappedId}" ascendClassId="0"`;
       }
     }
-    if (extractDoubleQuotedAttrLinear(tagText, "targetversion") === null) {
+    if (extractQuotedAttrLinear(tagText, "targetversion") === null) {
       const insertAt = buildTag.selfClosing ? buildTag.end - 1 : buildTag.end;
       const attrSnippet = ` targetVersion="${LIVE_TARGET_VERSION}"`;
       working = `${working.slice(0, insertAt)}${attrSnippet}${working.slice(insertAt)}`;

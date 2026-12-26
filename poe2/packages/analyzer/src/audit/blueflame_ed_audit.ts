@@ -86,6 +86,9 @@ export function buildBlueflameElementalDischargeFinding(
   if (input.unsupportedMods !== undefined) {
     const allRed = [...input.unsupportedMods.coreSuspects, ...input.unsupportedMods.impactful];
     for (const entry of allRed) {
+      if (entry.inWeaponSetActive === false) {
+        continue;
+      }
       if (BLOODMARKED_ED_MOD_RE.test(entry.line)) {
         hasBloodmarkedOfBlood = true;
         if (bloodmarkedSlot === undefined && entry.slot !== undefined) {

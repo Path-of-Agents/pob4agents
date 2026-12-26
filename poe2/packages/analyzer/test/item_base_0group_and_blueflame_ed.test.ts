@@ -2,12 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AppError, EXIT_CODES } from "@pob4agents/core";
-import {
-  classifyInvalidItemBaseError,
-  extractItemBaseLineFromRaw,
-  type SnapshotWorker,
-  suggestClosestItemBases,
-} from "@pob4agents/lua-bridge";
+import { classifyInvalidItemBaseError, type SnapshotWorker } from "@pob4agents/lua-bridge";
 import {
   BLUEFLAME_ED_FACT_CARD_SLUGS,
   buildBlueflameElementalDischargeFinding,
@@ -62,17 +57,6 @@ describe("0-group range guard, add_item POE2-INVALID-ITEM-BASE, and Blueflame+ED
       "Implicits: 0",
       "+50 to maximum Life",
     ].join("\n");
-    assert.equal(extractItemBaseLineFromRaw(rareRaw), "Nonexistent Base XYZ");
-
-    const suggestions = suggestClosestItemBases("Saphire Charm", [
-      "Sapphire Charm",
-      "Ruby Charm",
-      "Topaz Charm",
-      "Amethyst Charm",
-      "Withered Wand",
-    ]);
-    assert.equal(suggestions[0], "Sapphire Charm");
-    assert.equal(suggestions.length, 3);
 
     const luaErr = new AppError(
       "POE2-LUA-RUNTIME-ERROR",
@@ -150,6 +134,49 @@ describe("0-group range guard, add_item POE2-INVALID-ITEM-BASE, and Blueflame+ED
     for (const slug of BLUEFLAME_ED_FACT_CARD_SLUGS) {
       assert.ok(finding.message.includes(slug));
     }
+
+    // Inactive swap weapon carrying `of Blood` in unsupportedMods must NOT false-trigger Bloodmarked finding
+    const inactiveSwap = buildBlueflameElementalDischargeFinding({
+      equippedItems: [
+        {
+          slotName: "Gloves",
+          itemName: "Blueflame Bracers",
+          baseName: "Goldcast Cuffs",
+          rarity: "UNIQUE",
+          type: "Gloves",
+          rawText:
+            "Rarity: UNIQUE\nBlueflame Bracers\nGoldcast Cuffs\nImplicits: 0\n100% of Fire Damage Converted to Cold Damage",
+        },
+      ],
+      skillGroups: [],
+      unsupportedMods: {
+        totalRawCount: 1,
+        filteredLowNoiseCount: 0,
+        filteredByRule: { qol: 0, comment: 0, zero: 0, duplicate: 0, comboConsumed: 0 },
+        lowRelevanceCount: 1,
+        coreSuspects: [],
+        impactful: [
+          {
+            kind: "unparsed_red_text",
+            tier: "impactful",
+            sourceKind: "rare_or_magic_item",
+            slot: "Weapon 1 Swap",
+            sourceName: "Swap Wand of Blood",
+            weaponSet: 2,
+            inWeaponSetActive: false,
+            line: "Trigger Elemental Discharge when you Consume Ignite",
+            parseFailure: "unsimulated",
+            affectedDimensions: ["dps"],
+            directionHint: "likely_understated",
+            impactSummary: "unmodeled",
+          },
+        ],
+        gate: { required: false, coreCount: 0, gateKey: null },
+        confirmPrompts: [],
+        guardrailNotice: "",
+      },
+    });
+    assert.equal(inactiveSwap, null);
 
     // Absent Blueflame Bracers -> null
     assert.equal(

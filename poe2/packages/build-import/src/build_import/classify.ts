@@ -504,11 +504,15 @@ export const INLINE_SHARE_CODE_WRAPPER_KEYS = [
 
 const REMOTE_HTTP_SITE_KINDS: ReadonlySet<string> = new Set([
   "pobb_in",
+  "pob_codes",
   "poe2db",
   "poe_ninja",
   "maxroll",
   "mobalytics",
   "solved_exile",
+  "solvedexile",
+  "pastebin",
+  "rentry",
   "https_share",
   "https_share_url",
   "d2core",

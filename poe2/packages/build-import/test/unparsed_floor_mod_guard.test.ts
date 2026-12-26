@@ -104,5 +104,32 @@ describe("Unparsed Chinese floor-affecting mod warning guardrail", () => {
     const resolvedFloor = resolved.warnings.filter((w) => w.startsWith(UNPARSED_FLOOR_MOD_TAG));
     assert.equal(resolvedFloor.length, 1);
     assert.ok(resolvedFloor[0]?.includes("神秘亵渎：精魂保留降低 8%"));
+
+    // Minimal `<Item>` without `Implicits:` starting with `Item Class:` / `物品类别:` must skip
+    // name & base lines so a Chinese base like `精魂权杖` never false-fires a floor warning.
+    const noImplicitsXml = [
+      "<PathOfBuilding2>",
+      '  <Build level="90" className="Witch"/>',
+      "  <Items>",
+      '    <Item id="1">',
+      "Item Class: Sceptres",
+      "Rarity: RARE",
+      "Fake Name",
+      "精魂权杖",
+      "+50 to maximum Life",
+      "    </Item>",
+      '    <Item id="2">',
+      "物品类别: 权杖",
+      "稀 有 度: 稀有",
+      "假名字",
+      "精魂权杖",
+      "+20 to maximum Mana",
+      "    </Item>",
+      "  </Items>",
+      "  <Skills/>",
+      "  <Tree/>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+    assert.deepEqual(scanXmlUnparsedCnFloorModWarnings(noImplicitsXml), []);
   });
 });

@@ -128,6 +128,33 @@ function isLikelyFlavorLine(line: string): boolean {
   return false;
 }
 
+function extractRarityHeaderValue(line: string): string | null {
+  const norm = line.replace(/：/g, ":").trim();
+  const colonIdx = norm.indexOf(":");
+  if (colonIdx < 0) {
+    return null;
+  }
+  const keyCompact = norm.slice(0, colonIdx).replace(/\s+/g, "").toLowerCase();
+  if (keyCompact === "rarity" || keyCompact === "稀有度") {
+    return norm
+      .slice(colonIdx + 1)
+      .trim()
+      .toUpperCase();
+  }
+  return null;
+}
+
+function isItemClassLine(line: string): boolean {
+  const norm = line.replace(/：/g, ":").trim().toLowerCase();
+  return (
+    norm.startsWith("item class:") ||
+    norm.startsWith("物品类别:") ||
+    norm.startsWith("物品類別:") ||
+    norm.startsWith("物品种类:") ||
+    norm.startsWith("物品種類:")
+  );
+}
+
 function extractModLinesFromItemBody(body: string): readonly string[] {
   const lines = body
     .split(/\r?\n/)
@@ -152,16 +179,31 @@ function extractModLinesFromItemBody(body: string): readonly string[] {
     return modLines;
   }
 
-  // Fallback for minimal `<Item>` blocks lacking an `Implicits:` line: skip Rarity + name/base header.
+  // Fallback for minimal `<Item>` blocks lacking an `Implicits:` line: skip optional
+  // `Item Class:` / `物品类别:` header, then locate `Rarity:` / `稀有度:` and skip name/base lines.
   let idx = 0;
-  if (lines[0]?.toLowerCase().startsWith("rarity:")) {
-    const rarity = lines[0].slice("rarity:".length).trim().toUpperCase();
-    idx = rarity === "RARE" || rarity === "UNIQUE" ? 3 : 2;
+  while (idx < lines.length && isItemClassLine(lines[idx] ?? "")) {
+    idx += 1;
+  }
+  const rarityVal = extractRarityHeaderValue(lines[idx] ?? "");
+  if (rarityVal !== null) {
+    const isTwoLine =
+      rarityVal === "RARE" ||
+      rarityVal === "UNIQUE" ||
+      rarityVal === "稀有" ||
+      rarityVal === "传奇" ||
+      rarityVal === "傳奇";
+    idx += isTwoLine ? 3 : 2;
   }
   for (; idx < lines.length; idx += 1) {
     const ln = lines[idx];
     if (ln === undefined) continue;
-    if (ITEM_FOOTER_LINES.has(ln.toLowerCase()) || isItemHeaderLine(ln)) {
+    if (
+      ITEM_FOOTER_LINES.has(ln.toLowerCase()) ||
+      isItemHeaderLine(ln) ||
+      isItemClassLine(ln) ||
+      extractRarityHeaderValue(ln) !== null
+    ) {
       continue;
     }
     if (!isLikelyFlavorLine(ln)) {
