@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { createHash } from "node:crypto";
 import { AppError, type BridgeTransport, EXIT_CODES, isUnknownArray } from "@pob4agents/core";
 import type {
   RedTextGateCoreItem,
@@ -21,6 +22,7 @@ export interface RedTextGateSlotState {
     | undefined;
   redTextProbeDegradedRev?: number | undefined;
   ackedGateKey?: string | undefined;
+  lastSoftBannerKey?: string | undefined;
 }
 
 export type RedTextGateWarningSurface = "cli" | "mcp";
@@ -102,6 +104,7 @@ export function clearSlotRedTextGate(rec: RedTextGateSlotState): void {
   rec.redTextGate = undefined;
   rec.redTextProbeDegradedRev = undefined;
   rec.ackedGateKey = undefined;
+  rec.lastSoftBannerKey = undefined;
 }
 
 export function updateSlotRedTextGate(
@@ -109,6 +112,7 @@ export function updateSlotRedTextGate(
   summary: RedTextGateSummary,
   coreSuspects?: readonly RedTextGateCoreItem[] | readonly RedTextModEntry[] | undefined,
 ): void {
+  const prevGateKey = rec.redTextGate?.summary.gateKey ?? null;
   const coreItems =
     coreSuspects !== undefined
       ? toRedTextGateCoreItems(coreSuspects)
@@ -128,6 +132,43 @@ export function updateSlotRedTextGate(
   if (summary.gateKey === null || rec.ackedGateKey !== summary.gateKey) {
     rec.ackedGateKey = undefined;
   }
+  if (summary.gateKey === null || prevGateKey !== summary.gateKey) {
+    rec.lastSoftBannerKey = undefined;
+  }
+}
+
+/**
+ * Deduplicate/fold repeated `rc=0` soft-warning banners per `(slot, buildFingerprint, gateKey)`.
+ * First presentation on a given build+gateKey returns the full summary (`bannerFolded` omitted);
+ * subsequent read-only presentations on the identical build+gateKey return `bannerFolded: true`.
+ * Never affects mutation/ranking hard blocks (`enforceSlotRedTextGate` still throws exit code 2).
+ */
+export function applySlotSoftBannerFolding(
+  rec: RedTextGateSlotState,
+  summary: RedTextGateSummary,
+  buildFingerprint?: string | null | undefined,
+): RedTextGateSummary {
+  if (
+    !summary.required ||
+    summary.gateKey === null ||
+    summary.coreCount <= 0 ||
+    summary.state !== "BLOCKED" ||
+    summary.acknowledged === true ||
+    summary.autonomous === true
+  ) {
+    return summary;
+  }
+  const cleanFp = buildFingerprint?.trim() ?? "";
+  const buildHash =
+    cleanFp.length > 0
+      ? createHash("sha256").update(cleanFp).digest("hex").slice(0, 16)
+      : `rev:${rec.rev}`;
+  const compositeKey = `${buildHash}:${summary.gateKey}`;
+  if (rec.lastSoftBannerKey === compositeKey) {
+    return { ...summary, bannerFolded: true };
+  }
+  rec.lastSoftBannerKey = compositeKey;
+  return summary;
 }
 
 export function markSlotRedTextProbeDegraded(rec: RedTextGateSlotState): void {

@@ -136,6 +136,10 @@ const ZH_GROUND_ALIASES: ReadonlyArray<readonly [string, string]> = Object.entri
   元素解放: "elemental discharge",
   苦寒之意: "embitter",
   鲜血印记: "bloodmarked",
+  吸血神殿: "vampiric shrine",
+  吸血神龛: "vampiric shrine",
+  神殿: "shrine",
+  神龛: "shrine",
 }).sort((a, b) => b[0].length - a[0].length);
 
 export interface FactCard {
@@ -158,11 +162,21 @@ interface IndexedFactCard {
   readonly card: FactCard;
   readonly slugLow: string;
   readonly titleLow: string;
+  readonly bodyText: string;
+  readonly tagsLow: readonly string[];
   readonly fullBlob: string;
   readonly tagSet: ReadonlySet<string>;
   readonly tagTokens: ReadonlySet<string>;
   readonly titleTokens: ReadonlySet<string>;
   readonly bodyTokens: ReadonlySet<string>;
+}
+
+export interface RelatedFactCandidate {
+  readonly slug: string;
+  readonly title: string;
+  readonly category: string;
+  readonly score: number;
+  readonly reason: "scattered_body_match";
 }
 
 export interface FactCardIndex {
@@ -178,6 +192,7 @@ export interface GroundQueryResult {
   readonly normalizedQuery: string;
   readonly count: number;
   readonly cards: readonly FactCard[];
+  readonly relatedCandidates?: readonly RelatedFactCandidate[] | undefined;
   readonly warnings: readonly HallucinationWarning[];
 }
 
@@ -308,13 +323,25 @@ export function buildFactCardIndex(cards: readonly FactCard[]): FactCardIndex {
   const entries: IndexedFactCard[] = cards.map((card) => {
     const slugLow = card.slug.toLowerCase();
     const titleLow = card.title.toLowerCase();
-    const tagSet = new Set(card.tags.map((t) => t.toLowerCase()).filter((t) => t.length > 0));
+    const tagsLow = card.tags.map((t) => t.toLowerCase()).filter((t) => t.length > 0);
+    const tagSet = new Set(tagsLow);
     const tagTokens = new Set(tokenizeGroundText(card.tags.join(" ")));
     const titleTokens = new Set(tokenizeGroundText(`${slugLow} ${titleLow}`));
     const bodyText = `${card.poe2LiveRule} ${card.formulaExpr}`.toLowerCase();
     const bodyTokens = new Set(tokenizeGroundText(bodyText));
-    const fullBlob = `${slugLow} ${titleLow} ${card.tags.join(" ").toLowerCase()} ${bodyText}`;
-    return { card, slugLow, titleLow, fullBlob, tagSet, tagTokens, titleTokens, bodyTokens };
+    const fullBlob = `${slugLow} ${titleLow} ${tagsLow.join(" ")} ${bodyText}`;
+    return {
+      card,
+      slugLow,
+      titleLow,
+      bodyText,
+      tagsLow,
+      fullBlob,
+      tagSet,
+      tagTokens,
+      titleTokens,
+      bodyTokens,
+    };
   });
   return { patch: resolveIndexPatch(cards), cards: [...cards], entries };
 }
@@ -375,23 +402,49 @@ export function queryFactCards(
 
   const scored: Array<{ readonly score: number; readonly index: number; readonly card: FactCard }> =
     [];
+  const weakCandidates: Array<{
+    readonly score: number;
+    readonly index: number;
+    readonly card: FactCard;
+  }> = [];
 
-  const matchesTitlePhrase = (titleLow: string, phrase: string): boolean => {
+  const matchesPhrase = (haystackLow: string, phrase: string): boolean => {
     if (phrase.length === 0 || isStopwordOnlyPhrase(phrase)) {
       return false;
     }
     if (isAscii(phrase)) {
-      return phrase.length >= 3 && hasAsciiWordBoundaryPhrase(titleLow, phrase);
+      return phrase.length >= 3 && hasAsciiWordBoundaryPhrase(haystackLow, phrase);
     }
-    return phrase.length >= 2 && titleLow.includes(phrase);
+    return phrase.length >= 2 && haystackLow.includes(phrase);
   };
+
+  const contiguousPhrases: string[] = [];
+  if (rawFoldLow.length > 0 && !isStopwordOnlyPhrase(rawFoldLow)) {
+    contiguousPhrases.push(rawFoldLow);
+  }
+  for (const p of zhPhrases) {
+    if (p.length > 0 && !isStopwordOnlyPhrase(p) && !contiguousPhrases.includes(p)) {
+      contiguousPhrases.push(p);
+    }
+  }
 
   for (let i = 0; i < index.entries.length; i += 1) {
     const entry = index.entries[i];
     if (entry === undefined) {
       continue;
     }
-    const { card, slugLow, titleLow, fullBlob, tagSet, tagTokens, titleTokens, bodyTokens } = entry;
+    const {
+      card,
+      slugLow,
+      titleLow,
+      bodyText,
+      tagsLow,
+      fullBlob,
+      tagSet,
+      tagTokens,
+      titleTokens,
+      bodyTokens,
+    } = entry;
     if (catFilter !== null && card.category.toLowerCase() !== catFilter) {
       continue;
     }
@@ -400,6 +453,7 @@ export function queryFactCards(
     let matchedToks = 0;
     let highSignalToks = 0;
     let hasDirectMatch = false;
+    let hasContiguousBodyPhrase = false;
 
     if (rawFoldLow.length > 0 && rawFoldLow === slugLow) {
       score += 200;
@@ -409,12 +463,20 @@ export function queryFactCards(
       score += 120;
       hasDirectMatch = true;
     }
-    if (
-      matchesTitlePhrase(titleLow, rawFoldLow) ||
-      zhPhrases.some((p) => matchesTitlePhrase(titleLow, p))
-    ) {
-      score += 80;
+    if (contiguousPhrases.some((p) => matchesPhrase(titleLow, p))) {
+      score += 90;
       hasDirectMatch = true;
+    }
+    if (
+      !hasDirectMatch &&
+      contiguousPhrases.some((p) => tagsLow.some((t) => matchesPhrase(t, p)))
+    ) {
+      score += 75;
+      hasDirectMatch = true;
+    }
+    if (scoreTokens.length >= 2 && contiguousPhrases.some((p) => matchesPhrase(bodyText, p))) {
+      score += 55;
+      hasContiguousBodyPhrase = true;
     }
 
     for (const tok of scoreTokens) {
@@ -447,12 +509,12 @@ export function queryFactCards(
           ? "exact"
           : null;
       if (bodyMatch !== null) {
-        score += bodyMatch === "exact" ? 20 : 14;
+        score += bodyMatch === "exact" ? 18 : 12;
         matchedToks += 1;
       } else if (!asciiTok && tok.length >= 2 && fullBlob.includes(tok)) {
         score += 25;
         matchedToks += 1;
-        if (titleLow.includes(tok)) {
+        if (titleLow.includes(tok) || tagsLow.some((t) => t.includes(tok))) {
           highSignalToks += 1;
         }
       }
@@ -463,22 +525,46 @@ export function queryFactCards(
         continue;
       }
       if (scoreTokens.length === 1) {
-        if (score < 20) {
+        if (highSignalToks === 0 && score < 18) {
+          if (score >= 12) {
+            weakCandidates.push({ score, index: i, card });
+          }
           continue;
         }
       } else if (scoreTokens.length === 2) {
-        if (matchedToks < 2 || score < 34) {
+        if (matchedToks < 2) {
           continue;
         }
-      } else if (matchedToks * 2 <= scoreTokens.length || (highSignalToks === 0 && score < 50)) {
-        continue;
+        // Scattered bag-of-words body-only co-occurrence (no title/tag hit and no contiguous
+        // phrase in body, e.g. "Storm Caster" hitting "of the Storms" + "caster") is downgraded
+        // to `relatedCandidates` instead of reporting a false-positive `hit: true`.
+        if (highSignalToks === 0 && !hasContiguousBodyPhrase) {
+          weakCandidates.push({ score, index: i, card });
+          continue;
+        }
+      } else {
+        if (matchedToks * 2 <= scoreTokens.length) {
+          continue;
+        }
+        if (highSignalToks === 0 && !hasContiguousBodyPhrase) {
+          weakCandidates.push({ score, index: i, card });
+          continue;
+        }
       }
     }
     scored.push({ score, index: i, card });
   }
 
   scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index));
+  weakCandidates.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index));
   const matched = scored.slice(0, limit).map((item) => item.card);
+  const relatedCandidates: RelatedFactCandidate[] = weakCandidates.slice(0, limit).map((item) => ({
+    slug: item.card.slug,
+    title: item.card.title,
+    category: item.card.category,
+    score: item.score,
+    reason: "scattered_body_match",
+  }));
 
   return {
     game: "poe2",
@@ -487,6 +573,7 @@ export function queryFactCards(
     normalizedQuery: expanded,
     count: matched.length,
     cards: matched,
+    ...(relatedCandidates.length > 0 ? { relatedCandidates } : {}),
     warnings,
   };
 }

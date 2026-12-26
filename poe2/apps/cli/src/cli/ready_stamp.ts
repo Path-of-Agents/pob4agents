@@ -148,6 +148,17 @@ function hasJsonFormatArg(argv: readonly string[]): boolean {
   return false;
 }
 
+function isPureOfflineGroundCommand(effectiveCommand: string, argv: readonly string[]): boolean {
+  if (effectiveCommand !== "ground") {
+    return false;
+  }
+  for (const token of argv) {
+    if (token === "--") break;
+    if (token === "--verify") return false;
+  }
+  return true;
+}
+
 export function shouldConsiderStartupChangelog(
   effectiveCommand: string,
   flags: GlobalCliFlags,
@@ -163,7 +174,10 @@ export function shouldConsiderStartupChangelog(
   ) {
     return false;
   }
-  if (CHANGELOG_EXCLUDED_COMMANDS.has(effectiveCommand)) {
+  if (
+    CHANGELOG_EXCLUDED_COMMANDS.has(effectiveCommand) ||
+    isPureOfflineGroundCommand(effectiveCommand, argv)
+  ) {
     return false;
   }
   return !hasJsonFormatArg(argv);
@@ -190,7 +204,8 @@ export function shouldConsiderStartupSkillSync(
   }
   if (
     SKILL_SYNC_EXCLUDED_COMMANDS.has(parsedCommand) ||
-    SKILL_SYNC_EXCLUDED_COMMANDS.has(effectiveCommand)
+    SKILL_SYNC_EXCLUDED_COMMANDS.has(effectiveCommand) ||
+    isPureOfflineGroundCommand(effectiveCommand, argv)
   ) {
     return false;
   }

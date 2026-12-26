@@ -177,6 +177,7 @@ export {
   type FactCardIndex,
   parseFactCards,
   queryFactCards,
+  type RelatedFactCandidate,
 } from "./knowledge/fact_cards.js";
 export {
   GROUND_1_0_RISK_SLUGS,

@@ -449,6 +449,12 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "Elemental Discharge Support ailment-lockout, Embitter DamageGainIsOnlyCold, and Bloodmarked ED Fire-only tags define deterministic zero-damage/zero-trigger deadlocks.",
     "Verify Data/Skills/sup_int.lua SupportElementalDischargePlayer/SupportEmbitterPlayer and Data/Skills/other.lua TriggeredElementalDischargeOnConsumeIgnitePlayer tags",
   ],
+  shrine_buffs_and_vampiric_shrines_1_0: [
+    "MEDIUM",
+    ["S3"],
+    "PoE2 1.0 Bloodmarked Conqueror helmet Vampiric Shrine conversion and alternating Shrine buff items remain unmodeled (nil) in PoB2 v0.28.1 Data/ModCache.lua.",
+    "Verify Data/ModBloodmarked.lua ConquerorsHelmetVampireShrines1, Data/ModItemExclusive.lua UniqueShrineBuffAlternating1, and Data/ModCache.lua status",
+  ],
 };
 
 export function getGround10RiskMeta(

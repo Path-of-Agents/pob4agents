@@ -203,7 +203,7 @@ describe("knowledge fact trust classification", () => {
     }
 
     const cards = parseFactCards(rawText);
-    assert.equal(cards.length, 70);
+    assert.equal(cards.length, 71);
     for (const entry of cards) {
       assert.match(
         entry.reviewDate ?? "",
@@ -217,7 +217,7 @@ describe("knowledge fact trust classification", () => {
     assert.ok(verisiumCard !== undefined);
     assert.equal(verisiumCard.reviewDate, "2026-12-21");
     const shippedCoverage = auditFactKnowledge(cards);
-    assert.equal(shippedCoverage.total, 70);
+    assert.equal(shippedCoverage.total, 71);
     assert.deepEqual([...shippedCoverage.unknownAge], []);
 
     for (const slug of targetSlugs) {

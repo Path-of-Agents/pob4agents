@@ -393,6 +393,9 @@ export function shouldRunStartupChangelogNotice(
   if (WATERMARK_EXCLUDED_COMMANDS.has(cmd)) {
     return false;
   }
+  if (cmd === "ground" && !argv.includes("--verify")) {
+    return false;
+  }
   if (hasMachineOrQuietFlag(argv)) {
     return false;
   }

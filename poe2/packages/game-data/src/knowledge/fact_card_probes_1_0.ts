@@ -323,4 +323,39 @@ export const FACT_CARD_PROBE_ASSERTIONS_1_0: readonly FactCardProbeAssertion[] =
     expectedByMajorMinor: { "1.0": true },
     comparator: "exists",
   },
+  {
+    id: "vampiric_shrines_bloodmarked_helmet_mod_1_0",
+    slug: "shrine_buffs_and_vampiric_shrines_1_0",
+    kind: "lua_pattern",
+    description:
+      "Data/ModBloodmarked.lua defines ConquerorsHelmetVampireShrines1 ('Shrine Buffs you gain become Vampiric Shrine Buffs') in 1.0",
+    target: "Data/ModBloodmarked.lua",
+    key: '["ConquerorsHelmetVampireShrines1"]',
+    expected: false,
+    expectedByMajorMinor: { "1.0": true },
+    comparator: "exists",
+  },
+  {
+    id: "vampiric_shrines_modcache_unmodeled_1_0",
+    slug: "shrine_buffs_and_vampiric_shrines_1_0",
+    kind: "lua_pattern",
+    description:
+      "Data/ModCache.lua keeps 'Shrine Buffs you gain become Vampiric Shrine Buffs' unmodeled (nil) in PoB2 v0.28.1",
+    target: "Data/ModCache.lua",
+    key: 'c["Shrine Buffs you gain become Vampiric Shrine Buffs"]={nil,',
+    expected: false,
+    expectedByMajorMinor: { "1.0": true },
+    comparator: "exists",
+  },
+  {
+    id: "hammer_of_faith_shrine_duration_20s",
+    slug: "shrine_buffs_and_vampiric_shrines_1_0",
+    kind: "lua_pattern",
+    description:
+      "Data/ModItemExclusive.lua encodes UniqueShrineBuffAlternating1 10s cadence / 20s Shrine buff duration",
+    target: "Data/ModItemExclusive.lua",
+    key: "Every 10 seconds, gain a random non-damaging Shrine buff for 20 seconds",
+    expected: true,
+    comparator: "exists",
+  },
 ];

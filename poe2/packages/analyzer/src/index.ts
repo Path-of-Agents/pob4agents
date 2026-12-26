@@ -122,6 +122,7 @@ export {
 } from "./audit/red_text.js";
 export {
   appendRedTextGateWarningIfNeeded,
+  applySlotSoftBannerFolding,
   buildRedTextGateRequiredError,
   clearSlotRedTextGate,
   enforceSlotRedTextGate,

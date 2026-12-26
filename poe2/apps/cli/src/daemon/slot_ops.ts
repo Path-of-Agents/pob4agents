@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  applySlotSoftBannerFolding,
   augmentPostLoadFixups,
   buildLoadFixupExtras,
   clearSlotRedTextGate,
@@ -145,6 +146,7 @@ async function runIntakeWithGateFallback(
     const ack = readOptionalString(input.params, "red_text_ack");
     const autonomous = readOptionalBoolean(input.params, "autonomous") === true;
     const decision = evaluateRedTextGate(rec, gateSummary, { ack, autonomous });
+    const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode);
     const rawMsg = err instanceof Error ? err.message : String(err);
     const safeMsg = sanitizeDegradedErrorMessage(rawMsg);
     const degradedWarn =
@@ -156,7 +158,7 @@ async function runIntakeWithGateFallback(
     return {
       ok: true,
       game: GAME_ID,
-      redTextGate: decision.summary,
+      redTextGate: foldedSummary,
       loaded: true,
       intake: true,
       intakeDegraded: true,

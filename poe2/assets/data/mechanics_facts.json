@@ -1696,5 +1696,32 @@
     "source_ref": "PoB2 v0.28.1 Data/Uniques/gloves.lua:349-365, Data/Skills/sup_int.lua:3658-3827, Data/Skills/sup_int.lua:3864-3896 (SupportEmbitterPlayer), Data/Skills/other.lua:26413-26545, Data/Skills/other.lua:27653-27888, Data/ModBloodmarked.lua:71, Data/ModCache.lua:11954; PoE2 Patch 1.0.0 Notes",
     "patch_verified": "1.0.0",
     "review_date": "2026-12-25"
+  },
+  {
+    "slug": "shrine_buffs_and_vampiric_shrines_1_0",
+    "title": "PoE2 1.0 Shrine Buffs & Vampiric Shrines (Conqueror Helmet Suffix)",
+    "category": "combat",
+    "tags": [
+      "vampiric shrine",
+      "vampiric shrine buffs",
+      "shrine",
+      "shrines",
+      "shrine buffs",
+      "romira shrine",
+      "the hammer of faith",
+      "bloodmarked shrine",
+      "of blood",
+      "吸血神殿",
+      "吸血神龛",
+      "神殿",
+      "神龛",
+      "1.0.0"
+    ],
+    "poe1_or_stale_trap": "Assuming PoE2 Shrine buffs keep PoE1's 45s default duration, assuming PoB2 v0.28.1 simulates Bloodmarked 'Vampiric Shrine Buffs' or The Hammer of Faith's alternating Shrine buffs (both parse to nil in Data/ModCache.lua), or fabricating unverified uptime multipliers for map Shrine buffs.",
+    "poe2_live_rule": "In PoE2 1.0, Shrine buffs are temporary map or item-triggered combat effects (item-triggered alternating Shrine buffs such as The Hammer of Faith explicitly grant a random non-damaging Shrine buff every 10 seconds for 20 seconds: Data/ModItemExclusive.lua UniqueShrineBuffAlternating1; unique shrine-granting items also reference Guided Meteoric/Tempest/Freezing and Dreaming Gloom Shrines). Patch 1.0 Bloodmarked crafting adds the Conqueror helmet suffix 'of Blood' (ConquerorsHelmetVampireShrines1, ilvl 65+, Data/ModBloodmarked.lua:20): 'Shrine Buffs you gain become Vampiric Shrine Buffs' (CN: 你获得的神龛增益会变为吸血神龛增益). When equipped, normal Shrine buffs gained are converted into blood-themed Vampiric Shrine buffs (e.g. Romira's Laceration/Invigoration/Portent/Detriton/Soul/Swarming/Reaping Shrines). PoB2 v0.28.1 engine boundary: BOTH 'Shrine Buffs you gain become Vampiric Shrine Buffs' and 'Every 10 seconds, gain a random non-damaging Shrine buff for 20 seconds' map to nil in Data/ModCache.lua ([PoB2 unmodeled]) — DPS/EHP panels do NOT include active Vampiric or alternating Shrine buffs.",
+    "formula_expr": "Helmet Bloodmarked suffix (ilvl 65+): Shrine Buffs -> Vampiric Shrine Buffs (ConquerorsHelmetVampireShrines1); Hammer of Faith: random non-damaging Shrine buff every 10s for 20s; PoB2 v0.28.1 ModCache = nil ([PoB2 unmodeled])",
+    "source_ref": "PoB2 v0.28.1 Data/ModBloodmarked.lua:20 (ConquerorsHelmetVampireShrines1), Data/ModItemExclusive.lua (UniqueShrineBuffAlternating1), Data/ModCache.lua; PoE2 Patch 1.0.0 / 1.0.1 Notes",
+    "patch_verified": "1.0.0",
+    "review_date": "2026-12-26"
   }
 ]

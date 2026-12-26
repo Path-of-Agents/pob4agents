@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  applySlotSoftBannerFolding,
   buildCompactIntakePayload,
   diagnoseBuild,
   evaluateRedTextGate,
@@ -70,6 +71,7 @@ export async function runLoadIntakeOnClient(
   }
 
   const decision = evaluateRedTextGate(rec, diag.redTextGate, { ack, autonomous });
+  const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode);
   const extraWarnings =
     decision.warning !== null && (decision.state === "AUTONOMOUS" || decision.state === "BLOCKED")
       ? [decision.warning]
@@ -78,7 +80,7 @@ export async function runLoadIntakeOnClient(
   return buildCompactIntakePayload({
     loadResult,
     diagnoseResult: diag,
-    redTextGate: decision.summary,
+    redTextGate: foldedSummary,
     warnings: extraWarnings,
   });
 }
