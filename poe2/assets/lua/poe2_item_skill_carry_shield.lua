@@ -439,6 +439,21 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 		end
 	end
 
+	local has_other_full_dps_group = false
+	if main_sg_dropped then
+		for _, sg in ipairs(list) do
+			if sg.enabled ~= false and sg.includeInFullDPS == true and type(sg.gemList) == "table" then
+				for _, g in ipairs(sg.gemList) do
+					if type(g) == "table" and g.enabled ~= false then
+						has_other_full_dps_group = true
+						break
+					end
+				end
+				if has_other_full_dps_group then break end
+			end
+		end
+	end
+
 	local ok_c, out = pcall(eval_fn)
 	for _, s in ipairs(saved) do
 		s.sg.enabled = s.enabled
@@ -452,10 +467,14 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 		s.g1.reqInt = s.reqInt
 	end
 	if ok_c and main_sg_dropped and type(out) == "table" then
-		-- Prevent CalcSetup.lua's synthetic Default Attack fallback from fabricating weapon DPS
-		-- after the player's item-granted main skill was lost (both CombinedDPS and FullDPS).
-		out.FullDPS = 0
-		out.FullDotDPS = 0
+		-- Prevent CalcSetup.lua's synthetic Default Attack fallback from fabricating main-skill DPS
+		-- after the player's item-granted main skill was lost. Synthetic MeleeUnarmedPlayer has
+		-- socketGroup == nil and never enters calcFullDPS, so preserve FullDPS when other enabled
+		-- includeInFullDPS skill groups remain.
+		if not has_other_full_dps_group then
+			out.FullDPS = 0
+			out.FullDotDPS = 0
+		end
 		out.CombinedDPS = 0
 		out.TotalDPS = 0
 		out.AverageDamage = 0

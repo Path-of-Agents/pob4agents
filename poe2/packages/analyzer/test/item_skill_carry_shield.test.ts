@@ -340,4 +340,61 @@ describe("poe2_item_skill_carry_shield and equip_op passthrough", () => {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("preserves genuine FullDPS of other enabled includeInFullDPS groups when Weapon 1 item-granted main skill is dropped", {
+    skip: engineDir.length === 0,
+  }, async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-carry-multi-fulldps-"));
+    const client = new BridgeClient({
+      engineDir,
+      runtimeDir,
+      slotName: "carry-multi-fulldps-live",
+    });
+    try {
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
+
+      // Both Amulet Lightning Bolt (group 1) and Weapon 1 Firebolt (group 2, mainSocketGroup=2)
+      // have includeInFullDPS="true".
+      const multiXml = buildGrantedSkillTestXml();
+      await client.call("import_code", { code: xmlToShareCode(multiXml), mode: "replace" }, 30_000);
+      const worker = createTransportWorkerAdapter(client, {
+        engineDir,
+        caps: client.getCaps(),
+      });
+
+      const ranked = await rankUniquesForBuild(worker, {
+        slot: "Weapon 1",
+        stat: "FullDPS",
+        top: 15,
+        evalSanctified: false,
+        includeRaw: true,
+      });
+      assert.equal(ranked.stat, "FullDPS");
+      assert.ok(ranked.baseDps > 0, `expected positive multi-group FullDPS, got ${ranked.baseDps}`);
+      assert.ok(ranked.results.length > 0, "expected unique Weapon 1 candidates");
+
+      let sawPreservedNonFirebolt = false;
+      for (const row of ranked.results) {
+        const rawText = readStringOr(row, "raw");
+        const grantsFirebolt = rawText.toLowerCase().includes("firebolt");
+        if (!grantsFirebolt) {
+          const candDps = Number(row.dps ?? 0);
+          assert.ok(
+            candDps > 0,
+            `expected remaining enabled includeInFullDPS group (Amulet Lightning Bolt) to preserve genuine FullDPS > 0 for '${readStringOr(row, "name")}', got ${candDps}`,
+          );
+          sawPreservedNonFirebolt = true;
+        }
+      }
+      assert.equal(
+        sawPreservedNonFirebolt,
+        true,
+        "expected at least one non-Firebolt unique Weapon 1 candidate preserving Amulet FullDPS",
+      );
+    } finally {
+      await client.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });
