@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readStringOr } from "@pob4agents/core";
+import { isRecord, readStringOr } from "@pob4agents/core";
 import {
   classifyActiveSkillEmotionConflict,
   classifySupportEmotionConflict,
@@ -40,7 +40,14 @@ export async function buildSpiritRescueRemediationProposal(params: {
       params.worker.call("get_spirit_breakdown", {}).catch((): Record<string, unknown> => ({})),
       inspectSkillGroups(params.worker, { full: false, engineDir: params.worker.engineDir }),
     ]);
-    const reservations = parseEngineSpiritReservations(breakdown.reservations ?? breakdown);
+    const rawEntries = Array.isArray(breakdown)
+      ? breakdown
+      : isRecord(breakdown) && Array.isArray(breakdown.entries)
+        ? breakdown.entries
+        : isRecord(breakdown) && Array.isArray(breakdown.reservations)
+          ? breakdown.reservations
+          : breakdown;
+    const reservations = parseEngineSpiritReservations(rawEntries);
     const dupes = detectDuplicateFreeSpiritGroups(reservations, params.snap.spiritUnreserved);
     const deficitOpts = buildDeficitOptionsFromReservations(reservations, dupes);
     const plan = solveSpiritPlan({

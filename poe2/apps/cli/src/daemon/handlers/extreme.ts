@@ -87,6 +87,14 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
 
     const explicitTarget = readNonBlankString(params, "target");
     const ephemeralRequested = readOptionalBoolean(params, "ephemeral_slot") === true;
+    if (explicitTarget !== undefined && ephemeralRequested) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "Cannot combine an explicit 'target' slot with 'ephemeral_slot=true'; omit 'target' for ephemeral execution or omit 'ephemeral_slot' to target an explicit slot.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
     if (
       directSource !== undefined &&
       apply &&
@@ -100,7 +108,7 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
       );
     }
 
-    const useEphemeralSlot = directSource !== undefined && !apply && ephemeralRequested;
+    const useEphemeralSlot = directSource !== undefined && !apply && explicitTarget === undefined;
     const target = useEphemeralSlot
       ? normalizeSlotName(`extreme-tmp-${crypto.randomBytes(4).toString("hex")}`)
       : normalizeSlotName(explicitTarget);
