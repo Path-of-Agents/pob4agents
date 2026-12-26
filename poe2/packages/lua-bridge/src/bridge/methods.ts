@@ -118,7 +118,7 @@ export type EngineMethodParams = {
     readonly slot: string;
     readonly top: number;
     readonly evalSanctified: boolean;
-    readonly maxScan: number;
+    readonly maxScan?: number;
     readonly stat?: string;
   };
   trade_generate_query: {

@@ -294,8 +294,70 @@ local function wrap_item_rpc(method)
 	end
 end
 
+local WEAPON_SLOT_PAIRS = {
+	["Weapon 1"] = { main = "Weapon 1", off = "Weapon 2", hand = 1 },
+	["Weapon 2"] = { main = "Weapon 1", off = "Weapon 2", hand = 2 },
+	["Weapon 1 Swap"] = { main = "Weapon 1 Swap", off = "Weapon 2 Swap", hand = 1 },
+	["Weapon 2 Swap"] = { main = "Weapon 1 Swap", off = "Weapon 2 Swap", hand = 2 },
+	["Weapon 1 Set 3"] = { main = "Weapon 1 Set 3", off = "Weapon 2 Set 3", hand = 1 },
+	["Weapon 2 Set 3"] = { main = "Weapon 1 Set 3", off = "Weapon 2 Set 3", hand = 2 },
+}
+
+local function is_slot_granted_group(sg)
+	if type(sg) ~= "table" then return false end
+	if type(sg.source) ~= "string" then return false end
+	if sg.source ~= "Default Attack" and not sg.source:match("^Item:%d+:") then return false end
+	if type(sg.gemList) ~= "table" or type(sg.gemList[1]) ~= "table" then return false end
+	return type(sg.gemList[1].skillId) == "string" and sg.gemList[1].skillId ~= ""
+end
+
+local function collect_candidate_grants(build, slot_name, rep_item)
+	local cand_grants = {}
+	if type(rep_item) ~= "table" then return cand_grants end
+	if type(rep_item.grantedSkills) == "table" then
+		for _, gs in ipairs(rep_item.grantedSkills) do
+			if type(gs) == "table" and type(gs.skillId) == "string" and gs.skillId ~= "" then
+				cand_grants[gs.skillId] = gs
+			end
+		end
+	end
+	local pair = WEAPON_SLOT_PAIRS[slot_name]
+	if pair and type(itemLib) == "table" and type(itemLib.getDefaultSkills) == "function" then
+		local itab = build and build.itemsTab
+		local slots = itab and itab.slots
+		local items = itab and itab.items
+		local function get_equipped(sn)
+			local sl = slots and slots[sn]
+			return (sl and sl.selItemId and items) and items[sl.selItemId] or nil
+		end
+		local cand_main = (pair.hand == 1) and rep_item or get_equipped(pair.main)
+		local cand_off = (pair.hand == 2) and rep_item or get_equipped(pair.off)
+		if pair.hand == 1 and cand_off ~= nil and type(rep_item.base) == "table" then
+			local w = rep_item.base.weapon
+			if type(w) == "table" and w.TwoHanded then
+				cand_off = nil
+			end
+		end
+		local ok_ds, main_skills, off_skills = pcall(itemLib.getDefaultSkills, cand_main, cand_off)
+		if ok_ds then
+			local list = (pair.hand == 1) and main_skills or off_skills
+			for _, gd in ipairs(type(list) == "table" and list or {}) do
+				if type(gd) == "table" and type(gd.grantedEffectId) == "string" and gd.grantedEffectId ~= "" then
+					if cand_grants[gd.grantedEffectId] == nil then
+						cand_grants[gd.grantedEffectId] = {
+							skillId = gd.grantedEffectId,
+							isDefaultAttack = true,
+						}
+					end
+				end
+			end
+		end
+	end
+	return cand_grants
+end
+
 -- Temporarily carry item-granted skill levels/supports or disable dropped skills during
--- CALCULATOR-mode `trade_eval_items` passes, with strict unconditional state restoration.
+-- CALCULATOR-mode `trade_eval_items` / `rank_uniques_slot` passes, with strict unconditional restoration.
 function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 	local st = build and build.skillsTab
 	local list = st and st.socketGroupList
@@ -305,7 +367,7 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 	end
 	local slot_groups = {}
 	for _, sg in ipairs(list) do
-		if is_item_granted_group(sg) and sg.slot == slot_name then
+		if is_slot_granted_group(sg) and sg.slot == slot_name then
 			slot_groups[#slot_groups + 1] = sg
 		end
 	end
@@ -314,14 +376,7 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 		return ok_c, out, nil, nil
 	end
 
-	local cand_grants = {}
-	if type(rep_item) == "table" and type(rep_item.grantedSkills) == "table" then
-		for _, gs in ipairs(rep_item.grantedSkills) do
-			if type(gs) == "table" and type(gs.skillId) == "string" and gs.skillId ~= "" then
-				cand_grants[gs.skillId] = gs
-			end
-		end
-	end
+	local cand_grants = collect_candidate_grants(build, slot_name, rep_item)
 
 	local saved, carried, dropped = {}, {}, {}
 	for _, sg in ipairs(slot_groups) do
@@ -338,6 +393,7 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 			enabled = sg.enabled,
 			sourceItem = sg.sourceItem,
 			g1 = g1,
+			g1Enabled = g1.enabled,
 			level = g1.level,
 			sourceLevel = g1.sourceLevel,
 			reqLevel = g1.reqLevel,
@@ -348,8 +404,10 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 		local match_gs = cand_grants[sid]
 		if match_gs ~= nil then
 			local new_lvl = tonumber(match_gs.level) or g1.sourceLevel or g1.level
-			sg.sourceItem = rep_item
-			if new_lvl ~= nil then
+			if sg.source ~= "Default Attack" then
+				sg.sourceItem = rep_item
+			end
+			if new_lvl ~= nil and match_gs.level ~= nil then
 				g1.sourceLevel = new_lvl
 				g1.level = new_lvl
 			end
@@ -364,7 +422,10 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 				preservedIncludeInFullDPS = sg.includeInFullDPS == true,
 			}
 		else
+			-- Disable BOTH socketGroup and active gem: CalcSetup.lua enters mainSocketGroup even when
+			-- sg.enabled == false, checking gemInstance.enabled inside the loop.
 			sg.enabled = false
+			g1.enabled = false
 			dropped[#dropped + 1] = {
 				slot = slot_name,
 				skillId = sid,
@@ -379,6 +440,7 @@ function M.eval_with_item_skill_carry(build, slot_name, rep_item, eval_fn)
 	for _, s in ipairs(saved) do
 		s.sg.enabled = s.enabled
 		s.sg.sourceItem = s.sourceItem
+		s.g1.enabled = s.g1Enabled
 		s.g1.level = s.level
 		s.g1.sourceLevel = s.sourceLevel
 		s.g1.reqLevel = s.reqLevel

@@ -68,7 +68,10 @@ export async function rankUniquesForBuild(
   const worker = ensureAnalyzerWorker(workerOrTransport);
   const canonSlot = normalizePoe2EquipmentSlot(options.slot, { command: "item db" });
   const top = Math.max(1, Math.min(Math.trunc(options.top ?? 15), 50));
-  const maxScan = Math.max(10, Math.min(Math.trunc(options.maxScan ?? 300), 600));
+  const maxScan =
+    options.maxScan !== undefined && Number.isFinite(options.maxScan) && options.maxScan > 0
+      ? Math.max(top, Math.trunc(options.maxScan))
+      : undefined;
   const evalSanctified = options.evalSanctified ?? true;
 
   const stat = options.stat?.trim() ?? "";
@@ -76,7 +79,7 @@ export async function rankUniquesForBuild(
     slot: canonSlot,
     top,
     evalSanctified,
-    maxScan,
+    ...(maxScan !== undefined ? { maxScan } : {}),
     ...(stat.length > 0 ? { stat } : {}),
   };
 
@@ -459,7 +462,14 @@ export async function ablateItemAffixes(
   const baselineMana = readFiniteNumber(baseDigest.stats, "Mana", 0);
   const baselineEs = readFiniteNumber(baseDigest.stats, "EnergyShield", 0);
   const baselineManaRegen = readFiniteNumber(baseDigest.stats, "ManaRegenRecovery", 0);
-  const baselineMomPct = readFiniteNumber(baseDigest.stats, "sharedMindOverMatter", 0);
+  const baselineMomPct = Math.max(
+    readFiniteNumber(baseDigest.stats, "sharedMindOverMatter", 0),
+    readFiniteNumber(baseDigest.stats, "PhysicalMindOverMatter", 0),
+    readFiniteNumber(baseDigest.stats, "FireMindOverMatter", 0),
+    readFiniteNumber(baseDigest.stats, "ColdMindOverMatter", 0),
+    readFiniteNumber(baseDigest.stats, "LightningMindOverMatter", 0),
+    readFiniteNumber(baseDigest.stats, "ChaosMindOverMatter", 0),
+  );
   const isMomOrManaPrimary =
     baselineMomPct > 0 ||
     (baselineMana >= 1500 && baselineMana >= Math.max(baselineLife, baselineEs) * 1.5);

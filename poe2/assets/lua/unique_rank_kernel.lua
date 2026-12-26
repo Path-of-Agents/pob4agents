@@ -67,16 +67,69 @@ local function safe_delta(next_val, base_val)
 	return d
 end
 
-local function eval_unique(calc_func, item, slot_name, use_full_dps)
-	local arg
-	if item.base and item.base.flask then
-		arg = { toggleFlask = item }
-	elseif item.base and item.base.charm then
-		arg = { toggleCharm = item }
-	else
-		arg = { repSlotName = slot_name, repItem = item }
+local function get_carry_shield()
+	local loaded = package.loaded.poe2_item_skill_carry_shield
+	if type(loaded) == "table" and type(loaded.eval_with_item_skill_carry) == "function" then
+		return loaded
 	end
-	local ok, out = pcall(calc_func, arg, use_full_dps)
+	local ok, mod = pcall(require, "poe2_item_skill_carry_shield")
+	if ok and type(mod) == "table" and type(mod.eval_with_item_skill_carry) == "function" then
+		return mod
+	end
+	return nil
+end
+
+local function is_charm_or_flask_slot(slot_name)
+	return type(slot_name) == "string"
+		and (slot_name:match("^Charm") ~= nil or slot_name:match("^Flask") ~= nil)
+end
+
+local function eval_unique(build, calc_func, item, slot_name, use_full_dps)
+	local arg = { repSlotName = slot_name, repItem = item }
+	local items_tab = build and build.itemsTab
+	local is_cf = is_charm_or_flask_slot(slot_name)
+	local sl = is_cf and items_tab and items_tab.slots and items_tab.slots[slot_name] or nil
+	local aset = is_cf and items_tab and items_tab.activeItemSet or nil
+	local aset_slot = (type(aset) == "table" and type(aset[slot_name]) == "table") and aset[slot_name] or nil
+	local saved_sl_active = sl and sl.active or nil
+	local saved_ctrl_state = (sl and type(sl.controls) == "table" and type(sl.controls.activate) == "table")
+		and sl.controls.activate.state or nil
+	local saved_aset_active = aset_slot and aset_slot.active or nil
+	local saved_mod_flag = is_cf and items_tab and items_tab.modFlag or nil
+
+	local function run_calc()
+		if sl then
+			sl.active = true
+			if type(sl.controls) == "table" and type(sl.controls.activate) == "table" then
+				sl.controls.activate.state = true
+			end
+			if aset_slot then
+				aset_slot.active = true
+			end
+			items_tab.modFlag = true
+		end
+		return calc_func(arg, use_full_dps)
+	end
+
+	local carry = (not is_cf) and get_carry_shield() or nil
+	local ok, out
+	if carry then
+		ok, out = carry.eval_with_item_skill_carry(build, slot_name, item, run_calc)
+	else
+		ok, out = pcall(run_calc)
+	end
+
+	if sl then
+		sl.active = saved_sl_active
+		if type(sl.controls) == "table" and type(sl.controls.activate) == "table" then
+			sl.controls.activate.state = saved_ctrl_state
+		end
+		if aset_slot then
+			aset_slot.active = saved_aset_active
+		end
+		items_tab.modFlag = saved_mod_flag
+	end
+
 	if not ok or type(out) ~= "table" then return nil end
 	return out
 end
@@ -105,7 +158,8 @@ local function run_rank_uniques_slot(params, gc_tick)
 	local req_stat = tostring(params.stat or "")
 	local top_n = math.max(1, math.min(tonumber(params.top) or 15, 50))
 	local eval_sanctified = params.evalSanctified ~= false
-	local max_scan = math.max(top_n, math.min(tonumber(params.maxScan) or 300, 600))
+	local raw_max_scan = tonumber(params.maxScan)
+	local max_scan = (raw_max_scan ~= nil and raw_max_scan > 0) and math.max(top_n, math.floor(raw_max_scan)) or nil
 
 	local calc_func, calc_base = build.calcsTab:GetMiscCalculator(build)
 	calc_base = calc_base or {}
@@ -130,12 +184,12 @@ local function run_rank_uniques_slot(params, gc_tick)
 
 	local candidates = {}
 	local scanned = 0
-	local scan_limit = math.min(#eligible, max_scan)
+	local scan_limit = (max_scan ~= nil) and math.min(#eligible, max_scan) or #eligible
 	for i = 1, scan_limit do
 		local entry = eligible[i]
 		local item = entry.item
 		scanned = scanned + 1
-		local out = eval_unique(calc_func, item, slot_name, use_full_dps)
+		local out = eval_unique(build, calc_func, item, slot_name, use_full_dps)
 		if out then
 			local new_dps = (dps_key == "FullDPS") and (tonumber(out.FullDPS) or 0) or (tonumber(out[dps_key]) or tonumber(out.CombinedDPS) or tonumber(out.TotalDPS) or 0)
 			local new_ehp = tonumber(out.TotalEHP) or 0
@@ -185,8 +239,8 @@ local function run_rank_uniques_slot(params, gc_tick)
 		if eval_sanctified and item then
 			local hi_item = build_corrupted_roll_variant(item, 1.22)
 			local lo_item = build_corrupted_roll_variant(item, 0.78)
-			local hi_out = hi_item and eval_unique(calc_func, hi_item, slot_name, use_full_dps)
-			local lo_out = lo_item and eval_unique(calc_func, lo_item, slot_name, use_full_dps)
+			local hi_out = hi_item and eval_unique(build, calc_func, hi_item, slot_name, use_full_dps)
+			local lo_out = lo_item and eval_unique(build, calc_func, lo_item, slot_name, use_full_dps)
 			if hi_out and lo_out then
 				local hi_dps = (dps_key == "FullDPS") and (tonumber(hi_out.FullDPS) or 0) or (tonumber(hi_out[dps_key]) or tonumber(hi_out.CombinedDPS) or 0)
 				local lo_dps = (dps_key == "FullDPS") and (tonumber(lo_out.FullDPS) or 0) or (tonumber(lo_out[dps_key]) or tonumber(lo_out.CombinedDPS) or 0)
