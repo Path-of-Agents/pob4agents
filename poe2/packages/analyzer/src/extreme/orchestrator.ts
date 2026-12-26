@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import type { Poe2DbPageLang } from "@pob4agents/build-import";
 import { AppError, EXIT_CODES, GAME_ID, redactJsonValue, xmlToShareCode } from "@pob4agents/core";
 import { DERIVED_CACHE_STAT_KEYS, withCowSnapshot } from "@pob4agents/lua-bridge";
 import {
   EXTREME_EXPERIMENTAL_WARNING_EN,
   EXTREME_EXPERIMENTAL_WARNING_ZH,
   EXTREME_SCHEMA_VERSION,
+  type ExtremeAppliedResult,
   type ExtremeArtifacts,
+  type ExtremeExportFormat,
   type ExtremeExportPlaceholder,
   type ExtremeOutput,
   ExtremeOutputSchema,
   type ExtremeProfile,
+  type ExtremeProtectedSlotSkip,
   type ExtremeShadowConfigSpec,
+  type ExtremeTierExportArtifact,
+  type ExtremeTierName,
   type ExtremeUserOverrides,
+  type Trade2Realm,
 } from "@pob4agents/schema";
 import { type ExtremeCandidateInput, updateBuildMainSocketGroupXml } from "@pob4agents/solvers";
 import {
@@ -33,6 +40,12 @@ import { type ExtremeP1Result, runExtremeP1Audit } from "./p1_audit.js";
 import { buildExtremeShadowConfigs } from "./p2_shadow.js";
 import { mineExtremeCandidates } from "./p3_mining.js";
 import { type CowStackingOutput, runLiveCowStackingLoop } from "./p5_cow_stacker.js";
+import {
+  applyChosenExtremeTier,
+  assertExportFormatsAllowed,
+  type ExtremePoe2DbTransport,
+  generateExtremeTierExports,
+} from "./p6_export.js";
 import { applyExportGemPlaceholders, writeExtremeArtifacts } from "./p6_report.js";
 
 export interface RunExtremePipelineOptions {
@@ -48,6 +61,13 @@ export interface RunExtremePipelineOptions {
   readonly userOverrides?: ExtremeUserOverrides | undefined;
   readonly allowInGameUnverified?: boolean | undefined;
   readonly outDir?: string | undefined;
+  readonly exportFormats?: readonly ExtremeExportFormat[] | undefined;
+  readonly apply?: boolean | undefined;
+  readonly applyTier?: ExtremeTierName | undefined;
+  readonly realm?: Trade2Realm | undefined;
+  readonly lang?: Poe2DbPageLang | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  readonly httpTransport?: ExtremePoe2DbTransport | undefined;
   readonly offline?: boolean | undefined;
   readonly redTextAck?: string | undefined;
   readonly autonomous?: boolean | undefined;
@@ -62,6 +82,7 @@ interface ShadowPipelineResult {
   readonly p1: ExtremeP1Result;
   readonly gateDecision: RedTextGateDecision;
   readonly shadowConfigs: readonly ExtremeShadowConfigSpec[];
+  readonly protectedSlotsSkipped: readonly ExtremeProtectedSlotSkip[];
   readonly stacked: CowStackingOutput;
 }
 
@@ -120,6 +141,9 @@ async function runPhasesInsideShadowCow(params: {
   const mined = await mineExtremeCandidates(worker, p1, plannedShadows, {
     engineDir: options.engineDir,
     assetsDir: options.assetsDir,
+    realm: options.realm,
+    userOverrides: options.userOverrides,
+    p0,
     maxSeconds: params.maxSeconds,
     elapsedSecondsFn: params.elapsedSecondsFn,
   });
@@ -185,7 +209,50 @@ async function runPhasesInsideShadowCow(params: {
     assetsDir: options.assetsDir,
   });
 
-  return { p1, gateDecision, shadowConfigs, stacked };
+  return {
+    p1,
+    gateDecision,
+    shadowConfigs,
+    protectedSlotsSkipped: mined.protectedSlotsSkipped,
+    stacked,
+  };
+}
+
+function buildExtremeReplayLines(params: {
+  readonly startMs: number;
+  readonly p0: ExtremeP0Result;
+  readonly p1: ExtremeP1Result;
+  readonly targetSlot: string;
+  readonly profile: ExtremeProfile;
+  readonly overcap: number;
+  readonly chaosFloor: number;
+  readonly maxRounds: number;
+  readonly maxSeconds: number;
+  readonly sourceUnmodified: boolean;
+  readonly stoppedReason: string;
+}): readonly string[] {
+  return [
+    "# pob2 extreme replay log",
+    `timestamp=${new Date(params.startMs).toISOString()}`,
+    `schemaVersion=${EXTREME_SCHEMA_VERSION}`,
+    `targetGamePatch=${TARGET_GAME_PATCH}`,
+    `pob2Version=${params.p1.diagnose.versionStamp.pob2Version ?? "unknown"}`,
+    `treeVersion=${params.p1.diagnose.versionStamp.treeVersion ?? "unknown"}`,
+    `targetSlot=${params.targetSlot}`,
+    `profile=${params.profile}`,
+    `overcap=${params.overcap}`,
+    `chaosFloor=${params.chaosFloor}`,
+    `maxRounds=${params.maxRounds}`,
+    `maxSeconds=${params.maxSeconds}`,
+    `sourceSha256=${params.p0.sourceSha256Before}`,
+    `sourceUnmodified=${String(params.sourceUnmodified)}`,
+    ...(params.p1.mainSocketGroupCalibrated
+      ? [
+          `mainSocketGroupCalibrated=${params.p1.originalMainSocketGroup}->${params.p1.selectedMainSocketGroup} (${params.p1.originalMainSkillName} -> ${params.p1.selectedMainSkillName})`,
+        ]
+      : []),
+    `stoppedReason=${params.stoppedReason}`,
+  ];
 }
 
 /**
@@ -196,6 +263,7 @@ export async function runExtremePipeline(
   worker: AnalyzerWorker,
   options: RunExtremePipelineOptions,
 ): Promise<ExtremeOutput> {
+  assertExportFormatsAllowed(options.exportFormats, options.offline);
   const now = options.nowMs ?? (() => Date.now());
   const startMs = now();
   const elapsedSecondsFn = (): number => Math.max(0, (now() - startMs) / 1000);
@@ -257,8 +325,8 @@ export async function runExtremePipeline(
     requireWorkerExport: true,
     sourceHint: "extreme_post_verify",
   });
-  const sourceSha256After = sha256Hex(canonicalizePob2XmlForHash(postExport.xml ?? ""));
-  const sourceUnmodified = sourceSha256After === p0.sourceSha256Before;
+  let sourceSha256After = sha256Hex(canonicalizePob2XmlForHash(postExport.xml ?? ""));
+  let sourceUnmodified = sourceSha256After === p0.sourceSha256Before;
   if (!sourceUnmodified) {
     throw new AppError(
       "POE2-INTERNAL-ERROR",
@@ -268,29 +336,20 @@ export async function runExtremePipeline(
     );
   }
 
-  const { p1, gateDecision, shadowConfigs, stacked } = outerCow.detail;
-  const replayLines: readonly string[] = [
-    "# pob2 extreme replay log",
-    `timestamp=${new Date(startMs).toISOString()}`,
-    `schemaVersion=${EXTREME_SCHEMA_VERSION}`,
-    `targetGamePatch=${TARGET_GAME_PATCH}`,
-    `pob2Version=${p1.diagnose.versionStamp.pob2Version ?? "unknown"}`,
-    `treeVersion=${p1.diagnose.versionStamp.treeVersion ?? "unknown"}`,
-    `targetSlot=${options.targetSlot}`,
-    `profile=${profile}`,
-    `overcap=${overcap}`,
-    `chaosFloor=${chaosFloor}`,
-    `maxRounds=${maxRounds}`,
-    `maxSeconds=${maxSeconds}`,
-    `sourceSha256=${p0.sourceSha256Before}`,
-    `sourceUnmodified=${String(sourceUnmodified)}`,
-    ...(p1.mainSocketGroupCalibrated
-      ? [
-          `mainSocketGroupCalibrated=${p1.originalMainSocketGroup}->${p1.selectedMainSocketGroup} (${p1.originalMainSkillName} -> ${p1.selectedMainSkillName})`,
-        ]
-      : []),
-    `stoppedReason=${stacked.convergence.stoppedReason}`,
-  ];
+  const { p1, gateDecision, shadowConfigs, protectedSlotsSkipped, stacked } = outerCow.detail;
+  const replayLines = buildExtremeReplayLines({
+    startMs,
+    p0,
+    p1,
+    targetSlot: options.targetSlot,
+    profile,
+    overcap,
+    chaosFloor,
+    maxRounds,
+    maxSeconds,
+    sourceUnmodified,
+    stoppedReason: stacked.convergence.stoppedReason,
+  });
 
   let artifacts: ExtremeArtifacts | undefined;
   let tiers = stacked.tiers;
@@ -318,6 +377,40 @@ export async function runExtremePipeline(
     artifacts = written.artifacts;
     tiers = written.tiersWithPaths;
     exportPlaceholders = written.exportPlaceholders;
+  }
+
+  let tierExports: readonly ExtremeTierExportArtifact[] = [];
+  if (options.exportFormats !== undefined && options.exportFormats.length > 0) {
+    tierExports = await generateExtremeTierExports({
+      exportFormats: options.exportFormats,
+      tiers,
+      tierXmlByTier: stacked.tierXmlByTier,
+      fallbackXml: p1.effectiveShadowXml,
+      outDir: options.outDir,
+      offline: options.offline,
+      lang: options.lang,
+      assetsDir: options.assetsDir,
+      env: options.env,
+      httpTransport: options.httpTransport,
+    });
+  }
+
+  let applied: ExtremeAppliedResult | null | undefined;
+  if (options.apply === true) {
+    const applyOutcome = await applyChosenExtremeTier({
+      worker,
+      targetSlot: options.targetSlot,
+      p0,
+      tiers,
+      tierXmlByTier: stacked.tierXmlByTier,
+      applyTier: options.applyTier,
+    });
+    applied = applyOutcome.applied;
+    sourceSha256After = applyOutcome.sourceSha256After;
+    sourceUnmodified = applyOutcome.sourceUnmodified;
+    if (applyOutcome.warning !== undefined) {
+      warnings.push(applyOutcome.warning);
+    }
   }
 
   const rawOutput: ExtremeOutput = {
@@ -352,9 +445,12 @@ export async function runExtremePipeline(
       priceSnapshotAt: new Date(now()).toISOString(),
       note:
         options.offline === true
-          ? "Offline mode active; live securable market pricing disabled (no stale cache reused)."
-          : "Live market pricing skipped unless explicitly queried; all market checks enforce status.option='securable'.",
+          ? "Offline mode active; live /api/trade2 market pricing is permanently disabled inside extreme (0-API securable trade links only)."
+          : "Live /api/trade2 market pricing is disabled inside extreme; surviving unique candidates carry 0-API offline status.option='securable' trade links.",
     },
+    ...(protectedSlotsSkipped.length > 0 ? { protectedSlotsSkipped } : {}),
+    ...(tierExports.length > 0 ? { tierExports } : {}),
+    ...(applied !== undefined ? { applied } : {}),
     ...(options.userOverrides !== undefined ? { userOverrides: options.userOverrides } : {}),
     ...(artifacts !== undefined ? { artifacts } : {}),
     warnings,

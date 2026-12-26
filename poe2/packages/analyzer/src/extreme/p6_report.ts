@@ -225,6 +225,11 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
             `  - Feel Tradeoff (\`${c.feelTradeoff.dimension}\`, recommended=\`${c.feelTradeoff.recommendedProfile}\`): ${c.feelTradeoff.summary}`,
           );
         }
+        if (c.tradeLink !== undefined) {
+          lines.push(
+            `  - 0-API Securable Trade Link (\`${c.tradeLink.realm}\` / \`${c.tradeLink.league}\`): ${c.tradeLink.url}`,
+          );
+        }
       }
     }
     for (const rem of tier.cliffRemediationNotes) {
@@ -256,6 +261,36 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
     lines.push("", "## NEEDS-IN-GAME-CHECK");
     for (const chk of output.inGameChecks) {
       lines.push(`- [${chk.category}] **${chk.target}**: ${chk.reason} -> ${chk.actionRequired}`);
+    }
+  }
+
+  if (output.protectedSlotsSkipped !== undefined && output.protectedSlotsSkipped.length > 0) {
+    lines.push("", `## Protected Slots Skipped (${output.protectedSlotsSkipped.length})`);
+    for (const sk of output.protectedSlotsSkipped) {
+      lines.push(`- **${sk.slot}** (\`${sk.itemName}\`): ${sk.reasons.join(", ")}`);
+    }
+  }
+
+  if (output.applied !== undefined) {
+    lines.push(
+      "",
+      "## Apply Result",
+      output.applied !== null
+        ? `- Applied tier \`${output.applied.tier}\` to slot \`${output.applied.slot}\` (SHA-256 \`${output.applied.sha256.slice(0, 12)}...\`; run \`pob2 undo\` to revert).`
+        : "- `--apply` did not modify the source slot (no surviving tier upgrades met apply criteria).",
+    );
+  }
+
+  if (output.tierExports !== undefined && output.tierExports.length > 0) {
+    lines.push("", "## Tier Exports");
+    for (const exp of output.tierExports) {
+      const parts: string[] = [];
+      if (exp.codePath !== undefined) parts.push(`code=\`${exp.codePath}\``);
+      else if (exp.code !== undefined) parts.push(`code=(\`${exp.code.length} chars\`)`);
+      if (exp.buildPath !== undefined) parts.push(`build=\`${exp.buildPath}\``);
+      else if (exp.buildFilename !== undefined) parts.push(`build=\`${exp.buildFilename}\``);
+      if (exp.poe2dbUrl !== undefined) parts.push(`poe2db=${exp.poe2dbUrl}`);
+      lines.push(`- **${exp.tier}**: ${parts.join(" | ")}`);
     }
   }
 

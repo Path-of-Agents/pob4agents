@@ -146,36 +146,30 @@ function normalizeSupportNameKey(raw: string | undefined): string {
   return low;
 }
 
-export function selectTierStackingCandidates(params: {
+function buildEvaluatedTierPool(params: {
   readonly tier: ExtremeTierName;
   readonly candidates: readonly ExtremeCandidateInput[];
-  readonly baseContext: Omit<ExtremeVetoContext, "targetTier">;
-  readonly seenLedgerKey?: Set<string> | undefined;
-}): TierSelectionResult {
-  const seenLedgerKey = params.seenLedgerKey ?? new Set<string>();
-  const vetoLedgerEntries: ExtremeVetoEntry[] = [];
-  const remediationNotes: string[] = [];
-  const tierCtx: ExtremeVetoContext = {
-    ...params.baseContext,
-    targetTier: params.tier,
-  };
-
+  readonly tierCtx: ExtremeVetoContext;
+  readonly seenLedgerKey: Set<string>;
+  readonly vetoLedgerEntries: ExtremeVetoEntry[];
+  readonly remediationNotes: string[];
+}): SelectedTierCandidate[] {
   const evaluatedPool: SelectedTierCandidate[] = [];
   for (const cand of params.candidates) {
     if (!tierAllowsCandidate(params.tier, cand)) {
       continue;
     }
-    const ev = evaluateCandidateSevenGates(cand, tierCtx);
+    const ev = evaluateCandidateSevenGates(cand, params.tierCtx);
     for (const entry of ev.ledgerEntries) {
       const key = `${entry.candidateId}:${entry.gateId}:${entry.verdict}`;
-      if (!seenLedgerKey.has(key)) {
-        seenLedgerKey.add(key);
-        vetoLedgerEntries.push(entry);
+      if (!params.seenLedgerKey.has(key)) {
+        params.seenLedgerKey.add(key);
+        params.vetoLedgerEntries.push(entry);
       }
     }
     if (ev.verdict === "VETOED") {
       if (ev.ledgerEntries.some((e) => e.gateId === "G4_CLIFF")) {
-        remediationNotes.push(
+        params.remediationNotes.push(
           `Cliff detected on '${cand.label}'; prioritize resistance/attribute/spirit headroom before re-attempting.`,
         );
       }
@@ -185,8 +179,9 @@ export function selectTierStackingCandidates(params: {
       params.tier === "boss" && cand.shadowBossDpsPct !== undefined
         ? Math.min(ev.trueDpsDeltaPct, cand.shadowBossDpsPct)
         : ev.trueDpsDeltaPct;
-    const isMom = tierCtx.isMomBuild === true || (tierCtx.baselineMindOverMatterPct ?? 0) > 0;
-    const momDeltas = isMom ? resolveCandidateMomDeltas(cand, tierCtx) : null;
+    const isMom =
+      params.tierCtx.isMomBuild === true || (params.tierCtx.baselineMindOverMatterPct ?? 0) > 0;
+    const momDeltas = isMom ? resolveCandidateMomDeltas(cand, params.tierCtx) : null;
     const momBonus =
       momDeltas !== null
         ? (momDeltas.deltaManaUnreservedPct ?? 0) * (params.tier === "boss" ? 0.35 : 0.2) +
@@ -201,6 +196,31 @@ export function selectTierStackingCandidates(params: {
     evaluatedPool.push({ raw: cand, result: toCandidateResult(cand, ev, params.tier), score });
   }
   evaluatedPool.sort((a, b) => b.score - a.score || a.raw.id.localeCompare(b.raw.id));
+  return evaluatedPool;
+}
+
+export function selectTierStackingCandidates(params: {
+  readonly tier: ExtremeTierName;
+  readonly candidates: readonly ExtremeCandidateInput[];
+  readonly baseContext: Omit<ExtremeVetoContext, "targetTier">;
+  readonly seenLedgerKey?: Set<string> | undefined;
+}): TierSelectionResult {
+  const seenLedgerKey = params.seenLedgerKey ?? new Set<string>();
+  const vetoLedgerEntries: ExtremeVetoEntry[] = [];
+  const remediationNotes: string[] = [];
+  const tierCtx: ExtremeVetoContext = {
+    ...params.baseContext,
+    targetTier: params.tier,
+  };
+
+  const evaluatedPool = buildEvaluatedTierPool({
+    tier: params.tier,
+    candidates: params.candidates,
+    tierCtx,
+    seenLedgerKey,
+    vetoLedgerEntries,
+    remediationNotes,
+  });
 
   const selected: SelectedTierCandidate[] = [];
   const selectedSlots = new Set<string>();

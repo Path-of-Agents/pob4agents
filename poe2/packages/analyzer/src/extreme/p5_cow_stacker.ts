@@ -35,6 +35,7 @@ import {
   reclaimOverwrittenPrimaryRune,
   totalHardDeficit,
 } from "./p5_remediation.js";
+import { buildBuildTagFilteredSpiritRepackNote } from "./p5_spirit.js";
 import { collectXmlItemIds, sanitizeExtremeClonedItemsXml } from "./p5_xml_cleanup.js";
 
 export interface CowStackingInput {
@@ -251,7 +252,7 @@ async function runRemediationRound(params: {
     });
     if (rejection !== null) {
       await params.w.call("import_code", { code: preStepExport.code, mode: "replace" }, 30_000);
-      if (rejection.excludeSocket) {
+      if (rejection.excludeSocket && proposal.targetSocketIndex >= 0) {
         markProtectedSocket(
           params.tempExcludedSocketsBySlot,
           proposal.slotKey,
@@ -264,11 +265,13 @@ async function runRemediationRound(params: {
       continue;
     }
 
-    markProtectedSocket(
-      params.protectedSocketsBySlot,
-      proposal.slotKey,
-      proposal.targetSocketIndex,
-    );
+    if (proposal.targetSocketIndex >= 0) {
+      markProtectedSocket(
+        params.protectedSocketsBySlot,
+        proposal.slotKey,
+        proposal.targetSocketIndex,
+      );
+    }
     if (reclaimedPrimarySocket) {
       spentDiv = reclaimOverwrittenPrimaryRune({
         primaryRuneSocketsBySlot: params.primaryRuneSocketsBySlot,
@@ -453,6 +456,17 @@ async function executeSingleTierInCow(
     prevRoundDpsPct = currentDpsPct;
     if (!remRes.appliedAny || timedOut) {
       break;
+    }
+  }
+
+  if (currentHardMet && lastStats.snap.spiritUnreserved >= 30) {
+    const repack = buildBuildTagFilteredSpiritRepackNote({
+      p1: input.p1,
+      snap: lastStats.snap,
+      assetsDir: input.assetsDir,
+    });
+    if (repack.note !== null) {
+      notes.push(repack.note);
     }
   }
 

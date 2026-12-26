@@ -7,12 +7,14 @@ import type { ExtremeCandidateResult } from "@pob4agents/schema";
 import {
   applyRunesToItemRaw,
   auditResistances,
+  effectiveAttrDeficits,
   type ExtremeCandidateInput,
   type ExtremeCandidateMutation,
   insertSupportGemIntoSkillGroupXml,
   replaceSupportGemInSkillGroupXml,
   resolveItemAugmentTypes,
   type StatSnapshot,
+  spiritDeficit,
   statSnapshotFromPobStats,
 } from "@pob4agents/solvers";
 import { exportBuildFromWorker } from "../bridge_adapter.js";
@@ -22,11 +24,13 @@ import {
   type AnalyzerWorker,
   readFiniteNumber,
   readInteger,
+  readNumberArray,
   readRecord,
   roundTo,
 } from "../worker_adapter.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
 import { resolveEquippedSlotItems } from "./p1_skill_probe.js";
+import { buildFixGapsRemediationProposal } from "./p5_fix_gaps.js";
 import {
   detectRemediationHardRegression,
   detectRemediationUnmetEhpDrop,
@@ -34,6 +38,7 @@ import {
   isProtectedExistingSocketable,
   rankSlotRemediationRunes,
 } from "./p5_rune_select.js";
+import { buildSpiritRescueRemediationProposal } from "./p5_spirit.js";
 
 export interface MeasuredBuildState {
   readonly dps: number;
@@ -139,6 +144,40 @@ export async function applyMutationToWorker(
       await worker.call("tree_click", { id });
     }
     return mutation.nodeIds.length > 0;
+  }
+
+  if (mutation.kind === "tree_swap") {
+    const curState = await worker.call("get_tree_state", {});
+    const liveAlloc = new Set<number>(
+      readNumberArray(curState, "allocatedNodes").map((n) => Math.trunc(n)),
+    );
+    for (const id of mutation.removeNodeIds) {
+      if (liveAlloc.has(id)) {
+        await worker.call("tree_click", { id });
+        liveAlloc.delete(id);
+      }
+    }
+    for (const id of mutation.addNodeIds) {
+      if (!liveAlloc.has(id)) {
+        await worker.call("tree_click", { id });
+        liveAlloc.add(id);
+      }
+    }
+    return mutation.removeNodeIds.length > 0 || mutation.addNodeIds.length > 0;
+  }
+
+  if (mutation.kind === "tree_attribute") {
+    await worker.call("tree_attribute", { id: mutation.nodeId, attribute: mutation.attribute });
+    return true;
+  }
+
+  if (mutation.kind === "skill_gem_toggle") {
+    const res = await worker.call("set_gem", {
+      group: mutation.groupIndex,
+      index: mutation.gemIndex,
+      enabled: mutation.enabled,
+    });
+    return res.ok !== false;
   }
   return false;
 }
@@ -383,6 +422,8 @@ export function totalHardDeficit(snap: StatSnapshot, overcap: number, chaosFloor
   for (const el of resAudit.elements) {
     sum += Math.max(0, el.hardDeficit) + Math.max(0, el.overcapGap);
   }
+  const attrs = effectiveAttrDeficits(snap);
+  sum += attrs.str + attrs.dex + attrs.int + spiritDeficit(snap);
   return sum;
 }
 
@@ -410,8 +451,19 @@ export async function buildIncrementalRemediationCandidate(params: {
   const deficits = resAudit.elements
     .filter((e) => e.hardDeficit > 0 || e.overcapGap > 0)
     .sort((a, b) => b.hardDeficit - a.hardDeficit || b.overcapGap - a.overcapGap);
+  const fallbackFixGapsAndSpirit = async (): Promise<IncrementalRemediationProposal | null> => {
+    const fg = await buildFixGapsRemediationProposal(params);
+    if (fg !== null) {
+      return fg;
+    }
+    return buildSpiritRescueRemediationProposal({
+      worker: params.worker,
+      snap: params.snap,
+      triedCandidateIds: params.triedCandidateIds,
+    });
+  };
   if (deficits.length === 0) {
-    return null;
+    return fallbackFixGapsAndSpirit();
   }
 
   let catalog: ReturnType<typeof loadRuneInstillCatalogFromDir> | null = null;
@@ -419,7 +471,7 @@ export async function buildIncrementalRemediationCandidate(params: {
     const assets = locatePoe2Assets({ assetsDir: params.assetsDir });
     catalog = loadRuneInstillCatalogFromDir(assets.dataDir);
   } catch {
-    return null;
+    return fallbackFixGapsAndSpirit();
   }
 
   const liveEquipped = await inspectEquippedItems(params.worker, {
@@ -564,5 +616,5 @@ export async function buildIncrementalRemediationCandidate(params: {
     }
   }
 
-  return null;
+  return fallbackFixGapsAndSpirit();
 }

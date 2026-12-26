@@ -3,7 +3,12 @@ import { readStringOr } from "@pob4agents/core";
 import { PriceBook } from "@pob4agents/craft";
 import { detectImmutableItemFlag } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
-import type { ExtremeShadowConfigSpec } from "@pob4agents/schema";
+import type {
+  ExtremeProtectedSlotSkip,
+  ExtremeShadowConfigSpec,
+  ExtremeUserOverrides,
+  Trade2Realm,
+} from "@pob4agents/schema";
 import {
   applyRunesToItemRaw,
   buildPoe2ProxyJewelTemplate,
@@ -17,14 +22,20 @@ import { evalItemRawDeltasLive, evaluateRunesLive } from "../eval/live_eval.js";
 import { loadRuneInstillCatalogFromDir } from "../ssot_loaders.js";
 import { evaluatePruneBranchesLive } from "../tree/prune_pipeline.js";
 import { type AnalyzerWorker, roundTo } from "../worker_adapter.js";
+import type { ExtremeP0Result } from "./p0_hygiene.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
 import { resolveEquippedSlotItems } from "./p1_skill_probe.js";
 import { mineZeroSpiritBuffSupportCandidatesLive } from "./p3_buff_supports.js";
 import { mineInstillCandidatesLive, mineSupportCandidatesWithCap } from "./p3_mining_helpers.js";
+import { mineTreeReallocateCandidatesLive } from "./p3_tree_reallocate.js";
+import { mineOfflineUniqueCandidatesLive } from "./p3_unique_probe.js";
 
 export interface ExtremeMiningOptions {
   readonly engineDir?: string | undefined;
   readonly assetsDir?: string | undefined;
+  readonly realm?: Trade2Realm | undefined;
+  readonly userOverrides?: ExtremeUserOverrides | undefined;
+  readonly p0?: ExtremeP0Result | undefined;
   readonly maxSeconds: number;
   readonly elapsedSecondsFn: () => number;
 }
@@ -32,6 +43,7 @@ export interface ExtremeMiningOptions {
 export interface ExtremeMiningResult {
   readonly candidates: readonly ExtremeCandidateInput[];
   readonly appliedShadowNames: ReadonlySet<string>;
+  readonly protectedSlotsSkipped: readonly ExtremeProtectedSlotSkip[];
   readonly warnings: readonly string[];
 }
 
@@ -336,6 +348,14 @@ async function mineTreePruneCandidatesLive(
         mutation: { kind: "tree_remove", nodeIds: br.nodeIds },
       });
     }
+    const reallocCandidates = await mineTreeReallocateCandidatesLive(
+      worker,
+      p1,
+      pruneRes.pruneRanked.safe,
+      options,
+      warnings,
+    );
+    out.push(...reallocCandidates);
     return out;
   } catch {
     warnings.push("Live tree prune mining skipped (eval_node_paths unavailable).");
@@ -451,6 +471,17 @@ export async function mineExtremeCandidates(
   );
   const treeCandidates = await mineTreePruneCandidatesLive(worker, p1, options, warnings);
   const jewelCandidates = await mineJewelCandidatesLive(worker, p1, options, warnings);
+  const uniqueProbe =
+    options.p0 !== undefined
+      ? await mineOfflineUniqueCandidatesLive(worker, options.p0, p1, shadows, {
+          assetsDir: options.assetsDir,
+          realm: options.realm,
+          userOverrides: options.userOverrides,
+          maxSeconds: options.maxSeconds,
+          elapsedSecondsFn: options.elapsedSecondsFn,
+        })
+      : { candidates: [], protectedSlotsSkipped: [], warnings: [] };
+  warnings.push(...uniqueProbe.warnings);
 
   return {
     candidates: [
@@ -460,8 +491,10 @@ export async function mineExtremeCandidates(
       ...instillCandidates,
       ...treeCandidates,
       ...jewelCandidates,
+      ...uniqueProbe.candidates,
     ],
     appliedShadowNames,
+    protectedSlotsSkipped: uniqueProbe.protectedSlotsSkipped,
     warnings,
   };
 }
