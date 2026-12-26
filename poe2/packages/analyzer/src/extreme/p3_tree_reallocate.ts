@@ -48,7 +48,7 @@ export function orderTreeNodesLeafFirst(
 
   for (const nid of targetSet) {
     const nd = graph.nodes.get(nid);
-    if (nd !== undefined && nd.neighbors.some((nb) => anchorSet.has(nb))) {
+    if (nd?.neighbors.some((nb) => anchorSet.has(nb))) {
       depth.set(nid, 1);
       queue.push(nid);
     }
@@ -68,9 +68,7 @@ export function orderTreeNodesLeafFirst(
       }
     }
   }
-  return [...targetSet].sort(
-    (a, b) => (depth.get(b) ?? 999) - (depth.get(a) ?? 999) || b - a,
-  );
+  return [...targetSet].sort((a, b) => (depth.get(b) ?? 999) - (depth.get(a) ?? 999) || b - a);
 }
 
 /**
@@ -88,7 +86,7 @@ export function orderTreeNodesRootFirst(
 
   for (const nid of targetSet) {
     const nd = graph.nodes.get(nid);
-    if (nd !== undefined && nd.neighbors.some((nb) => anchorSet.has(nb))) {
+    if (nd?.neighbors.some((nb) => anchorSet.has(nb))) {
       depth.set(nid, 1);
       queue.push(nid);
     }
@@ -108,9 +106,7 @@ export function orderTreeNodesRootFirst(
       }
     }
   }
-  return [...targetSet].sort(
-    (a, b) => (depth.get(a) ?? 999) - (depth.get(b) ?? 999) || a - b,
-  );
+  return [...targetSet].sort((a, b) => (depth.get(a) ?? 999) - (depth.get(b) ?? 999) || a - b);
 }
 
 interface ProposedReallocPackage {
@@ -197,7 +193,9 @@ function buildReallocationProposalsForBranch(params: {
       if (
         steiner.addedNodeIds.length > 0 &&
         steiner.addedNodeIds.length <= params.freedPoints &&
-        steiner.addedNodeIds.every((id) => !params.removedSet.has(id) && !params.postPruneSet.has(id))
+        steiner.addedNodeIds.every(
+          (id) => !params.removedSet.has(id) && !params.postPruneSet.has(id),
+        )
       ) {
         const orderedAdd = orderTreeNodesRootFirst(
           params.graph,
@@ -237,11 +235,7 @@ export async function mineTreeReallocateCandidatesLive(
   options: TreeReallocateTimeBudget,
   warnings: string[],
 ): Promise<readonly ExtremeCandidateInput[]> {
-  if (
-    !hasRemainingTime(options, 5) ||
-    p1.treeGraph === null ||
-    safePruneBranches.length === 0
-  ) {
+  if (!hasRemainingTime(options, 5) || p1.treeGraph === null || safePruneBranches.length === 0) {
     return [];
   }
 
@@ -261,7 +255,17 @@ export async function mineTreeReallocateCandidatesLive(
 
   const graph = p1.treeGraph;
   const powerMap = await fetchMergedNodePowerSignals(worker, "CombinedDPS", warnings).catch(
-    () => new Map<number, { readonly nodeId: number; readonly power: number; readonly pathPower: number; readonly dpsDelta: number; readonly ehpDelta: number }>(),
+    () =>
+      new Map<
+        number,
+        {
+          readonly nodeId: number;
+          readonly power: number;
+          readonly pathPower: number;
+          readonly dpsDelta: number;
+          readonly ehpDelta: number;
+        }
+      >(),
   );
 
   const out: ExtremeCandidateInput[] = [];

@@ -251,9 +251,7 @@ export function selectTierStackingCandidates(params: {
     if (
       removedNodes.some(
         (nid) =>
-          filledJewelSocketIds.has(nid) ||
-          removedTreeNodeIds.has(nid) ||
-          addedTreeNodeIds.has(nid),
+          filledJewelSocketIds.has(nid) || removedTreeNodeIds.has(nid) || addedTreeNodeIds.has(nid),
       )
     ) {
       continue;

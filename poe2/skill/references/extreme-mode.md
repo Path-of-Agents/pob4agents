@@ -10,7 +10,8 @@
 ## 1. Command Signature
 
 ```powershell
-pob2 extreme --target <slot> [options]
+pob2 extreme [source] [--clipboard] [--target <slot>] [options]
+  [source] | --clipboard            # Optional direct URL/@file/share-code/XML (ephemeral slot when --target & --apply omitted)
   --autonomous                      # Explicit user-authorized bypass past core red-text gate (keeps NEEDS-IN-GAME-CHECK)
   --profile <budget|balanced|endgame|boss|all>   # Default: all (Pareto frontier across all 4 tiers)
   --budget-div <n>                  # Optional Divine Orb budget ceiling
@@ -21,8 +22,12 @@ pob2 extreme --target <slot> [options]
   --inject-allocates <slot:n1,n2>   # Repeatable; injects missing Megalomaniac Allocates into isolated __shadow
   --override-json <file|json>       # Optional userOverrides (confirmedAffinities / sustainConfirmed / replacedDesecratedSlots / bypassVetoIds)
   --allow-in-game-unverified        # Default off; separates SURVIVED vs NEEDS-IN-GAME-CHECK
+  --export-format <code|build|poe2db> # Repeatable/comma-separated; code & build stay 100% offline (poe2db rejected under --offline)
+  --apply                           # Commit chosen surviving tier to --target (pushes undo stack; default off keeps source SHA-256 untouched)
+  --apply-tier <budget|balanced|endgame|boss> # Optional explicit tier to commit when --apply is set
+  --realm <intl|tw|cn>              # Realm for 0-API offline securable tradeLink on surviving unique swaps (default: intl)
   --json                            # Clean stdout JSON (schemaVersion: "1.0", experimental: true)
-  --out-dir <path>                  # Deterministic artifacts: extreme-base.xml, extreme-cand-<tier>.xml, veto-ledger.json, extreme-replay.log
+  --out-dir <path>                  # Deterministic artifacts: extreme-base.xml, extreme-cand-<tier>.xml/.code.txt/.build, veto-ledger.json, extreme-replay.log
 ```
 
 ## 2. 7-Phase Single-Daemon CoW Pipeline
@@ -30,10 +35,10 @@ pob2 extreme --target <slot> [options]
 1. **P0 Snapshot & Hygiene**: SHA-256 locks `--target` (Invariant I1: zero mutation); strips synthetic `*(Supports)` / `removed="true"` clone groups on isolated `__shadow`; preserves `{enchant}`/`{rune}`/`Catalyst`/`Runic Ward`/`Twice Corrupted`/`isSocketBound`; flags empty `Megalomaniac` metadata and applies `--inject-allocates`.
 2. **P1 Pre-Flight Self-Audit**: Reuses unified `RedTextGate` + `baseFlags` probe, offline-vs-engine missing gem detection (`engineMissingGems[]`), `LOCKED_BRIDGE` bridge protection, `classMaxWeaponSets` (2 vs Duelist Master at Arms 3), universal trigger/interval frequency model (`minUseTime` & `avgActive = min(limit, duration / spawnInterval)`), `BuildSemanticProfile` (`ProxyJewel`), `HardFloorsMet`, and Verisium Anvil `LevelReq <= 55` alerts.
 3. **P2 Native Shadow Configs**: Constructs `SHADOW_SUBZERO_RES`, `SHADOW_BOSS`, and `SHADOW_CLEAR` using strictly native PoB2 Config keys (Invariant I2: zero hidden `--custom-mods`).
-4. **P3 Serial Candidate Mining**: Mines supports under shadow configs, multi-socket runes/soul cores/idols, occupied-socket-aware jewels, and protected gear upgrades on a single serial daemon (Invariant I3).
+4. **P3 Serial Candidate Mining**: Mines supports under shadow configs, single-socket runes/soul cores/idols, amulet instills, tree prune -> positive `rank-wheels`/`steiner` re-allocation (`tree_swap`), occupied-socket-aware jewels, and offline single-slot unique upgrades (`UniqueDB` only, skipping protected `{enchant}`/`Desecrated`/`Twice Corrupted`/`Mirrored`/`isSocketBound`/core-unique slots, with 0-API `securable` `tradeLink` and **zero** live `/api/trade2` network calls; `priceSnapshot.enabled` is always `false`).
 5. **P4 7-Gate Adversarial Veto**: Deterministic veto ledger across `G1_ILLUSION`, `G2_TAG_LOCK`, `G3_LEGALITY`, `G4_CLIFF`, `G5_AFFINITY`, `G6_COST_REALISM`, and `G7_TRUE_DPS` (with transparent `--override-json` audit trail).
-6. **P5 Joint Stacking & Cliff Re-Check**: Greedy + backtracking tier stacking honoring 3-prefix rare caps, `limit=1` Lineage/unique caps, and `<2%` convergence / `--max-rounds` / `--max-seconds` circuit breakers.
-7. **P6 Pareto Report & Artifact Export**: Emits clean `--json` (`schemaVersion: "1.0"`) or Markdown report with the two-tier xQc Mode (Beta) banner, safe placeholder gem mapping for engine-missing 1.0 gems, and full Invariant I8 secret/token redaction (zero cookies or `hideout_token`).
+6. **P5 Joint Stacking & Cliff Re-Check**: Greedy + backtracking tier stacking honoring 3-prefix rare caps, `limit=1` Lineage/unique caps, deterministic `fix-gaps` remediation (attribute respec, single-socket resist/attr/spirit runes, jewelry catalysts) + `buildTags`-filtered `spirit` knapsack rescue/repacking (Darkness-vs-Rage safe, `spiritUnreserved >= 0`), and `<2%` convergence / `--max-rounds` / `--max-seconds` circuit breakers.
+7. **P6 Pareto Report, Offline Export & Optional `--apply`**: Emits clean `--json` (`schemaVersion: "1.0"`) or Markdown report with two-tier xQc Mode (Beta) banner, optional `--export-format code|build|poe2db` (`code`/`build` 100% offline; `poe2db` rejected under `--offline`), optional explicit `--apply` (`--apply-tier`) pushing onto `pob2 undo` history, safe placeholder notes for engine-missing 1.0 gems, and full Invariant I8 secret/token redaction.
 
 ## 3. 上层多子代理并发用法提示与硬护栏（Optional Client Fan-Out）
 

@@ -48,5 +48,5 @@ pob2 data (--queries @q.json | <subcmd> -q "a" -q "b") | pob2 atlas <inspect|cho
 - `item`/`craft`、1.0 做装合法性与定序：`references/craft-and-items.md`、`references/craft-playbook.md`
 - `trade`（`shopping-list`/词条直查）/`tablet`/`relic`/`regex waystone`：`references/trade-and-tablets.md`
 - `verify`/`ablate`/`knowledge`（`audit`/`remember`/`promote`/`forget`）/Cookbook §5：`references/knowledge-and-verify.md`
-- **xQc 模式（`pob2 extreme`，公测）**（「开 xqc/极限模式/多档对比」触发；1–2m 仅 ~4K–7K Tokens）：`references/extreme-mode.md`
+- **xQc（`pob2 extreme [src]`，公测）**（直传/离线暗金+0-API市集链/`--export-format`/`--apply`；1–2m）：`references/extreme-mode.md`
 - 6 章开荒/商人正则/`.build`：`references/campaign-leveling.md`

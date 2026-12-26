@@ -17,8 +17,8 @@ import {
   buildSingleSocketRunePlan,
   checkSocketableLimitConflict,
   type EquippedSlotAudit,
-  effectiveAttrDeficits,
   type ExtremeCandidateInput,
+  effectiveAttrDeficits,
   type RuneInstillCatalog,
   remainingRunesOnTargetItem,
   resistanceHardDeficits,
@@ -402,11 +402,7 @@ function proposeCatalystUpgradeStep(params: {
     if (params.triedCandidateIds.has(candId)) continue;
     const targetAudit = slotAudits.find((s) => s.slotName === act.slotName);
     if (targetAudit === undefined) continue;
-    const nextRaw = applyCatalystQualityToRaw(
-      targetAudit.rawText,
-      act.descriptor,
-      act.qualityPct,
-    );
+    const nextRaw = applyCatalystQualityToRaw(targetAudit.rawText, act.descriptor, act.qualityPct);
     if (nextRaw === targetAudit.rawText) continue;
     const estimatedCostDiv =
       params.divineRateEx > 0 && act.totalCostEx > 0

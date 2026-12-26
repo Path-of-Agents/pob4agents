@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readStringOr } from "@pob4agents/core";
 import { detectImmutableItemFlag } from "@pob4agents/game-data";
-import {
-  DERIVED_CACHE_STAT_KEYS,
-  locatePoe2Assets,
-  withCowSnapshot,
-} from "@pob4agents/lua-bridge";
+import { DERIVED_CACHE_STAT_KEYS, locatePoe2Assets, withCowSnapshot } from "@pob4agents/lua-bridge";
 import {
   pickCurrentSoftcoreLeague,
   readTrade2RealmDocs,
@@ -19,10 +15,7 @@ import type {
   ExtremeUserOverrides,
   Trade2Realm,
 } from "@pob4agents/schema";
-import {
-  type ExtremeCandidateInput,
-  resolveItemAugmentTypes,
-} from "@pob4agents/solvers";
+import { type ExtremeCandidateInput, resolveItemAugmentTypes } from "@pob4agents/solvers";
 import { rankUniquesForBuild } from "../eval/items_eval.js";
 import { loadRuneInstillCatalogFromDir } from "../ssot_loaders.js";
 import { withShadowConfigOverrides } from "../what_if/config_overrides.js";
@@ -31,7 +24,6 @@ import {
   readFiniteNumber,
   readInteger,
   readRecord,
-  roundTo,
 } from "../worker_adapter.js";
 import type { ExtremeP0Result } from "./p0_hygiene.js";
 import type { ExtremeP1Result } from "./p1_audit.js";
@@ -212,10 +204,7 @@ export function classifyProtectedEquipmentSlot(params: {
   if (p1.affinityAudit?.hasPaleSovereign === true && slotLow === "amulet") {
     reasons.push("pale_sovereign_affinity");
   }
-  if (
-    rarity === "UNIQUE" &&
-    (/\bgrants\s+skill:/i.test(raw) || /\ballocates\s+/i.test(raw))
-  ) {
+  if (rarity === "UNIQUE" && (/\bgrants\s+skill:/i.test(raw) || /\ballocates\s+/i.test(raw))) {
     reasons.push("unique_skill_or_keystone_carrier");
   }
   return reasons;
@@ -324,18 +313,12 @@ async function evaluatePendingUniqueCandidateLive(params: {
           }
         }
         if (bossSpec !== undefined && hasRemainingTime(options, 4)) {
-          const boss = await withShadowConfigOverrides(
-            w,
-            bossSpec.configOverrides,
-            async (sw) => {
-              const st = await sw.call("get_stats", {}, 15_000);
-              const inner = readRecord(st, "stats");
-              const map = Object.keys(inner).length > 0 ? inner : st;
-              return (
-                readFiniteNumber(map, "CombinedDPS", 0) || readFiniteNumber(map, "TotalDPS", 0)
-              );
-            },
-          ).catch(() => null);
+          const boss = await withShadowConfigOverrides(w, bossSpec.configOverrides, async (sw) => {
+            const st = await sw.call("get_stats", {}, 15_000);
+            const inner = readRecord(st, "stats");
+            const map = Object.keys(inner).length > 0 ? inner : st;
+            return readFiniteNumber(map, "CombinedDPS", 0) || readFiniteNumber(map, "TotalDPS", 0);
+          }).catch(() => null);
           if (boss?.shadowVerified === true && typeof boss.result === "number" && baseDps > 0) {
             shadowBossDpsPct = pctDelta(boss.result, baseDps);
           }

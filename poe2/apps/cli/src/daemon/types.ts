@@ -136,6 +136,7 @@ export interface DaemonRpcHost {
   getSlotRecord(rawSlot?: string | null): DaemonSlotRecord;
   ensureSlotRehydrated(rawSlot: string, client: BridgeClient): Promise<void>;
   persistSlotsRecovery(): void;
+  dropSlot?(rawSlot: string): Promise<void>;
   loadIntoSlot(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;
   runBridgeRpc(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;
   registerRpcHandler(action: DaemonRpcAction, handler: DaemonRpcHandler): void;

@@ -7,9 +7,9 @@ import type { ExtremeCandidateResult } from "@pob4agents/schema";
 import {
   applyRunesToItemRaw,
   auditResistances,
-  effectiveAttrDeficits,
   type ExtremeCandidateInput,
   type ExtremeCandidateMutation,
+  effectiveAttrDeficits,
   insertSupportGemIntoSkillGroupXml,
   replaceSupportGemInSkillGroupXml,
   resolveItemAugmentTypes,

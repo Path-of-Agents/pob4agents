@@ -225,6 +225,18 @@ export class DaemonManager implements DaemonRpcHost {
     persistSlotsToRecoveryFile(this.runtimeDir, this.slots);
   }
 
+  async dropSlot(rawSlot: string): Promise<void> {
+    const slotName = normalizeSlotName(rawSlot);
+    if (slotName === "main" || slotName === "compare") {
+      return;
+    }
+    if (this.bridgePool !== null) {
+      await this.bridgePool.closeSlot(slotName);
+    }
+    this.slots.delete(slotName);
+    this.persistSlotsRecovery();
+  }
+
   hasLoadedSlot(rawSlot?: string | null): boolean {
     const slotName = normalizeSlotName(rawSlot);
     const rec = this.slots.get(slotName);
