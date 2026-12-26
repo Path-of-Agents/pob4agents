@@ -75,7 +75,7 @@ export async function detectLiveDarknessTradeContext(
 
   if (!active) {
     try {
-      const treeRes = await callDaemon("tree", { target }, daemonOpts);
+      const treeRes = await callDaemon("tree", { target, full: true }, daemonOpts);
       const allocatedNodeIds = extractAllocatedNodeIdsFromTree(treeRes);
       const inlineTexts = extractAllocatedPassiveTextsFromTree(treeRes);
       let allocatedNodeTexts = inlineTexts;

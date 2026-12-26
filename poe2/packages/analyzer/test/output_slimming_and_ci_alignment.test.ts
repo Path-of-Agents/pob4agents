@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type BridgeTransport, isRecord, ok } from "@pob4agents/core";
 import { UnsupportedModsAuditSchema } from "@pob4agents/schema";
+import { measureFromWhatIf } from "../src/ablate/eval.js";
 import {
   buildSummary,
   diagnoseBuild,
   inspectAllocatedTree,
+  runWhatIf,
   runWhatIfVariants,
 } from "../src/index.js";
 import {
@@ -14,6 +16,7 @@ import {
   DEFAULT_IMPACTFUL_RED_TEXT_CAP,
   slimTreeOverrides,
   slimUnsupportedModsAudit,
+  slimWhatIfDiff,
 } from "../src/output_slim.js";
 
 function createChaosInoculationTransport(rawChaosMaxHit: unknown): BridgeTransport {
@@ -186,21 +189,24 @@ describe("output slimming defaults, --full opt-in, and Chaos Inoculation coreSta
       async close() {},
     };
 
-    const slimTree = await inspectAllocatedTree(transport, { includeHealthHints: false });
+    const slimTree = await inspectAllocatedTree(transport, {
+      full: false,
+      includeHealthHints: false,
+    });
     assert.equal(Object.keys(slimTree.overrides).length, 2);
     assert.equal(slimTree.truncatedCount, 28);
     assert.ok(Array.isArray(slimTree.suggestedFields) && slimTree.suggestedFields.length > 0);
     assert.deepEqual(slimTree.weaponSetState.nodeModes, { "1002": 2 });
     assert.equal(Object.hasOwn(slimTree.weaponSetState, "hashOverrides"), false);
 
-    const fullTree = await inspectAllocatedTree(transport, {
-      full: true,
+    // Internal analyzer callers default to full: true (un-truncated domain truth).
+    const defaultFullTree = await inspectAllocatedTree(transport, {
       includeHealthHints: false,
     });
-    assert.equal(Object.keys(fullTree.overrides).length, 30);
-    assert.equal(fullTree.truncatedCount, undefined);
-    assert.deepEqual(fullTree.weaponSetState.nodeModes, { "1001": 0, "1002": 2 });
-    assert.equal(Object.hasOwn(fullTree.weaponSetState, "hashOverrides"), true);
+    assert.equal(Object.keys(defaultFullTree.overrides).length, 30);
+    assert.equal(defaultFullTree.truncatedCount, undefined);
+    assert.deepEqual(defaultFullTree.weaponSetState.nodeModes, { "1001": 0, "1002": 2 });
+    assert.equal(Object.hasOwn(defaultFullTree.weaponSetState, "hashOverrides"), true);
   });
 
   it("slims what-if variants by default and preserves full per-variant payloads under --full", async () => {
@@ -268,8 +274,8 @@ describe("output slimming defaults, --full opt-in, and Chaos Inoculation coreSta
     };
 
     const specs = [{ level: 91 }, { level: 92 }, { level: 93 }, { level: 94 }, { level: 95 }];
-    const slim = await runWhatIfVariants(transport, specs);
-    const full = await runWhatIfVariants(transport, specs, { full: true });
+    const slim = await runWhatIfVariants(transport, specs, { full: false });
+    const full = await runWhatIfVariants(transport, specs);
     const slimBytes = Buffer.byteLength(JSON.stringify(slim, null, 2), "utf8");
     const fullBytes = Buffer.byteLength(JSON.stringify(full, null, 2), "utf8");
     assert.ok(slimBytes < fullBytes, `expected slim (${slimBytes}B) < full (${fullBytes}B)`);
@@ -279,16 +285,20 @@ describe("output slimming defaults, --full opt-in, and Chaos Inoculation coreSta
     assert.equal(full.truncatedCount, undefined);
   });
 
-  it("diagnoseBuild attaches suggestedFields and omits duplicate audit metadata by default", async () => {
+  it("diagnoseBuild defaults to full domain truth and slims explicitly when full is false", async () => {
     const transport = createChaosInoculationTransport("inf");
-    const diag = await diagnoseBuild(transport);
-    assert.ok(Array.isArray(diag.suggestedFields) && diag.suggestedFields.length > 0);
-    assert.equal(diag.audit.ok, undefined);
-    assert.equal(diag.summary.coreStats.ChaosMaximumHitTaken, null);
-    assert.equal(diag.summary.defence.ChaosMaximumHitTaken, null);
+    const defaultFull = await diagnoseBuild(transport);
+    assert.equal(defaultFull.audit.ok, true);
+    assert.equal(defaultFull.suggestedFields, undefined);
+    assert.equal(defaultFull.summary.coreStats.ChaosMaximumHitTaken, null);
+    assert.equal(defaultFull.summary.defence.ChaosMaximumHitTaken, null);
+
+    const slimDiag = await diagnoseBuild(transport, { full: false });
+    assert.ok(Array.isArray(slimDiag.suggestedFields) && slimDiag.suggestedFields.length > 0);
+    assert.equal(slimDiag.audit.ok, undefined);
   });
 
-  it("slims long notes.text in diagnoseBuild by default and preserves full text under --full", async () => {
+  it("slims long notes.text in diagnoseBuild when full is false and preserves full text by default", async () => {
     const longNote = `${"Long PoB2 guide paragraph with detailed gearing notes.\n".repeat(400)}`;
     assert.ok(Buffer.byteLength(longNote, "utf8") > 20_000);
     const transport = createChaosInoculationTransport("inf");
@@ -300,15 +310,142 @@ describe("output slimming defaults, --full opt-in, and Chaos Inoculation coreSta
       hasNotes: true,
     };
 
-    const slimDiag = await diagnoseBuild(transport, { preloadedNotes });
+    const slimDiag = await diagnoseBuild(transport, { preloadedNotes, full: false });
     assert.ok(Array.from(slimDiag.notes.text).length <= DEFAULT_DIAGNOSE_NOTES_MAX_CHARS);
     assert.equal(slimDiag.notes.truncated, true);
     assert.equal(slimDiag.notes.preview, preloadedNotes.preview);
     assert.equal(slimDiag.notes.rawLength, longNote.length);
     assert.ok((slimDiag.truncatedCount ?? 0) >= 1);
 
-    const fullDiag = await diagnoseBuild(transport, { preloadedNotes, full: true });
+    const fullDiag = await diagnoseBuild(transport, { preloadedNotes });
     assert.equal(fullDiag.notes.text, longNote);
     assert.equal(fullDiag.notes.truncated, undefined);
+  });
+
+  it("keeps full un-truncated what-if deltas for ablate measureFromWhatIf target stat and EHP monotonicity past Top-12", async () => {
+    let mutated = false;
+    const baseStats: Record<string, number> = {
+      FullDPS: 10000,
+      CombinedDPS: 10000,
+      TotalDPS: 10000,
+      TotalDotDPS: 5000,
+      MinionCombinedDPS: 1000,
+      TotalEHP: 20000,
+      Life: 3000,
+      EnergyShield: 1000,
+      Mana: 800,
+      Spirit: 100,
+      SpiritUnreserved: 40,
+      PhysicalMaximumHitTaken: 8000,
+      FireMaximumHitTaken: 16000,
+      ColdMaximumHitTaken: 16000,
+      LightningMaximumHitTaken: 16000,
+      ChaosMaximumHitTaken: 8000,
+      AverageDamage: 2500,
+    };
+    // Mutate >12 priority stats AND make AverageDamage (rank >12) change while dropping Life/ES/MaxHits
+    // yet inflating TotalEHP so detectEhpMonotonicityAnomaly depends on rows past Top-12.
+    const afterStats: Record<string, number> = {
+      FullDPS: 10500,
+      CombinedDPS: 10500,
+      TotalDPS: 10500,
+      TotalDotDPS: 5200,
+      MinionCombinedDPS: 1100,
+      TotalEHP: 45000,
+      Life: 2400,
+      EnergyShield: 700,
+      Mana: 820,
+      Spirit: 110,
+      SpiritUnreserved: 50,
+      PhysicalMaximumHitTaken: 5000,
+      FireMaximumHitTaken: 9000,
+      ColdMaximumHitTaken: 9000,
+      LightningMaximumHitTaken: 9000,
+      ChaosMaximumHitTaken: 5000,
+      AverageDamage: 3250,
+    };
+
+    const transport: BridgeTransport = {
+      async start() {
+        return ok(undefined);
+      },
+      async request(req) {
+        if (req.method === "export_code")
+          return ok({ id: req.id, result: { code: "stub" }, durationMs: 1 });
+        if (req.method === "import_code") {
+          mutated = false;
+          return ok({ id: req.id, result: { ok: true }, durationMs: 1 });
+        }
+        if (req.method === "set_build_field" && req.params?.field === "level") {
+          mutated = true;
+          return ok({ id: req.id, result: { level: 91, changed: true }, durationMs: 1 });
+        }
+        if (req.method === "get_build_info") {
+          return ok({
+            id: req.id,
+            result: {
+              level: mutated ? 91 : 90,
+              classId: 1,
+              className: "Witch",
+              ascendClassName: "",
+              treeVersion: "1_0",
+            },
+            durationMs: 1,
+          });
+        }
+        if (req.method === "get_stats") {
+          return ok({
+            id: req.id,
+            result: { stats: mutated ? afterStats : baseStats },
+            durationMs: 1,
+          });
+        }
+        if (req.method === "get_sidebar")
+          return ok({ id: req.id, result: { warnings: [] }, durationMs: 1 });
+        if (req.method === "get_build_header") return ok({ id: req.id, result: {}, durationMs: 1 });
+        return ok({ id: req.id, result: {}, durationMs: 1 });
+      },
+      async health() {
+        return ok({ ready: true, backend: "luajit", engineVersion: "0.28.1" });
+      },
+      async close() {},
+    };
+
+    const emptyNodes: readonly number[] = [];
+    const emptyRecords: readonly Record<string, unknown>[] = [];
+    const baseline = {
+      dps: { key: "AverageDamage", value: 2500 },
+      ehp: { key: "TotalEHP", value: 20000 },
+      rawStats: baseStats,
+      level: 90,
+      className: "Witch",
+      ascendClassName: "",
+      treeVersion: "1_0",
+      pob2Version: "0.28.1",
+      allocatedNodes: emptyNodes,
+      equippedItems: emptyRecords,
+      skillGroups: emptyRecords,
+    };
+
+    const defaultRun = await runWhatIf(transport, { level: 91 }, { apply: false });
+    const explicitFullRun = await runWhatIf(transport, { level: 91 }, { apply: false, full: true });
+    assert.ok(defaultRun.diff.deltas.length > 12);
+    assert.equal(slimWhatIfDiff(defaultRun.diff, false).diff.deltas.length, 12);
+    assert.equal(
+      slimWhatIfDiff(defaultRun.diff, false).diff.deltas.some((d) => d.stat === "AverageDamage"),
+      false,
+    );
+
+    const mDefault = measureFromWhatIf(defaultRun, baseline);
+    const mFull = measureFromWhatIf(explicitFullRun, baseline);
+    assert.equal(mDefault.dpsDelta, 750);
+    assert.equal(mDefault.dpsDelta, mFull.dpsDelta);
+    assert.equal(mDefault.ehpDelta, mFull.ehpDelta);
+    assert.ok(
+      typeof mDefault.ehpMonotonicityWarning === "string" &&
+        mDefault.ehpMonotonicityWarning.length > 0,
+      "un-truncated runWhatIf must preserve EHP monotonicity anomaly detection past Top-12",
+    );
+    assert.equal(mDefault.ehpMonotonicityWarning, mFull.ehpMonotonicityWarning);
   });
 });

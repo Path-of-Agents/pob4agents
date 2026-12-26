@@ -264,7 +264,7 @@ export async function evaluateCowCandidates(
 
   for (const candidate of cowCandidates) {
     try {
-      const res = await runWhatIf(worker, candidate.spec, { apply: false });
+      const res = await runWhatIf(worker, candidate.spec, { apply: false, full: true });
       const measurement = measureFromWhatIf(res, baseline);
       measurements.set(candidate.id, measurement);
       const primaryDelta = metric === "dps" ? measurement.dpsDelta : measurement.ehpDelta;
@@ -413,7 +413,7 @@ export async function evaluatePairInteractions(
 
   for (const [a, b] of cowPairs) {
     try {
-      const res = await runWhatIf(worker, { ops: [a.spec, b.spec] }, { apply: false });
+      const res = await runWhatIf(worker, { ops: [a.spec, b.spec] }, { apply: false, full: true });
       const measurement = measureFromWhatIf(res, baseline);
       const delta = metric === "dps" ? measurement.dpsDelta : measurement.ehpDelta;
       if (delta === null) {

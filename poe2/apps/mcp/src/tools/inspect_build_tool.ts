@@ -123,6 +123,7 @@ async function runSingleInspectView(
         ...(await inspectAllocatedTree(worker, {
           engineDir: options.engineDir,
           lang: options.lang,
+          full: true,
         })),
       };
     case "config":

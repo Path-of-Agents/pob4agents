@@ -341,7 +341,7 @@ describe("@pob4agents/analyzer — default slim inspection and --full opt-in", (
     const unmountedDetectorSum = await buildSummary(unmountedDetectorTransport);
     assert.ok(unmountedDetectorSum.engineDiagnostics !== undefined);
 
-    const slimDiag = await diagnoseBuild(worker);
+    const slimDiag = await diagnoseBuild(worker, { full: false });
     DiagnoseOutputSchema.parse(slimDiag);
     assert.deepEqual(Object.keys(slimDiag).slice(0, 3), ["ok", "game", "redTextGate"]);
     assert.ok(slimDiag.findings.length > 0);
@@ -349,7 +349,7 @@ describe("@pob4agents/analyzer — default slim inspection and --full opt-in", (
     assert.equal(Object.hasOwn(slimDiag.audit, "engineDiagnostics"), false);
     assert.equal(Object.hasOwn(slimDiag.summary.weaponSetState ?? {}, "hashOverrides"), false);
 
-    const fullDiag = await diagnoseBuild(worker, { full: true });
+    const fullDiag = await diagnoseBuild(worker);
     DiagnoseOutputSchema.parse(fullDiag);
     assert.deepEqual(Object.keys(fullDiag).slice(0, 3), ["ok", "game", "redTextGate"]);
     assert.ok(Array.isArray(fullDiag.audit.findings) && fullDiag.audit.findings.length > 0);

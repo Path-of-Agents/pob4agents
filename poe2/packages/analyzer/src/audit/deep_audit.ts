@@ -439,7 +439,7 @@ export async function diagnoseBuild(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: DiagnoseOptions = {},
 ): Promise<DiagnoseResult> {
-  const full = options.full === true;
+  const full = options.full !== false;
   const includeSections =
     options.include !== undefined && options.include.length > 0
       ? parseDiagnoseIncludeSections(options.include)

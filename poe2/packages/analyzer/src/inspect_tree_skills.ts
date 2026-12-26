@@ -305,7 +305,7 @@ export async function inspectAllocatedTree(
     resolvedTreeVersion === "1_0" &&
     state.entwinedRealitiesOverrideActive === true &&
     hasEntwinedRealitiesAllocated(allocatedNodes);
-  const full = options.full === true;
+  const full = options.full !== false;
   const effectiveWeaponSetState = full
     ? ws
     : slimWeaponSetState(ws, { keepNonZeroNodeModes: true });

@@ -338,13 +338,13 @@ export async function runExtremeP1Audit(
     engineDir,
     assetsDir: options.assetsDir,
     target: options.targetSlot,
-    allRed: false,
+    full: true,
   });
 
   const [items, skills, tree, statsPayload] = await Promise.all([
     inspectEquippedItems(worker, { includeRaw: true, full: false }),
     inspectSkillGroups(worker, { full: false, engineDir }),
-    inspectAllocatedTree(worker),
+    inspectAllocatedTree(worker, { full: true }),
     worker.call("get_stats", {}, 20_000),
   ]);
 

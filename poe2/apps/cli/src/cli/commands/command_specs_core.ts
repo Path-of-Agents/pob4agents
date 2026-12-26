@@ -326,28 +326,28 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "equip",
         usage:
-          "[--slot <S> (--item-text <T>|--item-file <F>|--clipboard)] [--unequip [S]] [--weapon-swap true|false] [--apply]",
+          "[--slot <S> (--item-text <T>|--item-file <F>|--clipboard)] [--unequip [S]] [--weapon-swap true|false] [--apply] [--full]",
         summary:
           "Test equipping/unequipping items (incl. WS1/WS2/WS3 slots) or toggling Weapon Set 2 in CoW.",
       },
       {
         name: "tree",
         usage:
-          "[--tree-node <id>] [--remove [id[,id...]]] [--alloc-mode 0|1|2|3] [--isolated-node] [--attribute-node <id> --attribute str|dex|int] [--apply]",
+          "[--tree-node <id>] [--remove [id[,id...]]] [--alloc-mode 0|1|2|3] [--isolated-node] [--attribute-node <id> --attribute str|dex|int] [--apply] [--full]",
         summary:
           "Test passive tree node add/remove, WS1/WS2/WS3 allocMode, or +5 attribute overrides.",
       },
       {
         name: "skill",
         usage:
-          "[--main-socket-group <n>] [--main-active-skill <n>] [--gem-group <n> [--gem-index <n>] [--gem-level <n>] [--gem-quality <n>] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--set3 true|false]] [--apply]",
+          "[--main-socket-group <n>] [--main-active-skill <n>] [--gem-group <n> [--gem-index <n>] [--gem-level <n>] [--gem-quality <n>] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--set3 true|false]] [--apply] [--full]",
         summary:
           "Switch main skill group/active skill, test gem edits, or edit WS1/WS2/WS3 bindings (enforces POE2-NO-OP).",
       },
       {
         name: "config",
         usage:
-          "[--level <n>] [--set key=val]... [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply]",
+          "[--level <n>] [--set key=val]... [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply] [--full]",
         summary:
           "Test character level, Configuration toggles (--set key=val), or custom mods (zero Tribute drift).",
       },

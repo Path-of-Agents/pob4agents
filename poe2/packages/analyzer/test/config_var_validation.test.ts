@@ -12,7 +12,9 @@ import {
 } from "../src/audit/config_var_validation.js";
 import {
   createTransportWorkerAdapter,
+  parseKeyValueConfigOverrides,
   runWhatIf,
+  validateConfigOverridesRecord,
   whatIfConfig,
   withShadowConfigOverrides,
 } from "../src/index.js";
@@ -246,6 +248,110 @@ describe("dynamic ConfigOptions.lua config variable validation", () => {
         setConfigCalls.length,
         0,
         "non-string customMods must never reach Lua set_config",
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects leading or trailing whitespace in config var keys across validation, what-if, ops, and config_overrides", async () => {
+    const { tmp, engineDir } = createMockEngineWithConfigOptions();
+    try {
+      const vars = resolveValidConfigVarsFromEngine({ engineDir });
+      const { transport, setConfigCalls } = createTrackingTransport(engineDir);
+      const worker = createTransportWorkerAdapter(transport, { engineDir });
+
+      for (const paddedKey of [" enemyDistance", "enemyDistance "]) {
+        assert.throws(
+          () => assertValidConfigVar(paddedKey, vars),
+          (err: unknown) => {
+            assert.ok(err instanceof AppError);
+            assert.equal(err.code, "POE2-INVALID-FIELD");
+            assert.equal(err.exitCode, EXIT_CODES.INVALID_ARGS);
+            assert.deepEqual(err.details?.suggestions, ["enemyDistance"]);
+            return true;
+          },
+        );
+
+        await assert.rejects(
+          () => whatIfConfig(worker, { configKey: paddedKey, configValue: 10 }),
+          (err: unknown) =>
+            err instanceof AppError &&
+            err.code === "POE2-INVALID-FIELD" &&
+            err.exitCode === EXIT_CODES.INVALID_ARGS &&
+            Array.isArray(err.details?.suggestions) &&
+            err.details.suggestions[0] === "enemyDistance",
+        );
+
+        await assert.rejects(
+          () => whatIfConfig(worker, { configVars: { [paddedKey]: 10 } }),
+          (err: unknown) =>
+            err instanceof AppError &&
+            err.code === "POE2-INVALID-FIELD" &&
+            err.exitCode === EXIT_CODES.INVALID_ARGS &&
+            Array.isArray(err.details?.suggestions) &&
+            err.details.suggestions[0] === "enemyDistance",
+        );
+
+        await assert.rejects(
+          () => runWhatIf(worker, { ops: [{ config_vars: { [paddedKey]: 10 } }] }),
+          (err: unknown) =>
+            err instanceof AppError &&
+            err.code === "POE2-INVALID-FIELD" &&
+            err.exitCode === EXIT_CODES.INVALID_ARGS &&
+            Array.isArray(err.details?.suggestions) &&
+            err.details.suggestions[0] === "enemyDistance",
+        );
+
+        assert.throws(
+          () => parseKeyValueConfigOverrides([`${paddedKey}=10`], "--set"),
+          (err: unknown) =>
+            err instanceof AppError &&
+            err.code === "POE2-INVALID-FIELD" &&
+            err.exitCode === EXIT_CODES.INVALID_ARGS &&
+            Array.isArray(err.details?.suggestions) &&
+            err.details.suggestions[0] === "enemyDistance",
+        );
+
+        assert.throws(
+          () => validateConfigOverridesRecord({ [paddedKey]: 10 }, "--config"),
+          (err: unknown) =>
+            err instanceof AppError &&
+            err.code === "POE2-INVALID-FIELD" &&
+            err.exitCode === EXIT_CODES.INVALID_ARGS &&
+            Array.isArray(err.details?.suggestions) &&
+            err.details.suggestions[0] === "enemyDistance",
+        );
+
+        await assert.rejects(
+          () =>
+            withShadowConfigOverrides(worker, { [paddedKey]: 10 }, async () => "should-not-run"),
+          (err: unknown) =>
+            err instanceof AppError &&
+            err.code === "POE2-INVALID-FIELD" &&
+            err.exitCode === EXIT_CODES.INVALID_ARGS &&
+            Array.isArray(err.details?.suggestions) &&
+            err.details.suggestions[0] === "enemyDistance",
+        );
+      }
+
+      // Padded invalid key must suggest real closest vars, NOT echo the bogus trimmed key.
+      assert.throws(
+        () => assertValidConfigVar(" useRage ", vars),
+        (err: unknown) => {
+          assert.ok(err instanceof AppError);
+          assert.equal(err.code, "POE2-INVALID-FIELD");
+          const suggestions = err.details?.suggestions;
+          assert.ok(Array.isArray(suggestions) && suggestions.includes("multiplierRage"));
+          assert.equal(suggestions.includes("useRage"), false);
+          return true;
+        },
+      );
+
+      assert.equal(
+        setConfigCalls.length,
+        0,
+        "whitespace-padded keys must never reach Lua set_config",
       );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });

@@ -166,7 +166,7 @@ export async function fetchLiveTreeContextBestEffort(
   try {
     const res = await callDaemon(
       "tree",
-      { target },
+      { target, full: true },
       {
         runtimeDir: ctx.runtimeDir,
         env: ctx.env,

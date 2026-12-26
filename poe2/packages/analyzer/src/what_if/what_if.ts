@@ -318,6 +318,29 @@ async function evaluateMultiEquipOrderPreCheck(
   }
 }
 
+async function validateSingleConfigKey(
+  worker: AnalyzerWorker,
+  rawKey: string,
+  val: unknown,
+): Promise<void> {
+  if (rawKey !== rawKey.trim()) {
+    await validateConfigVarForWorker(worker, rawKey, { engineDir: worker.engineDir });
+    return;
+  }
+  if (CUSTOM_MODS_KEY_RE.test(rawKey)) {
+    if (typeof val !== "string") {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Config key '${echoArg(rawKey)}' requires a string value.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    return;
+  }
+  await validateConfigVarForWorker(worker, rawKey, { engineDir: worker.engineDir });
+}
+
 async function validateSpecConfigVars(
   worker: AnalyzerWorker,
   spec: WhatIfMutationSpec,
@@ -328,36 +351,12 @@ async function validateSpecConfigVars(
     }
   }
   if (spec.configKey !== undefined) {
-    const key = spec.configKey.trim();
-    if (CUSTOM_MODS_KEY_RE.test(key)) {
-      if (typeof spec.configValue !== "string") {
-        throw new AppError(
-          "POE2-INVALID-ARGS",
-          "InvalidArgs",
-          `Config key '${echoArg(key)}' requires a string value.`,
-          { exitCode: EXIT_CODES.INVALID_ARGS },
-        );
-      }
-    } else {
-      await validateConfigVarForWorker(worker, spec.configKey, { engineDir: worker.engineDir });
-    }
+    await validateSingleConfigKey(worker, spec.configKey, spec.configValue);
   }
   if (spec.configVars !== undefined) {
     for (const [rawK, val] of Object.entries(spec.configVars)) {
-      const key = rawK.trim();
-      if (key.length === 0) continue;
-      if (CUSTOM_MODS_KEY_RE.test(key)) {
-        if (typeof val !== "string") {
-          throw new AppError(
-            "POE2-INVALID-ARGS",
-            "InvalidArgs",
-            `Config key '${echoArg(key)}' requires a string value.`,
-            { exitCode: EXIT_CODES.INVALID_ARGS },
-          );
-        }
-      } else {
-        await validateConfigVarForWorker(worker, key, { engineDir: worker.engineDir });
-      }
+      if (rawK.length === 0) continue;
+      await validateSingleConfigKey(worker, rawK, val);
     }
   }
 }
@@ -452,7 +451,7 @@ export async function runWhatIf(
   }
 
   const isHypothetical = specUsesCustomMods(spec);
-  const full = options.full === true;
+  const full = options.full !== false;
   const slimmedDiff = slimWhatIfDiff(cowRes.diff, full);
   return attachVersionStamp(
     {
@@ -518,7 +517,7 @@ export async function runWhatIfVariants(
   if (variants.length === 0) {
     throw makeNoOpError("Empty `variants` array passed to `what-if` (POE2-NO-OP).");
   }
-  const full = options.full === true;
+  const full = options.full !== false;
   const worker = ensureAnalyzerWorker(workerOrTransport);
   const fullResults: WhatIfExecutionResult[] = [];
   for (const v of variants) {

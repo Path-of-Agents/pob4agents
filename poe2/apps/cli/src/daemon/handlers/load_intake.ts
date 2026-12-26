@@ -51,6 +51,7 @@ export async function runLoadIntakeOnClient(
     chaosFloor: readOptionalNumber(params, "chaos_floor"),
     engineDir,
     target,
+    full: true,
     include: DIAGNOSE_INCLUDE_SECTIONS,
     ...(options.preloadedStats !== undefined ? { preloadedStats: options.preloadedStats } : {}),
     ...(options.preloadedBuildInfo !== undefined

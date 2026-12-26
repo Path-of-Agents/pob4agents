@@ -190,6 +190,30 @@ export function assertValidConfigVar(key: string, validVars: ReadonlySet<string>
       },
     );
   }
+  if (key !== trimmed) {
+    const suggestions =
+      validVars.size === 0 || validVars.has(trimmed)
+        ? [trimmed]
+        : rankClosestConfigVars(trimmed, validVars, 3);
+    const suggestTail =
+      suggestions.length > 0 ? ` Closest valid config keys: ${suggestions.join(", ")}.` : "";
+    throw new AppError(
+      "POE2-INVALID-FIELD",
+      "InvalidArgs",
+      `PoB2 config variable '${echoArg(key)}' must not contain leading or trailing whitespace.${suggestTail}`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint:
+          suggestions.length > 0
+            ? `Did you mean: ${suggestions.join(", ")}? Remove leading/trailing whitespace from the config key.`
+            : "Remove leading/trailing whitespace from the config key.",
+        details: {
+          field: echoArg(key),
+          suggestions,
+        },
+      },
+    );
+  }
   if (validVars.size === 0 || validVars.has(trimmed)) {
     return;
   }
