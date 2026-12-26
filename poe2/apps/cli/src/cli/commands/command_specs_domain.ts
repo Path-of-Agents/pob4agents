@@ -9,15 +9,15 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "item",
     name: "item",
     summary:
-      "Inspect PoE2 items (--slot/--text/--file/--clipboard, #37 --ablate, auto tablet delegation) & unique ranking/catalog (item db).",
+      "Inspect PoE2 items (--slot/--slots/--text/--file/--clipboard, #37 --ablate, auto tablet delegation) & unique ranking/catalog (item db).",
     usage: "<inspect|db> [options]",
     subcommands: [
       {
         name: "inspect",
         usage:
-          "[SLOT] [--slot <S> | --text <T> | --file <F> | --clipboard] [--ablate] [--price] [--target main]",
+          "[SLOT] [--slot <S> | --slots <S1,S2,...> | --text <T> | --file <F> | --clipboard] [--ablate] [--price] [--target main]",
         summary:
-          "Inspect item affixes/legality, run #37 marginal affix ablation, or auto-delegate Map Device Tablets.",
+          "Inspect single or multi-slot item affixes/legality, run #37 marginal affix ablation, or auto-delegate Map Device Tablets.",
       },
       {
         name: "db",
@@ -278,7 +278,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "link",
         usage:
-          "(--slot <S> | --category <C> | --type <B> | --name <U> | --query <json|@file> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency any|exalted|chaos|divine]",
+          "(--slot <S> | --category <C> | --type <B> | --name <U> | --query <json|@file> | --stat <phrase|id> | --stat-filter <spec>) [--stat <phrase|id>]... [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency any|exalted|chaos|divine]",
         summary: "Generate Instant Buyout (securable) Trade2 weighted or slot shortlink.",
       },
       {
@@ -297,8 +297,9 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "search",
         usage:
-          "(--query <json|@file> | --category <C> | --type <B> | --name <U> | --slot <S> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--top 10|--fetch 10]",
-        summary: "Dual-mode Auth/Guest L1 securable Trade2 search with graceful L0 degradation.",
+          "(--query <json|@file> | --category <C> | --type <B> | --name <U> | --slot <S> | --stat <phrase|id> | --stat-filter <spec>) [--stat <phrase|id>]... [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--top 10|--fetch 10]",
+        summary:
+          "Dual-mode Auth/Guest L1 securable Trade2 search with EN/CN stat-name resolution and graceful L0 degradation.",
         examples: [
           'pob2 trade search --category accessory.ring --stat-filter "explicit.stat_3299347043<=80"  # upper-bound (<=) filter',
           'pob2 trade search --type "Gold Ring" --stat-filter "explicit.stat_3299347043"            # bare-flag presence filter (no bound)',
@@ -333,38 +334,38 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "ground_data",
     name: "data",
     summary:
-      "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports.",
+      "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts, --queries batch & subcommand -q): gem, unique, mod, base, rune, companion, translate, tree, supports.",
     usage:
-      "<gem|unique|mod|base|rune|companion|translate|tree|supports> [<query...>] [--realm intl|tw|cn] [--limit 20]",
+      "<gem|unique|mod|base|rune|companion|translate|tree|supports> [<query...> | -q <term>...] | --queries <json|@file|-> [--realm intl|tw|cn] [--limit 20] [--full]",
     subcommands: [
       {
         name: "gem",
-        usage: "[<query>] [--limit 20] [--include-unobtainable]",
+        usage: "[<query> | -q <term>...] [--limit 20] [--full] [--include-unobtainable]",
         summary: "Search PoE2 active & support gems (filters 1.0 unobtainable gems by default).",
       },
       {
         name: "unique",
-        usage: "[<query>] [--realm intl|tw|cn] [--limit 20]",
+        usage: "[<query> | -q <term>...] [--realm intl|tw|cn] [--limit 20] [--full]",
         summary: "Search PoE2 unique items & tablet uniques.",
       },
       {
         name: "mod",
-        usage: "[<query>] [--limit 20]",
+        usage: "[<query> | -q <term>...] [--limit 20] [--full]",
         summary: "Search PoE2 crafting mod pool summaries.",
       },
       {
         name: "base",
-        usage: "[<query>] [--realm intl|tw|cn] [--limit 20]",
+        usage: "[<query> | -q <term>...] [--realm intl|tw|cn] [--limit 20] [--full]",
         summary: "Search PoE2 item/tablet/relic bases (with stale-base warnings).",
       },
       {
         name: "rune",
-        usage: "[<query>] [--limit 20]",
+        usage: "[<query> | -q <term>...] [--limit 20] [--full]",
         summary: "Search PoE2 runes, soul cores, and idols.",
       },
       {
         name: "companion",
-        usage: "[<query>] [--tameable] [--max-spirit <N>] [--limit 20]",
+        usage: "[<query> | -q <term>...] [--tameable] [--max-spirit <N>] [--limit 20] [--full]",
         summary: "Query 619 PoE2 Spectres & Tame Beasts (#20, R-05 factual).",
       },
       {
@@ -376,14 +377,15 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       },
       {
         name: "tree",
-        usage: "[<query>] [--id <id1,id2,...> [--neighbors]] [--class <name>] [--limit 20]",
+        usage:
+          "[<query> | -q <term>...] [--id <id1,id2,...> [--neighbors]] [--class <name>] [--limit 20] [--full]",
         summary:
           "Search passive tree notables/classes/sockets (incl. switchable variants) or look up exact node IDs (<15ms).",
       },
       {
         name: "supports",
         usage:
-          '"<skill>" [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] | --by "<support>" [--skill "<skill>"]',
+          '"<skill>" | -q "<skill>"... [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] [--full] | --by "<support>" [--skill "<skill>"]',
         summary:
           "Offline sub-skill support matcher (--part includes all-part supports; --only-part is exclusive to that part; bounded addSkillTypes fixed-point).",
       },

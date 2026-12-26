@@ -5,6 +5,15 @@
 
 - **Live Snapshot Only (Zero `.md`/Note Reuse)**: NEVER write `pob2 trade` listings or price quotes into `.md` files/notes to reuse across later turns or time windows. Whenever the user asks again to check the market, compare prices, or recommend gear upgrades, always re-run `pob2 trade` live; never read saved files or prior conversation history as current market state.
 
+### `pob2 trade search` & `pob2 trade shopping-list` (Stat-Name Auto-Resolution & Zero-Quota Build Shopping List)
+```powershell
+pob2 trade search --category ring --stat "maximum Life>=80" --stat "Cold Resistance>=30" [--realm intl|tw|cn] [--top 10]
+pob2 trade search --category ring --stat "最大生命>=80" --stat "冰霜抗性>=30" --realm cn
+pob2 trade shopping-list [--realm intl|tw|cn] [--league L] [--currency exalted|chaos|divine] [--max-level N] [--build-file json]
+```
+- **Built-in Stat-Name Resolution**: `trade search` (and `trade link`) accepts human EN/CN stat phrases on `--stat` / `--stat-filter` (e.g. `"maximum Life>=80"`, `"冰霜抗性>=30"`) and resolves them automatically via the Trade2 stats index while passing raw `explicit.stat_*` / `implicit.stat_*` IDs straight through unchanged. Resolved mappings are returned transparently in `resolvedStats`; unmatched or ambiguous phrases fail closed with `POE2-INVALID-ARGS` and Top-5 closest `(id, text)` candidates (never guessing silently).
+- **Zero-Quota Shopping List**: `pob2 trade shopping-list` emits a complete per-slot `securable` buyout shopping list (stripping socketed runes/emotions) with `0` Search API calls.
+
 ### `pob2 trade link` (L0 / Anonymous Weight-Sorted Buyout Link)
 ```powershell
 pob2 trade link --slot S [--league L] [--budget N --currency exalted|divine] [--min-weight W] [--no-check]

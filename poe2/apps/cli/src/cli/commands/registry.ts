@@ -162,7 +162,7 @@ export class DefaultCommandRegistry implements CliCommandRegistry {
       "  --fields <paths>    Comma-separated case-insensitive dot-path projection",
       "  --section <names>   Comma-separated top-level section filter",
       "  --out, -o <file>    Write output to file instead of stdout",
-      "  --max-output-bytes <n>  Hard byte budget for one answer; over it the command refuses with POE2-OUTPUT-BUDGET",
+      "  --max-output-bytes <n>  Hard byte budget for one answer; refuses output that exceeds the limit",
       "  --red-text-ack <k>  Acknowledge core red-text gateKey after user confirmation",
       "  --autonomous        Allow autonomous optimization past red-text gate (keeps NEEDS-IN-GAME-CHECK boundary)",
       "  --offline           Skip network update and live market checks",

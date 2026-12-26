@@ -2,8 +2,8 @@
 
 ## 1. Equipment & Unique Database (`pob2 item`)
 ```powershell
-# Inspect mod pool, open prefix/suffix slots, and PoE2 1.0 legality/advisories
-pob2 item inspect [--slot S | --text "<txt>" | --file f] [--base B] [--ilvl 82]
+# Inspect mod pool, open prefix/suffix slots, and PoE2 1.0 legality/advisories (single or multi-slot in one round-trip)
+pob2 item inspect [--slot S | --slots "Weapon 1,Ring 1,Amulet" | --text "<txt>" | --file f] [--base B] [--ilvl 82]
 
 # Rank unique items for a slot (JSON output key: `results`)
 pob2 item db --slot S [--sort CombinedDPS|TotalEHP] [--limit 15] [--no-sanctified]

@@ -26,12 +26,12 @@ This document is the normative contract for the **TypeScript CLI (`apps/cli`)**,
 
 ### 2.1 Global Flags
 - `--json`: emit single JSON object to stdout.
-- `--fields <a.b,c.d>`: case-insensitive dot-path projection preserving top-level `"ok"`, `"game"`, and (when present on `diagnose`/`audit`) `"redTextGate"`, supporting list element traversal (`items.name` projects `name` across list elements). Unknown path exits `1` with `code: "POE2-INVALID-FIELD"`.
+- `--fields <a.b,c.d>`: case-insensitive dot-path projection preserving top-level `"ok"`, `"game"`, and (when present on `diagnose`/`audit`) `"redTextGate"`, supporting list element traversal (`items.name` projects `name` across list elements). Unknown path exits `1` with `code: "POE2-INVALID-FIELD"` and attaches up to 40 prototype-safe 1st/2nd-level `details.availableFields` (prioritizing paths matching the invalid segment prefix) in both JSON details and human-readable error/hint text.
 - `--max-output-bytes <n>`: optional hard byte budget for one answer (`n` a positive integer; anything else exits `1` with `code: "POE2-INVALID-ARGS"`). When the serialized answer exceeds `n`, the command writes **nothing** and exits `1` with `code: "POE2-OUTPUT-BUDGET"`, `errorKind: "OutputBudget"`, and a `hint` that names the payload's top-level keys as `--section` targets (the envelope keys `ok`/`game`/`redTextGate` are not targets). Unset (the default) preserves the existing behavior exactly, including `#TG-TS4` invariant #2 (`--json` output is never altered). An explicit `--out <file>` is not budgeted: the caller asked for the full answer on disk.
 - `--red-text-ack <gateKey>`: optional global confirmation token matching `redTextGate.gateKey` to acknowledge confirmed core red-text mechanics on `audit`/`diagnose` (downgrading the banner to `[RED-TEXT-GATE: ACKNOWLEDGED]`) and unlock downstream optimization/mutation commands.
 - `--autonomous`: explicit user-authorized unattended optimization bypass on core red-text gates (`state: "AUTONOMOUS"`); permits execution without silent `--custom-mods` injection while preserving the unsimulated mechanics summary and `NEEDS-IN-GAME-CHECK` boundary warning.
 - `--version`: prints `<name> <version> (poe2)` (or `{"ok":true,"game":"poe2","name":"<name>","version":"<version>"}` with `--json`), exits `0`.
-- `--help`: prints usage summary, exits `0`.
+- `--help`: prints usage summary, exits `0`. All help outputs (`--help`, `help --brief`, `help --json`, `help <cmd> [sub]`) describe constraints in natural language and emit zero raw `POE2-*` error-code or `Lua error` literals (`help --json` stays `<= 16 KB`).
 
 ### 2.2 JSON Envelope & Exit Codes
 Success:

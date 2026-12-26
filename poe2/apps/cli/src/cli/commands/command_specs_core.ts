@@ -320,7 +320,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "what_if",
     name: "what-if",
     summary:
-      "Run CoW what-if mutations by domain (equip|tree|skill|config|set|apply) with strict #TG-TS3 POE2-NO-OP exit 1.",
+      "Run CoW what-if mutations by domain (equip|tree|skill|config|set|apply); fails with exit 1 if an edit makes no change.",
     usage: "<equip|tree|skill|config|set|apply> [options]",
     subcommands: [
       {
@@ -342,7 +342,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
         usage:
           "[--main-socket-group <n>] [--main-active-skill <n>] [--gem-group <n> [--gem-index <n>] [--gem-level <n>] [--gem-quality <n>] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--set3 true|false]] [--apply] [--full]",
         summary:
-          "Switch main skill group/active skill, test gem edits, or edit WS1/WS2/WS3 bindings (enforces POE2-NO-OP).",
+          "Switch main skill group/active skill, test gem edits, or edit WS1/WS2/WS3 bindings (fails if the edit makes no change).",
       },
       {
         name: "config",

@@ -17,11 +17,13 @@
   pob2 export [--format code|xml|build] [--xml] [--merge-stages] [--write-game-dir] [--share poe2db [--lang en|zh-CN|zh-TW]] [--drop-weapon-set 1|2|3]
   # Pure in-game `.build` JSON: run `pob2 export --format build --out <file.build>` WITHOUT `--json` (`--json --out` writes the CLI JSON envelope `{ok, game, ...}`, not raw `.build` JSON).
   pob2 tree weapon-set clear <1|2|3> [--apply] [--target main] # Dry-run by default (strip WS3 before poe2db.tw sharing)
+  pob2 data --queries @q.json [--realm intl|tw|cn] [--limit 5] [--full] # <15ms cross-domain offline batch (<=25 queries; inline JSON or `-` stdin)
+  pob2 data <gem|unique|mod|base|rune|companion|translate|tree|supports> -q "<t1>" -q "<t2>" [--limit 5] [--full] # <15ms single-domain multi-query batch
   pob2 data tree [<kw>] [--id <id1,id2,...> [--neighbors]] [--class <name>]  # <15ms daemon-free search/ID lookup (switchVariants, classesStart, WS eligibility, neighbors)
   pob2 ground "<kw>" [--category C] [--limit 5]                # <15ms daemon-free single grounding
   pob2 ground -q "<k1>" -q "<k2>" [--category C] [--limit 5]   # <15ms daemon-free batch grounding (1..10 terms; forbids --verify)
   ```
-- `--section`/`--fields` project read responses (invalid paths exit `1`, `POE2-INVALID-FIELD`); `redTextGate` always survives projection on `diagnose`/`audit`.
+- `--section`/`--fields` project read responses (invalid paths exit `1`, `POE2-INVALID-FIELD` with `details.availableFields` listing up to 40 1st/2nd-level field paths); `redTextGate` always survives projection on `diagnose`/`audit`.
 
 ## 1.5 PoB2 Red-Text / Unsimulated Mechanic Gate (Plan A Protocol)
 1. **Phase 1 (Recon)**: Run `pob2 load` + `pob2 diagnose` (`--all-red` only when needing inactive weapon-set `lowRelevance` lines).
@@ -106,9 +108,11 @@ pob2 tree view [--last] [--diff] [--jewel <socketId>:<tier>]... [--nodes <csv>] 
 - **Darkness / Rage / Valour (`[PoB2未模拟]`)**: Mutually exclusive Emotion resources (unmodeled in PoB2 `v0.28.1`; auto-guarded in `diagnose`/`skills supports`/`trade`, opt in via `--include-rage`). `Inner Rage` is an intentional bridge; `Meginord's Girdle` is dormant when `Str < 200`; `Embrace the Night` (`Nightguard`) is outside this pool.
 - **Knight Squire (`#52006`, Phase 1)**: `d2core` restores 6 Squire slots into non-active `[Squire]` `<ItemSet>` (`pob2 items --squire`); CN WeGame & `poe.ninja` omit Squire gear (`equipmentStatus="unavailable_from_source"`). Import-only (`phase1_import_only`).
 
-## 4. Lifecycle, Sandbox Recovery & CN Mirror Install
+## 4. Lifecycle, Low-Frequency Utilities, Sandbox Recovery & CN Mirror Install
 ```powershell
-pob2 bootstrap [--proxy URL] [--mirror URL] | pob2 status [--no-start] | pob2 lang [zh-CN|zh-TW|en] | pob2 update [--check [--cli]] [--mirror URL] | pob2 setup [--global|--refresh-existing] | pob2 stop | pob2 help --brief
+pob2 bootstrap [--proxy URL] [--mirror URL] | pob2 status [--no-start] | pob2 update [--check [--cli]] [--mirror URL] | pob2 setup [--global|--refresh-existing] | pob2 stop | pob2 help --brief
+# Low-frequency utilities (kept out of top-level SKILL.md):
+pob2 lang [zh-CN|zh-TW|en] | pob2 undo [--target main|compare] | pob2 redo [--target main|compare] | pob2 about [--json] | pob2 changelog [--since <ver>] [--mark-seen]
 ```
 - **Restricted Sandbox**: On `EACCES`/`EPERM`/`WinError 5`, set `POB2_RUNTIME_DIR=<workspace-writable-dir>` and retry; never fabricate downloaders — use `POB2_PROXY`, `POB2_SOURCE=gitcode`, `POB2_GITHUB_MIRROR`, or `--from-dir`.
 - **CN Mirror Install (Ed25519 + SHA256 enforced)**:
