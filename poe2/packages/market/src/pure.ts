@@ -18,6 +18,7 @@ export type {
   TradeFocusMode,
 } from "./trade/grad_mapper.js";
 export type { LocalizedTrade2QueryResult } from "./trade/item_localize.js";
+export { extractExactOptionStatFiltersFromItemRaw } from "./trade/item_option_stats.js";
 export {
   buildBasicSecurableQuery,
   buildItemPricerQuery,
@@ -45,11 +46,12 @@ export {
   type SpecialJewelTradeFilterInput,
 } from "./trade/special_jewels.js";
 export {
-  extractExactOptionStatFiltersFromItemRaw,
   isExplicitStatFilterSpec,
   type MergeableStatGroupType,
   mergeStatFiltersIntoQuery,
   parseStatFilterSpec,
+  type ResolvedStatFilterSpec,
+  resolveStatFilterSpec,
 } from "./trade/stat_filter_spec.js";
 export {
   TRADE2_STAT_GROUP_TYPES,

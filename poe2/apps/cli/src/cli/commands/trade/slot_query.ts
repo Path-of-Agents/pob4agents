@@ -35,7 +35,11 @@ import {
   sanitizeTradeErrorDetail,
 } from "./helpers.js";
 import { buildCategoryAsTypeWarning, resolveTrade2CategoryFlag } from "./search_format.js";
-import { applyCliStatFilters, loadCliTrade2MetaBundle } from "./stats.js";
+import {
+  applyCliStatFilters,
+  loadCliTrade2MetaBundle,
+  type ResolvedCliStatMapping,
+} from "./stats.js";
 
 export interface LiveDarknessTradeContext {
   readonly active: boolean;
@@ -368,6 +372,7 @@ export interface ResolvedTradeBaseWithDarkness {
   readonly weights: readonly unknown[];
   readonly statName: string | undefined;
   readonly equippedItem: string | null;
+  readonly resolvedStats: readonly ResolvedCliStatMapping[];
   readonly warnings: readonly string[];
 }
 
@@ -550,13 +555,14 @@ export async function resolveTradeQueryWithDarknessGuard(
     }
   }
 
-  let withStats = await applyCliStatFilters(ctx, session, baseQuery, {
+  const appliedStats = await applyCliStatFilters(ctx, session, baseQuery, {
     realm: options.realm,
     rawStatFilters: options.rawStatFilters,
     rawStatGroup: options.rawStatGroup,
     rawStatMinMatch: options.rawStatMinMatch,
     explicitMetaDir: options.metaDir,
   });
+  let withStats = appliedStats.query;
   if (options.rawStatFilters.length > 0 && darknessCtx.active) {
     const labelFilters = resolveQueryStatLabelFilters(withStats, await loadCatalogSafe());
     const guardedStats = filterDarknessConflictingTradeQuery(withStats, labelFilters, {
@@ -565,5 +571,12 @@ export async function resolveTradeQueryWithDarknessGuard(
     withStats = guardedStats.query;
     warnings.push(...guardedStats.warnings);
   }
-  return { query: withStats, weights, statName, equippedItem, warnings };
+  return {
+    query: withStats,
+    weights,
+    statName,
+    equippedItem,
+    resolvedStats: appliedStats.resolvedStats,
+    warnings,
+  };
 }

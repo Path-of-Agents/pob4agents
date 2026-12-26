@@ -4,7 +4,7 @@
   "errorKind": "InvalidArgs",
   "code": "POE2-INVALID-ARGS",
   "error": "Unknown --stat-filter 'maximum Life>=100': no exact Trade2 stat match found.",
-  "hint": "Did you mean one of:\n  - explicit.stat_1633735772 (scalar): #% less maximum Life\n  - explicit.stat_836936635 (scalar): Regenerate #% of maximum Life per second\n  - explicit.stat_2658030522 (scalar): Life Regeneration can Overflow Maximum Life\n  - explicit.stat_1040141381 (scalar): Recover #% of maximum Life when you use a Warcry\n  - explicit.stat_2479683456 (scalar): Minions Regenerate #% of maximum Life per second",
+  "hint": "Did you mean one of:\n  - explicit.stat_1633735772 (scalar): #% less maximum Life\n  - explicit.stat_836936635 (scalar): Regenerate #% of maximum Life per second\n  - explicit.stat_2658030522 (scalar): Life Regeneration can Overflow Maximum Life\n  - explicit.stat_1040141381 (scalar): Recover #% of maximum Life when you use a Warcry\n  - explicit.stat_2479683456 (scalar): Minions Regenerate #% of maximum Life per second\nNote: offline bundled Trade2 stats snapshot is partial; run online, use a warm cache, or pass --meta-dir for full scalar stats.",
   "details": {
     "query": "maximum Life>=100",
     "matchCount": 0,
@@ -14,6 +14,38 @@
       "explicit.stat_2658030522 (scalar): Life Regeneration can Overflow Maximum Life",
       "explicit.stat_1040141381 (scalar): Recover #% of maximum Life when you use a Warcry",
       "explicit.stat_2479683456 (scalar): Minions Regenerate #% of maximum Life per second"
+    ],
+    "candidateEntries": [
+      {
+        "id": "explicit.stat_1633735772",
+        "text": "#% less maximum Life",
+        "intlText": "#% less maximum Life",
+        "filterMode": "scalar"
+      },
+      {
+        "id": "explicit.stat_836936635",
+        "text": "Regenerate #% of maximum Life per second",
+        "intlText": "Regenerate #% of maximum Life per second",
+        "filterMode": "scalar"
+      },
+      {
+        "id": "explicit.stat_2658030522",
+        "text": "Life Regeneration can Overflow Maximum Life",
+        "intlText": "Life Regeneration can Overflow Maximum Life",
+        "filterMode": "scalar"
+      },
+      {
+        "id": "explicit.stat_1040141381",
+        "text": "Recover #% of maximum Life when you use a Warcry",
+        "intlText": "Recover #% of maximum Life when you use a Warcry",
+        "filterMode": "scalar"
+      },
+      {
+        "id": "explicit.stat_2479683456",
+        "text": "Minions Regenerate #% of maximum Life per second",
+        "intlText": "Minions Regenerate #% of maximum Life per second",
+        "filterMode": "scalar"
+      }
     ]
   }
 }

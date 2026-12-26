@@ -108,7 +108,7 @@ export function parseSubFlags(
     const suggestion =
       (spec.flagSuggestions ? ownValue(spec.flagSuggestions, rawKey) : undefined) ??
       (rawKey === "-q"
-        ? "For quiet output, use '--quiet' (or place '-q' before the command); '-q' is only a query shorthand on 'ground' and 'data translate'."
+        ? "For quiet output, use '--quiet' (or place '-q' before the command); '-q' is only a query shorthand on 'ground' and 'data <subcommand>'."
         : undefined);
     throw new AppError(
       "POE2-INVALID-ARGS",

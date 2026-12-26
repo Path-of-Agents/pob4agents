@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { Trade2Client } from "@pob4agents/market";
 import { escapeMdTableCell } from "../../output.js";
+import type { ResolvedCliStatMapping } from "./stats.js";
 
 type Trade2LiveSearchResult = Awaited<ReturnType<Trade2Client["search"]>>;
 
@@ -145,12 +146,25 @@ function formatListingModsPreview(mods: readonly string[]): string {
 export function renderTradeSearchMarkdown(
   res: Omit<Trade2LiveSearchResult, "rawEntries">,
   safeWarnings: readonly string[],
+  resolvedStats: readonly ResolvedCliStatMapping[] = [],
 ): string {
   const lines: string[] = [
     `### PoE2 Trade2 Search (${res.tier} | realm=${res.realm} | league=${res.league} | authTier=${res.authTier})`,
     `- Total: ${res.total ?? "N/A"} | Fetched: ${res.listings.length} (${res.distinctAccounts} distinct accounts) | Fallback=${res.authFallback}`,
     `- URL: ${res.searchUrl ?? res.tradeUrl}`,
   ];
+  const mappedNonExplicit = resolvedStats.filter((r) => r.resolution !== "explicit_id");
+  if (mappedNonExplicit.length > 0) {
+    const summary = mappedNonExplicit
+      .map((r) => {
+        const label = r.text ?? r.intlText;
+        return label !== undefined
+          ? `"${r.input}" -> \`${r.id}\` (${label})`
+          : `"${r.input}" -> \`${r.id}\``;
+      })
+      .join("; ");
+    lines.push(`- Resolved stats: ${summary}`);
+  }
   if (res.tier === "L0" && res.degradedReason !== undefined) {
     const parts: string[] = [res.degradedReason];
     if (res.httpStatus !== undefined) {

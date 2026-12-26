@@ -43,6 +43,7 @@ import {
   formatInspectMarkdown,
   serializeInspectionReport,
 } from "./format.js";
+import { handleItemInspectMultiSlots } from "./item_multi_slot.js";
 import { inspectTabletWithCraftPool } from "./tablet.js";
 
 const TABLET_CLASS_OR_BASE_RE =
@@ -248,6 +249,62 @@ async function computeLiveBuildAffinityAudit(
   }
 }
 
+async function handleItemInspectAblate(
+  ctx: CliCommandContext,
+  options: {
+    readonly rawSlot: string | undefined;
+    readonly textOpt: string | undefined;
+    readonly fileOpt: string | undefined;
+    readonly useClipboard: boolean;
+    readonly target: string;
+    readonly includeImplicits: boolean;
+  },
+): Promise<number> {
+  if (options.rawSlot === undefined || options.rawSlot.trim().length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "`item inspect --ablate` requires --slot <SLOT> (or positional SLOT).",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const canonSlot = normalizePoe2EquipmentSlot(options.rawSlot, {
+    command: "item inspect --ablate",
+  });
+  let rawItemText: string | undefined;
+  if (options.textOpt !== undefined || options.fileOpt !== undefined || options.useClipboard) {
+    rawItemText = resolveCliInput({
+      inline: options.textOpt,
+      filePath: options.fileOpt,
+      useClipboard: options.useClipboard,
+      cwd: ctx.cwd,
+      io: ctx.io,
+      platform: ctx.options.platform,
+      clipboardRunner: ctx.options.clipboardRunner,
+    }).content;
+  }
+  const ablateRes = await callDaemon(
+    "item_ablate",
+    {
+      target: options.target,
+      slot: canonSlot,
+      ...(rawItemText !== undefined ? { raw_item_text: rawItemText } : {}),
+      include_implicits: options.includeImplicits,
+    },
+    {
+      runtimeDir: ctx.runtimeDir,
+      env: ctx.env,
+      platform: ctx.options.platform,
+      timeoutMs: 90_000,
+    },
+  );
+  return emitCommandOutput(
+    ctx,
+    ablateRes,
+    formatAblationMarkdown(ablateRes, resolveDisplayLang(ctx)),
+  );
+}
+
 async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     args,
@@ -256,6 +313,7 @@ async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]
       booleans: ["--clipboard", "--ablate", "--no-implicits", "--price"],
       strings: [
         "--slot",
+        "--slots",
         "--text",
         "--file",
         "--base",
@@ -270,6 +328,7 @@ async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]
 
   const slotArg = parsed.positionals[0];
   const slotOpt = parsed.strings.get("--slot");
+  const slotsOpt = parsed.strings.get("--slots");
   const rawSlot = slotOpt ?? slotArg;
   const textOpt = parsed.strings.get("--text");
   const fileOpt = parsed.strings.get("--file");
@@ -279,48 +338,43 @@ async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]
   const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
   const doAblate = parsed.booleans.get("--ablate") === true;
 
-  if (doAblate) {
-    if (rawSlot === undefined || rawSlot.trim().length === 0) {
+  if (slotsOpt !== undefined) {
+    if (
+      rawSlot !== undefined ||
+      textOpt !== undefined ||
+      fileOpt !== undefined ||
+      useClipboard ||
+      baseOverride !== undefined ||
+      doAblate ||
+      parsed.booleans.get("--price") === true
+    ) {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        "`item inspect --ablate` requires --slot <SLOT> (or positional SLOT).",
-        { exitCode: EXIT_CODES.INVALID_ARGS },
+        "Option '--slots' cannot be combined with '--slot', positional SLOT, '--text', '--file', '--clipboard', '--base', '--ablate', or '--price'.",
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          hint: 'Use `pob2 item inspect --slots "Weapon 1,Ring 1"` alone (with optional `--target` / `--ilvl`).',
+        },
       );
     }
-    const canonSlot = normalizePoe2EquipmentSlot(rawSlot, { command: "item inspect --ablate" });
-    let rawItemText: string | undefined;
-    if (textOpt !== undefined || fileOpt !== undefined || useClipboard) {
-      rawItemText = resolveCliInput({
-        inline: textOpt,
-        filePath: fileOpt,
-        useClipboard,
-        cwd: ctx.cwd,
-        io: ctx.io,
-        platform: ctx.options.platform,
-        clipboardRunner: ctx.options.clipboardRunner,
-      }).content;
-    }
-    const ablateRes = await callDaemon(
-      "item_ablate",
-      {
-        target,
-        slot: canonSlot,
-        ...(rawItemText !== undefined ? { raw_item_text: rawItemText } : {}),
-        include_implicits: parsed.booleans.get("--no-implicits") !== true,
-      },
-      {
-        runtimeDir: ctx.runtimeDir,
-        env: ctx.env,
-        platform: ctx.options.platform,
-        timeoutMs: 90_000,
-      },
-    );
-    return emitCommandOutput(
-      ctx,
-      ablateRes,
-      formatAblationMarkdown(ablateRes, resolveDisplayLang(ctx)),
-    );
+    return handleItemInspectMultiSlots(ctx, {
+      rawSlots: slotsOpt,
+      target,
+      ilvlOverride,
+      computeAffinityAudit: computeLiveBuildAffinityAudit,
+    });
+  }
+
+  if (doAblate) {
+    return handleItemInspectAblate(ctx, {
+      rawSlot,
+      textOpt,
+      fileOpt,
+      useClipboard,
+      target,
+      includeImplicits: parsed.booleans.get("--no-implicits") !== true,
+    });
   }
 
   let rawText: string;

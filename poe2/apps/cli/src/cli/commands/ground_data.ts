@@ -26,7 +26,7 @@ import { emitCommandOutput } from "../output.js";
 import { parsePositiveIntCsv, parseTrade2RealmFlag } from "../realm_flag.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 import { registerCommandFromSpec } from "./command_specs.js";
-import { formatDataItemLines, formatFilteredUnobtainableGemsLines } from "./data_format.js";
+import { renderSingleDataMarkdown } from "./data_format.js";
 import { handleDataTranslate } from "./data_translate_cmd.js";
 import {
   renderGroundBatchLookupMarkdown,
@@ -401,6 +401,10 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
 
 async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
   const rawKind = ctx.subArgs[0]?.trim().toLowerCase();
+  if (rawKind?.startsWith("-")) {
+    const { handleDataMultiDomainBatch } = await import("./data_batch.js");
+    return handleDataMultiDomainBatch(ctx);
+  }
   if (rawKind === "supports") {
     const { handleDataSupports } = await import("./supports_format.js");
     return handleDataSupports(ctx);
@@ -413,7 +417,7 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
       "POE2-INVALID-ARGS",
       "InvalidArgs",
       rawKind === undefined
-        ? "Missing data subcommand. Expected one of: gem, unique, mod, base, rune, companion, translate, tree, supports."
+        ? "Missing data subcommand (or '--queries <json|@file|->'). Expected one of: gem, unique, mod, base, rune, companion, translate, tree, supports."
         : `Unknown data subcommand '${echoArg(rawKind)}'. Expected one of: gem, unique, mod, base, rune, companion, translate, tree, supports.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
@@ -423,12 +427,16 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     ctx.subArgs.slice(1),
     {
       positionals: Number.POSITIVE_INFINITY,
-      booleans: ["--tameable", "--include-unobtainable", "--neighbors"],
+      booleans: ["--tameable", "--include-unobtainable", "--neighbors", "--full"],
       strings: ["--realm", "--limit", "--max-spirit", "--engine-dir", "--spectres-lua", "--class"],
-      multiples: ["--id"],
+      multiples: ["--id", "--query"],
+      aliases: { "-q": "--query" },
     },
     `data ${rawKind}`,
   );
+  const batchQueries = parsed.multiples.get("--query") ?? [];
+  const hasBatchQueries = batchQueries.length > 0;
+  const full = parsed.booleans.get("--full") === true;
   const includeUnobtainable = parsed.booleans.get("--include-unobtainable") === true;
   if (includeUnobtainable && rawKind !== "gem") {
     throw new AppError(
@@ -468,13 +476,29 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     }
   }
   const query = parsed.positionals.join(" ").trim();
+  if (hasBatchQueries && (query.length > 0 || treeNodeIds.length > 0)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Cannot mix positional query arguments or '--id' with '-q'/'--query' on 'data ${rawKind}'.`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint: `Use either positional \`pob2 data ${rawKind} "<term>"\` or repeatable \`pob2 data ${rawKind} -q "<t1>" -q "<t2>"\`.`,
+      },
+    );
+  }
   const positionalTreeIdStr = query.startsWith("#") ? query.slice(1).trim() : query;
   const hasPositionalNumericTreeId =
     rawKind === "tree" &&
     treeNodeIds.length === 0 &&
     /^\d+$/.test(positionalTreeIdStr) &&
     Number.parseInt(positionalTreeIdStr, 10) > 0;
-  if (includeNeighbors && treeNodeIds.length === 0 && !hasPositionalNumericTreeId) {
+  if (
+    includeNeighbors &&
+    !hasBatchQueries &&
+    treeNodeIds.length === 0 &&
+    !hasPositionalNumericTreeId
+  ) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
@@ -483,9 +507,11 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     );
   }
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
-  const limit =
-    parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 100, fallback: 20 }) ??
-    20;
+  const explicitLimit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
+    min: 1,
+    max: 100,
+  });
+  const limit = explicitLimit ?? 20;
   const maxSpirit = parseIntFlag(parsed.strings.get("--max-spirit"), "--max-spirit", {
     min: 0,
     max: 1000,
@@ -502,6 +528,26 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     cwd: ctx.cwd,
     env: ctx.env,
   });
+
+  if (hasBatchQueries) {
+    const { handleDataSubcommandBatch } = await import("./data_batch.js");
+    return handleDataSubcommandBatch(ctx, {
+      kind: rawKind,
+      rawQueries: batchQueries,
+      realm,
+      explicitLimit,
+      full,
+      effectiveAssetsDir,
+      engineDir,
+      spectresLuaPath: spectresRaw !== undefined ? path.resolve(ctx.cwd, spectresRaw) : undefined,
+      tameableOnly: parsed.booleans.get("--tameable") === true,
+      maxSpirit,
+      includeUnobtainable,
+      treeClass: rawClass,
+      includeNeighbors,
+      preferBundledTree: engineDirRaw === undefined,
+    });
+  }
 
   const res = queryGameData(rawKind, query, {
     assetsDir: effectiveAssetsDir,
@@ -529,59 +575,7 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
         : {}),
   });
 
-  const countLabel =
-    res.totalMatched !== undefined && res.totalMatched > res.count
-      ? `${res.count}/${res.totalMatched}`
-      : String(res.count);
-  const classPart = res.resolvedClass !== undefined ? `, class=${res.resolvedClass}` : "";
-  const lines = [
-    `### PoE2 Offline Data — \`${res.kind}\` (query=\`${echoArg(res.query) || "*"}\`, realm=${res.realm}${classPart}, count=${countLabel})`,
-  ];
-  const MAX_DATA_MD_CHARS = 14_000;
-  let renderedChars = lines[0]?.length ?? 0;
-  let renderedCount = 0;
-  for (const item of res.items) {
-    const itemLines = formatDataItemLines(res.kind, item);
-    const itemChars = itemLines.reduce((sum, ln) => sum + ln.length + 1, 0);
-    if (renderedCount > 0 && renderedChars + itemChars > MAX_DATA_MD_CHARS) {
-      break;
-    }
-    lines.push(...itemLines);
-    renderedChars += itemChars;
-    renderedCount += 1;
-  }
-  if (renderedCount < res.items.length) {
-    lines.push(
-      `- ... omitted ${res.items.length - renderedCount} additional item(s) from Markdown output (use \`--json\`, narrow your query, or lower \`--limit\`).`,
-    );
-  }
-  if (res.totalMatched !== undefined && res.totalMatched > res.count) {
-    lines.push(
-      `- Showing ${res.count} of ${res.totalMatched} matches; pass \`--limit <N>\` or narrow your query to see more.`,
-    );
-  }
-  if (
-    res.kind === "gem" &&
-    res.filteredUnobtainableCount !== undefined &&
-    res.filteredUnobtainableCount > 0
-  ) {
-    lines.push(
-      ...formatFilteredUnobtainableGemsLines(
-        res.filteredUnobtainableCount,
-        res.filteredUnobtainable ?? [],
-      ),
-    );
-  }
-  if (res.r05Disclosure !== undefined) {
-    lines.push(`- ${res.r05Disclosure}`);
-  }
-  if (res.missingNodeIds !== undefined && res.missingNodeIds.length > 0) {
-    lines.push(`- Missing node IDs: [${res.missingNodeIds.join(", ")}]`);
-  }
-  for (const w of res.warnings) {
-    lines.push(`- [warning] ${w}`);
-  }
-  return emitCommandOutput(ctx, { ...res }, lines.join("\n"));
+  return emitCommandOutput(ctx, { ...res }, renderSingleDataMarkdown(res));
 }
 
 export function registerGroundAndDataCommands(registry: CliCommandRegistry): void {

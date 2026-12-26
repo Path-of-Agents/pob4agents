@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, ownValue, readOptionalNumber, readStringOr } from "@pob4agents/core";
+import { echoArg, isRecord, ownValue, readOptionalNumber, readStringOr } from "@pob4agents/core";
 import { type FilteredUnobtainableGemSummary, UNOBTAINABLE_1_0_LABEL } from "@pob4agents/game-data";
-import type { DataQueryKind } from "@pob4agents/game-store";
+import type { DataQueryKind, queryGameData } from "@pob4agents/game-store";
 
 function readStrArray(obj: Readonly<Record<string, unknown>>, key: string): string[] {
   const raw = obj[key];
@@ -366,4 +366,60 @@ export function formatFilteredUnobtainableGemsLines(
     lines.push(`> - ... 及另外 ${filteredCount - shown.length} 个不可获取宝石`);
   }
   return lines;
+}
+
+export function renderSingleDataMarkdown(res: ReturnType<typeof queryGameData>): string {
+  const countLabel =
+    res.totalMatched !== undefined && res.totalMatched > res.count
+      ? `${res.count}/${res.totalMatched}`
+      : String(res.count);
+  const classPart = res.resolvedClass !== undefined ? `, class=${res.resolvedClass}` : "";
+  const lines = [
+    `### PoE2 Offline Data — \`${res.kind}\` (query=\`${echoArg(res.query) || "*"}\`, realm=${res.realm}${classPart}, count=${countLabel})`,
+  ];
+  const MAX_DATA_MD_CHARS = 14_000;
+  let renderedChars = lines[0]?.length ?? 0;
+  let renderedCount = 0;
+  for (const item of res.items) {
+    const itemLines = formatDataItemLines(res.kind, item);
+    const itemChars = itemLines.reduce((sum, ln) => sum + ln.length + 1, 0);
+    if (renderedCount > 0 && renderedChars + itemChars > MAX_DATA_MD_CHARS) {
+      break;
+    }
+    lines.push(...itemLines);
+    renderedChars += itemChars;
+    renderedCount += 1;
+  }
+  if (renderedCount < res.items.length) {
+    lines.push(
+      `- ... omitted ${res.items.length - renderedCount} additional item(s) from Markdown output (use \`--json\`, narrow your query, or lower \`--limit\`).`,
+    );
+  }
+  if (res.totalMatched !== undefined && res.totalMatched > res.count) {
+    lines.push(
+      `- Showing ${res.count} of ${res.totalMatched} matches; pass \`--limit <N>\` or narrow your query to see more.`,
+    );
+  }
+  if (
+    res.kind === "gem" &&
+    res.filteredUnobtainableCount !== undefined &&
+    res.filteredUnobtainableCount > 0
+  ) {
+    lines.push(
+      ...formatFilteredUnobtainableGemsLines(
+        res.filteredUnobtainableCount,
+        res.filteredUnobtainable ?? [],
+      ),
+    );
+  }
+  if (res.r05Disclosure !== undefined) {
+    lines.push(`- ${res.r05Disclosure}`);
+  }
+  if (res.missingNodeIds !== undefined && res.missingNodeIds.length > 0) {
+    lines.push(`- Missing node IDs: [${res.missingNodeIds.join(", ")}]`);
+  }
+  for (const w of res.warnings) {
+    lines.push(`- [warning] ${w}`);
+  }
+  return lines.join("\n");
 }

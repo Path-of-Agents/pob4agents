@@ -9,10 +9,10 @@ import {
   prepareDualModeQuery,
   shardCountCandidates,
 } from "../src/trade/complexity.js";
+import { extractExactOptionStatFiltersFromItemRaw } from "../src/trade/item_option_stats.js";
 import { loadTrade2MetaBundle, resolveTrade2MetaFixtureDir } from "../src/trade/meta_store.js";
 import { lockSecurableQuery } from "../src/trade/securable.js";
 import {
-  extractExactOptionStatFiltersFromItemRaw,
   isExplicitStatFilterSpec,
   mergeStatFiltersIntoQuery,
   parseStatFilterSpec,

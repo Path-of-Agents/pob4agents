@@ -33,11 +33,15 @@ describe("CLI short -q scoping, shared gz JSON cache, and read-only global skill
     assert.equal(groundWithShortQ.flags.quiet, false);
     assert.deepEqual(groundWithShortQ.subArgs, ["-q", "Spirit"]);
 
-    // 4. `data gem -q Spark` fails explicitly with POE2-INVALID-ARGS instead of swallowing `-q`
-    const badGem = await captureCli(["data", "gem", "-q", "Spark", "--json"]);
-    assert.equal(badGem.code, 1);
-    assert.ok(badGem.stdout.includes("POE2-INVALID-ARGS"));
-    assert.ok(badGem.stdout.includes("--quiet"));
+    // 4. `data gem -q Spark` runs a multi-query batch, while non-query commands (`lang -q`) still reject `-q` explicitly
+    const okGem = await captureCli(["data", "gem", "-q", "Spark", "--json"]);
+    assert.equal(okGem.code, 0, okGem.stderr);
+    assert.ok(okGem.stdout.includes('"batch": true'));
+
+    const badLang = await captureCli(["lang", "-q", "--json"]);
+    assert.equal(badLang.code, 1);
+    assert.ok(badLang.stdout.includes("POE2-INVALID-ARGS"));
+    assert.ok(badLang.stdout.includes("--quiet"));
 
     // 5. `shouldRunStartupChangelogNotice` treats leading `-q` as quiet, NOT subcommand `-q`
     assert.equal(

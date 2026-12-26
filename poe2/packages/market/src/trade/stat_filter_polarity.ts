@@ -8,6 +8,24 @@ import {
 } from "./stat_options.js";
 import { resolveUnambiguousTrade2StatBySynonym } from "./stat_search_helpers.js";
 
+export interface StatFilterCandidateSummary {
+  readonly id: string;
+  readonly text: string;
+  readonly intlText: string;
+  readonly filterMode: Trade2StatCatalogEntry["filterMode"];
+}
+
+export function buildStatFilterCandidateSummaries(
+  candidates: readonly Trade2StatCatalogEntry[],
+): readonly StatFilterCandidateSummary[] {
+  return candidates.slice(0, 5).map((c) => ({
+    id: c.id,
+    text: c.text,
+    intlText: c.intlText,
+    filterMode: c.filterMode,
+  }));
+}
+
 export function formatStatFilterCandidates(
   candidates: readonly Trade2StatCatalogEntry[],
 ): readonly string[] {
@@ -23,6 +41,7 @@ export function throwAmbiguousStatFamiliesError(
   totalMatches: number,
 ): never {
   const formatted = formatStatFilterCandidates(candidates);
+  const candidateEntries = buildStatFilterCandidateSummaries(candidates);
   throw new AppError(
     "POE2-INVALID-ARGS",
     "InvalidArgs",
@@ -34,6 +53,7 @@ export function throwAmbiguousStatFamiliesError(
         query: echoArg(trimmed),
         matchCount: candidates.length,
         candidates: formatted,
+        candidateEntries,
       },
     },
   );

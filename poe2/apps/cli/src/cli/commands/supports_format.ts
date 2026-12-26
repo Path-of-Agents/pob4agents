@@ -192,12 +192,63 @@ function splitCommaList(raw: string | undefined): readonly string[] | undefined 
   return items;
 }
 
-export function handleDataSupports(ctx: CliCommandContext): number {
+function executeSupportsReverseMode(
+  ctx: CliCommandContext,
+  options: {
+    readonly byRaw: string;
+    readonly positionalQuery: string;
+    readonly hasForwardFilters: boolean;
+    readonly effectiveAssetsDir: string | undefined;
+    readonly engineDir: string;
+    readonly skillFlagRaw: string | undefined;
+    readonly includeUnobtainable: boolean;
+    readonly realm: ReturnType<typeof parseTrade2RealmFlag>;
+    readonly limit: number;
+  },
+): number {
+  if (options.byRaw.trim().length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Option '--by' requires a non-empty support gem name.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (options.positionalQuery.length > 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Unexpected positional argument '${echoArg(options.positionalQuery)}' with '--by'. Use '--skill "<name>"' to diagnose a target skill.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (options.hasForwardFilters) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Forward-mode filter flags (--part/--only-part/--all-parts/--exclude-part/--require-type/--only-require/--lineage/--no-lineage/--tier/--family/--with-supports) cannot be combined with '--by'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const res = querySupportsReverse(options.byRaw.trim(), {
+    assetsDir: options.effectiveAssetsDir,
+    engineDir: options.engineDir,
+    runtimeDir: ctx.runtimeDir,
+    env: ctx.env,
+    skill: options.skillFlagRaw,
+    includeUnobtainable: options.includeUnobtainable,
+    realm: options.realm,
+    limit: options.limit,
+  });
+  return emitCommandOutput(ctx, { ...res }, renderSupportsReverseMarkdown(res));
+}
+
+export async function handleDataSupports(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs.slice(1),
     {
       positionals: Number.POSITIVE_INFINITY,
-      booleans: ["--all-parts", "--lineage", "--no-lineage", "--include-unobtainable"],
+      booleans: ["--all-parts", "--lineage", "--no-lineage", "--include-unobtainable", "--full"],
       strings: [
         "--by",
         "--skill",
@@ -213,9 +264,14 @@ export function handleDataSupports(ctx: CliCommandContext): number {
         "--limit",
         "--engine-dir",
       ],
+      multiples: ["--query"],
+      aliases: { "-q": "--query" },
     },
     "data supports",
   );
+  const batchQueries = parsed.multiples.get("--query") ?? [];
+  const hasBatchQueries = batchQueries.length > 0;
+  const full = parsed.booleans.get("--full") === true;
 
   const byRaw = requireNonBlankFlag(parsed.strings.get("--by"), "--by");
   const skillFlagRaw = requireNonBlankFlag(parsed.strings.get("--skill"), "--skill");
@@ -244,9 +300,11 @@ export function handleDataSupports(ctx: CliCommandContext): number {
   );
   const tier = parseIntFlag(parsed.strings.get("--tier"), "--tier", { min: 0, max: 10 });
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
-  const limit =
-    parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 500, fallback: 50 }) ??
-    50;
+  const explicitLimit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
+    min: 1,
+    max: 500,
+  });
+  const limit = explicitLimit ?? 50;
   const engineDirRaw = parsed.strings.get("--engine-dir");
   const engineDir =
     engineDirRaw !== undefined
@@ -277,54 +335,60 @@ export function handleDataSupports(ctx: CliCommandContext): number {
 
   const positionalQuery = parsed.positionals.join(" ").trim();
 
-  if (byRaw !== undefined) {
-    if (byRaw.trim().length === 0) {
+  if (hasBatchQueries) {
+    if (positionalQuery.length > 0 || byRaw !== undefined || skillFlagRaw !== undefined) {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        "Option '--by' requires a non-empty support gem name.",
+        "Cannot mix '-q'/'--query' on 'data supports' with positional skill names, '--by', or '--skill'.",
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
-    if (positionalQuery.length > 0) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Unexpected positional argument '${echoArg(positionalQuery)}' with '--by'. Use '--skill "<name>"' to diagnose a target skill.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    if (
-      partRaw !== undefined ||
-      onlyPartRaw !== undefined ||
-      excludePartRaw !== undefined ||
-      allParts ||
-      lineageFlag ||
-      noLineageFlag ||
-      requireTypeRaw !== undefined ||
-      onlyRequireRaw !== undefined ||
-      tier !== undefined ||
-      familyRaw !== undefined ||
-      withSupportsRaw !== undefined
-    ) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        "Forward-mode filter flags (--part/--only-part/--all-parts/--exclude-part/--require-type/--only-require/--lineage/--no-lineage/--tier/--family/--with-supports) cannot be combined with '--by'.",
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    const res = querySupportsReverse(byRaw.trim(), {
-      assetsDir: effectiveAssetsDir,
+    const { handleDataSupportsBatch } = await import("./data_batch.js");
+    return handleDataSupportsBatch(ctx, {
+      rawQueries: batchQueries,
+      effectiveAssetsDir,
       engineDir,
-      runtimeDir: ctx.runtimeDir,
-      env: ctx.env,
-      skill: skillFlagRaw,
+      realm,
+      explicitLimit,
+      full,
+      part: partRaw,
+      onlyPart: onlyPartRaw,
+      allParts,
+      excludePart: excludePartRaw,
+      requireType: requireTypeRaw,
+      onlyRequire: onlyRequireRaw,
+      lineage: lineageFlag ? true : noLineageFlag ? false : undefined,
+      tier,
+      family: familyRaw,
+      withSupports: splitCommaList(withSupportsRaw),
+      includeUnobtainable,
+    });
+  }
+
+  if (byRaw !== undefined) {
+    return executeSupportsReverseMode(ctx, {
+      byRaw,
+      positionalQuery,
+      hasForwardFilters:
+        partRaw !== undefined ||
+        onlyPartRaw !== undefined ||
+        excludePartRaw !== undefined ||
+        allParts ||
+        lineageFlag ||
+        noLineageFlag ||
+        requireTypeRaw !== undefined ||
+        onlyRequireRaw !== undefined ||
+        tier !== undefined ||
+        familyRaw !== undefined ||
+        withSupportsRaw !== undefined,
+      effectiveAssetsDir,
+      engineDir,
+      skillFlagRaw,
       includeUnobtainable,
       realm,
       limit,
     });
-    return emitCommandOutput(ctx, { ...res }, renderSupportsReverseMarkdown(res));
   }
 
   if (skillFlagRaw !== undefined) {

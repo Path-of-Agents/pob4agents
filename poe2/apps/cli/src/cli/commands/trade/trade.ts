@@ -33,19 +33,18 @@ import { handleTradeRecommend } from "./recommend.js";
 import { renderTradeSearchMarkdown } from "./search_format.js";
 import { handleTradeAppraise, handleTradeShoppingList } from "./shopping.js";
 import { resolveTradeQueryWithDarknessGuard } from "./slot_query.js";
-import { handleTradeStats } from "./stats.js";
+import { handleTradeStats, splitTradeStatArgs } from "./stats.js";
 
 async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     args,
     {
       booleans: ["--no-check", "--no-slot-mods", "--include-rage"],
-      multiples: ["--stat-filter"],
+      multiples: ["--stat-filter", "--stat"],
       strings: [
         "--slot",
         "--realm",
         "--league",
-        "--stat",
         "--stat-group",
         "--stat-min-match",
         "--ehp-weight",
@@ -100,7 +99,12 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
   const categoryRaw = parsed.strings.get("--category");
   const typeRaw = parsed.strings.get("--type");
   const nameRaw = parsed.strings.get("--name");
-  const rawStatFilters = parsed.multiples.get("--stat-filter") ?? [];
+  const rawStatArgs = parsed.multiples.get("--stat") ?? [];
+  const { statName: linkStatName, combinedStatFilters: linkStatFilters } = splitTradeStatArgs(
+    rawStatArgs,
+    parsed.multiples.get("--stat-filter") ?? [],
+    canonSlot !== undefined,
+  );
   const metaDir = parsed.strings.get("--meta-dir");
   const includeSlotMods = parsed.booleans.get("--no-slot-mods") !== true;
   const includeRage = parsed.booleans.get("--include-rage") === true;
@@ -111,12 +115,12 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
     categoryRaw === undefined &&
     typeRaw === undefined &&
     nameRaw === undefined &&
-    rawStatFilters.length === 0
+    linkStatFilters.length === 0
   ) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "trade link requires --slot <SLOT>, --category <Cat>, --type <Base>, --name <Unique>, --query <json|@file>, or --stat-filter <spec>.",
+      "trade link requires --slot <SLOT>, --category <Cat>, --type <Base>, --name <Unique>, --query <json|@file>, --stat <phrase|id>, or --stat-filter <spec>.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -132,13 +136,13 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
     categoryRaw,
     typeRaw,
     nameRaw,
-    statName: parsed.strings.get("--stat"),
+    statName: linkStatName,
     ehpWeight,
     maxFilters,
     minWeight,
     includeSlotMods,
     includeRage,
-    rawStatFilters,
+    rawStatFilters: linkStatFilters,
     rawStatGroup: parsed.strings.get("--stat-group"),
     rawStatMinMatch: parsed.strings.get("--stat-min-match"),
   });
@@ -163,6 +167,7 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
     statusOption: TRADE2_LOCKED_STATUS,
     ...(canonSlot !== undefined ? { slot: canonSlot } : {}),
     ...(statName !== undefined ? { stat: statName } : {}),
+    ...(resolvedBase.resolvedStats.length > 0 ? { resolvedStats: resolvedBase.resolvedStats } : {}),
     ehpWeight,
     equippedItem,
     minWeight: minWeight ?? null,
@@ -188,7 +193,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     args,
     {
       booleans: ["--no-slot-mods", "--include-rage"],
-      multiples: ["--stat-filter"],
+      multiples: ["--stat-filter", "--stat"],
       strings: [
         "--query",
         "--category",
@@ -197,7 +202,6 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
         "--slot",
         "--realm",
         "--league",
-        "--stat",
         "--stat-group",
         "--stat-min-match",
         "--ehp-weight",
@@ -257,7 +261,12 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
       : undefined;
   const typeRaw = parsed.strings.get("--type");
   const nameRaw = parsed.strings.get("--name");
-  const rawStatFilters = parsed.multiples.get("--stat-filter") ?? [];
+  const rawSearchStats = parsed.multiples.get("--stat") ?? [];
+  const { statName: searchStatName, combinedStatFilters: searchStatFilters } = splitTradeStatArgs(
+    rawSearchStats,
+    parsed.multiples.get("--stat-filter") ?? [],
+    canonSlot !== undefined,
+  );
   const metaDir = parsed.strings.get("--meta-dir");
   const includeSlotMods = parsed.booleans.get("--no-slot-mods") !== true;
   const includeRage = parsed.booleans.get("--include-rage") === true;
@@ -268,12 +277,12 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     canonSlot === undefined &&
     typeRaw === undefined &&
     nameRaw === undefined &&
-    rawStatFilters.length === 0
+    searchStatFilters.length === 0
   ) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "trade search requires --query <json|@file>, --category <Cat>, --type <Base>, --name <Unique>, --slot <SLOT>, or --stat-filter <spec>.",
+      "trade search requires --query <json|@file>, --category <Cat>, --type <Base>, --name <Unique>, --slot <SLOT>, --stat <phrase|id>, or --stat-filter <spec>.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -289,13 +298,13 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     categoryRaw,
     typeRaw,
     nameRaw,
-    statName: parsed.strings.get("--stat"),
+    statName: searchStatName,
     ehpWeight,
     maxFilters,
     minWeight,
     includeSlotMods,
     includeRage,
-    rawStatFilters,
+    rawStatFilters: searchStatFilters,
     rawStatGroup: parsed.strings.get("--stat-group"),
     rawStatMinMatch: parsed.strings.get("--stat-min-match"),
   });
@@ -341,10 +350,13 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
   const { rawEntries: _omittedRawEntries, ...publicRes } = res;
   const payload = {
     ...publicRes,
+    ...(resolvedSearch.resolvedStats.length > 0
+      ? { resolvedStats: resolvedSearch.resolvedStats }
+      : {}),
     cxSource: priceBook.sourceSummary,
     warnings: safeWarnings,
   };
-  const md = renderTradeSearchMarkdown(publicRes, safeWarnings);
+  const md = renderTradeSearchMarkdown(publicRes, safeWarnings, resolvedSearch.resolvedStats);
   return emitCommandOutput(ctx, payload, md);
 }
 

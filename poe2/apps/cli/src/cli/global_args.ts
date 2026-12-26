@@ -11,7 +11,15 @@ const FORBIDDEN_SECRET_FLAGS: ReadonlySet<string> = new Set([
 
 export const SUBCOMMANDS_OWNING_SHORT_Q: ReadonlySet<string> = new Set([
   "ground",
+  "data gem",
+  "data unique",
+  "data mod",
+  "data base",
+  "data rune",
+  "data companion",
   "data translate",
+  "data tree",
+  "data supports",
 ]);
 
 export interface ParsedGlobalArgs {

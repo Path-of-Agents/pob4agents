@@ -9,7 +9,8 @@ import {
   isExplicitStatFilterSpec,
   type MergeableStatGroupType,
   mergeStatFiltersIntoQuery,
-  parseStatFilterSpec,
+  type ResolvedStatFilterSpec,
+  resolveStatFilterSpec,
   searchTrade2StatCatalog,
   TRADE2_STAT_GROUP_TYPES,
   type Trade2StatCatalog,
@@ -86,16 +87,65 @@ export interface ApplyCliStatFiltersOptions {
   readonly explicitMetaDir?: string | undefined;
 }
 
+export interface ResolvedCliStatMapping {
+  readonly input: string;
+  readonly id: string;
+  readonly resolution: ResolvedStatFilterSpec["resolution"];
+  readonly text?: string | undefined;
+  readonly intlText?: string | undefined;
+  readonly filter: ResolvedStatFilterSpec["filter"];
+}
+
+export interface ApplyCliStatFiltersResult {
+  readonly query: Trade2QueryBody;
+  readonly resolvedStats: readonly ResolvedCliStatMapping[];
+}
+
+const POB_OPTIMIZATION_METRIC_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+
 /**
- * Shared CLI parser/merger for repeatable `--stat-filter`, `--stat-group`, and `--stat-min-match`
- * across `trade search` and `trade link`. Lazily loads Trade2 stats metadata only when needed.
+ * Split repeatable `--stat` values into an optional PoB2 slot optimization metric (`--slot` mode,
+ * e.g. `CombinedDPS`, `TotalEHP`) and Trade2 stat-filter expressions (EN/CN stat phrases or raw IDs).
+ * Without `--slot`, every `--stat` value is treated as a Trade2 stat filter.
+ */
+export function splitTradeStatArgs(
+  rawStats: readonly string[],
+  rawStatFilters: readonly string[],
+  hasSlot: boolean,
+): { readonly statName: string | undefined; readonly combinedStatFilters: readonly string[] } {
+  let statName: string | undefined;
+  const combined: string[] = [...rawStatFilters];
+  for (const raw of rawStats) {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      combined.push(raw);
+      continue;
+    }
+    if (
+      hasSlot &&
+      statName === undefined &&
+      !isExplicitStatFilterSpec(trimmed) &&
+      POB_OPTIMIZATION_METRIC_RE.test(trimmed)
+    ) {
+      statName = trimmed;
+      continue;
+    }
+    combined.push(raw);
+  }
+  return { statName, combinedStatFilters: combined };
+}
+
+/**
+ * Shared CLI parser/merger for repeatable `--stat-filter` / `--stat`, `--stat-group`, and
+ * `--stat-min-match` across `trade search` and `trade link`. Lazily loads Trade2 stats metadata
+ * only when needed and returns transparent `resolvedStats` mappings.
  */
 export async function applyCliStatFilters(
   ctx: CliCommandContext,
   session: CliTrade2Session,
   queryBody: Trade2QueryBody,
   options: ApplyCliStatFiltersOptions,
-): Promise<Trade2QueryBody> {
+): Promise<ApplyCliStatFiltersResult> {
   const statGroup = parseStatGroupFlag(options.rawStatGroup);
   const statMinMatch = parseIntFlag(options.rawStatMinMatch, "--stat-min-match", { min: 1 });
 
@@ -104,11 +154,11 @@ export async function applyCliStatFilters(
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        "Options '--stat-group' and '--stat-min-match' require at least one '--stat-filter'.",
+        "Options '--stat-group' and '--stat-min-match' require at least one '--stat-filter' (or stat phrase via '--stat').",
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
-    return queryBody;
+    return { query: queryBody, resolvedStats: [] };
   }
 
   let bundle: LoadedTrade2MetaBundle | undefined;
@@ -125,7 +175,29 @@ export async function applyCliStatFilters(
     }
   }
 
-  const parsedFilters = options.rawStatFilters.map((spec) => parseStatFilterSpec(spec, catalog));
+  const resolvedSpecs: ResolvedStatFilterSpec[] = options.rawStatFilters.map((spec) => {
+    try {
+      return resolveStatFilterSpec(spec, catalog);
+    } catch (err) {
+      if (
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        bundle?.source === "fixture" &&
+        !isExplicitStatFilterSpec(spec)
+      ) {
+        const note =
+          "Note: offline bundled Trade2 stats snapshot is partial; run online, use a warm cache, or pass --meta-dir for full scalar stats.";
+        const nextHint = err.hint !== undefined ? `${err.hint}\n${note}` : note;
+        throw new AppError(err.code, err.category, err.message, {
+          exitCode: err.exitCode,
+          hint: nextHint,
+          ...(err.details !== undefined ? { details: err.details } : {}),
+        });
+      }
+      throw err;
+    }
+  });
+  const parsedFilters = resolvedSpecs.map((r) => r.filter);
   const merged = mergeStatFiltersIntoQuery(queryBody, parsedFilters, {
     groupType: statGroup,
     minMatch: statMinMatch,
@@ -133,7 +205,15 @@ export async function applyCliStatFilters(
   if (bundle !== undefined && (bundle.source === "live" || bundle.source === "cache")) {
     validateTrade2QueryStatIds(merged, bundle, "fail");
   }
-  return merged;
+  const resolvedStats: ResolvedCliStatMapping[] = resolvedSpecs.map((r) => ({
+    input: r.input,
+    id: r.matchedId,
+    resolution: r.resolution,
+    ...(r.matchedText !== undefined ? { text: r.matchedText } : {}),
+    ...(r.matchedIntlText !== undefined ? { intlText: r.matchedIntlText } : {}),
+    filter: r.filter,
+  }));
+  return { query: merged, resolvedStats };
 }
 
 function formatEntryMarkdownLine(entry: Trade2StatCatalogEntry): string {
