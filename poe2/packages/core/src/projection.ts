@@ -54,24 +54,137 @@ function resolveKeyCaseInsensitive(
   return null;
 }
 
+const DEFAULT_MAX_AVAILABLE_FIELD_PATHS = 40;
+const MAX_ARRAY_SAMPLES_FOR_FIELDS = 5;
+const MAX_ERROR_MESSAGE_FIELD_PREVIEW = 15;
+
+function scoreFieldPathRelevance(
+  pathStr: string,
+  firstSeg: string,
+  lastSeg: string,
+  parentPrefix: string,
+): number {
+  const low = pathStr.toLowerCase();
+  if (parentPrefix.length > 0 && low.startsWith(`${parentPrefix}.`)) {
+    return 0;
+  }
+  const parts = low.split(".");
+  if (
+    firstSeg.length > 0 &&
+    (low.startsWith(firstSeg) || parts.some((p) => p.startsWith(firstSeg)))
+  ) {
+    return 1;
+  }
+  if (
+    lastSeg.length > 0 &&
+    lastSeg !== firstSeg &&
+    parts.some((p) => p.startsWith(lastSeg) || (lastSeg.length >= 2 && p.includes(lastSeg)))
+  ) {
+    return 2;
+  }
+  if (firstSeg.length >= 2 && low.includes(firstSeg)) {
+    return 3;
+  }
+  return parts.length === 1 ? 4 : 5;
+}
+
+function collectAvailableFieldPaths(
+  root: Readonly<Record<string, unknown>>,
+  invalidPath: string,
+  maxPaths = DEFAULT_MAX_AVAILABLE_FIELD_PATHS,
+): readonly string[] {
+  const collected = new Set<string>();
+  for (const key of Object.keys(root)) {
+    if (isPrototypePollutionKey(key)) {
+      continue;
+    }
+    collected.add(key);
+    const val = root[key];
+    if (isPlainRecord(val)) {
+      for (const subKey of Object.keys(val)) {
+        if (!isPrototypePollutionKey(subKey)) {
+          collected.add(`${key}.${subKey}`);
+        }
+      }
+    } else if (Array.isArray(val)) {
+      let sampled = 0;
+      for (const item of val) {
+        if (!isPlainRecord(item)) {
+          continue;
+        }
+        for (const subKey of Object.keys(item)) {
+          if (!isPrototypePollutionKey(subKey)) {
+            collected.add(`${key}.${subKey}`);
+          }
+        }
+        sampled += 1;
+        if (sampled >= MAX_ARRAY_SAMPLES_FOR_FIELDS) {
+          break;
+        }
+      }
+    }
+  }
+
+  const invalidSegs = invalidPath
+    .split(".")
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length > 0);
+  const firstSeg = invalidSegs[0] ?? "";
+  const lastSeg = invalidSegs[invalidSegs.length - 1] ?? "";
+  const parentPrefix = invalidSegs.length > 1 ? invalidSegs.slice(0, -1).join(".") : "";
+
+  const ranked = [...collected].map((pathStr) => ({
+    pathStr,
+    tier: scoreFieldPathRelevance(pathStr, firstSeg, lastSeg, parentPrefix),
+  }));
+  ranked.sort((a, b) => {
+    if (a.tier !== b.tier) {
+      return a.tier - b.tier;
+    }
+    return a.pathStr.localeCompare(b.pathStr);
+  });
+  return ranked.slice(0, maxPaths).map((r) => r.pathStr);
+}
+
+function formatAvailableFieldsClause(availableFields: readonly string[]): string {
+  if (availableFields.length === 0) {
+    return "";
+  }
+  const preview = availableFields.slice(0, MAX_ERROR_MESSAGE_FIELD_PREVIEW);
+  const suffix =
+    availableFields.length > preview.length ? `, ... (${availableFields.length} shown)` : "";
+  return ` Available 1st/2nd-level fields: ${preview.join(", ")}${suffix}.`;
+}
+
+function formatAvailableFieldsHint(availableFields: readonly string[]): string | undefined {
+  if (availableFields.length === 0) {
+    return undefined;
+  }
+  return `Available 1st/2nd-level fields (${availableFields.length}): ${availableFields.join(", ")}.`;
+}
+
 function extractPathValue(
   data: unknown,
   segments: readonly string[],
   fullPath: string,
   prefix: string,
+  rootPayload: Readonly<Record<string, unknown>>,
 ): unknown {
   const head = segments[0];
   if (head === undefined) {
     return data;
   }
   if (isPrototypePollutionKey(head)) {
+    const availableFields = collectAvailableFieldPaths(rootPayload, fullPath);
+    const hint = formatAvailableFieldsHint(availableFields);
     throw new AppError(
       "POE2-INVALID-FIELD",
       "InvalidField",
-      `[POE2-INVALID-FIELD] Forbidden field segment '${echoArg(head)}' in '${echoArg(fullPath)}'.`,
+      `[POE2-INVALID-FIELD] Forbidden field segment '${echoArg(head)}' in '${echoArg(fullPath)}'.${formatAvailableFieldsClause(availableFields)}`,
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
-        details: { field: echoArg(fullPath), segment: echoArg(head) },
+        ...(hint !== undefined ? { hint } : {}),
+        details: { field: echoArg(fullPath), segment: echoArg(head), availableFields },
       },
     );
   }
@@ -81,20 +194,23 @@ function extractPathValue(
     const matched = resolveKeyCaseInsensitive(data, head);
     if (matched === null) {
       const validKeys = Object.keys(data).sort();
+      const availableFields = collectAvailableFieldPaths(rootPayload, fullPath);
+      const hint = formatAvailableFieldsHint(availableFields);
       const loc = prefix.length > 0 ? ` under '${prefix}'` : "";
       const validText = validKeys.length > 0 ? validKeys.join(", ") : "(none)";
       throw new AppError(
         "POE2-INVALID-FIELD",
         "InvalidField",
-        `[POE2-INVALID-FIELD] Unknown field '${echoArg(fullPath)}' (segment '${echoArg(head)}' not found${loc}). Valid keys: ${validText}.`,
+        `[POE2-INVALID-FIELD] Unknown field '${echoArg(fullPath)}' (segment '${echoArg(head)}' not found${loc}). Valid keys: ${validText}.${formatAvailableFieldsClause(availableFields)}`,
         {
           exitCode: EXIT_CODES.INVALID_ARGS,
-          details: { field: echoArg(fullPath), segment: echoArg(head), validKeys },
+          ...(hint !== undefined ? { hint } : {}),
+          details: { field: echoArg(fullPath), segment: echoArg(head), validKeys, availableFields },
         },
       );
     }
     const nextPrefix = prefix.length > 0 ? `${prefix}.${matched}` : matched;
-    return extractPathValue(data[matched], tail, fullPath, nextPrefix);
+    return extractPathValue(data[matched], tail, fullPath, nextPrefix, rootPayload);
   }
 
   if (Array.isArray(data)) {
@@ -104,7 +220,7 @@ function extractPathValue(
         const matched = resolveKeyCaseInsensitive(item, head);
         if (matched !== null) {
           projectedItems.push(
-            extractPathValue(item[matched], tail, fullPath, `${prefix}[].${matched}`),
+            extractPathValue(item[matched], tail, fullPath, `${prefix}[].${matched}`, rootPayload),
           );
         }
       }
@@ -119,25 +235,39 @@ function extractPathValue(
         }
       }
       const sampleKeys = [...keySet].sort();
+      const availableFields = collectAvailableFieldPaths(rootPayload, fullPath);
+      const hint = formatAvailableFieldsHint(availableFields);
       const validText = sampleKeys.length > 0 ? sampleKeys.join(", ") : "(none)";
       throw new AppError(
         "POE2-INVALID-FIELD",
         "InvalidField",
-        `[POE2-INVALID-FIELD] Unknown field '${echoArg(fullPath)}' on list items under '${prefix}'. Valid item keys: ${validText}.`,
+        `[POE2-INVALID-FIELD] Unknown field '${echoArg(fullPath)}' on list items under '${prefix}'. Valid item keys: ${validText}.${formatAvailableFieldsClause(availableFields)}`,
         {
           exitCode: EXIT_CODES.INVALID_ARGS,
-          details: { field: echoArg(fullPath), segment: echoArg(head), validKeys: sampleKeys },
+          ...(hint !== undefined ? { hint } : {}),
+          details: {
+            field: echoArg(fullPath),
+            segment: echoArg(head),
+            validKeys: sampleKeys,
+            availableFields,
+          },
         },
       );
     }
     return projectedItems;
   }
 
+  const availableFields = collectAvailableFieldPaths(rootPayload, fullPath);
+  const hint = formatAvailableFieldsHint(availableFields);
   throw new AppError(
     "POE2-INVALID-FIELD",
     "InvalidField",
-    `[POE2-INVALID-FIELD] Cannot traverse '${echoArg(fullPath)}' through non-object value at '${prefix}'.`,
-    { exitCode: EXIT_CODES.INVALID_ARGS, details: { field: echoArg(fullPath), prefix } },
+    `[POE2-INVALID-FIELD] Cannot traverse '${echoArg(fullPath)}' through non-object value at '${prefix}'.${formatAvailableFieldsClause(availableFields)}`,
+    {
+      exitCode: EXIT_CODES.INVALID_ARGS,
+      ...(hint !== undefined ? { hint } : {}),
+      details: { field: echoArg(fullPath), prefix, availableFields },
+    },
   );
 }
 
@@ -315,7 +445,7 @@ export function projectFields(
     if (segments.length === 0) {
       continue;
     }
-    const value = extractPathValue(searchable, segments, rawField, "");
+    const value = extractPathValue(searchable, segments, rawField, "", searchable);
     const canonical = canonicalPathParts(searchable, segments);
     writePath(output, canonical, value);
   }

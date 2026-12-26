@@ -3,7 +3,8 @@
   "game": "poe2",
   "errorKind": "InvalidField",
   "code": "POE2-INVALID-FIELD",
-  "error": "[POE2-INVALID-FIELD] Unknown field 'nonesuch' (segment 'nonesuch' not found). Valid keys: activeEnginePatch, cards, cookbookCount, cookbookEntries, count, elapsedMs, normalizedQuery, patch, query, referenceCount, referenceEntries, warnings.",
+  "error": "[POE2-INVALID-FIELD] Unknown field 'nonesuch' (segment 'nonesuch' not found). Valid keys: activeEnginePatch, cards, cookbookCount, cookbookEntries, count, elapsedMs, normalizedQuery, patch, query, referenceCount, referenceEntries, warnings. Available 1st/2nd-level fields: activeEnginePatch, cards, cookbookCount, cookbookEntries, count, elapsedMs, normalizedQuery, patch, query, referenceCount, referenceEntries, warnings, cards.category, cards.formulaExpr, cards.patchVerified, ... (29 shown).",
+  "hint": "Available 1st/2nd-level fields (29): activeEnginePatch, cards, cookbookCount, cookbookEntries, count, elapsedMs, normalizedQuery, patch, query, referenceCount, referenceEntries, warnings, cards.category, cards.formulaExpr, cards.patchVerified, cards.poe1OrStaleTrap, cards.poe2LiveRule, cards.reviewDate, cards.risk10, cards.slug, cards.sourceRef, cards.tags, cards.title, referenceEntries.kind, referenceEntries.name, referenceEntries.nameZh, referenceEntries.slug, referenceEntries.source, referenceEntries.summary.",
   "details": {
     "field": "nonesuch",
     "segment": "nonesuch",
@@ -20,6 +21,37 @@
       "referenceCount",
       "referenceEntries",
       "warnings"
+    ],
+    "availableFields": [
+      "activeEnginePatch",
+      "cards",
+      "cookbookCount",
+      "cookbookEntries",
+      "count",
+      "elapsedMs",
+      "normalizedQuery",
+      "patch",
+      "query",
+      "referenceCount",
+      "referenceEntries",
+      "warnings",
+      "cards.category",
+      "cards.formulaExpr",
+      "cards.patchVerified",
+      "cards.poe1OrStaleTrap",
+      "cards.poe2LiveRule",
+      "cards.reviewDate",
+      "cards.risk10",
+      "cards.slug",
+      "cards.sourceRef",
+      "cards.tags",
+      "cards.title",
+      "referenceEntries.kind",
+      "referenceEntries.name",
+      "referenceEntries.nameZh",
+      "referenceEntries.slug",
+      "referenceEntries.source",
+      "referenceEntries.summary"
     ]
   }
 }
