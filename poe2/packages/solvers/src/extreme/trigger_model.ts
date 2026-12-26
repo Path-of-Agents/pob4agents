@@ -193,6 +193,10 @@ function finitePositiveOrUndefined(value: number | undefined): number | undefine
   return value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
+function finiteOrUndefined(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isFinite(value) ? value : undefined;
+}
+
 function finiteNonNegOrUndefined(value: number | undefined): number | undefined {
   return value !== undefined && Number.isFinite(value) ? Math.max(0, value) : undefined;
 }
@@ -210,7 +214,7 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
   const inputDurationSec = finitePositiveOrUndefined(input.durationSec);
   const inputSpawnIntervalSec = finitePositiveOrUndefined(input.spawnIntervalSec);
   const inputActiveLimit = finitePositiveOrUndefined(input.activeLimit);
-  const inputCdrPct = finiteNonNegOrUndefined(input.cdrPct);
+  const inputCdrPct = finiteOrUndefined(input.cdrPct);
   const effectiveSkillLevel = finiteNonNegOrUndefined(input.effectiveSkillLevel);
   const skillLevelCap = finitePositiveOrUndefined(input.skillLevelCap);
 
@@ -267,7 +271,7 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
       ...(inputDurationSec !== undefined
         ? { durationSec: roundDecimals(inputDurationSec, 3) }
         : {}),
-      ...(inputCdrPct !== undefined && inputCdrPct > 0
+      ...(inputCdrPct !== undefined && inputCdrPct !== 0
         ? { cdrPct: roundDecimals(inputCdrPct, 2) }
         : {}),
       cappedByMinUseTime,
@@ -304,7 +308,7 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
         "Temporalis flat cooldown reduction only reduces fixed skill cooldowns; non-fixed interval spawns do not benefit from flat CD reduction.",
       );
     }
-    const cdrNote = cdrPct > 0 ? `, CDR=${roundDecimals(cdrPct, 1)}%` : "";
+    const cdrNote = cdrPct !== 0 ? `, CDR=${roundDecimals(cdrPct, 1)}%` : "";
     notes.push(
       `Interval/duration/cap model: avgActive = min(${activeLimit}, ${roundDecimals(durationSec, 2)}s / ${roundDecimals(effectiveInterval, 3)}s${cdrNote}) = ${roundDecimals(avgActiveCount, 2)}.`,
     );
@@ -338,7 +342,7 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
       ? { skillLevelBreakdown: input.skillLevelBreakdown }
       : {}),
     ...(inputDurationSec !== undefined ? { durationSec: roundDecimals(inputDurationSec, 3) } : {}),
-    ...(inputCdrPct !== undefined && inputCdrPct > 0
+    ...(inputCdrPct !== undefined && inputCdrPct !== 0
       ? { cdrPct: roundDecimals(inputCdrPct, 2) }
       : {}),
     cappedByMinUseTime: false,

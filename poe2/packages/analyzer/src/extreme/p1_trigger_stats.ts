@@ -117,6 +117,7 @@ export function extractComputedTriggerStats(params: {
   readonly isTriggered: boolean;
   readonly activeWeaponSet?: 1 | 2 | 3 | undefined;
   readonly shadowXml?: string | undefined;
+  readonly hasTemporalis?: boolean | undefined;
 }): {
   readonly durationSec?: number | undefined;
   readonly cdrPct?: number | undefined;
@@ -145,60 +146,90 @@ export function extractComputedTriggerStats(params: {
   const directRec = readOptionalNumber(statsMap, "CooldownRecovery");
   const effectiveCooldown = readOptionalNumber(statsMap, "Cooldown");
   const baseCooldown = readOptionalNumber(statsMap, "BaseCooldown") ?? intervalMeta.cooldownSec;
-
-  if (directMod !== undefined && directMod > 0) {
-    cdrPct = roundTo(Math.max(0, (directMod - 1) * 100), 2);
-  } else if (directRec !== undefined) {
-    const normalized = directRec >= 1 && directRec <= 4 ? (directRec - 1) * 100 : directRec;
-    cdrPct = roundTo(Math.max(0, normalized), 2);
-  } else if (
-    effectiveCooldown !== undefined &&
-    effectiveCooldown > 0 &&
-    baseCooldown !== undefined &&
-    baseCooldown > 0
-  ) {
-    cdrPct = roundTo(Math.max(0, (baseCooldown / effectiveCooldown - 1) * 100), 2);
-  } else {
-    const activeWs = resolveActiveWeaponSetForCdr(
-      params.items,
-      params.activeWeaponSet,
-      params.shadowXml,
+  const cooldownOverride = readOptionalNumber(statsMap, "CooldownOverride");
+  const temporalisCooldown = readOptionalNumber(statsMap, "CooldownRecoveryFromTemporalis");
+  const addedBaseCooldown = readOptionalNumber(statsMap, "CooldownAddedBase");
+  const hasTemporalisMod =
+    params.hasTemporalis === true ||
+    (temporalisCooldown !== undefined && temporalisCooldown !== 0) ||
+    params.shadowXml?.toLowerCase().includes("temporalis") === true ||
+    resolveEquippedSlotItems(params.items).some((eq) =>
+      eq.raw.toLowerCase().includes("temporalis"),
     );
-    const inactiveSlots = new Set<string>();
-    for (const sl of params.items.slots) {
-      if (sl.inactive === true || sl.active === false) {
-        const sn = readStringOr(sl, "name").trim().toLowerCase();
-        if (sn.length > 0) inactiveSlots.add(sn);
+
+  if (directMod !== undefined && directMod >= 0) {
+    cdrPct = roundTo((directMod - 1) * 100, 2);
+  } else if (directRec !== undefined) {
+    const normalized = directRec > 0 && directRec <= 4 ? (directRec - 1) * 100 : directRec;
+    cdrPct = roundTo(normalized, 2);
+  } else {
+    let canBackCalcFromCooldown =
+      effectiveCooldown !== undefined &&
+      effectiveCooldown > 0 &&
+      baseCooldown !== undefined &&
+      baseCooldown > 0 &&
+      !(cooldownOverride !== undefined && cooldownOverride > 0);
+    let adjustedBaseCooldown = baseCooldown ?? 0;
+    if (canBackCalcFromCooldown) {
+      if (addedBaseCooldown !== undefined && addedBaseCooldown !== 0) {
+        adjustedBaseCooldown += addedBaseCooldown;
+      }
+      if (temporalisCooldown !== undefined && temporalisCooldown !== 0) {
+        adjustedBaseCooldown += temporalisCooldown;
+        if (adjustedBaseCooldown <= 0.1 || (effectiveCooldown ?? 0) <= 0.1001) {
+          canBackCalcFromCooldown = false;
+        }
+      } else if (hasTemporalisMod) {
+        // Without engine CooldownRecoveryMod or exact Temporalis flat delta, never misread
+        // Temporalis's flat base cooldown reduction (e.g. 1.0s -> 0.1s) as +900% CDR.
+        canBackCalcFromCooldown = false;
       }
     }
-    let summedCdr = 0;
-    for (const eq of resolveEquippedSlotItems(params.items)) {
-      const slotLow = eq.slot.toLowerCase();
-      if (inactiveSlots.has(slotLow) || slotLow.includes("flask") || slotLow.includes("charm")) {
-        continue;
-      }
-      const slotWs = slotWeaponSetIndex(slotLow);
-      if (slotWs !== null && slotWs !== activeWs) {
-        continue;
-      }
-      summedCdr += sumCdrPctFromModLines(eq.raw.split(/\r?\n/), {
-        isSpell: params.isSpell,
-        isTriggered: params.isTriggered,
-      });
-    }
-    if (params.treeGraph !== null) {
-      for (const nid of params.allocatedNodes) {
-        const nd = params.treeGraph.nodes.get(nid);
-        if (nd !== undefined) {
-          summedCdr += sumCdrPctFromModLines(nd.stats, {
-            isSpell: params.isSpell,
-            isTriggered: params.isTriggered,
-          });
+
+    if (canBackCalcFromCooldown && effectiveCooldown !== undefined && adjustedBaseCooldown > 0) {
+      cdrPct = roundTo((adjustedBaseCooldown / effectiveCooldown - 1) * 100, 2);
+    } else {
+      const activeWs = resolveActiveWeaponSetForCdr(
+        params.items,
+        params.activeWeaponSet,
+        params.shadowXml,
+      );
+      const inactiveSlots = new Set<string>();
+      for (const sl of params.items.slots) {
+        if (sl.inactive === true || sl.active === false) {
+          const sn = readStringOr(sl, "name").trim().toLowerCase();
+          if (sn.length > 0) inactiveSlots.add(sn);
         }
       }
-    }
-    if (summedCdr > 0) {
-      cdrPct = roundTo(summedCdr, 2);
+      let summedCdr = 0;
+      for (const eq of resolveEquippedSlotItems(params.items)) {
+        const slotLow = eq.slot.toLowerCase();
+        if (inactiveSlots.has(slotLow) || slotLow.includes("flask") || slotLow.includes("charm")) {
+          continue;
+        }
+        const slotWs = slotWeaponSetIndex(slotLow);
+        if (slotWs !== null && slotWs !== activeWs) {
+          continue;
+        }
+        summedCdr += sumCdrPctFromModLines(eq.raw.split(/\r?\n/), {
+          isSpell: params.isSpell,
+          isTriggered: params.isTriggered,
+        });
+      }
+      if (params.treeGraph !== null) {
+        for (const nid of params.allocatedNodes) {
+          const nd = params.treeGraph.nodes.get(nid);
+          if (nd !== undefined) {
+            summedCdr += sumCdrPctFromModLines(nd.stats, {
+              isSpell: params.isSpell,
+              isTriggered: params.isTriggered,
+            });
+          }
+        }
+      }
+      if (summedCdr !== 0) {
+        cdrPct = roundTo(summedCdr, 2);
+      }
     }
   }
 

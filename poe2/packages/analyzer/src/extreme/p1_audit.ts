@@ -208,6 +208,7 @@ function buildTriggerModelForP1(params: {
     isSpell: params.isSpell,
     isTriggered: params.isTriggeredHint || associatedTriggerSkill !== undefined,
     shadowXml: params.effectiveShadowXml,
+    hasTemporalis,
   });
   return evaluateTriggerModel({
     skillName: params.primarySkillName || "Primary Skill",

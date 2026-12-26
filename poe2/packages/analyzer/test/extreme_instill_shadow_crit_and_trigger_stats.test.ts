@@ -78,6 +78,81 @@ describe("integer CooldownRecovery normalization, cooldown block parsing, and pe
     );
   });
 
+  it("preserves negative CooldownRecovery and avoids misreading Temporalis flat cooldown overrides as +900% CDR", () => {
+    const baseParams = {
+      intervalMeta: { durationSec: 6.0, spawnIntervalSec: 0.2, activeLimit: 2, cooldownSec: 1.0 },
+      items: makeEmptyItems(),
+      treeGraph: null,
+      allocatedNodes: [],
+      isSpell: true,
+      isTriggered: true,
+    };
+
+    // Direct engine CooldownRecoveryMod (< 1.0 = reduced CDR) preserves negative sign
+    assert.equal(
+      extractComputedTriggerStats({ ...baseParams, statsMap: { CooldownRecoveryMod: 0.8 } }).cdrPct,
+      -20,
+    );
+    // Direct CooldownRecovery multiplier (< 1.0) and signed percentage preserve negative sign
+    assert.equal(
+      extractComputedTriggerStats({ ...baseParams, statsMap: { CooldownRecovery: 0.8 } }).cdrPct,
+      -20,
+    );
+    assert.equal(
+      extractComputedTriggerStats({ ...baseParams, statsMap: { CooldownRecovery: -20 } }).cdrPct,
+      -20,
+    );
+    // Effective Cooldown > BaseCooldown without override computes negative CDR (-20%), never 0%
+    assert.equal(
+      extractComputedTriggerStats({ ...baseParams, statsMap: { Cooldown: 1.25 } }).cdrPct,
+      -20,
+    );
+    // Fallback mod-line parsing preserves net negative reduced CDR
+    const reducedItems: EquippedItemsResult = {
+      ...makeEmptyItems(),
+      slots: [{ name: "Belt", selItemId: 1 }],
+      items: [
+        {
+          id: 1,
+          slot: "Belt",
+          baseName: "Heavy Belt",
+          type: "Belt",
+          raw: "Rarity: RARE\nSlow Belt\nHeavy Belt\nImplicits: 0\n20% reduced Cooldown Recovery Rate",
+        },
+      ],
+    };
+    assert.equal(
+      extractComputedTriggerStats({ ...baseParams, items: reducedItems, statsMap: {} }).cdrPct,
+      -20,
+    );
+
+    // Temporalis flat cooldown reduction (1.0s -> 0.1s) with engine CooldownRecoveryMod=1 -> 0% CDR (NOT +900%)
+    assert.equal(
+      extractComputedTriggerStats({
+        ...baseParams,
+        statsMap: { Cooldown: 0.1, CooldownRecoveryMod: 1, CooldownRecoveryFromTemporalis: -2.0 },
+        hasTemporalis: true,
+      }).cdrPct,
+      0,
+    );
+    // Even without CooldownRecoveryMod, Temporalis / CooldownOverride must NEVER back-calculate +900% CDR
+    assert.equal(
+      extractComputedTriggerStats({
+        ...baseParams,
+        statsMap: { Cooldown: 0.1 },
+        hasTemporalis: true,
+      }).cdrPct,
+      undefined,
+    );
+    assert.equal(
+      extractComputedTriggerStats({
+        ...baseParams,
+        statsMap: { Cooldown: 0.1, CooldownOverride: 0.1 },
+      }).cdrPct,
+      undefined,
+    );
+  });
+
   it("excludes non-spell scoped CDR mods and inactive weapon-set items from fallback CDR extraction", () => {
     const items: EquippedItemsResult = {
       ...makeEmptyItems(),
