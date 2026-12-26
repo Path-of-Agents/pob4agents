@@ -93,7 +93,23 @@ export async function buildSpiritRescueRemediationProposal(params: {
   return null;
 }
 
-function isDarknessActive(p1: ExtremeP1Result): boolean {
+interface SpiritRepackP1Input {
+  readonly tree: { readonly keystones: ReadonlyArray<{ readonly name: string }> };
+  readonly skills: Pick<ExtremeP1Result["skills"], "groups">;
+  readonly buildProfile: Pick<ExtremeP1Result["buildProfile"], "isAttack" | "isSpell">;
+  readonly selectedMainSkillName: string;
+  readonly baseline: Pick<
+    ExtremeP1Result["baseline"],
+    "life" | "energyShield" | "mana" | "className" | "ascendClassName" | "buildProfileTags"
+  >;
+  readonly diagnose: {
+    readonly audit: {
+      readonly darknessRageAudit?: { readonly active: boolean } | null | undefined;
+    };
+  };
+}
+
+function isDarknessActive(p1: SpiritRepackP1Input): boolean {
   return p1.diagnose.audit.darknessRageAudit?.active === true;
 }
 
@@ -110,7 +126,7 @@ function isRageConflictingSpiritOption(opt: SpiritOption): boolean {
  * discrete knapsack repacking (`solveSpiritPlan({ mode: "pack" })`) for surplus Spirit.
  */
 export function buildBuildTagFilteredSpiritRepackNote(params: {
-  readonly p1: ExtremeP1Result;
+  readonly p1: SpiritRepackP1Input;
   readonly snap: StatSnapshot;
   readonly assetsDir?: string | undefined;
 }): {

@@ -44,6 +44,63 @@ describe("pob2 extreme CLI contract and experimental warnings", () => {
     assert.ok(res.stdout.includes("--inject-allocates"));
     assert.ok(res.stdout.includes("--override-json"));
     assert.ok(res.stdout.includes("--out-dir"));
+    assert.ok(res.stdout.includes("--export-format"));
+    assert.ok(res.stdout.includes("--apply"));
+    assert.ok(res.stdout.includes("--apply-tier"));
+    assert.ok(res.stdout.includes("--clipboard"));
+    assert.ok(res.stdout.includes("--realm"));
+    assert.ok(!/POE2-[A-Z0-9-]+/.test(res.stdout), "help output must contain zero POE2-* codes");
+    assert.ok(
+      !res.stdout.includes("Lua error"),
+      "help output must contain zero Lua error literals",
+    );
+  });
+
+  it("validates --export-format, --apply-tier, --realm, and blocks poe2db under offline mode", async () => {
+    const offlinePoe2Db = await captureCliRun([
+      "extreme",
+      "--export-format",
+      "poe2db",
+      "--offline",
+      "--json",
+    ]);
+    assert.equal(offlinePoe2Db.code, 1);
+    assert.equal(offlinePoe2Db.stderr, "");
+    const parsedOffline: unknown = JSON.parse(offlinePoe2Db.stdout);
+    assert.ok(isRecord(parsedOffline));
+    assert.equal(parsedOffline.code, "POE2-INVALID-ARGS");
+
+    const badFmt = await captureCliRun(["extreme", "--export-format", "xml,bogus", "--json"]);
+    assert.equal(badFmt.code, 1);
+    const parsedBadFmt: unknown = JSON.parse(badFmt.stdout);
+    assert.ok(isRecord(parsedBadFmt));
+    assert.equal(parsedBadFmt.code, "POE2-INVALID-ARGS");
+
+    const tierNoApply = await captureCliRun(["extreme", "--apply-tier", "balanced", "--json"]);
+    assert.equal(tierNoApply.code, 1);
+    const parsedTierNoApply: unknown = JSON.parse(tierNoApply.stdout);
+    assert.ok(isRecord(parsedTierNoApply));
+    assert.equal(parsedTierNoApply.code, "POE2-INVALID-ARGS");
+
+    const conflictTier = await captureCliRun([
+      "extreme",
+      "--profile",
+      "budget",
+      "--apply",
+      "--apply-tier",
+      "boss",
+      "--json",
+    ]);
+    assert.equal(conflictTier.code, 1);
+    const parsedConflict: unknown = JSON.parse(conflictTier.stdout);
+    assert.ok(isRecord(parsedConflict));
+    assert.equal(parsedConflict.code, "POE2-INVALID-ARGS");
+
+    const badRealm = await captureCliRun(["extreme", "--realm", "mars", "--json"]);
+    assert.equal(badRealm.code, 1);
+    const parsedRealm: unknown = JSON.parse(badRealm.stdout);
+    assert.ok(isRecord(parsedRealm));
+    assert.equal(parsedRealm.code, "POE2-INVALID-ARGS");
   });
 
   it("emits clean JSON error with zero stderr noise on invalid --profile", async () => {

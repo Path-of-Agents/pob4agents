@@ -139,8 +139,10 @@ function collectMainSkillItemSlots(p1: ExtremeP1Result): ReadonlySet<string> {
 
 export function classifyProtectedEquipmentSlot(params: {
   readonly eq: ResolvedEquippedSlotItem;
-  readonly p0: ExtremeP0Result;
-  readonly p1: ExtremeP1Result;
+  readonly p0: {
+    readonly parsed: Pick<ExtremeP0Result["parsed"], "hasKalandrasTouch" | "hasUhtredsChalice">;
+  };
+  readonly p1: Pick<ExtremeP1Result, "affinityAudit">;
   readonly mainSkillItemSlots: ReadonlySet<string>;
   readonly socketBoundNames: ReadonlySet<string>;
   readonly userOverrides?: ExtremeUserOverrides | undefined;
