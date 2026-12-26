@@ -295,6 +295,22 @@ export class GameDataStore {
       zhToBase[zh] = en;
       zhToBase[foldHan(zh)] = en;
     }
+    // Overlay official CN base names from wegame_cn_stat_patch so `data base <cn> --realm cn`
+    // and WeGame translation always resolve every canonical CN base (incl. all 1.0 Charm bases).
+    for (const [en, cn] of Object.entries(this.getWegameCnStatPatch().baseEnToCn)) {
+      const cleanEn = en.trim();
+      const cleanCn = cn.trim();
+      if (cleanEn.length === 0 || cleanCn.length === 0) {
+        continue;
+      }
+      if (ownValue(zhToBase, cleanCn) === undefined) {
+        zhToBase[cleanCn] = cleanEn;
+      }
+      const folded = foldHan(cleanCn);
+      if (folded.length > 0 && ownValue(zhToBase, folded) === undefined) {
+        zhToBase[folded] = cleanEn;
+      }
+    }
     this.craftL10nCache = { version, baseToSlug, zhToBase, zhStatTemplates };
     return this.craftL10nCache;
   }

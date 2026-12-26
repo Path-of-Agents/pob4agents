@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export {
+  type AbyssalNotableI18nEntry,
+  POE2_ABYSSAL_NOTABLES_I18N,
+} from "./catalog/abyssal_notables_i18n.js";
+export {
   parseGemsFromWegamePayload,
   parseModsViewSummary,
   parseRuneInstillJson,

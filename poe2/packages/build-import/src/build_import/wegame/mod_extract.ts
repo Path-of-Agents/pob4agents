@@ -6,6 +6,7 @@ import {
   readOptionalBoolean,
   readOptionalString,
 } from "@pob4agents/core";
+import { buildUnparsedCnFloorModWarning } from "../unparsed_floor_mod_guard.js";
 import { sameStringArray } from "./fallback_matchers.js";
 import { splitLeadingModTags } from "./stat_patterns.js";
 import {
@@ -402,6 +403,10 @@ export function extractWeGameItemMods(
         }
         if (!res.matched) {
           warnings.add(`Untranslated mod preserved: ${inner}`);
+          const floorWarn = buildUnparsedCnFloorModWarning(inner);
+          if (floorWarn !== null) {
+            warnings.add(floorWarn);
+          }
         }
         parsedLines.push(`Bonded: ${collapseSingleModLineBreaks(res.translated)}`);
         idx += 1;
@@ -415,7 +420,12 @@ export function extractWeGameItemMods(
         }
       }
       if (!res.matched) {
-        warnings.add(`Untranslated mod preserved: ${collapseSingleModLineBreaks(res.translated)}`);
+        const collapsedRaw = collapseSingleModLineBreaks(res.translated);
+        warnings.add(`Untranslated mod preserved: ${collapsedRaw}`);
+        const floorWarn = buildUnparsedCnFloorModWarning(collapsedRaw);
+        if (floorWarn !== null) {
+          warnings.add(floorWarn);
+        }
       }
       const collapsed = collapseSingleModLineBreaks(res.translated);
       if (collapsed.length > 0) {

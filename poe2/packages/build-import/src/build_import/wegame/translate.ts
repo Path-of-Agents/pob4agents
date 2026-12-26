@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, HAS_CJK_RE, ownValue } from "@pob4agents/core";
-import { POE1_ZH_TO_POE2_ALIAS } from "@pob4agents/game-data";
+import { POE1_ZH_TO_POE2_ALIAS, POE2_ABYSSAL_NOTABLES_I18N } from "@pob4agents/game-data";
 import {
   buildSortedBaseSubstringIndex,
   compactAsciiAlnum,
@@ -124,6 +124,18 @@ export class WeGameTranslator {
       const compactKey = normWeGameKey(zh).replace(/\s+/g, "");
       if (compactKey.length > 0 && en.trim().length > 0) {
         this.instillsByZh.set(compactKey, en.trim());
+      }
+    }
+    for (const ab of POE2_ABYSSAL_NOTABLES_I18N) {
+      for (const zhLabel of [ab.cn, ab.tw]) {
+        const compactKey = normWeGameKey(zhLabel).replace(/\s+/g, "");
+        if (compactKey.length > 0 && !this.passivesByZh.has(compactKey)) {
+          this.passivesByZh.set(compactKey, ab.en);
+        }
+      }
+      const cleanSid = ab.id.trim().toLowerCase();
+      if (cleanSid.length > 0 && !this.passivesByStringId.has(cleanSid)) {
+        this.passivesByStringId.set(cleanSid, ab.en);
       }
     }
     for (const [zh, en] of Object.entries(catalog.zhToPassive ?? {})) {

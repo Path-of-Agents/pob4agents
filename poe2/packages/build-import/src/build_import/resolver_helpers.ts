@@ -35,6 +35,7 @@ import {
 } from "./passive_tree_url.js";
 import type { ResolveBuildSourceOptions, ResolvedBuildSource } from "./resolver.js";
 import { detectStalePre10BuildWarnings } from "./stale_build_guard.js";
+import { scanXmlUnparsedCnFloorModWarnings } from "./unparsed_floor_mod_guard.js";
 import { convertWeGameBundleToPob2Xml } from "./wegame/convert.js";
 import { buildWeGameConvertOptionsFromEngine } from "./wegame/engine_options.js";
 
@@ -61,11 +62,17 @@ export function appendStalePre10Warnings(resolved: ResolvedBuildSource): Resolve
   const xml = migrated.changed ? migrated.xml : resolved.xml;
   const code = migrated.changed ? xmlToShareCode(xml) : resolved.code;
   const stale = detectStalePre10BuildWarnings(xml);
-  if (!migrated.changed && migrated.warnings.length === 0 && stale.length === 0) {
+  const unparsedFloor = scanXmlUnparsedCnFloorModWarnings(xml);
+  if (
+    !migrated.changed &&
+    migrated.warnings.length === 0 &&
+    stale.length === 0 &&
+    unparsedFloor.length === 0
+  ) {
     return resolved;
   }
   const merged = [...resolved.warnings];
-  for (const w of [...migrated.warnings, ...stale]) {
+  for (const w of [...migrated.warnings, ...stale, ...unparsedFloor]) {
     if (!merged.includes(w)) {
       merged.push(w);
     }

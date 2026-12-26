@@ -11,6 +11,7 @@ import {
 } from "@pob4agents/core";
 import {
   classifyGemObtainability,
+  POE2_ABYSSAL_NOTABLES_I18N,
   POE2_BASE_RENAME_PAIRS,
   POE2_CLASSES_AND_ASCENDANCIES_I18N,
   POE2_RUNE_RENAME_PAIRS,
@@ -321,6 +322,13 @@ function appendBaseEntries(store: GameDataStore, out: TranslateCatalogEntry[]): 
     const cnCands = cnByBase.get(cleanEn) ?? [];
     const twCands = twByBase.get(cleanEn) ?? [];
     const slug = Object.hasOwn(l10n.baseToSlug, cleanEn) ? l10n.baseToSlug[cleanEn] : undefined;
+    const cn = patchCn ?? cnCands[0] ?? null;
+    const tw = twCands[0] ?? null;
+    const officialAliases = [...(BASE_RENAME_ALIASES.get(cleanEn) ?? [])];
+    const searchAliases = dedupeStrings(
+      [...cnCands, ...twCands],
+      [cleanEn, cn, tw, ...officialAliases],
+    );
     out.push({
       domain: "base",
       id:
@@ -329,10 +337,11 @@ function appendBaseEntries(store: GameDataStore, out: TranslateCatalogEntry[]): 
           : slugifyTranslateId("base", cleanEn),
       disambiguation: slug !== undefined && slug.length > 0 ? `base (${slug})` : "base",
       en: cleanEn,
-      cn: patchCn ?? cnCands[0] ?? null,
-      tw: twCands[0] ?? null,
+      cn,
+      tw,
       obtainable: true,
-      officialAliases: [...(BASE_RENAME_ALIASES.get(cleanEn) ?? [])],
+      officialAliases,
+      ...(searchAliases !== undefined ? { searchAliases } : {}),
       ...(slug !== undefined && slug.length > 0 ? { extra: { slug } } : {}),
     });
   }
@@ -398,6 +407,32 @@ function appendPassiveEntries(store: GameDataStore, out: TranslateCatalogEntry[]
       obtainable: true,
       officialAliases: [],
       extra: { nodeId: inst.nodeId },
+    });
+  }
+
+  for (const ab of POE2_ABYSSAL_NOTABLES_I18N) {
+    const key = `abyssal_notable|${ab.en.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const cn = cleanCnValue(ab.cn);
+    const tw = cleanTwValue(ab.tw);
+    const searchFields = dedupeStrings([ab.id, ab.statEn, ab.statCn], [ab.en, cn, tw]);
+    out.push({
+      domain: "passive",
+      id: ab.id,
+      disambiguation: `passive:abyssal_notable (#${ab.hash})`,
+      kind: "abyssal_notable",
+      en: ab.en,
+      cn,
+      tw,
+      obtainable: true,
+      officialAliases: [],
+      ...(searchFields !== undefined ? { searchFields } : {}),
+      extra: {
+        hash: ab.hash,
+        statEn: ab.statEn,
+        statCn: ab.statCn,
+      },
     });
   }
 }

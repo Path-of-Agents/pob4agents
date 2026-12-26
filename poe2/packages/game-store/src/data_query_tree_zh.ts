@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { foldHan, isRecord, stripUtf8Bom } from "@pob4agents/core";
-import { resolvePoe1ZhAlias, searchPoe2ClassOrAscendancyI18n } from "@pob4agents/game-data";
+import { foldHan, hasStrictTraditionalHan, isRecord, stripUtf8Bom } from "@pob4agents/core";
+import {
+  POE2_CLASSES_AND_ASCENDANCIES_I18N,
+  resolvePoe1ZhAlias,
+  searchPoe2ClassOrAscendancyI18n,
+} from "@pob4agents/game-data";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
 import type { GameDataStore } from "./store.js";
 
@@ -344,6 +348,34 @@ export function getRuntimePassiveZhLookup(store: GameDataStore): RuntimePassiveZ
       seenPaths.add(filePath);
       readPassivesJsonEntries(filePath, enToZh);
     }
+  }
+  // Fallback to bundled offline SSOT CN names (ascendancy notables like #32905 Entwined Realities,
+  // keystones, classes/ascendancies, and instill notables) so `data tree --realm cn --id <id>`
+  // always surfaces verified `zhCn` even without optional PobTools-zh runtime packs installed.
+  const putFallbackCn = (enName: string, zhRaw: string | undefined): void => {
+    const cleanEn = enName.trim().toLowerCase();
+    const cleanZh = zhRaw?.trim() ?? "";
+    if (
+      cleanEn.length === 0 ||
+      cleanZh.length === 0 ||
+      enToZh.has(cleanEn) ||
+      hasStrictTraditionalHan(cleanZh)
+    ) {
+      return;
+    }
+    enToZh.set(cleanEn, cleanZh);
+  };
+  for (const indexed of store.getReferenceIndex().entries) {
+    const ref = indexed.entry;
+    if (ref.kind === "ascendancy" || ref.kind === "keystone") {
+      putFallbackCn(ref.name, ref.nameZh);
+    }
+  }
+  for (const inst of store.getRuneInstillData().instills) {
+    putFallbackCn(inst.name, inst.zhCn);
+  }
+  for (const cls of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
+    putFallbackCn(cls.en, cls.cn);
   }
   const lookup: RuntimePassiveZhLookup = { enToZh };
   if (enToZh.size > 0) {

@@ -96,6 +96,16 @@ function queryBases(
   }
   const effectiveQuery = stale?.canonicalBase ?? rawQuery;
   const l10n = store.getCraftL10n();
+  const patchBaseEnToCn = store.getWegameCnStatPatch().baseEnToCn;
+  const resolveRealmBaseLabel = (enName: string, fallbackZh?: string): string | undefined => {
+    if (realm === "cn" && Object.hasOwn(patchBaseEnToCn, enName)) {
+      const cn = patchBaseEnToCn[enName]?.trim();
+      if (cn !== undefined && cn.length > 0) {
+        return cn;
+      }
+    }
+    return fallbackZh;
+  };
   const candidates = expandActiveBasePrefixCandidates(effectiveQuery);
   let resolvedDirect: { readonly canonicalEn: string; readonly slug: string } | null = null;
   let matchedCandidate: string | null = null;
@@ -147,8 +157,10 @@ function queryBases(
     if (uo !== null) {
       warnings.push(formatUniqueOnlyBaseMessage(uo));
     }
+    const localizedName = resolveRealmBaseLabel(resolvedDirect.canonicalEn);
     items.push({
       name: resolvedDirect.canonicalEn,
+      ...(localizedName !== undefined ? { localizedName } : {}),
       slug: resolvedDirect.slug,
       ...(resolvedDirect.canonicalEn !== rawQuery.trim() ? { matchedFrom: rawQuery.trim() } : {}),
       ...uniqueOnlyFields(resolvedDirect.canonicalEn),
@@ -168,12 +180,12 @@ function queryBases(
     ) {
       seen.add(enName);
       const tri = resolveTabletOrRelicBase(enName);
+      const localizedName = tri !== null ? tri.realmNames[realm] : resolveRealmBaseLabel(enName);
       items.push({
         name: enName,
+        ...(localizedName !== undefined ? { localizedName } : {}),
         slug,
-        ...(tri !== null
-          ? { localizedName: tri.realmNames[realm], realmNames: tri.realmNames, kind: tri.kind }
-          : {}),
+        ...(tri !== null ? { realmNames: tri.realmNames, kind: tri.kind } : {}),
         ...uniqueOnlyFields(enName),
       });
     }
@@ -191,7 +203,7 @@ function queryBases(
         seen.add(enName);
         items.push({
           name: enName,
-          localizedName: zhName,
+          localizedName: resolveRealmBaseLabel(enName, zhName) ?? zhName,
           slug: l10n.baseToSlug[enName] ?? "",
           ...uniqueOnlyFields(enName),
         });

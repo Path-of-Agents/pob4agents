@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { foldHan, HAS_CJK_RE } from "@pob4agents/core";
+
+export const UNPARSED_FLOOR_MOD_TAG = "[UNPARSED-MOD-MAY-AFFECT-FLOOR]" as const;
+
+const FLOOR_AFFECTING_KEYWORDS: readonly string[] = ["精魂", "抗性", "保留", "属性"];
+const MAX_CITED_MOD_CHARS = 160;
+const NO_CN_MARKER = "NO_CN";
+
+const ITEM_FOOTER_LINES: ReadonlySet<string> = new Set([
+  "corrupted",
+  "mirrored",
+  "sanctified",
+  "twice corrupted",
+  "unidentified",
+]);
+
+const ITEM_HEADER_PREFIXES: readonly string[] = [
+  "rarity:",
+  "item level:",
+  "levelreq:",
+  "quality:",
+  "armour:",
+  "evasion:",
+  "energy shield:",
+  "ward:",
+  "spirit:",
+  "sockets:",
+  "rune:",
+  "radius:",
+  "charm slots:",
+  "unique id:",
+  "variant:",
+  "selected variant:",
+  "has alt variant:",
+  "selected alt variant:",
+  "has alt variant two:",
+  "selected alt variant two:",
+  "league:",
+  "crafted:",
+  "prefix:",
+  "suffix:",
+  "catalyst:",
+  "catalystquality:",
+  "implicits:",
+  "item class:",
+  "requirements:",
+];
+
+function stripLeadingPobModTags(raw: string): string {
+  let s = raw.trim();
+  while (s.startsWith("{")) {
+    const close = s.indexOf("}");
+    if (close < 0) {
+      break;
+    }
+    s = s.slice(close + 1).trimStart();
+  }
+  return s;
+}
+
+function sanitizeCitedLine(raw: string): string {
+  const flat = stripLeadingPobModTags(raw)
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .trim();
+  if (flat.length <= MAX_CITED_MOD_CHARS) {
+    return flat;
+  }
+  return `${flat.slice(0, MAX_CITED_MOD_CHARS - 3)}...`;
+}
+
+export function matchFloorAffectingCnKeywords(rawLine: string): readonly string[] {
+  const cleaned = rawLine.trim();
+  if (cleaned.length === 0) {
+    return [];
+  }
+  const hasCjk = HAS_CJK_RE.test(cleaned);
+  const hasNoCn = cleaned.includes(NO_CN_MARKER);
+  if (!hasCjk && !hasNoCn) {
+    return [];
+  }
+  const folded = foldHan(cleaned);
+  const matched: string[] = [];
+  for (const kw of FLOOR_AFFECTING_KEYWORDS) {
+    if (folded.includes(kw)) {
+      matched.push(kw);
+    }
+  }
+  return matched;
+}
+
+/**
+ * Build a structured `[UNPARSED-MOD-MAY-AFFECT-FLOOR]` warning when an unparsed or `NO_CN`
+ * Chinese item modifier line contains a floor-affecting keyword (`精魂`/`抗性`/`保留`/`属性`).
+ */
+export function buildUnparsedCnFloorModWarning(rawLine: string): string | null {
+  const keywords = matchFloorAffectingCnKeywords(rawLine);
+  if (keywords.length === 0) {
+    return null;
+  }
+  const cited = sanitizeCitedLine(rawLine);
+  return `${UNPARSED_FLOOR_MOD_TAG} Unparsed Chinese mod line (${keywords.join("/")}) may affect Spirit/Resistance/Reservation/Attribute floor: ${cited}`;
+}
+
+function isItemHeaderLine(line: string): boolean {
+  const low = line.toLowerCase();
+  for (const prefix of ITEM_HEADER_PREFIXES) {
+    if (low.startsWith(prefix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isLikelyFlavorLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (trimmed.length === 0) {
+    return true;
+  }
+  // Flavor text lines are commonly wrapped in Chinese/ASCII quotation marks and lack numeric/mod syntax.
+  if (
+    (trimmed.startsWith("「") && trimmed.endsWith("」")) ||
+    (trimmed.startsWith("“") && trimmed.endsWith("”")) ||
+    (trimmed.startsWith('"') && trimmed.endsWith('"'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function extractModLinesFromItemBody(body: string): readonly string[] {
+  const lines = body
+    .split(/\r?\n/)
+    .map((ln) => ln.trim())
+    .filter((ln) => ln.length > 0);
+  if (lines.length === 0) {
+    return [];
+  }
+  const implicitsIdx = lines.findIndex((ln) => ln.toLowerCase().startsWith("implicits:"));
+  const modLines: string[] = [];
+  if (implicitsIdx >= 0) {
+    for (let i = implicitsIdx + 1; i < lines.length; i += 1) {
+      const ln = lines[i];
+      if (ln === undefined) continue;
+      if (ITEM_FOOTER_LINES.has(ln.toLowerCase()) || isItemHeaderLine(ln)) {
+        continue;
+      }
+      if (!isLikelyFlavorLine(ln)) {
+        modLines.push(ln);
+      }
+    }
+    return modLines;
+  }
+
+  // Fallback for minimal `<Item>` blocks lacking an `Implicits:` line: skip Rarity + name/base header.
+  let idx = 0;
+  if (lines[0]?.toLowerCase().startsWith("rarity:")) {
+    const rarity = lines[0].slice("rarity:".length).trim().toUpperCase();
+    idx = rarity === "RARE" || rarity === "UNIQUE" ? 3 : 2;
+  }
+  for (; idx < lines.length; idx += 1) {
+    const ln = lines[idx];
+    if (ln === undefined) continue;
+    if (ITEM_FOOTER_LINES.has(ln.toLowerCase()) || isItemHeaderLine(ln)) {
+      continue;
+    }
+    if (!isLikelyFlavorLine(ln)) {
+      modLines.push(ln);
+    }
+  }
+  return modLines;
+}
+
+/**
+ * Linear-time (`O(n)`) scanner over `<Item>...</Item>` blocks in imported `<PathOfBuilding2>` XML
+ * to flag unparsed Chinese mod lines containing floor-affecting keywords (`精魂`/`抗性`/`保留`/`属性`).
+ */
+export function scanXmlUnparsedCnFloorModWarnings(xml: string): readonly string[] {
+  const warnings: string[] = [];
+  const seen = new Set<string>();
+  const lower = xml.toLowerCase();
+  let pos = 0;
+  while (pos < lower.length) {
+    const openStart = lower.indexOf("<item", pos);
+    if (openStart < 0) {
+      break;
+    }
+    const afterTag = lower.charCodeAt(openStart + 5);
+    const isItemTag =
+      afterTag === 62 || // '>'
+      afterTag === 32 || // ' '
+      afterTag === 9 || // '\t'
+      afterTag === 10 || // '\n'
+      afterTag === 13; // '\r'
+    if (!isItemTag) {
+      pos = openStart + 5;
+      continue;
+    }
+    const openEnd = lower.indexOf(">", openStart + 5);
+    if (openEnd < 0) {
+      break;
+    }
+    if (lower.charCodeAt(openEnd - 1) === 47) {
+      // Self-closing `<Item .../>`
+      pos = openEnd + 1;
+      continue;
+    }
+    const closeStart = lower.indexOf("</item>", openEnd + 1);
+    if (closeStart < 0) {
+      break;
+    }
+    const body = xml.slice(openEnd + 1, closeStart);
+    if (HAS_CJK_RE.test(body) || body.includes(NO_CN_MARKER)) {
+      for (const modLine of extractModLinesFromItemBody(body)) {
+        const warn = buildUnparsedCnFloorModWarning(modLine);
+        if (warn !== null && !seen.has(warn)) {
+          seen.add(warn);
+          warnings.push(warn);
+        }
+      }
+    }
+    pos = closeStart + 7;
+  }
+  return warnings;
+}
