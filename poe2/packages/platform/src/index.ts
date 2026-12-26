@@ -35,7 +35,7 @@ export {
   type RetrySleepFn,
   sleepWithSignal,
 } from "./net_http.js";
-export { resolveCacheDir, resolveRuntimeDir } from "./paths.js";
+export { resolveCacheDir, resolveDefaultDataDir, resolveRuntimeDir } from "./paths.js";
 export { isPidAlive } from "./pid.js";
 export { resolveProxy, validateProxyUrl } from "./proxy.js";
 export { createProxyAgents, PROXY_TUNNEL_SIGNAL, type ProxyAgents } from "./proxy_agents.js";

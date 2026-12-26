@@ -181,6 +181,61 @@ async function runIntakeWithGateFallback(
   }
 }
 
+async function runOfflineNoEngineFixups(
+  resolvedXml: string,
+  buildInfo: Readonly<Record<string, unknown>>,
+): Promise<{
+  readonly fixupWarnings: readonly string[];
+  readonly loadExtras: Record<string, unknown>;
+}> {
+  const aug = await augmentPostLoadFixups({
+    resolvedXml,
+    ascendClassName: readOptionalString(buildInfo, "ascendClassName") ?? "",
+    existingWarnings: [],
+    existingFixups: [],
+  });
+  return {
+    fixupWarnings: aug.fixupWarnings,
+    loadExtras: buildLoadFixupExtras(aug, null),
+  };
+}
+
+function buildEngineMissingLoadMessage(engineDir: string, intakeRequested: boolean): string {
+  if (intakeRequested) {
+    return `[engine-missing] No valid PoB2 LuaJIT engine found at '${engineDir}'. Set POB2_ENGINE_DIR=<engine-dir> or run 'pob2 bootstrap' first.`;
+  }
+  return `[engine-missing] PoB2 engine not found at '${engineDir}'; build was stored without engine calculation. Set POB2_ENGINE_DIR=<engine-dir> or run 'pob2 bootstrap' before running diagnose/what-if.`;
+}
+
+function canReuseLoadedSlotSnapshot(
+  rec: DaemonSlotRecord,
+  client: BridgeClient,
+  resolvedCode: string,
+  forceReload: boolean,
+  explicitBuildInfo: Record<string, unknown> | null,
+): boolean {
+  const snap = rec.lastLoadSnapshot;
+  const committedCode = rec.committedCode;
+  return (
+    !forceReload &&
+    explicitBuildInfo === null &&
+    snap !== undefined &&
+    committedCode !== null &&
+    rec.buildInfo !== null &&
+    rec.pendingRehydrate !== true &&
+    client.isAlive() &&
+    client.hasLoadedBuild &&
+    client.lastGoodCode === committedCode &&
+    snap.rev === rec.rev &&
+    snap.committedCode === committedCode &&
+    snap.locale === client.getLocale() &&
+    (snap.inputCode === resolvedCode || committedCode === resolvedCode) &&
+    rec.redTextGate !== undefined &&
+    rec.redTextGate.rev === rec.rev &&
+    rec.redTextProbeDegradedRev !== rec.rev
+  );
+}
+
 export async function executeDaemonSlotLoad(
   host: DaemonSlotOpsHost,
   params: Readonly<Record<string, unknown>>,
@@ -259,12 +314,17 @@ export async function executeDaemonSlotLoad(
   };
 
   const bridgePool = host.getBridgePool();
+  const engineMissingWarning =
+    bridgePool === null ? buildEngineMissingLoadMessage(host.engineDir, false) : null;
   if (intakeRequested && bridgePool === null) {
     throw new AppError(
       "POE2-ENGINE-NOT-FOUND",
       "EngineUnavailable",
-      `No valid PoB2 LuaJIT engine found at '${host.engineDir}'. Run 'pob2 bootstrap' first.`,
-      { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+      buildEngineMissingLoadMessage(host.engineDir, true),
+      {
+        exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+        hint: "Set POB2_ENGINE_DIR=<engine-dir> or run 'pob2 bootstrap' to install the PoB2 engine.",
+      },
     );
   }
   if (bridgePool !== null) {
@@ -273,22 +333,10 @@ export async function executeDaemonSlotLoad(
       const committedCode = rec.committedCode;
       const cachedBuildInfo = rec.buildInfo;
       if (
-        !forceReload &&
-        explicitBuildInfo === null &&
         snap !== undefined &&
         committedCode !== null &&
         cachedBuildInfo !== null &&
-        rec.pendingRehydrate !== true &&
-        client.isAlive() &&
-        client.hasLoadedBuild &&
-        client.lastGoodCode === committedCode &&
-        snap.rev === rec.rev &&
-        snap.committedCode === committedCode &&
-        snap.locale === client.getLocale() &&
-        (snap.inputCode === resolved.code || committedCode === resolved.code) &&
-        rec.redTextGate !== undefined &&
-        rec.redTextGate.rev === rec.rev &&
-        rec.redTextProbeDegradedRev !== rec.rev
+        canReuseLoadedSlotSnapshot(rec, client, resolved.code, forceReload, explicitBuildInfo)
       ) {
         reused = true;
         effectiveCode = committedCode;
@@ -343,14 +391,9 @@ export async function executeDaemonSlotLoad(
       }
     });
   } else {
-    const aug = await augmentPostLoadFixups({
-      resolvedXml: resolved.xml,
-      ascendClassName: readOptionalString(buildInfo, "ascendClassName") ?? "",
-      existingWarnings: [],
-      existingFixups: [],
-    });
-    fixupWarnings = aug.fixupWarnings;
-    loadExtras = buildLoadFixupExtras(aug, null);
+    const offlineFixup = await runOfflineNoEngineFixups(resolved.xml, buildInfo);
+    fixupWarnings = offlineFixup.fixupWarnings;
+    loadExtras = offlineFixup.loadExtras;
     commitRecord();
   }
 
@@ -358,7 +401,11 @@ export async function executeDaemonSlotLoad(
     return intakePayload;
   }
 
-  const allWarnings = mergeUniqueWarnings(resolved.warnings, fixupWarnings);
+  const allWarnings = mergeUniqueWarnings(
+    resolved.warnings,
+    fixupWarnings,
+    engineMissingWarning !== null ? [engineMissingWarning] : [],
+  );
   return {
     ok: true,
     game: GAME_ID,

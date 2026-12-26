@@ -10,7 +10,7 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { type NodeUnlockConstraint, normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
-import { findTreeLua, readTreeLuaNodes } from "@pob4agents/lua-bridge";
+import { findTreeLua, readTreeLuaNodes, resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import {
   lookupInstillByRecipe,
@@ -397,7 +397,11 @@ function handleInstillBridge(ctx: CliCommandContext, args: readonly string[]): n
 function loadOfflineUnlockConstraints(ctx: CliCommandContext): Map<number, NodeUnlockConstraint> {
   const out = new Map<number, NodeUnlockConstraint>();
   try {
-    const found = findTreeLua(ctx.env.POB2_ENGINE_DIR ?? "", undefined, {
+    const engineDir = resolveEngineRoot(ctx.runtimeDir, {
+      env: ctx.env,
+      platform: ctx.options.platform,
+    });
+    const found = findTreeLua(engineDir, undefined, {
       allowOverlay: true,
       assetsDir: ctx.options.assetsDir,
       runtimeDir: ctx.options.runtimeDir,
