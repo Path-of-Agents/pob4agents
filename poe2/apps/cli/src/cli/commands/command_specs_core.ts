@@ -45,7 +45,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "core",
     name: "help",
     summary: "Show compact 1-screen PoE2 CLI cheat-sheet (--brief) or command help.",
-    usage: "[--brief|-b] [command [subcommand]]",
+    usage: "[--brief|-b] [--full] [command [subcommand]]",
   },
   {
     group: "core",
@@ -255,7 +255,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     subcommands: [
       {
         name: "inspect",
-        usage: "[--target main|compare]",
+        usage: "[--target main|compare] [--full]",
         summary: "Inspect allocated PoE2 passive tree nodes, overrides, and weapon-set state.",
       },
       {
@@ -361,7 +361,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "apply",
         usage:
-          "(--spec <json|@file> | --spec-file <path> | --ops <json|@file> | --variants <json|@file>) [--apply|--commit]",
+          "(--spec <json|@file> | --spec-file <path> | --ops <json|@file> | --variants <json|@file>) [--apply|--commit] [--full]",
         summary: "Execute atomic multi-domain CoW mutation or variant batch.",
         examples: [
           `pob2 what-if apply --ops '[{"config":{"enemyDistance":1,"enemyLightningResist":0}}]'`,

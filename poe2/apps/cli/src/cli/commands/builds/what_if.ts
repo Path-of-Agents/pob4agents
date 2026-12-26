@@ -26,6 +26,15 @@ import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { registerCommandFromSpec } from "../command_specs.js";
+import {
+  formatWhatIfMarkdown,
+  parseBoolOption,
+  parseRemoveNodeIds,
+  preprocessTreeRemoveArgs,
+  preprocessUnequipArgs,
+  REMOVE_USE_TREE_NODE_SENTINEL,
+  UNEQUIP_USE_SLOT_SENTINEL,
+} from "./what_if_helpers.js";
 import { handleWhatIfSet } from "./what_if_set.js";
 
 const LEGACY_WHATIF_FLAG_DOMAIN: Readonly<Record<string, string>> = {
@@ -61,133 +70,19 @@ const LEGACY_WHATIF_FLAG_DOMAIN: Readonly<Record<string, string>> = {
   "--variants": "apply",
 };
 
-const UNEQUIP_USE_SLOT_SENTINEL = "__USE_SLOT__";
-const REMOVE_USE_TREE_NODE_SENTINEL = "__USE_TREE_NODE__";
-
-function preprocessTreeRemoveArgs(args: readonly string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < args.length; i += 1) {
-    const tok = args[i];
-    if (tok === undefined) continue;
-    if (tok === "--remove") {
-      const next = args[i + 1];
-      if (next === undefined || next.startsWith("-")) {
-        out.push("--remove", REMOVE_USE_TREE_NODE_SENTINEL);
-        continue;
-      }
-    }
-    out.push(tok);
-  }
-  return out;
-}
-
-function parseRemoveNodeIds(raw: string): number[] {
-  const parts = raw
-    .split(",")
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
-  if (parts.length === 0) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "Option '--remove' requires a positive integer node ID (or comma-separated IDs), or pair '--remove' with '--tree-node <id>'.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  const ids: number[] = [];
-  for (const part of parts) {
-    const id = parseIntFlag(part, "--remove", { min: 1 });
-    if (id !== undefined) ids.push(id);
-  }
-  return ids;
-}
-
-function parseBoolOption(raw: string | undefined, flagName: string): boolean | undefined {
-  if (raw === undefined) {
-    return undefined;
-  }
-  const low = raw.trim().toLowerCase();
-  if (low === "true" || low === "1" || low === "yes") {
-    return true;
-  }
-  if (low === "false" || low === "0" || low === "no") {
-    return false;
-  }
-  throw new AppError(
-    "POE2-INVALID-ARGS",
-    "InvalidArgs",
-    `Option '${flagName}' expects true|false (got '${echoArg(raw)}').`,
-    { exitCode: EXIT_CODES.INVALID_ARGS },
-  );
-}
-
-function preprocessUnequipArgs(args: readonly string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < args.length; i += 1) {
-    const tok = args[i];
-    if (tok === undefined) continue;
-    if (tok === "--unequip") {
-      const next = args[i + 1];
-      if (next === undefined || next.startsWith("-")) {
-        out.push("--unequip", UNEQUIP_USE_SLOT_SENTINEL);
-        continue;
-      }
-    }
-    out.push(tok);
-  }
-  return out;
-}
-
-function formatWhatIfMarkdown(res: Readonly<Record<string, unknown>>): string {
-  const mode = typeof res.mode === "string" ? res.mode : "cow";
-  const applied = res.applied === true;
-  const target = typeof res.target === "string" ? res.target : "main";
-  const lines = [`### PoE2 CoW What-If (${mode} | slot=\`${target}\` | applied=${applied})`];
-  if (typeof res.label === "string" && res.label.length > 0) {
-    lines.push(`> ${res.label}`);
-  }
-  if (Array.isArray(res.results)) {
-    for (let i = 0; i < res.results.length; i += 1) {
-      const entry = res.results[i];
-      if (isRecord(entry) && typeof entry.label === "string" && entry.label.length > 0) {
-        lines.push(`- Variant #${i + 1}: ${entry.label}`);
-      }
-    }
-  }
-
-  const delta = isRecord(res.delta) ? res.delta : {};
-  for (const [metric, entry] of Object.entries(delta)) {
-    if (!isRecord(entry)) continue;
-    const before = typeof entry.before === "number" ? entry.before : 0;
-    const after = typeof entry.after === "number" ? entry.after : 0;
-    const d = typeof entry.delta === "number" ? entry.delta : 0;
-    const pct =
-      typeof entry.deltaPct === "number" ? ` (${d >= 0 ? "+" : ""}${entry.deltaPct}%)` : "";
-    lines.push(`- ${metric}: ${before} -> ${after} (${d >= 0 ? "+" : ""}${d}${pct})`);
-  }
-  if (typeof res.restoreFallback === "string" && res.restoreFallback.length > 0) {
-    lines.push(`- [restoreFallback] ${res.restoreFallback}`);
-  }
-  const warnings = Array.isArray(res.warnings) ? res.warnings : [];
-  for (const w of warnings) {
-    if (typeof w === "string" && w.length > 0) {
-      lines.push(`- [warning] ${w}`);
-    }
-  }
-  return lines.join("\n");
-}
-
 async function dispatchWhatIf(
   ctx: CliCommandContext,
   target: string,
   apply: boolean,
   params: Readonly<Record<string, unknown>>,
+  full = false,
 ): Promise<number> {
   const res = await callDaemon(
     "what_if",
     {
       target: resolveTargetSlot(target, ctx.env),
       apply,
+      ...(full ? { full: true } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       ...params,
@@ -201,7 +96,7 @@ async function handleWhatIfEquip(ctx: CliCommandContext, args: readonly string[]
   const parsed = parseSubFlags(
     preprocessUnequipArgs(args),
     {
-      booleans: ["--apply", "--clipboard"],
+      booleans: ["--apply", "--clipboard", "--full"],
       strings: ["--target", "--slot", "--item-text", "--item-file", "--unequip", "--weapon-swap"],
       multiples: ["--mod-edit"],
     },
@@ -282,20 +177,26 @@ async function handleWhatIfEquip(ctx: CliCommandContext, args: readonly string[]
   }
 
   const modEdits = rawModEdits.map((raw) => parseJsonOrFile(raw, ctx.cwd));
-  return dispatchWhatIf(ctx, target, apply, {
-    ...(canonSlot !== undefined ? { slot: canonSlot } : {}),
-    ...(resolvedItemText !== undefined ? { item_text: resolvedItemText } : {}),
-    ...(canonUnequip !== undefined ? { unequip_slot: canonUnequip } : {}),
-    ...(weaponSwap !== undefined ? { weapon_swap: weaponSwap } : {}),
-    ...(modEdits.length > 0 ? { mod_edits: modEdits } : {}),
-  });
+  return dispatchWhatIf(
+    ctx,
+    target,
+    apply,
+    {
+      ...(canonSlot !== undefined ? { slot: canonSlot } : {}),
+      ...(resolvedItemText !== undefined ? { item_text: resolvedItemText } : {}),
+      ...(canonUnequip !== undefined ? { unequip_slot: canonUnequip } : {}),
+      ...(weaponSwap !== undefined ? { weapon_swap: weaponSwap } : {}),
+      ...(modEdits.length > 0 ? { mod_edits: modEdits } : {}),
+    },
+    parsed.booleans.get("--full") === true,
+  );
 }
 
 async function handleWhatIfTree(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     preprocessTreeRemoveArgs(args),
     {
-      booleans: ["--apply", "--isolated-node", "--anoint-preview"],
+      booleans: ["--apply", "--isolated-node", "--anoint-preview", "--full"],
       strings: [
         "--target",
         "--tree-node",
@@ -354,22 +255,28 @@ async function handleWhatIfTree(ctx: CliCommandContext, args: readonly string[])
       "what-if tree requires at least one of --tree-node, --remove, --alloc-mode, or --attribute-node (POE2-NO-OP).",
     );
   }
-  return dispatchWhatIf(ctx, target, apply, {
-    ...(treeNode !== undefined ? { tree_node: treeNode } : {}),
-    ...(treeAction !== undefined ? { tree_action: treeAction } : {}),
-    ...(removeNodes !== undefined ? { remove_nodes: removeNodes } : {}),
-    ...(allocMode !== undefined ? { alloc_mode: allocMode } : {}),
-    ...(anointPreview ? { anoint_preview: true } : {}),
-    ...(attributeNode !== undefined ? { attribute_node: attributeNode } : {}),
-    ...(attribute !== undefined ? { attribute } : {}),
-  });
+  return dispatchWhatIf(
+    ctx,
+    target,
+    apply,
+    {
+      ...(treeNode !== undefined ? { tree_node: treeNode } : {}),
+      ...(treeAction !== undefined ? { tree_action: treeAction } : {}),
+      ...(removeNodes !== undefined ? { remove_nodes: removeNodes } : {}),
+      ...(allocMode !== undefined ? { alloc_mode: allocMode } : {}),
+      ...(anointPreview ? { anoint_preview: true } : {}),
+      ...(attributeNode !== undefined ? { attribute_node: attributeNode } : {}),
+      ...(attribute !== undefined ? { attribute } : {}),
+    },
+    parsed.booleans.get("--full") === true,
+  );
 }
 
 async function handleWhatIfSkill(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--apply"],
+      booleans: ["--apply", "--full"],
       strings: [
         "--target",
         "--gem-group",
@@ -437,18 +344,24 @@ async function handleWhatIfSkill(ctx: CliCommandContext, args: readonly string[]
     );
   }
 
-  return dispatchWhatIf(ctx, target, apply, {
-    ...(gemGroup !== undefined ? { gem_group: gemGroup } : {}),
-    ...(gemIndex !== undefined ? { gem_index: gemIndex } : {}),
-    ...(gemLevel !== undefined ? { gem_level: gemLevel } : {}),
-    ...(gemQuality !== undefined ? { gem_quality: gemQuality } : {}),
-    ...(gemEnabled !== undefined ? { gem_enabled: gemEnabled } : {}),
-    ...(set1 !== undefined ? { set1 } : {}),
-    ...(set2 !== undefined ? { set2 } : {}),
-    ...(set3 !== undefined ? { set3 } : {}),
-    ...(mainSocketGroup !== undefined ? { main_socket_group: mainSocketGroup } : {}),
-    ...(mainActiveSkill !== undefined ? { main_active_skill: mainActiveSkill } : {}),
-  });
+  return dispatchWhatIf(
+    ctx,
+    target,
+    apply,
+    {
+      ...(gemGroup !== undefined ? { gem_group: gemGroup } : {}),
+      ...(gemIndex !== undefined ? { gem_index: gemIndex } : {}),
+      ...(gemLevel !== undefined ? { gem_level: gemLevel } : {}),
+      ...(gemQuality !== undefined ? { gem_quality: gemQuality } : {}),
+      ...(gemEnabled !== undefined ? { gem_enabled: gemEnabled } : {}),
+      ...(set1 !== undefined ? { set1 } : {}),
+      ...(set2 !== undefined ? { set2 } : {}),
+      ...(set3 !== undefined ? { set3 } : {}),
+      ...(mainSocketGroup !== undefined ? { main_socket_group: mainSocketGroup } : {}),
+      ...(mainActiveSkill !== undefined ? { main_active_skill: mainActiveSkill } : {}),
+    },
+    parsed.booleans.get("--full") === true,
+  );
 }
 
 async function handleWhatIfConfig(
@@ -458,7 +371,7 @@ async function handleWhatIfConfig(
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--apply"],
+      booleans: ["--apply", "--full"],
       multiples: ["--set"],
       strings: ["--target", "--level", "--config-key", "--config-value", "--custom-mods"],
     },
@@ -489,20 +402,26 @@ async function handleWhatIfConfig(
       "what-if config requires at least one of --level, --set key=val, --config-key, or --custom-mods (POE2-NO-OP).",
     );
   }
-  return dispatchWhatIf(ctx, target, apply, {
-    ...(level !== undefined ? { level } : {}),
-    ...(configKey !== undefined ? { config_key: configKey } : {}),
-    ...(configValueRaw !== undefined ? { config_value: parseConfigValue(configValueRaw) } : {}),
-    ...(configVars !== undefined ? { config_vars: configVars } : {}),
-    ...(customMods !== undefined ? { custom_mods: customMods } : {}),
-  });
+  return dispatchWhatIf(
+    ctx,
+    target,
+    apply,
+    {
+      ...(level !== undefined ? { level } : {}),
+      ...(configKey !== undefined ? { config_key: configKey } : {}),
+      ...(configValueRaw !== undefined ? { config_value: parseConfigValue(configValueRaw) } : {}),
+      ...(configVars !== undefined ? { config_vars: configVars } : {}),
+      ...(customMods !== undefined ? { custom_mods: customMods } : {}),
+    },
+    parsed.booleans.get("--full") === true,
+  );
 }
 
 async function handleWhatIfApply(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--apply", "--commit"],
+      booleans: ["--apply", "--commit", "--full"],
       strings: ["--target", "--spec", "--spec-file", "--ops", "--variants"],
     },
     "what-if apply",
@@ -510,6 +429,7 @@ async function handleWhatIfApply(ctx: CliCommandContext, args: readonly string[]
   const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
   const doApply =
     parsed.booleans.get("--apply") === true || parsed.booleans.get("--commit") === true;
+  const full = parsed.booleans.get("--full") === true;
   const specRaw = parsed.strings.get("--spec") ?? parsed.strings.get("--spec-file");
   const opsRaw = parsed.strings.get("--ops");
   const variantsRaw = parsed.strings.get("--variants");
@@ -534,7 +454,7 @@ async function handleWhatIfApply(ctx: CliCommandContext, args: readonly string[]
         "Empty or non-array `--variants` passed to `what-if apply` (POE2-NO-OP).",
       );
     }
-    return dispatchWhatIf(ctx, target, false, { variants: parsedVariants });
+    return dispatchWhatIf(ctx, target, false, { variants: parsedVariants }, full);
   }
 
   if (opsRaw !== undefined) {
@@ -547,7 +467,7 @@ async function handleWhatIfApply(ctx: CliCommandContext, args: readonly string[]
     if (parsedOps.length === 0) {
       throw makeNoOpError("Empty `--ops` array provided to `what-if apply` (POE2-NO-OP).");
     }
-    return dispatchWhatIf(ctx, target, doApply, { ops: parsedOps });
+    return dispatchWhatIf(ctx, target, doApply, { ops: parsedOps }, full);
   }
 
   if (specRaw === undefined) {
@@ -577,7 +497,7 @@ async function handleWhatIfApply(ctx: CliCommandContext, args: readonly string[]
   if (mutationKeys.length === 0) {
     throw makeNoOpError("`--spec` contains no mutation fields (POE2-NO-OP).");
   }
-  return dispatchWhatIf(ctx, target, effectiveApply, specFields);
+  return dispatchWhatIf(ctx, target, effectiveApply, specFields, full);
 }
 
 async function handleWhatIfGroup(ctx: CliCommandContext): Promise<number> {

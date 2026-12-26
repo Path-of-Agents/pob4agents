@@ -20,8 +20,8 @@ export const SQUIRE_GEAR_MISSING_PREFIX = "[squire-6slot-missing]" as const;
 const PINNED_INTAKE_WARNING_PREFIXES = [
   "[intake-degraded]",
   RED_TEXT_PROBE_DEGRADED_PREFIX,
-  "[RED-TEXT-GATE",
   SQUIRE_GEAR_MISSING_PREFIX,
+  "[RED-TEXT-GATE",
 ] as const;
 
 const PINNED_WARNING_MIN_BYTES = 160;
@@ -33,6 +33,14 @@ function isSquireEquipmentGapWarning(trimmed: string): boolean {
     trimmed.includes("Knight Squire's 6-slot equipment") ||
     trimmed.includes("squireGear 6-slot equipment")
   );
+}
+
+function pinnedIntakeWarningRank(trimmed: string): number {
+  if (trimmed.startsWith("[intake-degraded]")) return 0;
+  if (trimmed.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX)) return 1;
+  if (isSquireEquipmentGapWarning(trimmed)) return 2;
+  if (trimmed.startsWith("[RED-TEXT-GATE")) return 3;
+  return -1;
 }
 
 /**
@@ -52,20 +60,25 @@ export function prioritizeIntakeWarnings(warnings: readonly string[]): {
   readonly pinned: readonly string[];
   readonly others: readonly string[];
 } {
-  const pinned: string[] = [];
+  const pinnedRanked: Array<{
+    readonly warning: string;
+    readonly rank: number;
+    readonly index: number;
+  }> = [];
   const others: string[] = [];
-  for (const w of warnings) {
+  for (let i = 0; i < warnings.length; i += 1) {
+    const w = warnings[i];
+    if (w === undefined) continue;
     const trimmed = w.trimStart();
-    if (
-      PINNED_INTAKE_WARNING_PREFIXES.some((prefix) => trimmed.startsWith(prefix)) ||
-      isSquireEquipmentGapWarning(trimmed)
-    ) {
-      pinned.push(w);
+    const rank = pinnedIntakeWarningRank(trimmed);
+    if (rank >= 0 || PINNED_INTAKE_WARNING_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+      pinnedRanked.push({ warning: w, rank: rank >= 0 ? rank : 4, index: i });
     } else {
       others.push(w);
     }
   }
-  return { pinned, others };
+  pinnedRanked.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  return { pinned: pinnedRanked.map((entry) => entry.warning), others };
 }
 
 export function compactPinnedIntakeWarning(warning: string): string {
@@ -138,11 +151,14 @@ function buildIntakePanel(
 
   const spiritSummary = diagnoseResult.spirit;
   const coreMana = readFiniteNumber(summary.coreStats, "Mana", Number.NaN);
+  const defMana = readFiniteNumber(def, "Mana", Number.NaN);
   const mana = Number.isFinite(coreMana)
     ? coreMana
-    : rawStats !== undefined
-      ? readFiniteNumber(rawStats, "Mana", 0)
-      : 0;
+    : Number.isFinite(defMana)
+      ? defMana
+      : rawStats !== undefined
+        ? readFiniteNumber(rawStats, "Mana", 0)
+        : 0;
   const energyShield = readFiniteNumber(def, "EnergyShield", 0);
   const spiritUnreserved =
     spiritSummary?.unreserved ??

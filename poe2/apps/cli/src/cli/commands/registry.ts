@@ -58,6 +58,44 @@ const COMMAND_GROUPS: ReadonlyArray<{
   },
 ];
 
+export function buildHelpJsonPayload(
+  registry: CliCommandRegistry,
+  version: string,
+  full: boolean,
+): Record<string, unknown> {
+  const visible = registry.list(false);
+  const commands = full
+    ? visible.map((def) => ({
+        name: def.name,
+        summary: def.summary,
+        usage: def.usage,
+        ...(def.subcommands !== undefined ? { subcommands: def.subcommands } : {}),
+      }))
+    : visible.map((def) => ({
+        name: def.name,
+        summary: def.summary,
+        ...(def.usage.startsWith("[") ? { usage: def.usage } : {}),
+        ...(def.subcommands !== undefined
+          ? {
+              subcommands: def.subcommands.map((sub) => ({
+                name: sub.name,
+              })),
+            }
+          : {}),
+      }));
+  return {
+    name: CLI_NAME,
+    version,
+    ...(!full
+      ? {
+          suggestedFields: ["commands.name", "commands.summary", "commands.subcommands"],
+          hint: `Pass '--full' for full usage/examples, or run '${CLI_NAME} help <command> --json'.`,
+        }
+      : {}),
+    commands,
+  };
+}
+
 export class DefaultCommandRegistry implements CliCommandRegistry {
   private readonly commands = new Map<string, CliCommandDef>();
 

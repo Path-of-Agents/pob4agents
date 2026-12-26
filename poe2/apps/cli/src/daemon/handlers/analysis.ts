@@ -285,6 +285,7 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
   host.registerRpcHandler("what_if", async (params) => {
     const target = normalizeSlotName(readNonBlankString(params, "target"));
     const apply = readOptionalBoolean(params, "apply") === true;
+    const full = readOptionalBoolean(params, "full") === true;
     const ack = readNonBlankString(params, "red_text_ack");
     const autonomous = readOptionalBoolean(params, "autonomous") === true;
     const rec = host.requireLoadedSlot(target);
@@ -301,13 +302,16 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
           autonomous,
           expectedRev: gateRev,
         });
-        const out = await runKeepingRev(rec, () => runWhatIfVariants(worker, variants, { target }));
+        const out = await runKeepingRev(rec, () =>
+          runWhatIfVariants(worker, variants, { target, full }),
+        );
         return stampRedTextGateDecision({ ...out, rev: rec.rev }, decision);
       });
     }
     const {
       target: _ignoredTarget,
       apply: _ignoredApply,
+      full: _ignoredFull,
       red_text_ack: _ignoredAck,
       autonomous: _ignoredAutonomous,
       ...spec
@@ -316,7 +320,7 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
       const gateRev = rec.rev;
       const gate = await ensureSlotRedTextGate(rec, worker);
       const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous, expectedRev: gateRev });
-      const run = () => runWhatIf(worker, spec, { apply, target });
+      const run = () => runWhatIf(worker, spec, { apply, full, target });
       const out = await (apply ? run() : runKeepingRev(rec, run));
       const stamped = stampRedTextGateDecision({ ...out, rev: rec.rev }, decision);
       if (apply) {
@@ -387,7 +391,9 @@ function registerInspectAndTreeRpcHandlers(
 
   host.registerRpcHandler("tree", async (params) =>
     runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
-      inspectAllocatedTree(worker),
+      inspectAllocatedTree(worker, {
+        full: readOptionalBoolean(params, "full") === true,
+      }),
     ),
   );
 

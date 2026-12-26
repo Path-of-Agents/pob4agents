@@ -23,6 +23,7 @@ import { emitCommandOutput, emitPlainText } from "../output.js";
 import { handleSetupCommand } from "../setup.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 import { registerCommandFromSpec } from "./command_specs.js";
+import { buildHelpJsonPayload } from "./registry.js";
 
 function handleVersionCommand(ctx: CliCommandContext): number {
   const payload = {
@@ -37,10 +38,15 @@ function handleVersionCommand(ctx: CliCommandContext): number {
 function handleHelpCommand(ctx: CliCommandContext): number {
   const parsed = parseSubFlags(
     ctx.subArgs,
-    { positionals: Number.POSITIVE_INFINITY, booleans: ["--brief"], aliases: { "-b": "--brief" } },
+    {
+      positionals: Number.POSITIVE_INFINITY,
+      booleans: ["--brief", "--full"],
+      aliases: { "-b": "--brief" },
+    },
     "help",
   );
   const brief = parsed.booleans.get("--brief") === true;
+  const full = parsed.booleans.get("--full") === true;
   const topic = parsed.positionals;
 
   if (topic.length > 0) {
@@ -66,17 +72,7 @@ function handleHelpCommand(ctx: CliCommandContext): number {
   }
 
   if (ctx.flags.json) {
-    const commands = ctx.registry.list(false).map((def) => ({
-      name: def.name,
-      summary: def.summary,
-      usage: def.usage,
-      ...(def.subcommands !== undefined ? { subcommands: def.subcommands } : {}),
-    }));
-    return emitCommandOutput(ctx, {
-      name: CLI_NAME,
-      version: ctx.version,
-      commands,
-    });
+    return emitCommandOutput(ctx, buildHelpJsonPayload(ctx.registry, ctx.version, full));
   }
 
   const text = brief

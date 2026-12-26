@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isPrototypePollutionKey, isRecord, readStringOr } from "@pob4agents/core";
+import { parseNumericOrNull } from "@pob4agents/lua-bridge";
 import {
   type EngineDiagnostics,
   EngineDiagnosticsSchema,
@@ -184,4 +185,63 @@ export function slimSkillGroup(
     }
   }
   return out;
+}
+
+export function toNullableFiniteRecord(raw: unknown): Record<string, number | null> {
+  const out: Record<string, number | null> = {};
+  if (!isRecord(raw)) {
+    return out;
+  }
+  for (const [k, v] of Object.entries(raw)) {
+    const parsed = parseNumericOrNull(v);
+    out[k] = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+  }
+  return out;
+}
+
+export function toCoreStatsRecord(raw: unknown): Record<string, number | string | null> {
+  const out: Record<string, number | string | null> = {};
+  if (!isRecord(raw)) {
+    return out;
+  }
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "number" && Number.isFinite(v)) {
+      out[k] = v;
+    } else if (typeof v === "string") {
+      out[k] = v;
+    } else if (v === null) {
+      out[k] = null;
+    }
+  }
+  return out;
+}
+
+/**
+ * Align Chaos Inoculation `ChaosMaximumHitTaken` to `null` across both `defence` and `coreStats`
+ * (avoiding inconsistent `"inf"` or misleading finite numbers when immune to Chaos damage).
+ */
+export function alignChaosInoculationMaxHit(
+  life: number,
+  defence: Record<string, number | null>,
+  coreStats: Record<string, number | string | null>,
+  rawCoreStats: unknown,
+): void {
+  const energyShield = defence.EnergyShield ?? 0;
+  const chaosResist = defence.ChaosResist ?? 0;
+  const rawChaosMaxHit = isRecord(rawCoreStats)
+    ? parseNumericOrNull(rawCoreStats.ChaosMaximumHitTaken)
+    : null;
+  const isChaosInoculation =
+    (life <= 1 &&
+      (energyShield > 0 || chaosResist === 100 || rawChaosMaxHit === Number.POSITIVE_INFINITY)) ||
+    (rawChaosMaxHit !== null && !Number.isFinite(rawChaosMaxHit));
+  if (!isChaosInoculation) {
+    return;
+  }
+  if (Object.hasOwn(defence, "ChaosMaximumHitTaken")) {
+    defence.ChaosMaximumHitTaken = null;
+  }
+  if (Object.hasOwn(coreStats, "ChaosMaximumHitTaken")) {
+    coreStats.ChaosMaximumHitTaken = null;
+  }
 }

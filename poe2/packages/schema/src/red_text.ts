@@ -195,6 +195,7 @@ export interface UnsupportedModsAudit {
   readonly coreSuspects: readonly RedTextModEntry[];
   readonly impactful: readonly RedTextModEntry[];
   readonly lowRelevance?: readonly RedTextModEntry[];
+  readonly truncatedCount?: number;
   readonly gate: RedTextGateSummary;
   readonly confirmPrompts: readonly string[];
   readonly guardrailNotice: string;
@@ -209,6 +210,7 @@ export const UnsupportedModsAuditSchema = z
     coreSuspects: z.array(RedTextModEntrySchema).readonly(),
     impactful: z.array(RedTextModEntrySchema).readonly(),
     lowRelevance: z.array(RedTextModEntrySchema).readonly().exactOptional(),
+    truncatedCount: z.number().int().nonnegative().exactOptional(),
     gate: RedTextGateSummarySchema,
     confirmPrompts: z.array(z.string().min(1)).readonly(),
     guardrailNotice: z.string().min(1),

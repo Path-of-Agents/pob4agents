@@ -14,7 +14,7 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 > 6. **官译零篡改**：逐字沿用 `pob2` 国服官译；未出镜词先单次查 `pob2 data translate`，真无则留英文，严禁意译或混用台服词。
 > 7. **做装止步**：拿到 `plan-v2`/`next-v2` 即答，不反查 `craft odds --outcomes`。
 > 8. **不猜 BD**：未说明目标时 `diagnose` 只报面板与红字，**不替选主输出/流派**；给改动结论前先确认目标，多候选让用户选。
-> 9. **预算与 `.build`**：硬控单次输出字节加 `--max-output-bytes <n>`（超限 `POE2-OUTPUT-BUDGET`，`--out` 豁免）；导出 `.build` 用 `export --format build --out f.build`，**禁加 `--json`**（`--json --out` 写 CLI 信封）。
+> 9. **预算与 `.build`**：单次输出硬控加 `--max-output-bytes <n>`（超限 `POE2-OUTPUT-BUDGET`，`--out` 豁免）；默认精简 JSON，完整细节加 `--full`；导出 `.build` 用 `export --format build --out f.build`（禁 `--json`）。
 
 ## 1. 四阶段流程与红线
 1. **导入**：`load` 支持 `--clipboard`/`@file`/`-`/URL/d2core/WeGame；WeGame 转述 `warnings`；缺文件 1 查停。
