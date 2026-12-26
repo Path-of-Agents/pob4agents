@@ -65,8 +65,8 @@
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
-      "bytes": 23377,
-      "sha256": "e6763c08017efb5beba8c664b723fddc669ef320fe6c948921bc101b18ac6859"
+      "bytes": 23396,
+      "sha256": "57b57aeff91dc865c56ab0bf718887b2921b0820c27d6208dfb8a3f1f3802b86"
     },
     {
       "file": "lua/direct_calc_kernel.lua",
@@ -200,8 +200,8 @@
     },
     {
       "file": "lua/unique_rank_kernel.lua",
-      "bytes": 10521,
-      "sha256": "e195b61a36a29c5cf9ced18731e33f4065a45150a1d402508e249fb922cd0a8a"
+      "bytes": 10545,
+      "sha256": "ef840c814dfdee3aa81f84c2aa6e46a49a3af16397eba111752f672e4fcae692"
     },
     {
       "file": "lua/unsimulated_skill_probe.lua",

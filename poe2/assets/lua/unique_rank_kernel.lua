@@ -91,11 +91,15 @@ local function eval_unique(build, calc_func, item, slot_name, use_full_dps)
 	local sl = is_cf and items_tab and items_tab.slots and items_tab.slots[slot_name] or nil
 	local aset = is_cf and items_tab and items_tab.activeItemSet or nil
 	local aset_slot = (type(aset) == "table" and type(aset[slot_name]) == "table") and aset[slot_name] or nil
-	local saved_sl_active = sl and sl.active or nil
-	local saved_ctrl_state = (sl and type(sl.controls) == "table" and type(sl.controls.activate) == "table")
-		and sl.controls.activate.state or nil
-	local saved_aset_active = aset_slot and aset_slot.active or nil
-	local saved_mod_flag = is_cf and items_tab and items_tab.modFlag or nil
+	local saved_sl_active, saved_ctrl_state, saved_aset_active, saved_mod_flag
+	if sl then
+		saved_sl_active = sl.active
+		if type(sl.controls) == "table" and type(sl.controls.activate) == "table" then
+			saved_ctrl_state = sl.controls.activate.state
+		end
+		if aset_slot then saved_aset_active = aset_slot.active end
+		saved_mod_flag = items_tab.modFlag
+	end
 
 	local function run_calc()
 		if sl then

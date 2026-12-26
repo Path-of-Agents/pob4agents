@@ -96,19 +96,19 @@ local function handle_eval_honest_dehydration(_params)
 		local primary_cfg = cfg_targets[1] or {}
 		local items_tab = build.itemsTab
 		local aset = items_tab and items_tab.activeItemSet
-		local saved_cfg, saved_charms = {}, {}
-		local saved_mod_flag = items_tab and items_tab.modFlag or nil
+		local saved_cfg, saved_charms, saved_mod_flag = {}, {}, nil
+		if items_tab then saved_mod_flag = items_tab.modFlag end
 		local charm_slots = WS.collect_numbered_slots(items_tab, "^Charm (%d+)$")
 		for k, v in pairs(primary_cfg) do saved_cfg[k] = v end
 		for _, c in ipairs(charm_slots) do
 			local sl = items_tab and items_tab.slots and items_tab.slots[c.name]
 			if sl then
-				local aset_sl = (type(aset) == "table" and type(aset[c.name]) == "table") and aset[c.name] or nil
-				saved_charms[c.name] = {
-					sl = sl.active,
-					ctrl = (type(sl.controls) == "table" and type(sl.controls.activate) == "table") and sl.controls.activate.state or nil,
-					as = aset_sl and aset_sl.active or nil,
-				}
+				local aset_sl = type(aset) == "table" and aset[c.name] or nil
+				local act_c = type(sl.controls) == "table" and sl.controls.activate or nil
+				local sv = { sl = sl.active }
+				if type(act_c) == "table" then sv.ctrl = act_c.state end
+				if type(aset_sl) == "table" then sv.as = aset_sl.active end
+				saved_charms[c.name] = sv
 			end
 		end
 
@@ -126,14 +126,11 @@ local function handle_eval_honest_dehydration(_params)
 				local sl = items_tab and items_tab.slots and items_tab.slots[c.name]
 				local sv = saved_charms[c.name]
 				if sl and sv then
-					local act = disable_charms and false or sv.sl
-					sl.active = act
-					if type(sl.controls) == "table" and type(sl.controls.activate) == "table" then
-						sl.controls.activate.state = disable_charms and false or sv.ctrl
-					end
-					if type(aset) == "table" and type(aset[c.name]) == "table" then
-						aset[c.name].active = disable_charms and false or sv.as
-					end
+					sl.active = (not disable_charms) and sv.sl
+					local act_c = type(sl.controls) == "table" and sl.controls.activate or nil
+					if type(act_c) == "table" then act_c.state = (not disable_charms) and sv.ctrl end
+					local aset_sl = type(aset) == "table" and aset[c.name] or nil
+					if type(aset_sl) == "table" then aset_sl.active = (not disable_charms) and sv.as end
 				end
 			end
 			if items_tab then
