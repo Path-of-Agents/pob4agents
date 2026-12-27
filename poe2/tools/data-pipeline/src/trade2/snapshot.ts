@@ -56,6 +56,79 @@ const SPECIAL_JEWEL_KEEP_IDS: ReadonlySet<string> = new Set([
   "explicit.stat_1060572482", // #% increased Effect of Small Passive Skills in Radius
 ]);
 
+/**
+ * High-frequency core player gear stats kept in the bundled offline Trade2 snapshot so
+ * `--offline` / clean-room `trade search` & `trade link` resolve common life/mana/ES/spirit/
+ * resistance/attribute/skill-level/crit/speed/damage/leech filters without network calls.
+ * Every ID is verified against official `/api/trade2/data/stats` across intl/cn/tw.
+ */
+export const CORE_PLAYER_STAT_KEEP_IDS: ReadonlySet<string> = new Set([
+  // Life / Mana / Energy Shield / Spirit
+  "explicit.stat_3299347043", // # to maximum Life
+  "explicit.stat_983749596", // #% increased maximum Life
+  "explicit.stat_1050105434", // # to maximum Mana
+  "explicit.stat_2748665614", // #% increased maximum Mana
+  "explicit.stat_3489782002", // # to maximum Energy Shield
+  "explicit.stat_4052037485", // # to maximum Energy Shield (Local)
+  "explicit.stat_2482852589", // #% increased maximum Energy Shield
+  "explicit.stat_4015621042", // #% increased Energy Shield
+  "explicit.stat_3981240776", // # to Spirit
+  "explicit.stat_1416406066", // #% increased Spirit
+  // Resistances & Movement Speed
+  "explicit.stat_3372524247", // #% to Fire Resistance
+  "explicit.stat_4220027924", // #% to Cold Resistance
+  "explicit.stat_1671376347", // #% to Lightning Resistance
+  "explicit.stat_2923486259", // #% to Chaos Resistance
+  "explicit.stat_2901986750", // #% to all Elemental Resistances
+  "explicit.stat_2250533757", // #% increased Movement Speed
+  // Attributes
+  "explicit.stat_4080418644", // # to Strength
+  "explicit.stat_3261801346", // # to Dexterity
+  "explicit.stat_328541901", // # to Intelligence
+  "explicit.stat_1379411836", // # to all Attributes
+  // +Level of Skills
+  "explicit.stat_4283407333", // # to Level of all Skills
+  "explicit.stat_124131830", // # to Level of all Spell Skills
+  "explicit.stat_3035140377", // # to Level of all Attack Skills
+  "explicit.stat_2162097452", // # to Level of all Minion Skills
+  "explicit.stat_9187492", // # to Level of all Melee Skills
+  "explicit.stat_1202301673", // # to Level of all Projectile Skills
+  "explicit.stat_591105508", // # to Level of all Fire Spell Skills
+  "explicit.stat_2254480358", // # to Level of all Cold Spell Skills
+  "explicit.stat_1545858329", // # to Level of all Lightning Spell Skills
+  "explicit.stat_1600707273", // # to Level of all Physical Spell Skills
+  "explicit.stat_4226189338", // # to Level of all Chaos Spell Skills
+  "explicit.stat_599749213", // # to Level of all Fire Skills
+  "explicit.stat_1078455967", // # to Level of all Cold Skills
+  "explicit.stat_1147690586", // # to Level of all Lightning Skills
+  "explicit.stat_67169579", // # to Level of all Chaos Skills
+  "explicit.stat_2901213448", // # to Level of all Elemental Skills
+  // Critical Hit Chance / Damage Bonus & Speed
+  "explicit.stat_587431675", // #% increased Critical Hit Chance
+  "explicit.stat_737908626", // #% increased Critical Hit Chance for Spells
+  "explicit.stat_2694482655", // #% to Critical Damage Bonus
+  "explicit.stat_3556824919", // #% increased Critical Damage Bonus
+  "explicit.stat_681332047", // #% increased Attack Speed
+  "explicit.stat_2891184298", // #% increased Cast Speed
+  // Damage types
+  "explicit.stat_1509134228", // #% increased Physical Damage
+  "explicit.stat_3141070085", // #% increased Elemental Damage
+  "explicit.stat_2974417149", // #% increased Spell Damage
+  "explicit.stat_3962278098", // #% increased Fire Damage
+  "explicit.stat_3291658075", // #% increased Cold Damage
+  "explicit.stat_2231156303", // #% increased Lightning Damage
+  "explicit.stat_736967255", // #% increased Chaos Damage
+  // Armour / Evasion / Regen / Leech
+  "explicit.stat_809229260", // # to Armour
+  "explicit.stat_2866361420", // #% increased Armour
+  "explicit.stat_2144192055", // # to Evasion Rating
+  "explicit.stat_2106365538", // #% increased Evasion Rating
+  "explicit.stat_3325883026", // # Life Regeneration per second
+  "explicit.stat_789117908", // #% increased Mana Regeneration Rate
+  "explicit.stat_2557965901", // Leech #% of Physical Attack Damage as Life
+  "explicit.stat_707457662", // Leech #% of Physical Attack Damage as Mana
+]);
+
 export const RELEVANT_STAT_RE = new RegExp(
   [
     "\\bmap\\b",
@@ -340,6 +413,7 @@ export function selectStatIdsFromIntl(intlStatsRaw: unknown): {
     ...EXTRA_IMPLICIT_KEEP_IDS,
     ...PSEUDO_KEEP_IDS,
     ...SPECIAL_JEWEL_KEEP_IDS,
+    ...CORE_PLAYER_STAT_KEEP_IDS,
   ]);
   const driftRemoveIds = new Set<string>(["implicit.stat_2219129443"]);
   const decoyCandidates: string[] = [];

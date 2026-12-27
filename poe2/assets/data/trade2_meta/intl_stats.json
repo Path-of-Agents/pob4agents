@@ -16,6 +16,196 @@
       "label": "Explicit",
       "entries": [
         {
+          "id": "explicit.stat_3299347043",
+          "text": "# to maximum Life",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_328541901",
+          "text": "# to Intelligence",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3261801346",
+          "text": "# to Dexterity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_4080418644",
+          "text": "# to Strength",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2974417149",
+          "text": "#% increased Spell Damage",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_4052037485",
+          "text": "# to maximum Energy Shield (Local)",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_4015621042",
+          "text": "#% increased Energy Shield",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2891184298",
+          "text": "#% increased Cast Speed",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1509134228",
+          "text": "#% increased Physical Damage",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3981240776",
+          "text": "# to Spirit",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2482852589",
+          "text": "#% increased maximum Energy Shield",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2231156303",
+          "text": "#% increased Lightning Damage",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3291658075",
+          "text": "#% increased Cold Damage",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3489782002",
+          "text": "# to maximum Energy Shield",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3962278098",
+          "text": "#% increased Fire Damage",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_736967255",
+          "text": "#% increased Chaos Damage",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_681332047",
+          "text": "#% increased Attack Speed",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_9187492",
+          "text": "# to Level of all Melee Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1202301673",
+          "text": "# to Level of all Projectile Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2162097452",
+          "text": "# to Level of all Minion Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2557965901",
+          "text": "Leech #% of Physical Attack Damage as Life",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_707457662",
+          "text": "Leech #% of Physical Attack Damage as Mana",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3141070085",
+          "text": "#% increased Elemental Damage",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_124131830",
+          "text": "# to Level of all Spell Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1545858329",
+          "text": "# to Level of all Lightning Spell Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2748665614",
+          "text": "#% increased maximum Mana",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_983749596",
+          "text": "#% increased maximum Life",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_591105508",
+          "text": "# to Level of all Fire Spell Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2254480358",
+          "text": "# to Level of all Cold Spell Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1600707273",
+          "text": "# to Level of all Physical Spell Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3035140377",
+          "text": "# to Level of all Attack Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_4283407333",
+          "text": "# to Level of all Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_599749213",
+          "text": "# to Level of all Fire Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1147690586",
+          "text": "# to Level of all Lightning Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2901213448",
+          "text": "# to Level of all Elemental Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1416406066",
+          "text": "#% increased Spirit",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1078455967",
+          "text": "# to Level of all Cold Skills",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_67169579",
+          "text": "# to Level of all Chaos Skills",
+          "type": "explicit"
+        },
+        {
           "id": "explicit.stat_1050105434",
           "text": "# to maximum Mana",
           "type": "explicit"

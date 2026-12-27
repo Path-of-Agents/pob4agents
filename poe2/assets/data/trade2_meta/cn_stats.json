@@ -16,6 +16,196 @@
       "label": "外延",
       "entries": [
         {
+          "id": "explicit.stat_3299347043",
+          "text": "# 生命上限",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_328541901",
+          "text": "# 智慧",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3261801346",
+          "text": "# 敏捷",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_4080418644",
+          "text": "# 力量",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_4052037485",
+          "text": "# 能量护盾上限 (区域)",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_4015621042",
+          "text": "能量护盾提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2891184298",
+          "text": "施法速度提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3981240776",
+          "text": "# 精魂",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1509134228",
+          "text": "物理伤害提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2974417149",
+          "text": "法术伤害提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2482852589",
+          "text": "能量护盾上限提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3291658075",
+          "text": "冰霜伤害提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2231156303",
+          "text": "闪电伤害提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_681332047",
+          "text": "攻击速度提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2162097452",
+          "text": "所有召唤生物技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3489782002",
+          "text": "# 能量护盾上限",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_736967255",
+          "text": "混沌伤害提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3962278098",
+          "text": "火焰伤害提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1202301673",
+          "text": "所有投射物技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_9187492",
+          "text": "所有近战技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_124131830",
+          "text": "所有法术技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2557965901",
+          "text": "物理攻击伤害的 #% 转化为生命偷取",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3141070085",
+          "text": "元素伤害提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_707457662",
+          "text": "物理攻击伤害的 #% 转化为魔力偷取",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2748665614",
+          "text": "魔力上限提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3035140377",
+          "text": "所有攻击技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_983749596",
+          "text": "生命上限提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1545858329",
+          "text": "所有闪电法术技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_591105508",
+          "text": "所有火焰法术技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2254480358",
+          "text": "所有冰霜法术技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1600707273",
+          "text": "所有物理法术技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_599749213",
+          "text": "所有火焰技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1147690586",
+          "text": "所有闪电技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1078455967",
+          "text": "所有冰霜技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_4283407333",
+          "text": "所有技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1416406066",
+          "text": "精魂提高 #%",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2901213448",
+          "text": "所有元素技能等级 #",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_67169579",
+          "text": "所有混沌技能等级 #",
+          "type": "explicit"
+        },
+        {
           "id": "explicit.stat_3917489142",
           "text": "物品稀有度提高 #%",
           "type": "explicit"

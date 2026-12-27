@@ -103,7 +103,7 @@ export const MARKET_CASES: readonly E2eCase[] = [
   {
     id: "trade-link-unknown-stat-filter-json",
     area: "trade",
-    argv: ["trade", "link", "--stat-filter", "maximum Life>=100", "--json"],
+    argv: ["trade", "link", "--stat-filter", "nonexistent_stat_xyz>=100", "--json"],
     exit: 1,
     stdout: GOLDEN,
     json: { ok: false, code: "POE2-INVALID-ARGS" },
