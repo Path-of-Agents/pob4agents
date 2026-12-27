@@ -48,6 +48,7 @@ import {
   solveProfileWithOptionalGate,
 } from "./policy_eval.js";
 import { V2PoolCache } from "./pool_cache.js";
+import { buildRejectedAlternatives } from "./rejected_alternatives.js";
 import { craftingStateToV2State, createFreshV2State, validateNSims } from "./state_codec.js";
 import type {
   GoalSetInput,
@@ -64,6 +65,7 @@ import type {
 interface BuiltProfileResult {
   readonly route: SspV2RoutePlan;
   readonly freshMoney: number;
+  readonly finalUnitBaseCostEx: number;
   readonly startActionIsRestart: boolean;
   readonly evalOutput: PolicyEvalOutput;
 }
@@ -210,6 +212,7 @@ function buildRouteForProfile(
 
   return {
     freshMoney,
+    finalUnitBaseCostEx: baseStockEval.unitCostEx,
     startActionIsRestart,
     evalOutput: sol,
     route: {
@@ -336,7 +339,10 @@ function buildGraphInfeasibleResult(args: {
           args.goalSet,
           args.priceModel,
           quotePool,
-          { catalystRefillCostEx: args.options?.catalystRefillCostEx },
+          {
+            catalystRefillCostEx: args.options?.catalystRefillCostEx,
+            startingExtraTags: args.cache.startingExtraTags,
+          },
         );
   const fracComp =
     fracBuyoutEx !== null && fracBuyoutEx > 0
@@ -574,6 +580,16 @@ export class CraftSspV2Solver {
         startV2,
       });
 
+    const rejectedAlternatives = buildRejectedAlternatives({
+      graph,
+      goalSet,
+      profileId: recommendedProfile,
+      evalOutput: primaryBuilt.evalOutput,
+      finisher,
+      effBaseCostEx: primaryBuilt.finalUnitBaseCostEx,
+      chargeInitialBase,
+    });
+
     return {
       ok: true,
       game: "poe2",
@@ -594,6 +610,7 @@ export class CraftSspV2Solver {
       recommendedProfile,
       verdict,
       routes: feasibleRoutes,
+      rejectedAlternatives,
       buyPriceEx,
       buyVsCraft,
       fracturedComparison,

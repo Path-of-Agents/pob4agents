@@ -13,6 +13,21 @@ import type { RawClassEntry, RawModEntry, WeightsOverridesData } from "./schemas
 export { stripNumbersToPattern };
 
 const CASTER_WEAPON_SLUGS: ReadonlySet<string> = new Set(["Wands", "Staves"]);
+/**
+ * PoB2 1.0 `ModItem.lua` elemental ailment suffixes on Wands/Staves add three opposing spell-lock
+ * tags (intentionally excluding `no_physical_spell_mods`, matching `ModItem.lua` `tags = { ... }`).
+ */
+const AILMENT_ELEMENT_LOCK_MAP: ReadonlyMap<string, readonly string[]> = new Map([
+  [
+    "IgniteChanceIncrease",
+    ["no_cold_spell_mods", "no_lightning_spell_mods", "no_chaos_spell_mods"],
+  ],
+  [
+    "FreezeDamageIncrease",
+    ["no_fire_spell_mods", "no_lightning_spell_mods", "no_chaos_spell_mods"],
+  ],
+  ["ShockChanceIncrease", ["no_fire_spell_mods", "no_cold_spell_mods", "no_chaos_spell_mods"]],
+]);
 const NORM_KEY_RE = /[^a-z0-9]+/g;
 
 /** Override `confidence` labels are free-form data; only these four map onto `WeightConfidence`. */
@@ -82,23 +97,27 @@ export function slotLimitsForSlug(slug: string): readonly [number, number] {
 function inferAddsTags(
   slug: string,
   modId: string,
+  families: readonly string[],
   tags: readonly string[],
   statText: string,
 ): readonly string[] {
   if (!CASTER_WEAPON_SLUGS.has(slug)) {
     return [];
   }
-  if (!tags.includes("caster") && !statText.includes("Spell")) {
-    return [];
+  for (const fam of families) {
+    const ailmentLock = AILMENT_ELEMENT_LOCK_MAP.get(fam);
+    if (ailmentLock !== undefined) {
+      return ailmentLock;
+    }
   }
   const lowId = modId.toLowerCase();
+  const isLegacyWeaponElePrefix =
+    lowId.includes("damageprefixonweapon") || lowId.includes("damageprefixontwohandweapon");
+  if (!isLegacyWeaponElePrefix && !tags.includes("caster") && !statText.includes("Spell")) {
+    return [];
+  }
   const lowTxt = statText.toLowerCase();
-  if (
-    !lowTxt.includes("spell") &&
-    !lowId.includes("damageprefixonweapon") &&
-    !lowId.includes("damageprefixontwohandweapon") &&
-    !lowId.includes("spellgemslevel")
-  ) {
+  if (!isLegacyWeaponElePrefix && !lowTxt.includes("spell") && !lowId.includes("spellgemslevel")) {
     return [];
   }
   const present: string[] = [];
@@ -265,7 +284,7 @@ export function compileSlugMods(
         currencyName,
         isAlloy,
         removesMod,
-        addsTags: inferAddsTags(slug, modId, tags, statText),
+        addsTags: inferAddsTags(slug, modId, fams, tags, statText),
         modTags: tags,
         statText,
         isCraftedPool: isModEntryCraftedPool(modId, statText, effPool, isAlloy),

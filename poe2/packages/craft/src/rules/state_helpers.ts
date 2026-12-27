@@ -11,7 +11,10 @@ import type {
   TargetSpec,
   WeightConfidence,
 } from "../types.js";
+import { isModTagEligible } from "./dynamic_tags.js";
 import { CRAFT_VERSION_RULES } from "./version_rules.js";
+
+export { isModTagEligible };
 
 export const MARK_OF_ABYSS_MOD_ID = "MarkOfTheAbyssalLord";
 
@@ -390,20 +393,6 @@ export function effectiveTagsOf(state: CraftingState): Set<string> {
   }
   tags.add("default");
   return tags;
-}
-
-export function isModTagEligible(
-  mod: Pick<ModEntry, "modTags" | "statText">,
-  effectiveTags: ReadonlySet<string>,
-): boolean {
-  if (mod.modTags.includes("caster") || mod.statText.includes("Spell")) {
-    for (const el of ["fire", "cold", "lightning", "chaos", "physical"]) {
-      if (mod.modTags.includes(el) && effectiveTags.has(`no_${el}_spell_mods`)) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 /**

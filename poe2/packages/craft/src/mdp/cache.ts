@@ -9,6 +9,12 @@ import type { ModPoolEngine } from "../pool/engine.js";
 import { exactThreeChoiceUnveilProb, filterPoolWithFamilyExemption } from "../pool/outcomes.js";
 import type { PriceBook } from "../price_book.js";
 import {
+  boundedMapSet,
+  extractNonTargetStartingAddsTags,
+  guaranteedAddsTagsForTarget,
+  resolveDynamicEffectiveTags,
+} from "../rules/dynamic_tags.js";
+import {
   effectiveAffixCounts,
   hasAbyssMark,
   hasCraftedMod,
@@ -34,6 +40,7 @@ export interface MdpState {
   readonly hasDesecrated: boolean;
   readonly hasFracturedTarget: boolean;
   readonly hasAbyssMark: boolean;
+  readonly hasStartingTagLock?: boolean | undefined;
 }
 
 export interface MdpAction {
@@ -67,7 +74,7 @@ export function createFreshMdpState(): MdpState {
 }
 
 /**
- * Lossless integer key encoding for `MdpState` (safe up to 42 targets within IEEE-754 integers).
+ * Lossless integer key encoding for `MdpState` (safe up to 41 targets within IEEE-754 integers).
  * Avoids string allocations in hot Bellman / BFS / transition-merging loops.
  */
 export function encodeMdpState(st: MdpState): number {
@@ -79,8 +86,9 @@ export function encodeMdpState(st: MdpState): number {
     (st.hasCrafted ? 1 << 6 : 0) |
     (st.hasDesecrated ? 1 << 7 : 0) |
     (st.hasFracturedTarget ? 1 << 8 : 0) |
-    (st.hasAbyssMark ? 1 << 9 : 0);
-  return st.hitMask * 1024 + low;
+    (st.hasAbyssMark ? 1 << 9 : 0) |
+    (st.hasStartingTagLock ? 1 << 10 : 0);
+  return st.hitMask * 2048 + low;
 }
 
 export function mdpStatesEqual(a: MdpState, b: MdpState): boolean {
@@ -102,6 +110,8 @@ export function stateToMdpKey(state: CraftingState, targets: readonly TargetSpec
     }
   }
   const { nPref, nSuff } = effectiveAffixCounts(state);
+  const hasStartingTagLock =
+    extractNonTargetStartingAddsTags(state.base.tags, state.mods, targets).length > 0;
   return {
     rarity: state.rarity,
     hitMask: mask,
@@ -111,6 +121,7 @@ export function stateToMdpKey(state: CraftingState, targets: readonly TargetSpec
     hasDesecrated: hasDesecratedMod(state),
     hasFracturedTarget: hasFracTarget,
     hasAbyssMark: hasAbyssMark(state),
+    ...(hasStartingTagLock ? { hasStartingTagLock: true } : {}),
   };
 }
 
@@ -196,6 +207,8 @@ export class PoolStatsCache {
   private readonly normalPool: readonly ModEntry[];
   private readonly desecratedPool: readonly ModEntry[];
   private readonly effectiveBaseTags: ReadonlySet<string>;
+  private readonly targetAddsTagsByIdx: readonly (readonly string[])[];
+  private readonly startingExtraTags: readonly string[];
 
   constructor(
     engine: ModPoolEngine,
@@ -203,6 +216,7 @@ export class PoolStatsCache {
     ilvl: number,
     targets: readonly TargetSpec[],
     priceBook: PriceBook,
+    startingExtraTags: readonly string[] = [],
   ) {
     this.engine = engine;
     this.base = base;
@@ -212,6 +226,8 @@ export class PoolStatsCache {
     this.normalPool = engine.getModTiers(base.poe2dbSlug, "normal");
     this.desecratedPool = engine.getModTiers(base.poe2dbSlug, "desecrated");
     this.effectiveBaseTags = new Set<string>([...base.tags, "default"]);
+    this.targetAddsTagsByIdx = targets.map(guaranteedAddsTagsForTarget);
+    this.startingExtraTags = [...startingExtraTags];
 
     const slug = base.poe2dbSlug;
     for (const lv of engine.listLevers(undefined, true)) {
@@ -238,8 +254,20 @@ export class PoolStatsCache {
     }
   }
 
-  normalAddProbs(openP: boolean, openS: boolean, floor: number, hitMask: number): AddProbSummary {
-    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}`;
+  normalAddProbs(
+    openP: boolean,
+    openS: boolean,
+    floor: number,
+    hitMask: number,
+    useStartingTagLock = false,
+  ): AddProbSummary {
+    const { effectiveTags, dynamicTagKey } = resolveDynamicEffectiveTags(
+      this.effectiveBaseTags,
+      hitMask,
+      this.targetAddsTagsByIdx,
+      useStartingTagLock ? this.startingExtraTags : undefined,
+    );
+    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${dynamicTagKey}`;
     const cached = this.normalCache.get(key);
     if (cached !== undefined) return cached;
 
@@ -255,7 +283,7 @@ export class PoolStatsCache {
       const sideOk = (m.affixSide === "prefix" && openP) || (m.affixSide === "suffix" && openS);
       if (!sideOk || m.weight <= 0) continue;
       if (m.families.some((f) => blocked.has(f))) continue;
-      if (!this.engine.isTagEligible(m, this.effectiveBaseTags)) continue;
+      if (!this.engine.isTagEligible(m, effectiveTags)) continue;
       preMods.push(m);
     }
     const mods = filterPoolWithFamilyExemption(preMods, this.ilvl, floor);
@@ -272,7 +300,7 @@ export class PoolStatsCache {
         missSuff: 0.0,
         confidence: "unmeasured",
       };
-      this.normalCache.set(key, empty);
+      boundedMapSet(this.normalCache, key, empty);
       return empty;
     }
     const conf = lowestConfidence(mods.map((m) => m.weightConfidence));
@@ -300,7 +328,7 @@ export class PoolStatsCache {
       missSuff: Math.max(0.0, (suffW - hitWS) / totW),
       confidence: conf,
     };
-    this.normalCache.set(key, res);
+    boundedMapSet(this.normalCache, key, res);
     return res;
   }
 
@@ -340,8 +368,15 @@ export class PoolStatsCache {
     hitMask: number,
     bossTag: string | null,
     echoes: boolean,
+    useStartingTagLock = false,
   ): AddProbSummary {
-    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${bossTag ?? ""}:${echoes ? 1 : 0}`;
+    const { effectiveTags, dynamicTagKey } = resolveDynamicEffectiveTags(
+      this.effectiveBaseTags,
+      hitMask,
+      this.targetAddsTagsByIdx,
+      useStartingTagLock ? this.startingExtraTags : undefined,
+    );
+    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${bossTag ?? ""}:${echoes ? 1 : 0}:${dynamicTagKey}`;
     const cached = this.desecrateCache.get(key);
     if (cached !== undefined) return cached;
 
@@ -367,6 +402,7 @@ export class PoolStatsCache {
         const sideOk = (m.affixSide === "prefix" && openP) || (m.affixSide === "suffix" && openS);
         if (!sideOk) continue;
         if (m.families.some((f) => blocked.has(f))) continue;
+        if (!this.engine.isTagEligible(m, effectiveTags)) continue;
         const w = bossTag !== null && pname === "desecrated" ? 1000 : m.weight;
         if (w <= 0) continue;
         preDes.push(m);
@@ -384,7 +420,7 @@ export class PoolStatsCache {
         missSuff: 0.0,
         confidence: conf,
       };
-      this.desecrateCache.set(key, empty);
+      boundedMapSet(this.desecrateCache, key, empty);
       return empty;
     }
     const hitProbs = new Map<number, number>();
@@ -416,7 +452,7 @@ export class PoolStatsCache {
       missSuff: remProb * (1.0 - fracP),
       confidence: conf,
     };
-    this.desecrateCache.set(key, res);
+    boundedMapSet(this.desecrateCache, key, res);
     return res;
   }
 }

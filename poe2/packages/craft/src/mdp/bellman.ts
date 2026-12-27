@@ -60,9 +60,10 @@ function buildBellmanGraph(
   targets: readonly TargetSpec[],
   priceBook: PriceBook,
   baseCostEx: number,
+  startingExtraTags: readonly string[] = [],
 ): CompiledBellmanGraph {
   const fullMask = (1 << targets.length) - 1;
-  const cache = new PoolStatsCache(engine, base, ilvl, targets, priceBook);
+  const cache = new PoolStatsCache(engine, base, ilvl, targets, priceBook, startingExtraTags);
   const stateActions = new Map<number, MdpAction[]>();
   const startCode = encodeMdpState(startKey);
   const visited = new Map<number, MdpState>([[startCode, startKey]]);
@@ -254,8 +255,18 @@ export function solveBellmanPolicy(
   targets: readonly TargetSpec[],
   priceBook: PriceBook,
   baseCostEx: number,
+  startingExtraTags: readonly string[] = [],
 ): BellmanSolution {
-  const graph = buildBellmanGraph(engine, startKey, base, ilvl, targets, priceBook, baseCostEx);
+  const graph = buildBellmanGraph(
+    engine,
+    startKey,
+    base,
+    ilvl,
+    targets,
+    priceBook,
+    baseCostEx,
+    startingExtraTags,
+  );
   const nStates = graph.states.length;
   const aArr = Float64Array.from(graph.valuesArr);
   const bArr = new Float64Array(nStates);
@@ -367,13 +378,14 @@ export function replayConcretePolicy(
       // Dummy non-goal placeholder if state code only appeared as key
       states.push({
         rarity: "RARE",
-        hitMask: Math.floor(code / 1024),
+        hitMask: Math.floor(code / 2048),
         nPref: (code >> 2) & 3,
         nSuff: (code >> 4) & 3,
         hasCrafted: ((code >> 6) & 1) !== 0,
         hasDesecrated: ((code >> 7) & 1) !== 0,
         hasFracturedTarget: ((code >> 8) & 1) !== 0,
         hasAbyssMark: ((code >> 9) & 1) !== 0,
+        ...(((code >> 10) & 1) !== 0 ? { hasStartingTagLock: true } : {}),
       });
     }
     for (const [ns] of act.transitions) {

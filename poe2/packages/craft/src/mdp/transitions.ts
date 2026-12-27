@@ -52,6 +52,7 @@ function addDist(
   const mrk = opts?.clearMark === true ? false : st.hasAbyssMark;
   const allowMP = opts?.allowMissPref ?? true;
   const allowMS = opts?.allowMissSuff ?? true;
+  const keepLock = st.rarity !== "NORMAL" && st.hasStartingTagLock === true;
   const dist: Array<readonly [MdpState, number]> = [];
   for (const [idx, p] of probs.hitProbs.entries()) {
     const isP = targets[idx]?.affixSide === "prefix";
@@ -65,6 +66,7 @@ function addDist(
         hasDesecrated: des,
         hasFracturedTarget: st.hasFracturedTarget,
         hasAbyssMark: mrk,
+        ...(keepLock ? { hasStartingTagLock: true } : {}),
       },
       p,
     ]);
@@ -80,6 +82,7 @@ function addDist(
         hasDesecrated: des,
         hasFracturedTarget: st.hasFracturedTarget,
         hasAbyssMark: mrk,
+        ...(keepLock ? { hasStartingTagLock: true } : {}),
       },
       probs.missPref,
     ]);
@@ -95,6 +98,7 @@ function addDist(
         hasDesecrated: des,
         hasFracturedTarget: st.hasFracturedTarget,
         hasAbyssMark: mrk,
+        ...(keepLock ? { hasStartingTagLock: true } : {}),
       },
       probs.missSuff,
     ]);
@@ -134,11 +138,26 @@ function appendAnnulActions(
     const c = cache.leverCost("Orb of Annulment", omens);
     if (c === null) continue;
     const dist: Array<readonly [MdpState, number]> = [];
+    const nextJunk = junkP + junkS - 1;
     if (remP > 0 && junkP > 0) {
-      dist.push([{ ...st, nPref: st.nPref - 1 }, junkP / remTot]);
+      dist.push([
+        {
+          ...st,
+          nPref: st.nPref - 1,
+          ...(nextJunk <= 0 ? { hasStartingTagLock: false } : {}),
+        },
+        junkP / remTot,
+      ]);
     }
     if (remS > 0 && junkS > 0) {
-      dist.push([{ ...st, nSuff: st.nSuff - 1 }, junkS / remTot]);
+      dist.push([
+        {
+          ...st,
+          nSuff: st.nSuff - 1,
+          ...(nextJunk <= 0 ? { hasStartingTagLock: false } : {}),
+        },
+        junkS / remTot,
+      ]);
     }
     for (let idx = 0; idx < targets.length; idx += 1) {
       const t = targets[idx];
@@ -199,12 +218,14 @@ function appendChaosWhittlingActions(
         ...st,
         nPref: st.nPref - (remPFlag ? 1 : 0),
         nSuff: st.nSuff - (remPFlag ? 0 : 1),
+        ...(junkTot - 1 <= 0 ? { hasStartingTagLock: false } : {}),
       };
       const probs = cache.normalAddProbs(
         sub.nPref < base.maxPrefixes,
         sub.nSuff < base.maxSuffixes,
         floor,
         st.hitMask,
+        sub.hasStartingTagLock === true,
       );
       conf = probs.confidence;
       for (const [ns, p] of addDist(sub, targets, probs)) {
@@ -349,7 +370,15 @@ function appendDesecrateAndFractureActions(
       if (!op && !os) continue;
       const c = cache.leverCost(bname, omens);
       if (c === null) continue;
-      const probs = cache.desecrateProbs(op, os, floor, st.hitMask, null, ech);
+      const probs = cache.desecrateProbs(
+        op,
+        os,
+        floor,
+        st.hitMask,
+        null,
+        ech,
+        st.hasStartingTagLock === true,
+      );
       const dist = addDist(st, targets, probs, {
         setDesecrated: true,
         clearMark: true,
@@ -453,7 +482,13 @@ export function actionsForMdpState(
       for (const [lname, floor] of augs) {
         const c = cache.leverCost(lname);
         if (c === null) continue;
-        const probs = cache.normalAddProbs(openP, openS, floor, st.hitMask);
+        const probs = cache.normalAddProbs(
+          openP,
+          openS,
+          floor,
+          st.hitMask,
+          st.hasStartingTagLock === true,
+        );
         const dist = addDist(st, targets, probs);
         if (dist.length > 0) {
           actions.push({
@@ -472,7 +507,13 @@ export function actionsForMdpState(
     for (const [lname, floor] of regals) {
       const c = cache.leverCost(lname, []);
       if (c === null) continue;
-      const probs = cache.normalAddProbs(true, true, floor, st.hitMask);
+      const probs = cache.normalAddProbs(
+        true,
+        true,
+        floor,
+        st.hitMask,
+        st.hasStartingTagLock === true,
+      );
       const dist = addDist(st, targets, probs, { nextRarity: "RARE" });
       if (dist.length > 0) {
         actions.push({
@@ -531,7 +572,13 @@ export function actionsForMdpState(
         if (!op && !os) continue;
         const c = cache.leverCost(lname, omens);
         if (c === null) continue;
-        const probs = cache.normalAddProbs(op, os, floor, st.hitMask);
+        const probs = cache.normalAddProbs(
+          op,
+          os,
+          floor,
+          st.hitMask,
+          st.hasStartingTagLock === true,
+        );
         const dist = addDist(st, targets, probs, {
           allowMissPref: openP,
           allowMissSuff: openS,

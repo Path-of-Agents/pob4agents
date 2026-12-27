@@ -17,6 +17,7 @@
 
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import type { ModPoolEngine } from "../pool/engine.js";
+import { extractNonTargetStartingAddsTags } from "../rules/dynamic_tags.js";
 import {
   effectiveAffixCounts,
   hasAbyssMark,
@@ -50,6 +51,7 @@ export function createFreshV2State(): SspV2State {
     hasDesecrated: false,
     desecratedJunkSide: null,
     fracturedTargetIdx: -1,
+    hasStartingTagLock: false,
   };
 }
 
@@ -68,6 +70,7 @@ export function encodeV2State(st: SspV2State): number {
         : 3;
   const sideW = (st.sideWhittleMask ?? 0) & 3;
   return (
+    (st.hasStartingTagLock ? 1 << 29 : 0) |
     ((rar & 3) << 27) |
     ((st.hitMask & 0xff) << 19) |
     ((st.nPref & 7) << 16) |
@@ -83,6 +86,7 @@ export function encodeV2State(st: SspV2State): number {
 }
 
 export function decodeV2State(code: number): SspV2State {
+  const hasStartingTagLock = ((code >>> 29) & 1) !== 0;
   const rarBits = (code >>> 27) & 3;
   const rarity: SspV2Rarity = rarBits === 0 ? "NORMAL" : rarBits === 1 ? "MAGIC" : "RARE";
   const whittleRaw = (code >>> 11) & 3;
@@ -106,6 +110,7 @@ export function decodeV2State(code: number): SspV2State {
     hasDesecrated: desCode !== 0,
     desecratedJunkSide,
     fracturedTargetIdx,
+    ...(hasStartingTagLock ? { hasStartingTagLock: true } : {}),
   };
 }
 
@@ -299,6 +304,8 @@ export function craftingStateToV2State(
   }
 
   const { nPref, nSuff } = effectiveAffixCounts(state);
+  const hasStartingTagLock =
+    extractNonTargetStartingAddsTags(state.base.tags, state.mods, goalSet.allTargets).length > 0;
   return {
     rarity: v2Rarity,
     hitMask,
@@ -312,6 +319,7 @@ export function craftingStateToV2State(
     hasDesecrated: hasDesecratedMod(state),
     desecratedJunkSide,
     fracturedTargetIdx,
+    ...(hasStartingTagLock ? { hasStartingTagLock: true } : {}),
   };
 }
 

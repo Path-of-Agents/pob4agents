@@ -297,6 +297,7 @@ export {
   type SspV2MissBranch,
   type SspV2PlanReport,
   type SspV2ProfileId,
+  type SspV2RejectedAlternative,
   type SspV2RoutePlan,
   type SspV2SolveOptions,
   type StockDepthEntry,

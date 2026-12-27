@@ -14,6 +14,7 @@ import {
   formatCraftBaseDisplay,
   formatCraftTermDisplay,
 } from "./craft_l10n.js";
+import { appendRejectedAlternativesSection } from "./ssp_v2_why_ab_format.js";
 
 function formatRiskTags(route: SspV2RoutePlan, isZh: boolean): string {
   if (route.riskSummary.length === 0) {
@@ -263,6 +264,8 @@ export function formatCraftV2Markdown(
   }
 
   appendRoutesSummaryTable(lines, report, isZh);
+
+  appendRejectedAlternativesSection(lines, report, isZh, display);
 
   appendBuyVsCraftSection(lines, report, isZh);
 

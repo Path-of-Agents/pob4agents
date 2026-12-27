@@ -49,6 +49,8 @@ export interface SspV2State {
   readonly desecratedJunkSide?: AffixSide | null | undefined;
   /** Target index [0..7] locked by Fracturing Orb, or -1 if unfractured. */
   readonly fracturedTargetIdx: number;
+  /** True when a concrete starting item carries non-target mods with dynamic `addsTags` (bit 29). */
+  readonly hasStartingTagLock?: boolean | undefined;
 }
 
 export interface FlexibleGoalGroupInput {
@@ -237,6 +239,34 @@ export interface MagicSeedComparisonInfo {
   readonly savesVsNormalEx: number | null;
 }
 
+export type RejectedAlternativeContrastKind = "different_lever" | "omen_vs_bare" | "orb_tier";
+
+export type RejectedAlternativeReasonCode =
+  "higher_expected_cost" | "ergonomic_gate" | "fewer_clicks";
+
+export interface SspV2AlternativeActionMetrics {
+  readonly action: string;
+  readonly omens: readonly string[];
+  readonly stepCostEx: number;
+  readonly hitProbability: number;
+  readonly poolWeightShare: number | null;
+  readonly expectedTotalCostEx: number;
+  readonly expectedClicks: number;
+  readonly expectedRestarts: number;
+}
+
+export interface SspV2RejectedAlternative {
+  readonly stepIndex: number;
+  readonly stage: string;
+  readonly contrastKind: RejectedAlternativeContrastKind;
+  readonly reasonCode: RejectedAlternativeReasonCode;
+  readonly recommended: SspV2AlternativeActionMetrics;
+  readonly rejected: SspV2AlternativeActionMetrics;
+  readonly deltaExpectedCostEx: number;
+  readonly costRatio: number | null;
+  readonly summary: string;
+}
+
 export interface SspV2SolveOptions {
   readonly startingState?: CraftingState | null | undefined;
   readonly priceBook?: PriceBook | null | undefined;
@@ -284,6 +314,7 @@ export interface SspV2PlanReport {
   readonly recommendedProfile: SspV2ProfileId | null;
   readonly verdict: "craft" | "buy" | "stop_loss_restart" | "infeasible";
   readonly routes: readonly SspV2RoutePlan[];
+  readonly rejectedAlternatives: readonly SspV2RejectedAlternative[];
   readonly buyPriceEx: number | null;
   readonly buyVsCraft: BuyVsCraftComparison | null;
   readonly fracturedComparison: FracturedComparisonInfo | null;

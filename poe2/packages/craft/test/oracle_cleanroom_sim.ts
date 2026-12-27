@@ -198,12 +198,45 @@ function getLeverMeta(lv: string): LeverMeta {
   return m;
 }
 
-function inferAdds(slug: string, id: string, tags: readonly string[], txt: string): string[] {
-  if (
-    (slug !== "Wands" && slug !== "Staves") ||
-    (!tags.includes("caster") && !txt.includes("Spell"))
-  )
-    return [];
+const AILMENT_ADDS: ReadonlyMap<string, readonly string[]> = new Map([
+  [
+    "IgniteChanceIncrease",
+    ["no_cold_spell_mods", "no_lightning_spell_mods", "no_chaos_spell_mods"],
+  ],
+  [
+    "FreezeDamageIncrease",
+    ["no_fire_spell_mods", "no_lightning_spell_mods", "no_chaos_spell_mods"],
+  ],
+  ["ShockChanceIncrease", ["no_fire_spell_mods", "no_cold_spell_mods", "no_chaos_spell_mods"]],
+]);
+
+const FAMILY_LOCK_TAG: ReadonlyMap<string, string> = new Map([
+  ["IgniteChanceIncrease", "no_fire_spell_mods"],
+  ["FreezeDamageIncrease", "no_cold_spell_mods"],
+  ["ShockChanceIncrease", "no_lightning_spell_mods"],
+  ["WitheredEffect", "no_chaos_spell_mods"],
+  ["IncreasedDecay", "no_chaos_spell_mods"],
+  ["AdditionalPowerChargeChance", "no_physical_spell_mods"],
+  ["FireDamageWeaponPrefix", "no_fire_spell_mods"],
+  ["ColdDamageWeaponPrefix", "no_cold_spell_mods"],
+  ["LightningDamageWeaponPrefix", "no_lightning_spell_mods"],
+  ["ChaosDamageWeaponPrefix", "no_chaos_spell_mods"],
+  ["PhysicalSpellDamageWeaponPrefix", "no_physical_spell_mods"],
+]);
+
+function inferAdds(
+  slug: string,
+  id: string,
+  fams: readonly string[],
+  tags: readonly string[],
+  txt: string,
+): string[] {
+  if (slug !== "Wands" && slug !== "Staves") return [];
+  for (const f of fams) {
+    const al = AILMENT_ADDS.get(f);
+    if (al !== undefined) return [...al];
+  }
+  if (!tags.includes("caster") && !txt.includes("Spell")) return [];
   if (!/spell|damageprefixon/.test(`${id} ${txt}`.toLowerCase())) return [];
   const hit = ELEMS.filter((e) => tags.includes(e));
   return hit.length === 1 ? ELEMS.filter((e) => e !== hit[0]).map((e) => `no_${e}_spell_mods`) : [];
@@ -328,7 +361,7 @@ export function loadCleanroomBundle(): CleanroomBundle {
           weight: cr ? 0 : pool === "desecrated" ? (rawW > 1 ? rawW : desW) : nW,
           bossTag: typeof r.boss_tag === "string" ? r.boss_tag : null,
           modTags: tags,
-          addsTags: inferAdds(slug, id, tags, txt),
+          addsTags: inferAdds(slug, id, families, tags, txt),
           ladderKey: `${effP}\0${side}\0${fam0}\0${pat}`,
           isSpell: tags.includes("caster") || txt.includes("Spell"),
           fractured: false,
@@ -381,13 +414,19 @@ const pick = (c: WeightedCdf, r: RngFn): SimMod | null => {
 function allowed(m: SimMod, it: SimItem, oP: boolean, oS: boolean): boolean {
   if (!(m.side === "prefix" ? oP : oS)) return false;
   if (it.mods.length > 0 && hasFam(it.mods, m.families)) return false;
+  const hasLock = (blk: string): boolean => {
+    if (it.baseTags.includes(blk)) return true;
+    for (let j = 0; j < it.mods.length; j += 1) if (it.mods[j]?.addsTags.includes(blk)) return true;
+    return false;
+  };
+  for (const f of m.families) {
+    const blk = FAMILY_LOCK_TAG.get(f);
+    if (blk !== undefined && hasLock(blk)) return false;
+  }
   if (m.isSpell && (it.baseSlug === "Wands" || it.baseSlug === "Staves")) {
     for (const e of ELEMS) {
       if (!m.modTags.includes(e)) continue;
-      const blk = `no_${e}_spell_mods`;
-      if (it.baseTags.includes(blk)) return false;
-      for (let j = 0; j < it.mods.length; j += 1)
-        if (it.mods[j]?.addsTags.includes(blk)) return false;
+      if (hasLock(`no_${e}_spell_mods`)) return false;
     }
   }
   return true;

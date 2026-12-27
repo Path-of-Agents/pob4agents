@@ -10,6 +10,7 @@ import {
   createTransportWorkerAdapter,
   optimizeCraftForSlot,
   orchestrateBuyVsCraft,
+  orchestrateCraftV2,
   parseTreeTopologyFromLua,
   runWhatIf,
   runWhatIfVariants,
@@ -436,5 +437,28 @@ describe("@pob4agents/analyzer — CoW what-if, #TG-TS3 POE2-NO-OP, #34-B4, #14 
     assert.equal(forSlot.candidates.length, 2);
     assert.ok(forSlot.withinBudgetCount >= 1);
     assert.ok(forSlot.candidates[0]?.optimalIlvl !== null);
+  });
+
+  it("propagates deterministic finite Why-A-beats-B rejectedAlternatives through orchestrateCraftV2", async () => {
+    const engine = loadRealCraftEngine();
+    const res = await orchestrateCraftV2({
+      engine,
+      baseName: "Attuned Wand",
+      ilvl: 82,
+      goalSet: { mustHave: ["T2 Gain Extra Lightning Damage", "T2 Cast Speed"] },
+      nSims: 60,
+      seed: 42,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.securableLocked, true);
+    assert.equal(res.plan.feasible, true);
+    assert.ok(
+      res.plan.rejectedAlternatives.length >= 1 && res.plan.rejectedAlternatives.length <= 2,
+    );
+    for (const alt of res.plan.rejectedAlternatives) {
+      assert.ok(Number.isFinite(alt.recommended.expectedTotalCostEx));
+      assert.ok(Number.isFinite(alt.rejected.expectedTotalCostEx));
+      assert.ok(alt.summary.length > 0);
+    }
   });
 });

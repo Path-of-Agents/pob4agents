@@ -15,6 +15,7 @@ import {
   boneFamilyForBaseSlug,
   buildAddTransitions,
   mergeTransitions,
+  poolWeightShareOf,
   type V2PoolCache,
 } from "./pool_cache.js";
 import { countJunkSides } from "./state_codec.js";
@@ -146,11 +147,14 @@ export function appendRareExaltAndDesecrate(
             st.hitMask,
             ech,
             bossTag,
+            st.hasStartingTagLock === true,
           );
           const trans = buildAddTransitions(st, freshState, goalSet, probs, {
             setDesecrated: true,
           });
-          pushLever(boneSpec.name, omens, trans, probs.confidence);
+          pushLever(boneSpec.name, omens, trans, probs.confidence, {
+            poolWeightShare: poolWeightShareOf(probs),
+          });
         }
       }
       // Side-constrained Necromancy omen on a full side overwrites that side even when opposite side is open
@@ -221,6 +225,74 @@ export function splitDesecratedJunkRemoval(
   return out;
 }
 
+function pushChaosRollFromSubBranches(
+  subSources: readonly (readonly [SspV2State, number])[],
+  freshState: SspV2State,
+  cache: V2PoolCache,
+  omens: readonly string[],
+  pushLever: PushLeverFn,
+  opts: {
+    readonly pSafe: number;
+    readonly tieBrickProb: number;
+    readonly whittleTieRisk: boolean;
+    readonly note: string;
+  },
+): void {
+  const { base, goalSet } = cache;
+  for (const [lname, floor] of CHAOS_ORB_FLOORS) {
+    const dist: Array<readonly [SspV2State, number]> = [];
+    let conf: WeightConfidence = "verified_community";
+    let shareSum = 0;
+    let shareWeight = 0;
+    let totalJpProb = 0;
+    let totalJpResaleW = 0;
+    const jpByResale = new Map<number, number>();
+    for (const [sub, w] of subSources) {
+      const probs = cache.normalAddProbs(
+        sub.nPref < base.maxPrefixes,
+        sub.nSuff < base.maxSuffixes,
+        floor,
+        sub.hitMask,
+        sub.heavyPad,
+        "RARE",
+        true,
+        null,
+        0,
+        sub.hasStartingTagLock === true,
+      );
+      conf = probs.confidence;
+      const share = poolWeightShareOf(probs);
+      if (share !== null) {
+        shareSum += w * share;
+        shareWeight += w;
+      }
+      if (probs.jackpotProb > 0) {
+        totalJpProb += opts.pSafe * w * probs.jackpotProb;
+        totalJpResaleW += opts.pSafe * w * probs.jackpotProb * probs.jackpotAvgResaleEx;
+        for (const [jpP, resale] of probs.jackpotOutcomes) {
+          jpByResale.set(resale, (jpByResale.get(resale) ?? 0) + opts.pSafe * w * jpP);
+        }
+      }
+      for (const [ns, p] of buildAddTransitions(sub, freshState, goalSet, probs)) {
+        dist.push([ns, opts.pSafe * w * p]);
+      }
+    }
+    if (opts.tieBrickProb > 0) dist.push([freshState, opts.tieBrickProb]);
+    const jpOutcomes: Array<readonly [number, number]> = [...jpByResale.entries()].map(
+      ([resale, p]) => [p, resale] as const,
+    );
+    pushLever(lname, omens, mergeTransitions(dist), conf, {
+      whittleTieRisk: opts.whittleTieRisk,
+      replacementReturnProb: opts.tieBrickProb + totalJpProb,
+      jackpotProb: totalJpProb,
+      jackpotResaleEx: totalJpProb > 0 ? totalJpResaleW / totalJpProb : 0,
+      jackpotOutcomes: jpOutcomes,
+      poolWeightShare: shareWeight > 0 ? shareSum / shareWeight : null,
+      note: opts.note,
+    });
+  }
+}
+
 export function appendRareWhittleAndAnnul(
   st: SspV2State,
   freshState: SspV2State,
@@ -237,87 +309,44 @@ export function appendRareWhittleAndAnnul(
       ? (goalSet.allTargets[fracIdx]?.affixSide ?? null)
       : null;
 
+  // Global `Omen of Whittling` only; per-side `Whittling + Erasure` lives in `appendPerSideWhittleActions`.
   if (junkTot > 0 && (st.whittleState === 1 || st.whittleState === 2)) {
     const pSafe = st.whittleState === 1 ? 1.0 : 0.5;
-    const whittleConfigs: Array<readonly [readonly string[], number, number, string]> = [
-      [
-        ["Omen of Whittling"],
-        junkP / junkTot,
-        junkS / junkTot,
+    const subSources: Array<readonly [SspV2State, number]> = [];
+    for (const [remP, ws] of [
+      [true, junkP / junkTot],
+      [false, junkS / junkTot],
+    ] as const) {
+      if (ws <= 0) continue;
+      const nextJunk = junkTot - 1;
+      const baseSub: SspV2State = {
+        ...st,
+        nPref: st.nPref - (remP ? 1 : 0),
+        nSuff: st.nSuff - (remP ? 0 : 1),
+        whittleState: nextJunk > 0 ? 3 : 0,
+        sideWhittleMask: (st.sideWhittleMask ?? 0) & ~(remP ? 1 : 2),
+        heavyPad: nextJunk > 0 ? st.heavyPad : false,
+        hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
+      };
+      for (const b of splitDesecratedJunkRemoval(
+        st,
+        remP ? "prefix" : "suffix",
+        remP ? junkP : junkS,
+        baseSub,
+        ws,
+      )) {
+        subSources.push(b);
+      }
+    }
+    pushChaosRollFromSubBranches(subSources, freshState, cache, ["Omen of Whittling"], pushLever, {
+      pSafe,
+      tieBrickProb: st.whittleState === 2 ? 1 - pSafe : 0,
+      whittleTieRisk: st.whittleState === 2,
+      note:
         st.whittleState === 1
           ? "最低需求等级为废词，消减预兆 100% 精准剔除废词"
           : "废词与目标词最低等级平局，消减存在 50% 误伤风险",
-      ],
-    ];
-    // Only the global `Omen of Whittling` lives here. `Whittling + Sinistral/Dextral Erasure`
-    // is owned by `appendPerSideWhittleActions`, which alone can prove a side is safe via
-    // `sideWhittleMask`; the global whittleState only proves `min(all junk) < min(all targets)`.
-    for (const [omens, pJp, pJs, note] of whittleConfigs) {
-      for (const [lname, floor] of CHAOS_ORB_FLOORS) {
-        const dist: Array<readonly [SspV2State, number]> = [];
-        let conf: WeightConfidence = "verified_community";
-        let totalJpProb = 0;
-        let totalJpResaleW = 0;
-        const jpByResale = new Map<number, number>();
-        for (const [remP, ws] of [
-          [true, pJp],
-          [false, pJs],
-        ] as const) {
-          if (ws <= 0) continue;
-          const nextWhittle = junkTot - 1 > 0 ? 3 : 0;
-          const baseSub: SspV2State = {
-            ...st,
-            nPref: st.nPref - (remP ? 1 : 0),
-            nSuff: st.nSuff - (remP ? 0 : 1),
-            whittleState: nextWhittle,
-            // The removed side may still hold junk, but no longer a proven-safe lowest one: keep
-            // the mask honest so the solver cannot chain "free" per-side whittles.
-            sideWhittleMask: (st.sideWhittleMask ?? 0) & ~(remP ? 1 : 2),
-            heavyPad: junkTot - 1 > 0 ? st.heavyPad : false,
-          };
-          const subBranches = splitDesecratedJunkRemoval(
-            st,
-            remP ? "prefix" : "suffix",
-            remP ? junkP : junkS,
-            baseSub,
-            ws,
-          );
-          for (const [sub, subW] of subBranches) {
-            const probs = cache.normalAddProbs(
-              sub.nPref < base.maxPrefixes,
-              sub.nSuff < base.maxSuffixes,
-              floor,
-              st.hitMask,
-              sub.heavyPad,
-            );
-            conf = probs.confidence;
-            if (probs.jackpotProb > 0) {
-              totalJpProb += pSafe * subW * probs.jackpotProb;
-              totalJpResaleW += pSafe * subW * probs.jackpotProb * probs.jackpotAvgResaleEx;
-              for (const [jpP, resale] of probs.jackpotOutcomes) {
-                jpByResale.set(resale, (jpByResale.get(resale) ?? 0) + pSafe * subW * jpP);
-              }
-            }
-            for (const [ns, p] of buildAddTransitions(sub, freshState, goalSet, probs)) {
-              dist.push([ns, pSafe * subW * p]);
-            }
-          }
-        }
-        const tieBrickProb = st.whittleState === 2 ? 1 - pSafe : 0;
-        if (tieBrickProb > 0) dist.push([freshState, tieBrickProb]);
-        const jpOutcomes: Array<readonly [number, number]> = [...jpByResale.entries()].map(
-          ([resale, p]) => [p, resale] as const,
-        );
-        pushLever(lname, omens, mergeTransitions(dist), conf, {
-          whittleTieRisk: st.whittleState === 2,
-          replacementReturnProb: tieBrickProb + totalJpProb,
-          jackpotProb: totalJpProb,
-          jackpotResaleEx: totalJpProb > 0 ? totalJpResaleW / totalJpProb : 0,
-          jackpotOutcomes: jpOutcomes,
-          note,
-        });
-      }
-    }
+    });
   }
 
   // Side-restricted Erasure Chaos: protects completed/occupied opposite side (e.g. finished suffixes + Sinistral Erasure)
@@ -339,75 +368,45 @@ export function appendRareWhittleAndAnnul(
   ];
   for (const [side, omenName, sideJunk, remTot, protectOpp] of erasureSides) {
     if (!protectOpp || sideJunk <= 0 || remTot <= 0) continue;
-    for (const [lname, floor] of CHAOS_ORB_FLOORS) {
-      const dist: Array<readonly [SspV2State, number]> = [];
-      let conf: WeightConfidence = "verified_community";
-      const subSources: Array<readonly [SspV2State, number]> = [];
-      const nextJunk = junkTot - 1;
-      const baseJunkSub: SspV2State = {
-        ...st,
-        nPref: st.nPref - (side === "prefix" ? 1 : 0),
-        nSuff: st.nSuff - (side === "suffix" ? 1 : 0),
-        whittleState: nextJunk > 0 ? 3 : 0,
-        heavyPad: nextJunk > 0 ? st.heavyPad : false,
-      };
-      for (const b of splitDesecratedJunkRemoval(
-        st,
-        side,
-        sideJunk,
-        baseJunkSub,
-        sideJunk / remTot,
-      )) {
-        subSources.push(b);
-      }
-      for (let i = 0; i < goalSet.allTargets.length; i += 1) {
-        const t = goalSet.allTargets[i];
-        if (t === undefined || (st.hitMask & (1 << i)) === 0 || i === fracIdx) continue;
-        if (t.affixSide !== side) continue;
-        subSources.push([
-          {
-            ...st,
-            hitMask: st.hitMask & ~(1 << i),
-            nPref: st.nPref - (side === "prefix" ? 1 : 0),
-            nSuff: st.nSuff - (side === "suffix" ? 1 : 0),
-          },
-          1.0 / remTot,
-        ]);
-      }
-      let totalJpProb = 0;
-      let totalJpResaleW = 0;
-      const jpByResale = new Map<number, number>();
-      for (const [sub, w] of subSources) {
-        const probs = cache.normalAddProbs(
-          sub.nPref < base.maxPrefixes,
-          sub.nSuff < base.maxSuffixes,
-          floor,
-          sub.hitMask,
-          sub.heavyPad,
-        );
-        conf = probs.confidence;
-        if (probs.jackpotProb > 0) {
-          totalJpProb += w * probs.jackpotProb;
-          totalJpResaleW += w * probs.jackpotProb * probs.jackpotAvgResaleEx;
-          for (const [jpP, resale] of probs.jackpotOutcomes) {
-            jpByResale.set(resale, (jpByResale.get(resale) ?? 0) + w * jpP);
-          }
-        }
-        for (const [ns, p] of buildAddTransitions(sub, freshState, goalSet, probs)) {
-          dist.push([ns, w * p]);
-        }
-      }
-      const jpOutcomes: Array<readonly [number, number]> = [...jpByResale.entries()].map(
-        ([resale, p]) => [p, resale] as const,
-      );
-      pushLever(lname, [omenName], mergeTransitions(dist), conf, {
-        replacementReturnProb: totalJpProb,
-        jackpotProb: totalJpProb,
-        jackpotResaleEx: totalJpProb > 0 ? totalJpResaleW / totalJpProb : 0,
-        jackpotOutcomes: jpOutcomes,
-        note: `${omenName} 仅抹除${side === "prefix" ? "前缀" : "后缀"}，保护对侧已成词缀`,
-      });
+    const subSources: Array<readonly [SspV2State, number]> = [];
+    const nextJunk = junkTot - 1;
+    const baseJunkSub: SspV2State = {
+      ...st,
+      nPref: st.nPref - (side === "prefix" ? 1 : 0),
+      nSuff: st.nSuff - (side === "suffix" ? 1 : 0),
+      whittleState: nextJunk > 0 ? 3 : 0,
+      heavyPad: nextJunk > 0 ? st.heavyPad : false,
+      hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
+    };
+    for (const b of splitDesecratedJunkRemoval(
+      st,
+      side,
+      sideJunk,
+      baseJunkSub,
+      sideJunk / remTot,
+    )) {
+      subSources.push(b);
     }
+    for (let i = 0; i < goalSet.allTargets.length; i += 1) {
+      const t = goalSet.allTargets[i];
+      if (t === undefined || (st.hitMask & (1 << i)) === 0 || i === fracIdx) continue;
+      if (t.affixSide !== side) continue;
+      subSources.push([
+        {
+          ...st,
+          hitMask: st.hitMask & ~(1 << i),
+          nPref: st.nPref - (side === "prefix" ? 1 : 0),
+          nSuff: st.nSuff - (side === "suffix" ? 1 : 0),
+        },
+        1.0 / remTot,
+      ]);
+    }
+    pushChaosRollFromSubBranches(subSources, freshState, cache, [omenName], pushLever, {
+      pSafe: 1.0,
+      tieBrickProb: 0,
+      whittleTieRisk: false,
+      note: `${omenName} 仅抹除${side === "prefix" ? "前缀" : "后缀"}，保护对侧已成词缀`,
+    });
   }
 }
 
@@ -436,6 +435,7 @@ export function appendAnnulActions(
         nSuff: st.nSuff - (isP ? 0 : 1),
         whittleState: nextJunk > 0 ? 3 : 0,
         heavyPad: nextJunk > 0 ? st.heavyPad : false,
+        hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
         hasDesecrated: false,
         desecratedJunkSide: null,
       };
@@ -468,6 +468,7 @@ export function appendAnnulActions(
         nPref: st.nPref - 1,
         whittleState: nextJunk > 0 ? 3 : 0,
         heavyPad: nextJunk > 0 ? st.heavyPad : false,
+        hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
       };
       for (const b of splitDesecratedJunkRemoval(st, "prefix", junkP, nextBase, junkP / remTot)) {
         dist.push(b);
@@ -480,6 +481,7 @@ export function appendAnnulActions(
         nSuff: st.nSuff - 1,
         whittleState: nextJunk > 0 ? 3 : 0,
         heavyPad: nextJunk > 0 ? st.heavyPad : false,
+        hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
       };
       for (const b of splitDesecratedJunkRemoval(st, "suffix", junkS, nextBase, junkS / remTot)) {
         dist.push(b);

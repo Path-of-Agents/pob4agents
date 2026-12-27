@@ -26,6 +26,7 @@ import {
   buildAddTransitions,
   isUnitDistribution,
   mergeTransitions,
+  poolWeightShareOf,
   type V2PoolCache,
 } from "./pool_cache.js";
 import { splitDesecratedJunkRemoval } from "./rare_actions.js";
@@ -72,6 +73,9 @@ function composeMultiNormalDraws(
         cur.heavyPad,
         nextRarity,
         false,
+        null,
+        0,
+        cur.rarity !== "NORMAL" && cur.hasStartingTagLock === true,
       );
       conf = probs.confidence;
       const stepTrans = buildAddTransitions(cur, freshState, goalSet, probs, { nextRarity });
@@ -160,6 +164,7 @@ export function appendCatalysingAndGreaterExalt(
             false,
             cat.tag,
             CATALYST_REFILL_QUALITY,
+            st.hasStartingTagLock === true,
           );
           const trans = buildAddTransitions(st, freshState, goalSet, probs);
           pushLever(
@@ -171,6 +176,7 @@ export function appendCatalysingAndGreaterExalt(
             lowestConfidence([probs.confidence, "empirical_estimate"]),
             {
               extraCurrencyCostEx: refillCostEx,
+              poolWeightShare: poolWeightShareOf(probs),
               note: `消耗 ${CATALYST_REFILL_QUALITY}% ${cat.tag} 催化剂品质 + 催化崇高预兆（权重标量为社区/CoE 校准值，另计 ${refillCostEx.toFixed(2)} Ex 催化剂补涂成本）`,
             },
           );
@@ -288,9 +294,18 @@ export function appendAbyssMarkActions(
     ];
     for (const [omens, op, os, ech] of markVariants) {
       if (!op && !os) continue;
-      const probs = cache.desecrateProbs(op, os, boneSpec.minModLevelFloor, sub.hitMask, ech, null);
+      const probs = cache.desecrateProbs(
+        op,
+        os,
+        boneSpec.minModLevelFloor,
+        sub.hitMask,
+        ech,
+        null,
+        sub.hasStartingTagLock === true,
+      );
       const trans = buildAddTransitions(sub, freshState, goalSet, probs, { setDesecrated: true });
       pushLever(boneSpec.name, omens, trans, probs.confidence, {
+        poolWeightShare: poolWeightShareOf(probs),
         note: "骨头 100% 定点吞掉深渊领主之印（零误伤其余 5 词）",
       });
     }
@@ -332,10 +347,13 @@ export function appendPerSideWhittleActions(
       whittleState: nextJunk > 0 ? 3 : 0,
       sideWhittleMask: sideW & ~(remP ? 1 : 2),
       heavyPad: nextJunk > 0 ? st.heavyPad : false,
+      hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
     };
     for (const [lname, floor] of CHAOS_ORB_FLOORS) {
       const dist: Array<readonly [SspV2State, number]> = [];
       let conf: WeightConfidence = "verified_community";
+      let shareSum = 0;
+      let shareWeight = 0;
       let jpProb = 0;
       let jpResaleW = 0;
       const jpByResale = new Map<number, number>();
@@ -353,8 +371,18 @@ export function appendPerSideWhittleActions(
           floor,
           branch.hitMask,
           branch.heavyPad,
+          "RARE",
+          true,
+          null,
+          0,
+          branch.hasStartingTagLock === true,
         );
         conf = probs.confidence;
+        const share = poolWeightShareOf(probs);
+        if (share !== null) {
+          shareSum += branchW * share;
+          shareWeight += branchW;
+        }
         for (const [ns, p] of buildAddTransitions(branch, freshState, goalSet, probs)) {
           dist.push([ns, branchW * p]);
         }
@@ -374,6 +402,7 @@ export function appendPerSideWhittleActions(
         jackpotProb: jpProb,
         jackpotResaleEx: jpProb > 0 ? jpResaleW / jpProb : 0,
         jackpotOutcomes: jpOutcomes,
+        poolWeightShare: shareWeight > 0 ? shareSum / shareWeight : null,
         note: `分侧消减（Whittling + ${erasureOmen}）：按同侧最低需求等级定点剔除${remP ? "前缀" : "后缀"}废词，跨侧保护对侧低级毕业词（平级不置安全位，不给该侧边）`,
       });
     }

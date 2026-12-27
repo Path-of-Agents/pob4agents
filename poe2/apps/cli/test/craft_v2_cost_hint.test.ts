@@ -76,6 +76,7 @@ function makeReport(
     recommendedProfile,
     verdict: "craft",
     routes,
+    rejectedAlternatives: [],
     buyPriceEx: null,
     buyVsCraft: null,
     fracturedComparison: null,
@@ -196,6 +197,99 @@ describe("craft plan-v2 min_clicks high-cost Markdown hint", () => {
       assert.ok(isRecord(minCost) && typeof minCost.expectedCostEx === "number");
       assert.ok(isRecord(minClicks) && typeof minClicks.expectedCostEx === "number");
       assert.ok(minClicks.expectedCostEx / minCost.expectedCostEx >= 2);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("renders Why-A-beats-B rejectedAlternatives in plan-v2 and next-v2 Markdown/JSON within 16KB budget and omits when empty", async () => {
+    const emptyZh = formatCraftV2Markdown(makeReport([makeRoute("safe_steady", 10.0)]), "Test", {
+      lang: "zh-CN",
+    });
+    const emptyEn = formatCraftV2Markdown(makeReport([makeRoute("safe_steady", 10.0)]), "Test", {
+      lang: "en",
+    });
+    assert.equal(emptyZh.includes("为什么选 A 不选 B"), false);
+    assert.equal(emptyEn.includes("Why A Beats B"), false);
+
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-craft-why-ab-"));
+    try {
+      const env = {
+        POB2_RUNTIME_DIR: runtimeDir,
+        POB2_OFFLINE: "1",
+        POB2_NO_CHANGELOG_NOTICE: "1",
+      };
+
+      const planJson = await captureCli(
+        [
+          "craft",
+          "plan-v2",
+          "--base",
+          "Attuned Wand",
+          "--ilvl",
+          "82",
+          "--want",
+          "T2 Gain Extra Lightning Damage",
+          "--want",
+          "T2 Cast Speed",
+          "--sims",
+          "60",
+          "--json",
+        ],
+        { env },
+      );
+      assert.equal(planJson.code, 0, planJson.stderr || planJson.stdout);
+      assert.ok(
+        Buffer.byteLength(planJson.stdout, "utf8") <= 16_384,
+        `plan-v2 JSON exceeded 16KB budget: ${Buffer.byteLength(planJson.stdout, "utf8")}B`,
+      );
+      const planObj: unknown = JSON.parse(planJson.stdout);
+      assert.ok(isRecord(planObj) && Array.isArray(planObj.rejectedAlternatives));
+      assert.ok(
+        planObj.rejectedAlternatives.length >= 1 && planObj.rejectedAlternatives.length <= 2,
+      );
+
+      const rareHelmet = [
+        "Item Class: Helmets",
+        "Rarity: Rare",
+        "Blight Crown",
+        "Kamasan Tiara",
+        "--------",
+        "Item Level: 82",
+        "--------",
+        "+82 to maximum Life",
+        "+38% to Fire Resistance",
+        "+34% to Cold Resistance",
+      ].join("\n");
+
+      const nextMdZh = await captureCli(
+        ["craft", "next-v2", "--text", rareHelmet, "--want", "Life", "--sims", "40"],
+        { env },
+      );
+      assert.equal(nextMdZh.code, 0, nextMdZh.stderr || nextMdZh.stdout);
+      assert.ok(nextMdZh.stdout.includes("为什么选 A 不选 B"), nextMdZh.stdout);
+
+      const nextMdEn = await captureCli(
+        ["craft", "next-v2", "--text", rareHelmet, "--want", "Life", "--sims", "40"],
+        { env: { ...env, POB2_LANG: "en" } },
+      );
+      assert.equal(nextMdEn.code, 0, nextMdEn.stderr || nextMdEn.stdout);
+      assert.ok(nextMdEn.stdout.includes("Why A Beats B"), nextMdEn.stdout);
+
+      const nextJson = await captureCli(
+        ["craft", "next-v2", "--text", rareHelmet, "--want", "Life", "--sims", "40", "--json"],
+        { env },
+      );
+      assert.equal(nextJson.code, 0, nextJson.stderr || nextJson.stdout);
+      assert.ok(
+        Buffer.byteLength(nextJson.stdout, "utf8") <= 16_384,
+        `next-v2 JSON exceeded 16KB budget: ${Buffer.byteLength(nextJson.stdout, "utf8")}B`,
+      );
+      const nextObj: unknown = JSON.parse(nextJson.stdout);
+      assert.ok(isRecord(nextObj) && Array.isArray(nextObj.rejectedAlternatives));
+      assert.ok(
+        nextObj.rejectedAlternatives.length >= 1 && nextObj.rejectedAlternatives.length <= 2,
+      );
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }

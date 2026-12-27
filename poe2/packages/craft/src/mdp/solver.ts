@@ -9,6 +9,7 @@ import type { ModPoolEngine } from "../pool/engine.js";
 import type { TargetQueryInput } from "../pool/target_resolver.js";
 import { compareBuyVsCraft, PriceBook } from "../price_book.js";
 import { percentileSorted, roundDecimals } from "../prng.js";
+import { extractNonTargetStartingAddsTags } from "../rules/dynamic_tags.js";
 import { assertRareCraftableBase } from "../rules/errors.js";
 import {
   cloneCraftingState,
@@ -233,8 +234,18 @@ export class CraftMdpSolver {
     targets: readonly TargetSpec[],
     priceBook: PriceBook,
     baseCostEx: number,
+    startingExtraTags: readonly string[] = [],
   ): BellmanSolution {
-    return solveBellmanPolicy(this.engine, startKey, base, ilvl, targets, priceBook, baseCostEx);
+    return solveBellmanPolicy(
+      this.engine,
+      startKey,
+      base,
+      ilvl,
+      targets,
+      priceBook,
+      baseCostEx,
+      startingExtraTags,
+    );
   }
 
   evaluateNextActions(
@@ -480,8 +491,17 @@ export class CraftMdpSolver {
       iters = sol.iterations;
     }
 
+    const startingExtraTags = extractNonTargetStartingAddsTags(bEntry.tags, st.mods, targets);
     if (!values.has(startCode)) {
-      const sol2 = this.solveBellman(startKey, bEntry, ilvl, targets, pb, baseCostEx);
+      const sol2 = this.solveBellman(
+        startKey,
+        bEntry,
+        ilvl,
+        targets,
+        pb,
+        baseCostEx,
+        startingExtraTags,
+      );
       for (const [k, v] of sol2.policy.entries()) policy.set(k, v);
       for (const [k, v] of sol2.values.entries()) values.set(k, v);
       iters = Math.max(iters, sol2.iterations);

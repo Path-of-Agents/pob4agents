@@ -22,12 +22,27 @@ export interface V2AddProbs {
   readonly jackpotAvgResaleEx: number;
   readonly jackpotOutcomes: ReadonlyArray<readonly [number, number]>;
   readonly confidence: import("../types.js").WeightConfidence;
+  /** Exact raw eligible pool weight sum before heavyPad deduction (for Why-A-beats-B reporting). */
+  readonly rawTotalWeight?: number | undefined;
+  /** Exact raw unhit target weight sum in the eligible pool (for Why-A-beats-B reporting). */
+  readonly rawTargetWeight?: number | undefined;
   /**
    * Mod id a boss omen is guaranteed to offer (its slot draws from a single-mod boss pool), or
    * null. Kept out of `confidence` so "weight source is exact" and "this outcome is certain"
    * stay separate signals.
    */
   readonly guaranteedModId?: string | null;
+}
+
+/** Exact raw target/total pool weight share from `V2AddProbs`, or null when unavailable. */
+export function poolWeightShareOf(
+  probs: Pick<V2AddProbs, "rawTotalWeight" | "rawTargetWeight">,
+): number | null {
+  return probs.rawTotalWeight !== undefined &&
+    probs.rawTotalWeight > 0 &&
+    probs.rawTargetWeight !== undefined
+    ? probs.rawTargetWeight / probs.rawTotalWeight
+    : null;
 }
 
 /** True when a transition list sums to 1 (within 1e-6); never silently renormalize a gap away. */

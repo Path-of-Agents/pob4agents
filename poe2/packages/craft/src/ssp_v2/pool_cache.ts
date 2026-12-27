@@ -13,6 +13,11 @@ import {
   filterPoolWithFamilyExemption,
 } from "../pool/outcomes.js";
 import { catalysingModWeight, DEFAULT_CATALYST_REFILL_COST_EX } from "../rules/catalyst_rules.js";
+import {
+  boundedMapSet,
+  guaranteedAddsTagsForTarget,
+  resolveDynamicEffectiveTags,
+} from "../rules/dynamic_tags.js";
 import { lowestConfidence } from "../rules/state_helpers.js";
 import { boneFamilyForSlug } from "../rules/version_rules.js";
 import type { BaseItemEntry, LeverEntry, ModEntry, WeightConfidence } from "../types.js";
@@ -22,12 +27,19 @@ import {
   buildAddTransitions,
   isUnitDistribution,
   mergeTransitions,
+  poolWeightShareOf,
   type V2AddProbs,
 } from "./pool_transitions.js";
 import { HEAVY_PAD_WEIGHT_THRESHOLD } from "./state_codec.js";
 import type { ResolvedGoalSet } from "./types.js";
 
-export { buildAddTransitions, isUnitDistribution, mergeTransitions, type V2AddProbs };
+export {
+  buildAddTransitions,
+  isUnitDistribution,
+  mergeTransitions,
+  poolWeightShareOf,
+  type V2AddProbs,
+};
 
 const BOSS_TAG_TO_OMEN: Readonly<Record<string, string>> = {
   amanamu: "Omen of the Liege",
@@ -86,10 +98,12 @@ export class V2PoolCache {
   readonly minTargetReqLevel: number;
   readonly targetMinReqLevelByIdx: readonly number[];
   readonly modWeightsById: ReadonlyMap<string, number>;
+  readonly startingExtraTags: readonly string[];
 
   private readonly normalPool: readonly ModEntry[];
   private readonly desecratedPool: readonly ModEntry[];
   private readonly effectiveTags: ReadonlySet<string>;
+  private readonly targetAddsTagsByIdx: readonly (readonly string[])[];
   private readonly normalCache = new Map<string, V2AddProbs>();
   private readonly desecrateCache = new Map<string, V2AddProbs>();
   private readonly leverCache = new Map<string, LeverEntry | null>();
@@ -102,7 +116,10 @@ export class V2PoolCache {
     goalSet: ResolvedGoalSet,
     priceModel: OrderBookPriceModel,
     jackpot: CompiledJackpotPool,
-    opts?: { readonly catalystRefillCostEx?: number | undefined },
+    opts?: {
+      readonly catalystRefillCostEx?: number | undefined;
+      readonly startingExtraTags?: readonly string[] | undefined;
+    },
   ) {
     this.engine = engine;
     this.base = base;
@@ -118,6 +135,8 @@ export class V2PoolCache {
     this.normalPool = engine.getModTiers(base.poe2dbSlug, "normal");
     this.desecratedPool = engine.getModTiers(base.poe2dbSlug, "desecrated");
     this.effectiveTags = new Set<string>([...base.tags, "default"]);
+    this.targetAddsTagsByIdx = goalSet.allTargets.map(guaranteedAddsTagsForTarget);
+    this.startingExtraTags = opts?.startingExtraTags ? [...opts.startingExtraTags] : [];
 
     const wMap = new Map<string, number>();
     let heavySum = 0;
@@ -263,8 +282,15 @@ export class V2PoolCache {
     allowJackpotLiquidation = true,
     catalystTag: string | null = null,
     catalystQuality = 0,
+    useStartingTagLock = false,
   ): V2AddProbs {
-    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${heavyPad ? 1 : 0}:${resultRarity}:${allowJackpotLiquidation ? 1 : 0}:${catalystTag ?? ""}:${catalystQuality}`;
+    const { effectiveTags, dynamicTagKey } = resolveDynamicEffectiveTags(
+      this.effectiveTags,
+      hitMask,
+      this.targetAddsTagsByIdx,
+      useStartingTagLock ? this.startingExtraTags : undefined,
+    );
+    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${heavyPad ? 1 : 0}:${resultRarity}:${allowJackpotLiquidation ? 1 : 0}:${catalystTag ?? ""}:${catalystQuality}:${dynamicTagKey}`;
     const cached = this.normalCache.get(key);
     if (cached !== undefined) return cached;
 
@@ -281,7 +307,7 @@ export class V2PoolCache {
       const sideOk = (m.affixSide === "prefix" && openP) || (m.affixSide === "suffix" && openS);
       if (!sideOk || m.weight <= 0) continue;
       if (m.families.some((f) => blocked.has(f))) continue;
-      if (!this.engine.isTagEligible(m, this.effectiveTags)) continue;
+      if (!this.engine.isTagEligible(m, effectiveTags)) continue;
       preMods.push(m);
     }
 
@@ -403,9 +429,11 @@ export class V2PoolCache {
       jackpotAvgResaleEx: jpW > 0 ? jpResaleWeighted / jpW : 0,
       jackpotOutcomes,
       confidence: conf,
+      rawTotalWeight: rawTotW,
+      rawTargetWeight: totalTargetW,
       guaranteedModId: null,
     };
-    this.normalCache.set(key, res);
+    boundedMapSet(this.normalCache, key, res);
     return res;
   }
 
@@ -416,8 +444,15 @@ export class V2PoolCache {
     hitMask: number,
     echoes: boolean,
     bossTag: string | null = null,
+    useStartingTagLock = false,
   ): V2AddProbs {
-    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${echoes ? 1 : 0}:${bossTag ?? ""}`;
+    const { effectiveTags, dynamicTagKey } = resolveDynamicEffectiveTags(
+      this.effectiveTags,
+      hitMask,
+      this.targetAddsTagsByIdx,
+      useStartingTagLock ? this.startingExtraTags : undefined,
+    );
+    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${echoes ? 1 : 0}:${bossTag ?? ""}:${dynamicTagKey}`;
     const cached = this.desecrateCache.get(key);
     if (cached !== undefined) return cached;
 
@@ -437,7 +472,7 @@ export class V2PoolCache {
         const sideOk = (m.affixSide === "prefix" && openP) || (m.affixSide === "suffix" && openS);
         if (!sideOk || m.weight <= 0) continue;
         if (m.families.some((f) => blocked.has(f))) continue;
-        if (!this.engine.isTagEligible(m, this.effectiveTags)) continue;
+        if (!this.engine.isTagEligible(m, effectiveTags)) continue;
         pre.push(m);
       }
       for (const m of filterPoolWithFamilyExemption(pre, this.ilvl, floor)) {
@@ -469,9 +504,11 @@ export class V2PoolCache {
         jackpotAvgResaleEx: 0,
         jackpotOutcomes: [],
         confidence: "empirical_estimate",
+        rawTotalWeight: 0,
+        rawTargetWeight: 0,
         guaranteedModId: null,
       };
-      this.desecrateCache.set(key, emptyRes);
+      boundedMapSet(this.desecrateCache, key, emptyRes);
       return emptyRes;
     }
 
@@ -552,9 +589,11 @@ export class V2PoolCache {
       jackpotAvgResaleEx: 0,
       jackpotOutcomes: [],
       confidence: conf,
+      rawTotalWeight: totW,
+      rawTargetWeight: Math.max(0, totW - nonTargetTotW),
       guaranteedModId,
     };
-    this.desecrateCache.set(key, res);
+    boundedMapSet(this.desecrateCache, key, res);
     return res;
   }
 }
