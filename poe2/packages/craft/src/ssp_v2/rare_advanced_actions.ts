@@ -364,6 +364,7 @@ export function appendPerSideWhittleActions(
         sub,
         1.0,
         junkTot,
+        cache.startingTagLockFractured,
       )) {
         const probs = cache.normalAddProbs(
           branch.nPref < base.maxPrefixes,

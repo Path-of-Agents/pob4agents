@@ -387,6 +387,7 @@ export function buildBuyVsCraftOutcome(args: BuildBuyVsCraftArgs): {
     const noJpCache = new V2PoolCache(engine, bEntry, ilvl, goalSet, priceModel, noJpPool, {
       catalystRefillCostEx: options?.catalystRefillCostEx,
       startingExtraTags: cache.startingExtraTags,
+      startingTagLockFractured: cache.startingTagLockFractured,
     });
     const noJpGraph = buildBidirectionalHypergraph(
       startV2,
@@ -460,6 +461,7 @@ export function buildBuyVsCraftOutcome(args: BuildBuyVsCraftArgs): {
       : new V2PoolCache(engine, bEntry, ilvl, goalSet, priceModel, noJpPool, {
           catalystRefillCostEx: options?.catalystRefillCostEx,
           startingExtraTags: cache.startingExtraTags,
+          startingTagLockFractured: cache.startingTagLockFractured,
         });
   const solveSub = (g: PrunedHypergraph, bEx: number) =>
     solveSubGraphCost(g, bEx, verdictProf, minClicksProf, gate, finisher);

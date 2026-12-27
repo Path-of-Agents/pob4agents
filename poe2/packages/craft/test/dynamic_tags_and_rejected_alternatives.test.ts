@@ -558,6 +558,35 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
       Math.abs(v2ClearedMass - 0.5) < 1e-9 && Math.abs(v2KeptMass - 0.5) < 1e-9,
       `Expected 0.5/0.5 split on junkTot=2 ssp_v2 Annul, got cleared=${v2ClearedMass}, kept=${v2KeptMass}`,
     );
+
+    // 7. ssp_v2 Annul on junkTot=2 when starting addsTags carrier is fractured: 0% cleared, Restart still clears
+    const v2FracCache = new V2PoolCache(engine, attuned, ilvl, goalSet, priceModel, jp, {
+      startingExtraTags: extraTags,
+      startingTagLockFractured: true,
+    });
+    const fracSynth = synthesizeHyperedgeActions(
+      v2TwoJunk,
+      createFreshV2State(),
+      v2FracCache,
+      2.0,
+      DEFAULT_V2_GATE_CONFIG,
+    );
+    const v2FracAnnul = fracSynth.actions.find(
+      (a) => a.leverName === "Orb of Annulment" && a.omens.length === 0,
+    );
+    assert.ok(v2FracAnnul !== undefined, "expected bare Orb of Annulment in ssp_v2 fractured test");
+    const v2FracCleared = v2FracAnnul.transitions.reduce(
+      (acc, [ns, p]) => acc + (ns.hasStartingTagLock === true ? 0 : p),
+      0,
+    );
+    assert.equal(
+      v2FracCleared,
+      0,
+      "Fractured starting tag-lock mod must not clear on ssp_v2 Annul",
+    );
+    const v2FracRestart = fracSynth.actions.find((a) => a.kind === "restart");
+    assert.ok(v2FracRestart !== undefined);
+    assert.equal(v2FracRestart.transitions[0]?.[0].hasStartingTagLock ?? false, false);
   });
 
   it("emits 1-2 deterministic finite Why-A-beats-B comparisons in planCraftV2 and omits them cleanly when only 1 action exists or infeasible", () => {

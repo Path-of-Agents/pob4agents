@@ -213,6 +213,7 @@ export function splitDesecratedJunkRemoval(
   nextBase: SspV2State,
   prob: number,
   totalJunkCount?: number,
+  lockFractured = false,
 ): Array<readonly [SspV2State, number]> {
   const desBranches: Array<readonly [SspV2State, number]> = [];
   if (!st.hasDesecrated || st.desecratedJunkSide !== removedSide || junkOnRemovedSide <= 0) {
@@ -228,12 +229,12 @@ export function splitDesecratedJunkRemoval(
     }
   }
   const junkTot = totalJunkCount ?? junkOnRemovedSide;
-  if (st.hasStartingTagLock !== true || junkTot <= 0) {
+  if (st.hasStartingTagLock !== true || lockFractured || junkTot <= 0) {
     return desBranches;
   }
   const out: Array<readonly [SspV2State, number]> = [];
   for (const [bSt, bProb] of desBranches) {
-    for (const split of splitStartingTagLockRemoval(st, junkTot, bSt, bProb)) {
+    for (const split of splitStartingTagLockRemoval(st, junkTot, bSt, bProb, lockFractured)) {
       out.push(split);
     }
   }
@@ -349,6 +350,7 @@ export function appendRareWhittleAndAnnul(
         baseSub,
         ws,
         junkTot,
+        cache.startingTagLockFractured,
       )) {
         subSources.push(b);
       }
@@ -399,6 +401,7 @@ export function appendRareWhittleAndAnnul(
       baseJunkSub,
       sideJunk / remTot,
       junkTot,
+      cache.startingTagLockFractured,
     )) {
       subSources.push(b);
     }
@@ -456,7 +459,9 @@ export function appendAnnulActions(
       pushLever(
         "Orb of Annulment",
         ["Omen of Light"],
-        mergeTransitions(splitStartingTagLockRemoval(st, junkTot, cleaned, 1.0)),
+        mergeTransitions(
+          splitStartingTagLockRemoval(st, junkTot, cleaned, 1.0, cache.startingTagLockFractured),
+        ),
         "exact_deterministic",
         {
           note: "光明预兆 + 剥离石：100% 精准剥离废渎灵词缀，开启可逆深渊重洗循环",
@@ -481,40 +486,27 @@ export function appendAnnulActions(
     const remTot = remP + remS - (fracLock ? 1 : 0);
     if (remTot <= 0) continue;
     const dist: Array<readonly [SspV2State, number]> = [];
-    if (remP > 0 && junkP > 0) {
+    for (const [side, remSide, sideJunk] of [
+      ["prefix", remP, junkP],
+      ["suffix", remS, junkS],
+    ] as const) {
+      if (remSide <= 0 || sideJunk <= 0) continue;
       const nextJunk = junkTot - 1;
       const nextBase: SspV2State = {
         ...st,
-        nPref: st.nPref - 1,
+        nPref: st.nPref - (side === "prefix" ? 1 : 0),
+        nSuff: st.nSuff - (side === "suffix" ? 1 : 0),
         whittleState: nextJunk > 0 ? 3 : 0,
         heavyPad: nextJunk > 0 ? st.heavyPad : false,
       };
       for (const b of splitDesecratedJunkRemoval(
         st,
-        "prefix",
-        junkP,
+        side,
+        sideJunk,
         nextBase,
-        junkP / remTot,
+        sideJunk / remTot,
         junkTot,
-      )) {
-        dist.push(b);
-      }
-    }
-    if (remS > 0 && junkS > 0) {
-      const nextJunk = junkTot - 1;
-      const nextBase: SspV2State = {
-        ...st,
-        nSuff: st.nSuff - 1,
-        whittleState: nextJunk > 0 ? 3 : 0,
-        heavyPad: nextJunk > 0 ? st.heavyPad : false,
-      };
-      for (const b of splitDesecratedJunkRemoval(
-        st,
-        "suffix",
-        junkS,
-        nextBase,
-        junkS / remTot,
-        junkTot,
+        cache.startingTagLockFractured,
       )) {
         dist.push(b);
       }
@@ -580,39 +572,30 @@ export function appendRarePerfectEssences(
         const nextWhittleAfterJunk =
           nextJunkAfterRem > 0 ? (st.whittleState === 1 ? 3 : st.whittleState) : 0;
         const nextHeavyAfterJunk = nextJunkAfterRem > 0 ? st.heavyPad : false;
-        if (
-          remP > 0 &&
-          junkP > 0 &&
-          ((isP && st.nPref - 1 < base.maxPrefixes) || (!isP && st.nSuff < base.maxSuffixes))
-        ) {
+        for (const [remSide, sideJunk, dpRem, dsRem] of [
+          [remP, junkP, 1, 0],
+          [remS, junkS, 0, 1],
+        ] as const) {
+          if (remSide <= 0 || sideJunk <= 0) continue;
+          const np2 = st.nPref - dpRem + dpAdd;
+          const ns2 = st.nSuff - dsRem + dsAdd;
+          if (np2 > base.maxPrefixes || ns2 > base.maxSuffixes) continue;
           const nextSt: SspV2State = {
             ...st,
             hitMask: st.hitMask | (1 << idx),
-            nPref: st.nPref - 1 + dpAdd,
-            nSuff: st.nSuff + dsAdd,
+            nPref: np2,
+            nSuff: ns2,
             whittleState: nextWhittleAfterJunk,
             heavyPad: nextHeavyAfterJunk,
             hasCrafted: true,
           };
-          for (const b of splitStartingTagLockRemoval(st, junkTot, nextSt, junkP / remTot)) {
-            dist.push(b);
-          }
-        }
-        if (
-          remS > 0 &&
-          junkS > 0 &&
-          ((!isP && st.nSuff - 1 < base.maxSuffixes) || (isP && st.nPref < base.maxPrefixes))
-        ) {
-          const nextSt: SspV2State = {
-            ...st,
-            hitMask: st.hitMask | (1 << idx),
-            nPref: st.nPref + dpAdd,
-            nSuff: st.nSuff - 1 + dsAdd,
-            whittleState: nextWhittleAfterJunk,
-            heavyPad: nextHeavyAfterJunk,
-            hasCrafted: true,
-          };
-          for (const b of splitStartingTagLockRemoval(st, junkTot, nextSt, junkS / remTot)) {
+          for (const b of splitStartingTagLockRemoval(
+            st,
+            junkTot,
+            nextSt,
+            sideJunk / remTot,
+            cache.startingTagLockFractured,
+          )) {
             dist.push(b);
           }
         }

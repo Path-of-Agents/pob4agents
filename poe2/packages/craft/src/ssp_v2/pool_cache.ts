@@ -99,6 +99,7 @@ export class V2PoolCache {
   readonly targetMinReqLevelByIdx: readonly number[];
   readonly modWeightsById: ReadonlyMap<string, number>;
   readonly startingExtraTags: readonly string[];
+  readonly startingTagLockFractured: boolean;
 
   private readonly normalPool: readonly ModEntry[];
   private readonly desecratedPool: readonly ModEntry[];
@@ -119,6 +120,7 @@ export class V2PoolCache {
     opts?: {
       readonly catalystRefillCostEx?: number | undefined;
       readonly startingExtraTags?: readonly string[] | undefined;
+      readonly startingTagLockFractured?: boolean | undefined;
     },
   ) {
     this.engine = engine;
@@ -137,6 +139,7 @@ export class V2PoolCache {
     this.effectiveTags = new Set<string>([...base.tags, "default"]);
     this.targetAddsTagsByIdx = goalSet.allTargets.map(guaranteedAddsTagsForTarget);
     this.startingExtraTags = opts?.startingExtraTags ? [...opts.startingExtraTags] : [];
+    this.startingTagLockFractured = opts?.startingTagLockFractured === true;
 
     const wMap = new Map<string, number>();
     let heavySum = 0;

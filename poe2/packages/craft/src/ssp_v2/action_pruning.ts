@@ -417,7 +417,13 @@ export function appendFullRareBoneOverwrite(
           whittleState: nextJunk > 0 ? 3 : 0,
           heavyPad: nextJunk > 0 ? st.heavyPad : false,
         };
-        for (const [sub, subW] of splitStartingTagLockRemoval(st, junkTot, baseSub, junkP)) {
+        for (const [sub, subW] of splitStartingTagLockRemoval(
+          st,
+          junkTot,
+          baseSub,
+          junkP,
+          cache.startingTagLockFractured,
+        )) {
           addSub(sub, subW);
         }
       }
@@ -429,7 +435,13 @@ export function appendFullRareBoneOverwrite(
           whittleState: nextJunk > 0 ? 3 : 0,
           heavyPad: nextJunk > 0 ? st.heavyPad : false,
         };
-        for (const [sub, subW] of splitStartingTagLockRemoval(st, junkTot, baseSub, junkS)) {
+        for (const [sub, subW] of splitStartingTagLockRemoval(
+          st,
+          junkTot,
+          baseSub,
+          junkS,
+          cache.startingTagLockFractured,
+        )) {
           addSub(sub, subW);
         }
       }

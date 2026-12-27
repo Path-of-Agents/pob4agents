@@ -12,18 +12,18 @@ export const MAX_POOL_CACHE_ENTRIES = 4_096;
 const SPELL_LOCK_ELEMENTS = ["fire", "cold", "lightning", "chaos", "physical"] as const;
 
 /**
- * Exact PoB2 1.0 `Data/ModItem.lua` (v0.28.1+dev.60e8e7c4b761) non-caster-tagged mod families
- * whose `weightKey` assigns weight 0 to `no_<el>_spell_mods` on caster weapons (Wands/Staves):
- * - L1366-1370 `IgniteChanceIncrease1..5` (`IgniteChanceIncrease`): `no_fire_spell_mods = 0`
- * - L1371-1375 `FreezeDamageIncrease1..5` (`FreezeDamageIncrease`): `no_cold_spell_mods = 0`
- * - L1376-1380 `ShockChanceIncrease1..5` (`ShockChanceIncrease`): `no_lightning_spell_mods = 0`
- * - L1518 `ChanceForAdditionalPower1` (`AdditionalPowerChargeChance`): `no_physical_spell_mods = 0`
- * - L1529-1530 `WitherEffect1..2` (`WitheredEffect`): `no_chaos_spell_mods = 0`
- *   (Note: L2643-2644 `DecayInfluenceWitherMagnitude1..2` share group `WitheredEffect` with
+ * PoB2 1.0 `Data/ModItem.lua` non-caster-tagged mod families whose `weightKey` assigns weight 0
+ * to `no_<el>_spell_mods` on caster weapons (Wands/Staves):
+ * - `IgniteChanceIncrease1..5` (`IgniteChanceIncrease`): `weightKey` includes `no_fire_spell_mods = 0`
+ * - `FreezeDamageIncrease1..5` (`FreezeDamageIncrease`): `weightKey` includes `no_cold_spell_mods = 0`
+ * - `ShockChanceIncrease1..5` (`ShockChanceIncrease`): `weightKey` includes `no_lightning_spell_mods = 0`
+ * - `ChanceForAdditionalPower1` (`AdditionalPowerChargeChance`): `weightKey` includes `no_physical_spell_mods = 0`
+ * - `WitherEffect1..2` (`WitheredEffect`): `weightKey` includes `no_chaos_spell_mods = 0`
+ *   (Note: `DecayInfluenceWitherMagnitude1..2` share group `WitheredEffect` with
  *   `weightKey = { "decay", "default" }` and no `no_chaos_spell_mods`, excluded by `modId` below.)
- * - L1531-1532 `DecayGain1..2` (`IncreasedDecay`): `no_chaos_spell_mods = 0`
- * - L667-746 `{Fire,Cold,Lightning,Chaos,Physical}DamagePrefixOn{,TwoHand}Weapon*`
- *   (`*DamageWeaponPrefix`): `no_<el>_spell_mods = 0`
+ * - `DecayGain1..2` (`IncreasedDecay`): `weightKey` includes `no_chaos_spell_mods = 0`
+ * - `{Fire,Cold,Lightning,Chaos,Physical}DamagePrefixOn{,TwoHand}Weapon*`
+ *   (`*DamageWeaponPrefix`): `weightKey` includes `no_<el>_spell_mods = 0`
  * - Conversely, `SpellDamageGainedAs{Fire,Cold,Lightning}` and `ElementalExposureEffect` have no
  *   `no_*_spell_mods` weightKey in `ModItem.lua` and intentionally remain eligible.
  */

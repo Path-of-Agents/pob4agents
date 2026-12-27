@@ -342,6 +342,7 @@ function buildGraphInfeasibleResult(args: {
           {
             catalystRefillCostEx: args.options?.catalystRefillCostEx,
             startingExtraTags: args.cache.startingExtraTags,
+            startingTagLockFractured: args.cache.startingTagLockFractured,
           },
         );
   const fracComp =
