@@ -386,8 +386,6 @@ export class CraftMdpSolver {
     buyPriceEx: number | null,
     fullMask: number,
     unmeasuredMask: number,
-    freshKey: MdpState,
-    freshValues: ReadonlyMap<number, number> | undefined,
     options?: PlanCraftOptions,
   ): BuyVsCraftComparison | null {
     const fracBaseCost = options?.fracturedBaseBuyoutEx ?? null;
@@ -409,16 +407,17 @@ export class CraftMdpSolver {
           options.fracturedStartingState.mods,
           targets,
         );
+        // Fractured buyout restarts onto another purchased fractured base (`fracKey`) at
+        // `fracBaseCost`, matching `ssp_v2/fractured_buyout.ts` (never reusing fresh-base values).
         const fracSol = this.solveBellman(
           fracKey,
-          freshKey,
+          fracKey,
           bEntry,
           ilvl,
           targets,
           pb,
-          baseCostEx,
+          fracBaseCost,
           fracTagLock,
-          unmeasuredMask === 0 ? freshValues : undefined,
         );
         const fracRaw = fracSol.values.get(encodeMdpState(fracKey));
         const fracValid =
@@ -597,8 +596,6 @@ export class CraftMdpSolver {
       buyPriceEx,
       fullMask,
       unmeasuredMask,
-      freshKey,
-      freshValues,
       options,
     );
 

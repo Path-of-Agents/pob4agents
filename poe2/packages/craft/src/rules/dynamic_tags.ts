@@ -397,8 +397,15 @@ export function splitDesecratedTagLockRemoval<
   lockCtx: StartingTagLockContext = EMPTY_STARTING_TAG_LOCK_CONTEXT,
 ): Array<readonly [S, number]> {
   const lockActive = st.hasStartingTagLock === true && !lockCtx.lockFractured;
+  // Defensive invariant (PoE2 1.0 forbids fractured Desecrated mods): never remove a fractured
+  // desecrated carrier if synthetic caller data marks both flags true.
+  const desProtectedByFracture =
+    st.hasStartingTagLock === true && lockCtx.lockFractured && lockCtx.isDesecrated;
   const desOnRemovedSide =
-    st.hasDesecrated && st.desecratedJunkSide === removedSide && junkOnRemovedSide > 0;
+    !desProtectedByFracture &&
+    st.hasDesecrated &&
+    st.desecratedJunkSide === removedSide &&
+    junkOnRemovedSide > 0;
 
   if (lockActive && lockCtx.isDesecrated && lockCtx.carrierCount === 1 && st.hasDesecrated) {
     if (!desOnRemovedSide) {
@@ -492,6 +499,9 @@ export function splitOmenOfLightTagLockRemoval<
   cleanedDesecratedState: S,
   lockCtx: StartingTagLockContext = EMPTY_STARTING_TAG_LOCK_CONTEXT,
 ): Array<readonly [S, number]> {
+  if (st.hasStartingTagLock === true && lockCtx.lockFractured && lockCtx.isDesecrated) {
+    return [];
+  }
   if (st.hasStartingTagLock !== true || lockCtx.lockFractured) {
     return [[cleanedDesecratedState, 1.0]];
   }

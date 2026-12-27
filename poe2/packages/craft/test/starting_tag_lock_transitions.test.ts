@@ -394,9 +394,45 @@ describe("starting tag-lock restart separation, fractured carrier slot exclusion
     assert.equal(omenLight.transitions.length, 1);
     assert.equal(omenLight.transitions[0]?.[0].hasDesecrated, false);
     assert.equal(omenLight.transitions[0]?.[0].hasStartingTagLock ?? false, false);
+
+    // Defensive invariant: if synthetic context marks a desecrated carrier as fractured,
+    // neither Omen of Light nor bare Annul may remove the fractured desecrated carrier.
+    const synthFracDesCtx: StartingTagLockContext = {
+      extraTags: igniteEntry.addsTags,
+      carrierCount: 1,
+      lockFractured: true,
+      fracturedNonTargetSide: "suffix",
+      isDesecrated: true,
+    };
+    const v2FracDesCache = new V2PoolCache(engine, attuned, ilvl, goalSet, priceModel, jp, {
+      startingTagLock: synthFracDesCtx,
+    });
+    const fracDesActs = synthesizeHyperedgeActions(
+      v2DesState,
+      createFreshV2State(),
+      v2FracDesCache,
+      2.0,
+      DEFAULT_V2_GATE_CONFIG,
+    ).actions;
+    assert.equal(
+      fracDesActs.some((a) => a.omens.includes("Omen of Light")),
+      false,
+      "Omen of Light must not remove a fractured desecrated carrier",
+    );
+    const fracDesAnnul = fracDesActs.find(
+      (a) => a.leverName === "Orb of Annulment" && a.omens.length === 0,
+    );
+    assert.ok(
+      fracDesAnnul !== undefined,
+      "Bare Annul can still remove the non-fractured suffix junk",
+    );
+    assert.equal(fracDesAnnul.transitions.length, 1);
+    assert.equal(fracDesAnnul.transitions[0]?.[0].hasDesecrated, true);
+    assert.equal(fracDesAnnul.transitions[0]?.[0].hasStartingTagLock, true);
+    assert.equal(fracDesAnnul.transitions[0]?.[0].nSuff, 1);
   });
 
-  it("propagates fracturedStartingState dynamic tag-lock context in CraftMdpSolver resolvePlanBuyVsCraft", () => {
+  it("restarts fractured buyout onto fracKey at fracturedBaseBuyoutEx and keeps locked-out fractured bases unreachable", () => {
     const engine = loadRealEngine();
     const attuned = engine.resolveBase("Attuned Wand");
     const ilvl = 82;
@@ -405,36 +441,144 @@ describe("starting tag-lock restart separation, fractured carrier slot exclusion
     const freezeEntry = wandMods.find(
       (m) => m.familyId === "FreezeDamageIncrease" && m.requiredLevel <= ilvl && m.weight > 0,
     );
-    assert.ok(igniteEntry && freezeEntry);
+    const castSpeedEntry = wandMods.find(
+      (m) => m.familyId === "IncreasedCastSpeed" && m.displayTier <= 2 && m.requiredLevel <= ilvl,
+    );
+    assert.ok(igniteEntry && freezeEntry && castSpeedEntry);
 
+    const solver = new CraftMdpSolver(engine);
+
+    // Case 1: Fractured TARGET mod (T2 Cast Speed) with Annul/Chaos excluded so full-prefix whiffs
+    // MUST restart back onto `fracKey` (preserving hitMask & fractured target) priced at `fracBuyoutEx`
+    const fracTargetBase = createCraftingState(attuned, ilvl, {
+      rarity: "RARE",
+      mods: [withFracturedMod(craftingModFromEntry(castSpeedEntry))],
+    });
+    const noCleansePb = PriceBook.build(undefined, {
+      excluded: ["Orb of Annulment", "Chaos Orb", "Greater Chaos Orb", "Perfect Chaos Orb"],
+    });
+    const fracTargets = ["T2 Cast Speed", "T2 Gain Extra Lightning Damage"].map((q) =>
+      engine.resolveTarget(attuned.poe2dbSlug, q, ilvl),
+    );
+    const fracKey = stateToMdpKey(fracTargetBase, fracTargets);
+    assert.equal(fracKey.hasFracturedTarget, true);
+    assert.equal(fracKey.hitMask, 1);
+
+    const lowBuyoutEx = 15.0;
+    const highBuyoutEx = 120.0;
+    const solLow = solver.solveBellman(
+      fracKey,
+      fracKey,
+      attuned,
+      ilvl,
+      fracTargets,
+      noCleansePb,
+      lowBuyoutEx,
+    );
+    const solHigh = solver.solveBellman(
+      fracKey,
+      fracKey,
+      attuned,
+      ilvl,
+      fracTargets,
+      noCleansePb,
+      highBuyoutEx,
+    );
+    const vLow = solLow.values.get(encodeMdpState(fracKey));
+    const vHigh = solHigh.values.get(encodeMdpState(fracKey));
+    assert.ok(
+      vLow !== undefined && vHigh !== undefined && Number.isFinite(vLow) && Number.isFinite(vHigh),
+    );
+    const restartActsLow = [...solLow.policy.values()].filter((a) => a.kind === "restart");
+    const restartActsHigh = [...solHigh.policy.values()].filter((a) => a.kind === "restart");
+    assert.ok(
+      restartActsLow.length > 0 && restartActsHigh.length > 0,
+      "Expected Restart actions in policy",
+    );
+    for (const rAct of restartActsLow) {
+      assert.equal(rAct.costEx, lowBuyoutEx);
+      assert.equal(
+        encodeMdpState(rAct.transitions[0]?.[0] ?? createFreshMdpState()),
+        encodeMdpState(fracKey),
+      );
+      assert.equal(rAct.transitions[0]?.[0].hasFracturedTarget, true);
+    }
+    for (const rAct of restartActsHigh) {
+      assert.equal(rAct.costEx, highBuyoutEx);
+      assert.equal(
+        encodeMdpState(rAct.transitions[0]?.[0] ?? createFreshMdpState()),
+        encodeMdpState(fracKey),
+      );
+    }
+    assert.ok(
+      vHigh > vLow + 50,
+      `Restart cost must scale with fracturedBaseBuyoutEx (${highBuyoutEx} vs ${lowBuyoutEx}): vHigh=${vHigh}, vLow=${vLow}`,
+    );
+
+    // End-to-end planCraft buyVsCraft reflects fracBuyoutEx restart pricing (NOT normal baseCostEx=2)
+    const planLow = solver.planCraft(
+      attuned,
+      ilvl,
+      ["T2 Cast Speed", "T2 Gain Extra Lightning Damage"],
+      {
+        priceBook: noCleansePb,
+        baseCostEx: 2.0,
+        fracturedBaseBuyoutEx: lowBuyoutEx,
+        fracturedStartingState: fracTargetBase,
+        nSims: 60,
+        seed: 42,
+      },
+    );
+    const planHigh = solver.planCraft(
+      attuned,
+      ilvl,
+      ["T2 Cast Speed", "T2 Gain Extra Lightning Damage"],
+      {
+        priceBook: noCleansePb,
+        baseCostEx: 2.0,
+        fracturedBaseBuyoutEx: highBuyoutEx,
+        fracturedStartingState: fracTargetBase,
+        nSims: 60,
+        seed: 42,
+      },
+    );
+    const fracOptLow = planLow.buyVsCraft?.options.find(
+      (o) => o.strategy === "craft_from_fractured",
+    );
+    const fracOptHigh = planHigh.buyVsCraft?.options.find(
+      (o) => o.strategy === "craft_from_fractured",
+    );
+    assert.ok(fracOptLow && fracOptHigh);
+    assert.ok(Math.abs(fracOptLow.craftCostEx - vLow) < 0.05);
+    assert.ok(Math.abs(fracOptHigh.craftCostEx - vHigh) < 0.05);
+    assert.ok(fracOptHigh.craftCostEx > fracOptLow.craftCostEx + 50);
+
+    // Case 2: Fractured NON-target Ignite wand permanently locks out FreezeDamageIncrease;
+    // restarting onto `fracKey` keeps the lock so `craft_from_fractured` is unreachable and omitted.
     const fracColdBlockedBase = createCraftingState(attuned, ilvl, {
       rarity: "RARE",
       mods: [withFracturedMod(craftingModFromEntry(igniteEntry))],
     });
-    const solver = new CraftMdpSolver(engine);
-    const baseCostEx = 2.0;
-    const fracBuyoutEx = 10.0;
-    const plan = solver.planCraft(attuned, ilvl, ["increased Freeze Buildup"], {
-      baseCostEx,
-      fracturedBaseBuyoutEx: fracBuyoutEx,
+    const planBlocked = solver.planCraft(attuned, ilvl, ["increased Freeze Buildup"], {
+      baseCostEx: 2.0,
+      fracturedBaseBuyoutEx: 10.0,
       fracturedStartingState: fracColdBlockedBase,
       nSims: 120,
       seed: 42,
     });
-    assert.ok(plan.buyVsCraft !== null, "Expected buyVsCraft comparison");
-    const normalOpt = plan.buyVsCraft.options.find((o) => o.strategy === "craft_from_normal");
-    const fracOpt = plan.buyVsCraft.options.find((o) => o.strategy === "craft_from_fractured");
-    assert.ok(normalOpt && fracOpt, "Expected both normal and fractured options in buyVsCraft");
+    assert.ok(planBlocked.buyVsCraft !== null, "Expected buyVsCraft comparison");
+    const normalOpt = planBlocked.buyVsCraft.options.find(
+      (o) => o.strategy === "craft_from_normal",
+    );
+    const blockedFracOpt = planBlocked.buyVsCraft.options.find(
+      (o) => o.strategy === "craft_from_fractured",
+    );
+    assert.ok(normalOpt !== undefined, "Normal crafting must remain reachable");
     assert.equal(
-      plan.buyVsCraft.recommendation,
-      "craft_from_normal",
-      "A fractured non-target Ignite wand blocks Cold Spell targets and must never beat fresh crafting",
+      blockedFracOpt,
+      undefined,
+      "Locked-out fractured base must be unreachable (not rescued by restarting onto normal white base)",
     );
-    // Because the fractured Ignite mod locks out Cold Spell mods permanently, optimal residual action
-    // is Restart (Fresh Base) -> fracOpt.craftCostEx >= baseCostEx + normalOpt.craftCostEx (within rounding/MC)
-    assert.ok(
-      fracOpt.totalExpectedEx >= normalOpt.totalExpectedEx + fracBuyoutEx - 1.0,
-      `Expected fractured cold-locked total (${fracOpt.totalExpectedEx}) >= normal (${normalOpt.totalExpectedEx}) + fracBuyout (${fracBuyoutEx})`,
-    );
+    assert.equal(planBlocked.buyVsCraft.recommendation, "craft_from_normal");
   });
 });

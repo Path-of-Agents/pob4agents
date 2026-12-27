@@ -432,7 +432,12 @@ export function appendAnnulActions(
   const jk = computeRemovableJunkCounts(st.hasStartingTagLock, junkP, junkS, cache.startingTagLock);
 
   // Deterministic Omen of Light removal of a missed/junk desecrated mod (reversible desecration loop!)
+  const desBlockedByFracture =
+    st.hasStartingTagLock === true &&
+    cache.startingTagLock.lockFractured &&
+    cache.startingTagLock.isDesecrated;
   if (
+    !desBlockedByFracture &&
     st.rarity === "RARE" &&
     st.hasDesecrated &&
     st.desecratedJunkSide !== null &&
