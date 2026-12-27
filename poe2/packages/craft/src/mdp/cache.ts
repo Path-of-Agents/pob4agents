@@ -10,9 +10,11 @@ import { exactThreeChoiceUnveilProb, filterPoolWithFamilyExemption } from "../po
 import type { PriceBook } from "../price_book.js";
 import {
   boundedMapSet,
+  EMPTY_STARTING_TAG_LOCK_CONTEXT,
   extractNonTargetStartingAddsTags,
   guaranteedAddsTagsForTarget,
   resolveDynamicEffectiveTags,
+  type StartingTagLockContext,
 } from "../rules/dynamic_tags.js";
 import {
   effectiveAffixCounts,
@@ -200,7 +202,7 @@ export class PoolStatsCache {
   readonly priceBook: PriceBook;
   readonly matchingEssences = new Map<number, LeverEntry[]>();
   readonly matchingPerfEssences = new Map<number, LeverEntry[]>();
-  readonly startingTagLockFractured: boolean;
+  readonly startingTagLock: StartingTagLockContext;
 
   private readonly normalCache = new Map<string, AddProbSummary>();
   private readonly desecrateCache = new Map<string, AddProbSummary>();
@@ -209,7 +211,6 @@ export class PoolStatsCache {
   private readonly desecratedPool: readonly ModEntry[];
   private readonly effectiveBaseTags: ReadonlySet<string>;
   private readonly targetAddsTagsByIdx: readonly (readonly string[])[];
-  private readonly startingExtraTags: readonly string[];
 
   constructor(
     engine: ModPoolEngine,
@@ -217,8 +218,7 @@ export class PoolStatsCache {
     ilvl: number,
     targets: readonly TargetSpec[],
     priceBook: PriceBook,
-    startingExtraTags: readonly string[] = [],
-    startingTagLockFractured = false,
+    startingTagLock: StartingTagLockContext = EMPTY_STARTING_TAG_LOCK_CONTEXT,
   ) {
     this.engine = engine;
     this.base = base;
@@ -229,8 +229,7 @@ export class PoolStatsCache {
     this.desecratedPool = engine.getModTiers(base.poe2dbSlug, "desecrated");
     this.effectiveBaseTags = new Set<string>([...base.tags, "default"]);
     this.targetAddsTagsByIdx = targets.map(guaranteedAddsTagsForTarget);
-    this.startingExtraTags = [...startingExtraTags];
-    this.startingTagLockFractured = startingTagLockFractured;
+    this.startingTagLock = startingTagLock;
 
     const slug = base.poe2dbSlug;
     for (const lv of engine.listLevers(undefined, true)) {
@@ -268,7 +267,7 @@ export class PoolStatsCache {
       this.effectiveBaseTags,
       hitMask,
       this.targetAddsTagsByIdx,
-      useStartingTagLock ? this.startingExtraTags : undefined,
+      useStartingTagLock ? this.startingTagLock.extraTags : undefined,
     );
     const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${dynamicTagKey}`;
     const cached = this.normalCache.get(key);
@@ -377,7 +376,7 @@ export class PoolStatsCache {
       this.effectiveBaseTags,
       hitMask,
       this.targetAddsTagsByIdx,
-      useStartingTagLock ? this.startingExtraTags : undefined,
+      useStartingTagLock ? this.startingTagLock.extraTags : undefined,
     );
     const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${bossTag ?? ""}:${echoes ? 1 : 0}:${dynamicTagKey}`;
     const cached = this.desecrateCache.get(key);

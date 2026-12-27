@@ -8,6 +8,10 @@
 import type { ModPoolEngine } from "../pool/engine.js";
 import type { PriceBook } from "../price_book.js";
 import { Xorshift64Star } from "../prng.js";
+import {
+  EMPTY_STARTING_TAG_LOCK_CONTEXT,
+  type StartingTagLockContext,
+} from "../rules/dynamic_tags.js";
 import type { BaseItemEntry, CraftingState, PolicyStep, TargetSpec } from "../types.js";
 import {
   createFreshMdpState,
@@ -36,9 +40,9 @@ interface CompiledMdpAction {
 interface CompiledBellmanGraph {
   readonly states: readonly MdpState[];
   readonly stateKeys: readonly number[];
-  readonly startId: number;
+  readonly anchorId: number;
   readonly activeIds: readonly number[];
-  readonly nonStartRev: readonly number[];
+  readonly nonAnchorRev: readonly number[];
   readonly compiledActions: ReadonlyArray<readonly CompiledMdpAction[]>;
   readonly rawActions: ReadonlyArray<readonly MdpAction[]>;
   readonly policyIdx: Int32Array;
@@ -54,37 +58,35 @@ export interface BellmanSolution {
 
 function buildBellmanGraph(
   engine: ModPoolEngine,
-  startKey: MdpState,
+  solveStartKey: MdpState,
+  restartKey: MdpState,
   base: BaseItemEntry,
   ilvl: number,
   targets: readonly TargetSpec[],
   priceBook: PriceBook,
   baseCostEx: number,
-  startingExtraTags: readonly string[] = [],
-  startingTagLockFractured = false,
+  startingTagLock: StartingTagLockContext = EMPTY_STARTING_TAG_LOCK_CONTEXT,
+  fixedValues?: ReadonlyMap<number, number>,
 ): CompiledBellmanGraph {
   const fullMask = (1 << targets.length) - 1;
-  const cache = new PoolStatsCache(
-    engine,
-    base,
-    ilvl,
-    targets,
-    priceBook,
-    startingExtraTags,
-    startingTagLockFractured,
-  );
+  const cache = new PoolStatsCache(engine, base, ilvl, targets, priceBook, startingTagLock);
   const stateActions = new Map<number, MdpAction[]>();
-  const startCode = encodeMdpState(startKey);
-  const visited = new Map<number, MdpState>([[startCode, startKey]]);
-  const queue: MdpState[] = [startKey];
+  const startCode = encodeMdpState(solveStartKey);
+  const restartCode = encodeMdpState(restartKey);
+  const visited = new Map<number, MdpState>([[startCode, solveStartKey]]);
+  const queue: MdpState[] = [solveStartKey];
   let qHead = 0;
 
   while (qHead < queue.length && visited.size < BFS_STATE_CAP) {
     const cur = queue[qHead];
     qHead += 1;
     if (cur === undefined || cur.hitMask === fullMask) continue;
-    const acts = actionsForMdpState(cur, startKey, base, ilvl, targets, cache, baseCostEx);
-    stateActions.set(encodeMdpState(cur), acts);
+    const curCode = encodeMdpState(cur);
+    if (fixedValues !== undefined && curCode !== startCode && fixedValues.has(curCode)) {
+      continue;
+    }
+    const acts = actionsForMdpState(cur, restartKey, base, ilvl, targets, cache, baseCostEx);
+    stateActions.set(curCode, acts);
     for (const act of acts) {
       for (const [nxt] of act.transitions) {
         const nk = encodeMdpState(nxt);
@@ -107,7 +109,19 @@ function buildBellmanGraph(
   const nStates = states.length;
   const valuesArr = new Float64Array(nStates);
   for (let i = 0; i < nStates; i += 1) {
-    valuesArr[i] = states[i]?.hitMask === fullMask ? 0.0 : MDP_UNREACHABLE_INIT_COST;
+    const code = stateKeys[i];
+    if (states[i]?.hitMask === fullMask) {
+      valuesArr[i] = 0.0;
+    } else if (
+      fixedValues !== undefined &&
+      code !== undefined &&
+      code !== startCode &&
+      fixedValues.has(code)
+    ) {
+      valuesArr[i] = fixedValues.get(code) ?? MDP_UNREACHABLE_INIT_COST;
+    } else {
+      valuesArr[i] = MDP_UNREACHABLE_INIT_COST;
+    }
   }
 
   const compiledActions: CompiledMdpAction[][] = Array.from({ length: nStates }, () => []);
@@ -154,18 +168,19 @@ function buildBellmanGraph(
   }
 
   const startId = stateIdx.get(startCode) ?? 0;
-  const nonStartRev: number[] = [];
+  const anchorId = stateIdx.get(restartCode) ?? startId;
+  const nonAnchorRev: number[] = [];
   for (let i = activeIds.length - 1; i >= 0; i -= 1) {
     const sid = activeIds[i];
-    if (sid !== undefined && sid !== startId) nonStartRev.push(sid);
+    if (sid !== undefined && sid !== anchorId) nonAnchorRev.push(sid);
   }
 
   return {
     states,
     stateKeys,
-    startId,
+    anchorId,
     activeIds,
-    nonStartRev,
+    nonAnchorRev,
     compiledActions,
     rawActions,
     policyIdx,
@@ -178,32 +193,32 @@ function evaluateCurrentPolicy(
   aArr: Float64Array,
   bArr: Float64Array,
 ): void {
-  const { startId, nonStartRev, compiledActions, policyIdx, valuesArr } = graph;
-  const nonStartPol: Array<readonly [number, number, ReadonlyArray<readonly [number, number]>]> =
+  const { anchorId, nonAnchorRev, compiledActions, policyIdx, valuesArr } = graph;
+  const nonAnchorPol: Array<readonly [number, number, ReadonlyArray<readonly [number, number]>]> =
     [];
-  for (const sid of nonStartRev) {
+  for (const sid of nonAnchorRev) {
     const act = compiledActions[sid]?.[policyIdx[sid] ?? 0];
     if (act === undefined) continue;
     const tr0 = act.transitions[0];
-    if (act.transitions.length === 1 && tr0 !== undefined && tr0[0] === startId) {
+    if (act.transitions.length === 1 && tr0 !== undefined && tr0[0] === anchorId) {
       aArr[sid] = act.effCost;
       bArr[sid] = tr0[1];
     } else {
-      nonStartPol.push([sid, act.effCost, act.transitions]);
+      nonAnchorPol.push([sid, act.effCost, act.transitions]);
     }
   }
 
   for (let sweep = 0; sweep < MAX_GS_SWEEPS; sweep += 1) {
     let maxDa = 0.0;
     let maxDb = 0.0;
-    for (const [sid, effCost, trans] of nonStartPol) {
+    for (const [sid, effCost, trans] of nonAnchorPol) {
       let na = effCost;
       let nb = 0.0;
       let pSelf = 0.0;
       for (const [ni, p] of trans) {
         if (ni === sid) {
           pSelf += p;
-        } else if (ni === startId) {
+        } else if (ni === anchorId) {
           nb += p;
         } else {
           na += p * (aArr[ni] ?? 0.0);
@@ -230,53 +245,55 @@ function evaluateCurrentPolicy(
     if (maxDa < 1e-2 && maxDb < 1e-6) break;
   }
 
-  const startPol = policyIdx[startId] ?? -1;
-  let vStart = valuesArr[startId] ?? MDP_INF_COST;
-  if (startPol >= 0) {
-    const act = compiledActions[startId]?.[startPol];
+  const anchorPol = policyIdx[anchorId] ?? -1;
+  let vAnchor = valuesArr[anchorId] ?? MDP_INF_COST;
+  if (anchorPol >= 0) {
+    const act = compiledActions[anchorId]?.[anchorPol];
     if (act !== undefined) {
       let aS = act.effCost;
       let bS = 0.0;
       for (const [ni, p] of act.transitions) {
-        if (ni === startId) {
+        if (ni === anchorId) {
           bS += p;
         } else {
           aS += p * (aArr[ni] ?? 0.0);
           bS += p * (bArr[ni] ?? 0.0);
         }
       }
-      vStart = bS < 1.0 - 1e-12 ? Math.min(MDP_INF_COST, aS / (1.0 - bS)) : MDP_INF_COST;
-      valuesArr[startId] = vStart;
+      vAnchor = bS < 1.0 - 1e-12 ? Math.min(MDP_INF_COST, aS / (1.0 - bS)) : MDP_INF_COST;
+      valuesArr[anchorId] = vAnchor;
     }
   }
 
-  for (const sid of nonStartRev) {
-    const v = (aArr[sid] ?? 0.0) + (bArr[sid] ?? 0.0) * vStart;
+  for (const sid of nonAnchorRev) {
+    const v = (aArr[sid] ?? 0.0) + (bArr[sid] ?? 0.0) * vAnchor;
     valuesArr[sid] = Math.min(v, MDP_INF_COST);
   }
 }
 
 export function solveBellmanPolicy(
   engine: ModPoolEngine,
-  startKey: MdpState,
+  solveStartKey: MdpState,
+  restartKey: MdpState,
   base: BaseItemEntry,
   ilvl: number,
   targets: readonly TargetSpec[],
   priceBook: PriceBook,
   baseCostEx: number,
-  startingExtraTags: readonly string[] = [],
-  startingTagLockFractured = false,
+  startingTagLock: StartingTagLockContext = EMPTY_STARTING_TAG_LOCK_CONTEXT,
+  fixedValues?: ReadonlyMap<number, number>,
 ): BellmanSolution {
   const graph = buildBellmanGraph(
     engine,
-    startKey,
+    solveStartKey,
+    restartKey,
     base,
     ilvl,
     targets,
     priceBook,
     baseCostEx,
-    startingExtraTags,
-    startingTagLockFractured,
+    startingTagLock,
+    fixedValues,
   );
   const nStates = graph.states.length;
   const aArr = Float64Array.from(graph.valuesArr);

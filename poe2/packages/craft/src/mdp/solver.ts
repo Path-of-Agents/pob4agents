@@ -10,8 +10,9 @@ import type { TargetQueryInput } from "../pool/target_resolver.js";
 import { compareBuyVsCraft, PriceBook } from "../price_book.js";
 import { percentileSorted, roundDecimals } from "../prng.js";
 import {
-  extractNonTargetStartingAddsTags,
-  hasFracturedNonTargetAddsTags,
+  EMPTY_STARTING_TAG_LOCK_CONTEXT,
+  extractStartingTagLockContext,
+  type StartingTagLockContext,
 } from "../rules/dynamic_tags.js";
 import { assertRareCraftableBase } from "../rules/errors.js";
 import {
@@ -132,7 +133,11 @@ function policyRisksUnmeasuredTarget(
     head += 1;
     if (cur === undefined || cur.hitMask === fullMask) continue;
     const act = policy.get(encodeMdpState(cur));
-    if (act === undefined || act.kind === "restart") return true;
+    // v1 MdpState does not track per-mod requiredLevel, so Omen of Whittling cannot be proven
+    // safe against removing an already-held unmeasured target.
+    if (act === undefined || act.kind === "restart" || act.omens.includes("Omen of Whittling")) {
+      return true;
+    }
     for (const [ns, p] of act.transitions) {
       if (p <= 0.0) continue;
       if ((ns.hitMask & unmeasuredMask) !== unmeasuredMask) return true;
@@ -231,25 +236,27 @@ export class CraftMdpSolver {
   }
 
   solveBellman(
-    startKey: MdpState,
+    solveStartKey: MdpState,
+    restartKey: MdpState,
     base: BaseItemEntry,
     ilvl: number,
     targets: readonly TargetSpec[],
     priceBook: PriceBook,
     baseCostEx: number,
-    startingExtraTags: readonly string[] = [],
-    startingTagLockFractured = false,
+    startingTagLock: StartingTagLockContext = EMPTY_STARTING_TAG_LOCK_CONTEXT,
+    fixedValues?: ReadonlyMap<number, number>,
   ): BellmanSolution {
     return solveBellmanPolicy(
       this.engine,
-      startKey,
+      solveStartKey,
+      restartKey,
       base,
       ilvl,
       targets,
       priceBook,
       baseCostEx,
-      startingExtraTags,
-      startingTagLockFractured,
+      startingTagLock,
+      fixedValues,
     );
   }
 
@@ -379,6 +386,8 @@ export class CraftMdpSolver {
     buyPriceEx: number | null,
     fullMask: number,
     unmeasuredMask: number,
+    freshKey: MdpState,
+    freshValues: ReadonlyMap<number, number> | undefined,
     options?: PlanCraftOptions,
   ): BuyVsCraftComparison | null {
     const fracBaseCost = options?.fracturedBaseBuyoutEx ?? null;
@@ -395,7 +404,22 @@ export class CraftMdpSolver {
     ) {
       const fracKey = stateToMdpKey(options.fracturedStartingState, targets);
       if ((fracKey.hitMask & unmeasuredMask) === unmeasuredMask) {
-        const fracSol = this.solveBellman(fracKey, bEntry, ilvl, targets, pb, fracBaseCost);
+        const fracTagLock = extractStartingTagLockContext(
+          bEntry.tags,
+          options.fracturedStartingState.mods,
+          targets,
+        );
+        const fracSol = this.solveBellman(
+          fracKey,
+          freshKey,
+          bEntry,
+          ilvl,
+          targets,
+          pb,
+          baseCostEx,
+          fracTagLock,
+          unmeasuredMask === 0 ? freshValues : undefined,
+        );
         const fracRaw = fracSol.values.get(encodeMdpState(fracKey));
         const fracValid =
           fracRaw !== undefined &&
@@ -487,30 +511,36 @@ export class CraftMdpSolver {
 
     const policy = new Map<number, MdpAction>();
     const values = new Map<number, number>();
+    let freshValues: ReadonlyMap<number, number> | undefined;
     let iters = 0;
 
     if (unmeasuredMask === 0) {
-      const sol = this.solveBellman(freshKey, bEntry, ilvl, targets, pb, baseCostEx);
+      const sol = this.solveBellman(freshKey, freshKey, bEntry, ilvl, targets, pb, baseCostEx);
+      freshValues = sol.values;
       for (const [k, v] of sol.policy.entries()) policy.set(k, v);
       for (const [k, v] of sol.values.entries()) values.set(k, v);
       iters = sol.iterations;
     }
 
-    const startingExtraTags = extractNonTargetStartingAddsTags(bEntry.tags, st.mods, targets);
-    const startingTagLockFractured = hasFracturedNonTargetAddsTags(bEntry.tags, st.mods, targets);
+    const startingTagLock = extractStartingTagLockContext(bEntry.tags, st.mods, targets);
     if (!values.has(startCode)) {
       const sol2 = this.solveBellman(
         startKey,
+        freshKey,
         bEntry,
         ilvl,
         targets,
         pb,
         baseCostEx,
-        startingExtraTags,
-        startingTagLockFractured,
+        startingTagLock,
+        freshValues,
       );
-      for (const [k, v] of sol2.policy.entries()) policy.set(k, v);
-      for (const [k, v] of sol2.values.entries()) values.set(k, v);
+      for (const [k, v] of sol2.policy.entries()) {
+        if (!policy.has(k)) policy.set(k, v);
+      }
+      for (const [k, v] of sol2.values.entries()) {
+        if (!values.has(k)) values.set(k, v);
+      }
       iters = Math.max(iters, sol2.iterations);
     }
 
@@ -567,6 +597,8 @@ export class CraftMdpSolver {
       buyPriceEx,
       fullMask,
       unmeasuredMask,
+      freshKey,
+      freshValues,
       options,
     );
 

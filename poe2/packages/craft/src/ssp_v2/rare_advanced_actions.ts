@@ -17,6 +17,7 @@
  */
 
 import { CATALYST_REFILL_QUALITY } from "../rules/catalyst_rules.js";
+import { computeRemovableJunkCounts, splitStartingTagLockRemoval } from "../rules/dynamic_tags.js";
 import { lowestConfidence } from "../rules/state_helpers.js";
 import { CHAOS_ORB_FLOORS, CRAFT_VERSION_RULES, EXALT_ORB_FLOORS } from "../rules/version_rules.js";
 import type { AffixSide, WeightConfidence } from "../types.js";
@@ -218,6 +219,7 @@ export function appendAbyssMarkActions(
   if (bfam === null || st.hasDesecrated) return;
 
   const { junkP, junkS } = countJunkSides(st, goalSet);
+  const jk = computeRemovableJunkCounts(st.hasStartingTagLock, junkP, junkS, cache.startingTagLock);
   const fracIdx = st.fracturedTargetIdx;
   const fracSide =
     fracIdx >= 0 && (st.hitMask & (1 << fracIdx)) !== 0
@@ -226,19 +228,30 @@ export function appendAbyssMarkActions(
 
   // Phase A: Apply Essence of the Abyss on a 5..6-mod Rare item with >=2 hits & junk to mark a junk slot
   const hitCount = st.nPref + st.nSuff - junkP - junkS;
-  if (!st.hasAbyssMark && st.nPref + st.nSuff >= 5 && hitCount >= 2 && (junkP > 0 || junkS > 0)) {
+  if (
+    !st.hasAbyssMark &&
+    st.nPref + st.nSuff >= 5 &&
+    hitCount >= 2 &&
+    (jk.remJunkP > 0 || jk.remJunkS > 0)
+  ) {
     const abyssVariants: ReadonlyArray<readonly [readonly string[], AffixSide]> = [
-      ...(junkP > 0 ? ([[["Omen of Sinistral Crystallisation"], "prefix"]] as const) : []),
-      ...(junkS > 0 ? ([[["Omen of Dextral Crystallisation"], "suffix"]] as const) : []),
+      ...(jk.remJunkP > 0 ? ([[["Omen of Sinistral Crystallisation"], "prefix"]] as const) : []),
+      ...(jk.remJunkS > 0 ? ([[["Omen of Dextral Crystallisation"], "suffix"]] as const) : []),
     ];
     for (const [omens, side] of abyssVariants) {
-      const sideJunk = side === "prefix" ? junkP : junkS;
-      const remTot = (side === "prefix" ? st.nPref : st.nSuff) - (fracSide === side ? 1 : 0);
+      const sideJunk = side === "prefix" ? jk.remJunkP : jk.remJunkS;
+      const fracJunk = side === "prefix" ? jk.fracJunkP : jk.fracJunkS;
+      const remTot =
+        (side === "prefix" ? st.nPref : st.nSuff) - (fracSide === side ? 1 : 0) - fracJunk;
       if (remTot <= 0 || sideJunk <= 0) continue;
       // Only synthesize when this side has pure junk (100% safe) or 1 removable target max
-      const dist: Array<readonly [SspV2State, number]> = [
-        [{ ...st, hasAbyssMark: true }, sideJunk / remTot],
-      ];
+      const dist: Array<readonly [SspV2State, number]> = splitStartingTagLockRemoval(
+        st,
+        jk.remJunkTot,
+        { ...st, hasAbyssMark: true },
+        sideJunk / remTot,
+        cache.startingTagLock,
+      );
       for (let i = 0; i < goalSet.allTargets.length; i += 1) {
         const t = goalSet.allTargets[i];
         if (t === undefined || (st.hitMask & (1 << i)) === 0 || i === fracIdx) continue;
@@ -256,7 +269,7 @@ export function appendAbyssMarkActions(
   }
 
   // Phase B: Replace Mark of the Abyssal Lord with a Desecration Bone (0% risk to all target mods!)
-  if (st.hasAbyssMark && (junkP > 0 || junkS > 0)) {
+  if (st.hasAbyssMark && (jk.remJunkP > 0 || jk.remJunkS > 0)) {
     const boneSpec =
       bfam === "Cranium" || bfam === "Vertebrae"
         ? {
@@ -274,8 +287,8 @@ export function appendAbyssMarkActions(
             };
     const sub: SspV2State = {
       ...st,
-      nPref: junkP > 0 ? st.nPref - 1 : st.nPref,
-      nSuff: junkP > 0 ? st.nSuff : st.nSuff - 1,
+      nPref: jk.remJunkP > 0 ? st.nPref - 1 : st.nPref,
+      nSuff: jk.remJunkP > 0 ? st.nSuff : st.nSuff - 1,
       hasAbyssMark: false,
     };
     const openP = sub.nPref < base.maxPrefixes;
@@ -329,17 +342,17 @@ export function appendPerSideWhittleActions(
   if (sideW === 0) return;
   const { base, goalSet } = cache;
   const { junkP, junkS } = countJunkSides(st, goalSet);
-  const junkTot = junkP + junkS;
+  const jk = computeRemovableJunkCounts(st.hasStartingTagLock, junkP, junkS, cache.startingTagLock);
   const configs: ReadonlyArray<readonly [boolean, string, number]> = [
-    ...((sideW & 1) !== 0 && junkP > 0
-      ? ([[true, "Omen of Sinistral Erasure", junkP]] as const)
+    ...((sideW & 1) !== 0 && jk.remJunkP > 0
+      ? ([[true, "Omen of Sinistral Erasure", jk.remJunkP]] as const)
       : []),
-    ...((sideW & 2) !== 0 && junkS > 0
-      ? ([[false, "Omen of Dextral Erasure", junkS]] as const)
+    ...((sideW & 2) !== 0 && jk.remJunkS > 0
+      ? ([[false, "Omen of Dextral Erasure", jk.remJunkS]] as const)
       : []),
   ];
   for (const [remP, erasureOmen, sideJunk] of configs) {
-    const nextJunk = junkTot - 1;
+    const nextJunk = jk.remJunkTot - 1;
     const sub: SspV2State = {
       ...st,
       nPref: st.nPref - (remP ? 1 : 0),
@@ -363,8 +376,8 @@ export function appendPerSideWhittleActions(
         sideJunk,
         sub,
         1.0,
-        junkTot,
-        cache.startingTagLockFractured,
+        jk.remJunkTot,
+        cache.startingTagLock,
       )) {
         const probs = cache.normalAddProbs(
           branch.nPref < base.maxPrefixes,

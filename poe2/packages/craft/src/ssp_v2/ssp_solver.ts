@@ -341,8 +341,7 @@ function buildGraphInfeasibleResult(args: {
           quotePool,
           {
             catalystRefillCostEx: args.options?.catalystRefillCostEx,
-            startingExtraTags: args.cache.startingExtraTags,
-            startingTagLockFractured: args.cache.startingTagLockFractured,
+            startingTagLock: args.cache.startingTagLock,
           },
         );
   const fracComp =

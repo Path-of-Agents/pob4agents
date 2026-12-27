@@ -19,6 +19,7 @@ import { encodeMdpState, type MdpAction, type MdpState, stateToMdpKey } from "..
 import {
   boundedMapSet,
   extractNonTargetStartingAddsTags,
+  extractStartingTagLockContext,
   guaranteedAddsTagsForTarget,
   hasFracturedNonTargetAddsTags,
   isModTagEligible,
@@ -221,18 +222,18 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
     const { resolved: castOnlyGoal } = resolveGoalSet(engine, attuned.poe2dbSlug, ilvl, {
       mustHave: ["T2 Cast Speed"],
     });
-    const extraTags = extractNonTargetStartingAddsTags(
+    const lockCtx = extractStartingTagLockContext(
       attuned.tags,
       concreteHitState.mods,
       castOnlyGoal.allTargets,
     );
-    assert.deepEqual(extraTags, [
+    assert.deepEqual(lockCtx.extraTags, [
       "no_chaos_spell_mods",
       "no_cold_spell_mods",
       "no_lightning_spell_mods",
     ]);
     const v2LockCache = new V2PoolCache(engine, attuned, ilvl, castOnlyGoal, priceModel, jp, {
-      startingExtraTags: extraTags,
+      startingTagLock: lockCtx,
     });
     const mdpLockCache = new PoolStatsCache(
       engine,
@@ -240,7 +241,7 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
       ilvl,
       castOnlyGoal.allTargets,
       pb,
-      extraTags,
+      lockCtx,
     );
     const v2Locked = v2LockCache.normalAddProbs(
       false,
@@ -326,6 +327,16 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
       twoJunkUnfractured.mods,
       goalSet.allTargets,
     );
+    const unfracLockCtx = extractStartingTagLockContext(
+      attuned.tags,
+      twoJunkUnfractured.mods,
+      goalSet.allTargets,
+    );
+    const fracLockCtx = extractStartingTagLockContext(
+      attuned.tags,
+      twoJunkFractured.mods,
+      goalSet.allTargets,
+    );
     assert.equal(extraTags.length, 3);
     assert.equal(
       hasFracturedNonTargetAddsTags(attuned.tags, twoJunkUnfractured.mods, goalSet.allTargets),
@@ -350,8 +361,7 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
       ilvl,
       goalSet.allTargets,
       pb,
-      extraTags,
-      false,
+      unfracLockCtx,
     );
     const mdpActsUnfrac = actionsForMdpState(
       startKey,
@@ -402,8 +412,7 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
       ilvl,
       goalSet.allTargets,
       pb,
-      extraTags,
-      true,
+      fracLockCtx,
     );
     const mdpActsFrac = actionsForMdpState(
       startKey,
@@ -445,9 +454,14 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
       rarity: "RARE",
       mods: [craftingModFromEntry(manaEntry), craftingModFromEntry(igniteEntry)],
     });
-    const extraTags = extractNonTargetStartingAddsTags(
+    const unfracLockCtx = extractStartingTagLockContext(
       attuned.tags,
       twoJunkUnfractured.mods,
+      goalSet.allTargets,
+    );
+    const fracLockCtx = extractStartingTagLockContext(
+      attuned.tags,
+      [craftingModFromEntry(manaEntry), withFracturedMod(craftingModFromEntry(igniteEntry))],
       goalSet.allTargets,
     );
     const startKey = stateToMdpKey(twoJunkUnfractured, goalSet.allTargets);
@@ -527,7 +541,7 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
     // 6. ssp_v2 Annul on junkTot=2 (hasStartingTagLock=true) splits 0.5 cleared / 0.5 kept
     const jp = compileJackpotPoolForBase(null, false, attuned.poe2dbSlug, [], goalSet.allTargets);
     const v2Cache = new V2PoolCache(engine, attuned, ilvl, goalSet, priceModel, jp, {
-      startingExtraTags: extraTags,
+      startingTagLock: unfracLockCtx,
     });
     const v2TwoJunk = {
       ...createFreshV2State(),
@@ -561,8 +575,7 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
 
     // 7. ssp_v2 Annul on junkTot=2 when starting addsTags carrier is fractured: 0% cleared, Restart still clears
     const v2FracCache = new V2PoolCache(engine, attuned, ilvl, goalSet, priceModel, jp, {
-      startingExtraTags: extraTags,
-      startingTagLockFractured: true,
+      startingTagLock: fracLockCtx,
     });
     const fracSynth = synthesizeHyperedgeActions(
       v2TwoJunk,

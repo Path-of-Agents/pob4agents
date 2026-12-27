@@ -6,7 +6,11 @@
  * Pure isomorphic module (0 node:* imports).
  */
 
-import { splitStartingTagLockRemoval } from "../rules/dynamic_tags.js";
+import {
+  computeRemovableJunkCounts,
+  type RemovableJunkCounts,
+  splitStartingTagLockRemoval,
+} from "../rules/dynamic_tags.js";
 import {
   AUGMENT_ORB_FLOORS,
   boneFamilyForSlug,
@@ -122,8 +126,7 @@ function appendAnnulActions(
   st: MdpState,
   targets: readonly TargetSpec[],
   cache: PoolStatsCache,
-  junkP: number,
-  junkS: number,
+  jk: RemovableJunkCounts,
 ): void {
   const variants: ReadonlyArray<readonly [readonly string[], AffixSide | null]> = [
     [[], null],
@@ -131,33 +134,25 @@ function appendAnnulActions(
     [["Omen of Dextral Annulment"], "suffix"],
   ];
   for (const [omens, sideOnly] of variants) {
-    const remP = sideOnly !== "suffix" ? st.nPref : 0;
-    const remS = sideOnly !== "prefix" ? st.nSuff : 0;
+    const remP = sideOnly !== "suffix" ? st.nPref - jk.fracJunkP : 0;
+    const remS = sideOnly !== "prefix" ? st.nSuff - jk.fracJunkS : 0;
     const fracLocked = isTarget0LockedOnSide(st, targets, sideOnly);
     const remTot = remP + remS - (fracLocked ? 1 : 0);
     if (remTot <= 0) continue;
     const c = cache.leverCost("Orb of Annulment", omens);
     if (c === null) continue;
     const dist: Array<readonly [MdpState, number]> = [];
-    const junkTot = junkP + junkS;
-    if (remP > 0 && junkP > 0) {
+    for (const [remSide, sideJunk, dp, ds] of [
+      [remP, jk.remJunkP, 1, 0],
+      [remS, jk.remJunkS, 0, 1],
+    ] as const) {
+      if (remSide <= 0 || sideJunk <= 0) continue;
       for (const b of splitStartingTagLockRemoval(
         st,
-        junkTot,
-        { ...st, nPref: st.nPref - 1 },
-        junkP / remTot,
-        cache.startingTagLockFractured,
-      )) {
-        dist.push(b);
-      }
-    }
-    if (remS > 0 && junkS > 0) {
-      for (const b of splitStartingTagLockRemoval(
-        st,
-        junkTot,
-        { ...st, nSuff: st.nSuff - 1 },
-        junkS / remTot,
-        cache.startingTagLockFractured,
+        jk.remJunkTot,
+        { ...st, nPref: st.nPref - dp, nSuff: st.nSuff - ds },
+        sideJunk / remTot,
+        cache.startingTagLock,
       )) {
         dist.push(b);
       }
@@ -198,12 +193,10 @@ function appendChaosWhittlingActions(
   base: BaseItemEntry,
   targets: readonly TargetSpec[],
   cache: PoolStatsCache,
-  junkP: number,
-  junkS: number,
+  jk: RemovableJunkCounts,
 ): void {
-  const junkTot = junkP + junkS;
-  if (junkTot <= 0) return;
-  const pJp = junkP / junkTot;
+  if (jk.remJunkTot <= 0) return;
+  const pJp = jk.remJunkP / jk.remJunkTot;
   const orbs = CHAOS_ORB_FLOORS;
   const whittleOmens: readonly string[] = ["Omen of Whittling"];
   for (const [lname, floor] of orbs) {
@@ -224,10 +217,10 @@ function appendChaosWhittlingActions(
       };
       for (const [sub, subW] of splitStartingTagLockRemoval(
         st,
-        junkTot,
+        jk.remJunkTot,
         baseSub,
         ws,
-        cache.startingTagLockFractured,
+        cache.startingTagLock,
       )) {
         const probs = cache.normalAddProbs(
           sub.nPref < base.maxPrefixes,
@@ -262,8 +255,7 @@ function appendPerfectEssenceActions(
   base: BaseItemEntry,
   targets: readonly TargetSpec[],
   cache: PoolStatsCache,
-  junkP: number,
-  junkS: number,
+  jk: RemovableJunkCounts,
 ): void {
   // STRICTLY gated by `!st.hasCrafted` per PoE2 0.5.0+ single Crafted mod cap
   if (st.hasCrafted || st.nPref + st.nSuff <= 0) return;
@@ -285,45 +277,33 @@ function appendPerfectEssenceActions(
         const c = cache.leverCost(lv.name, omens);
         if (c === null) continue;
         const fracLocked = isTarget0LockedOnSide(st, targets, sideOnly);
-        const remP = sideOnly !== "suffix" ? st.nPref : 0;
-        const remS = sideOnly !== "prefix" ? st.nSuff : 0;
+        const remP = sideOnly !== "suffix" ? st.nPref - jk.fracJunkP : 0;
+        const remS = sideOnly !== "prefix" ? st.nSuff - jk.fracJunkS : 0;
         const remTot = remP + remS - (fracLocked ? 1 : 0);
         if (remTot <= 0) continue;
 
-        const junkTot = junkP + junkS;
         const dist: Array<readonly [MdpState, number]> = [];
-        if (remP > 0 && junkP > 0 && ((isP && st.nPref - 1 < maxP) || (!isP && st.nSuff < maxS))) {
+        for (const [remSide, sideJunk, dpRem, dsRem] of [
+          [remP, jk.remJunkP, 1, 0],
+          [remS, jk.remJunkS, 0, 1],
+        ] as const) {
+          if (remSide <= 0 || sideJunk <= 0) continue;
+          const np2 = st.nPref - dpRem + dpAdd;
+          const ns2 = st.nSuff - dsRem + dsAdd;
+          if (np2 > maxP || ns2 > maxS) continue;
           const nextSt: MdpState = {
             ...st,
             hitMask: st.hitMask | (1 << idx),
-            nPref: st.nPref - 1 + dpAdd,
-            nSuff: st.nSuff + dsAdd,
+            nPref: np2,
+            nSuff: ns2,
             hasCrafted: true,
           };
           for (const b of splitStartingTagLockRemoval(
             st,
-            junkTot,
+            jk.remJunkTot,
             nextSt,
-            junkP / remTot,
-            cache.startingTagLockFractured,
-          )) {
-            dist.push(b);
-          }
-        }
-        if (remS > 0 && junkS > 0 && ((!isP && st.nSuff - 1 < maxS) || (isP && st.nPref < maxP))) {
-          const nextSt: MdpState = {
-            ...st,
-            hitMask: st.hitMask | (1 << idx),
-            nPref: st.nPref + dpAdd,
-            nSuff: st.nSuff - 1 + dsAdd,
-            hasCrafted: true,
-          };
-          for (const b of splitStartingTagLockRemoval(
-            st,
-            junkTot,
-            nextSt,
-            junkS / remTot,
-            cache.startingTagLockFractured,
+            sideJunk / remTot,
+            cache.startingTagLock,
           )) {
             dist.push(b);
           }
@@ -368,7 +348,7 @@ function appendPerfectEssenceActions(
 function appendDesecrateAndFractureActions(
   actions: MdpAction[],
   st: MdpState,
-  startKey: MdpState,
+  restartKey: MdpState,
   base: BaseItemEntry,
   ilvl: number,
   targets: readonly TargetSpec[],
@@ -430,7 +410,10 @@ function appendDesecrateAndFractureActions(
   // so when `hasDesecrated` is true (e.g. `hitP + hitS === 1`), subtract 1 potential Desecrated
   // hit to avoid treating an unfracturable Desecrated target as fracturable.
   const fracturableHits = Math.max(0, hitP + hitS - nonFracturableCount);
-  if (fracturableCount >= minFracturable && !st.hasFracturedTarget && fracturableHits > 0) {
+  const alreadyHasFractured =
+    st.hasFracturedTarget ||
+    (st.hasStartingTagLock === true && cache.startingTagLock.lockFractured);
+  if (fracturableCount >= minFracturable && !alreadyHasFractured && fracturableHits > 0) {
     const c = cache.leverCost("Fracturing Orb");
     if (c !== null) {
       const pLock = Math.min(1.0, fracturableHits / fracturableCount);
@@ -441,7 +424,7 @@ function appendDesecrateAndFractureActions(
         costEx: c,
         transitions: mergeMdpDist([
           [{ ...st, hasFracturedTarget: true }, pLock],
-          [startKey, 1.0 - pLock],
+          [restartKey, 1.0 - pLock],
         ]),
         confidence: "exact_deterministic",
         note: "",
@@ -450,9 +433,87 @@ function appendDesecrateAndFractureActions(
   }
 }
 
+function appendMagicMdpActions(
+  actions: MdpAction[],
+  st: MdpState,
+  targets: readonly TargetSpec[],
+  cache: PoolStatsCache,
+): void {
+  const openP = st.nPref < 1;
+  const openS = st.nSuff < 1;
+  const useLock = st.hasStartingTagLock === true;
+  if (openP || openS) {
+    for (const [lname, floor] of AUGMENT_ORB_FLOORS) {
+      const c = cache.leverCost(lname);
+      if (c === null) continue;
+      const probs = cache.normalAddProbs(openP, openS, floor, st.hitMask, useLock);
+      const dist = addDist(st, targets, probs);
+      if (dist.length > 0) {
+        actions.push({
+          kind: "lever",
+          leverName: lname,
+          omens: [],
+          costEx: c,
+          transitions: normMdpDist(dist),
+          confidence: probs.confidence,
+          note: "",
+        });
+      }
+    }
+  }
+  for (const [lname, floor] of REGAL_ORB_FLOORS) {
+    const c = cache.leverCost(lname, []);
+    if (c === null) continue;
+    const probs = cache.normalAddProbs(true, true, floor, st.hitMask, useLock);
+    const dist = addDist(st, targets, probs, { nextRarity: "RARE" });
+    if (dist.length > 0) {
+      actions.push({
+        kind: "lever",
+        leverName: lname,
+        omens: [],
+        costEx: c,
+        transitions: normMdpDist(dist),
+        confidence: probs.confidence,
+        note: "",
+      });
+    }
+  }
+  if (!st.hasCrafted) {
+    for (const [idx, essList] of cache.matchingEssences.entries()) {
+      if ((st.hitMask & (1 << idx)) !== 0) continue;
+      const isP = targets[idx]?.affixSide === "prefix";
+      for (const ess of essList.slice(0, 2)) {
+        const c = cache.leverCost(ess.name);
+        if (c === null) continue;
+        actions.push({
+          kind: "lever",
+          leverName: ess.name,
+          omens: [],
+          costEx: c,
+          transitions: [
+            [
+              {
+                ...st,
+                rarity: "RARE",
+                hitMask: st.hitMask | (1 << idx),
+                nPref: st.nPref + (isP ? 1 : 0),
+                nSuff: st.nSuff + (isP ? 0 : 1),
+                hasCrafted: true,
+              },
+              1.0,
+            ],
+          ],
+          confidence: "exact_deterministic",
+          note: "",
+        });
+      }
+    }
+  }
+}
+
 export function actionsForMdpState(
   st: MdpState,
-  startKey: MdpState,
+  restartKey: MdpState,
   base: BaseItemEntry,
   ilvl: number,
   targets: readonly TargetSpec[],
@@ -463,21 +524,20 @@ export function actionsForMdpState(
   const fullMask = (1 << targets.length) - 1;
   if (st.hitMask === fullMask) return actions;
 
-  if (!mdpStatesEqual(st, startKey)) {
+  if (!mdpStatesEqual(st, restartKey)) {
     actions.push({
       kind: "restart",
       leverName: "Restart (Fresh Base)",
       omens: [],
       costEx: Math.max(0.1, baseCostEx),
-      transitions: [[startKey, 1.0]],
+      transitions: [[restartKey, 1.0]],
       confidence: "exact_deterministic",
       note: "止损重开",
     });
   }
 
   if (st.rarity === "NORMAL") {
-    const trans = TRANSMUTE_ORB_FLOORS;
-    for (const [lname, floor] of trans) {
+    for (const [lname, floor] of TRANSMUTE_ORB_FLOORS) {
       const c = cache.leverCost(lname);
       if (c === null) continue;
       const probs = cache.normalAddProbs(true, true, floor, 0);
@@ -498,85 +558,7 @@ export function actionsForMdpState(
   }
 
   if (st.rarity === "MAGIC") {
-    const openP = st.nPref < 1;
-    const openS = st.nSuff < 1;
-    if (openP || openS) {
-      const augs = AUGMENT_ORB_FLOORS;
-      for (const [lname, floor] of augs) {
-        const c = cache.leverCost(lname);
-        if (c === null) continue;
-        const probs = cache.normalAddProbs(
-          openP,
-          openS,
-          floor,
-          st.hitMask,
-          st.hasStartingTagLock === true,
-        );
-        const dist = addDist(st, targets, probs);
-        if (dist.length > 0) {
-          actions.push({
-            kind: "lever",
-            leverName: lname,
-            omens: [],
-            costEx: c,
-            transitions: normMdpDist(dist),
-            confidence: probs.confidence,
-            note: "",
-          });
-        }
-      }
-    }
-    const regals = REGAL_ORB_FLOORS;
-    for (const [lname, floor] of regals) {
-      const c = cache.leverCost(lname, []);
-      if (c === null) continue;
-      const probs = cache.normalAddProbs(
-        true,
-        true,
-        floor,
-        st.hitMask,
-        st.hasStartingTagLock === true,
-      );
-      const dist = addDist(st, targets, probs, { nextRarity: "RARE" });
-      if (dist.length > 0) {
-        actions.push({
-          kind: "lever",
-          leverName: lname,
-          omens: [],
-          costEx: c,
-          transitions: normMdpDist(dist),
-          confidence: probs.confidence,
-          note: "",
-        });
-      }
-    }
-    if (!st.hasCrafted) {
-      for (const [idx, essList] of cache.matchingEssences.entries()) {
-        if ((st.hitMask & (1 << idx)) !== 0) continue;
-        const isP = targets[idx]?.affixSide === "prefix";
-        for (const ess of essList.slice(0, 2)) {
-          const c = cache.leverCost(ess.name);
-          if (c === null) continue;
-          const ns: MdpState = {
-            ...st,
-            rarity: "RARE",
-            hitMask: st.hitMask | (1 << idx),
-            nPref: st.nPref + (isP ? 1 : 0),
-            nSuff: st.nSuff + (isP ? 0 : 1),
-            hasCrafted: true,
-          };
-          actions.push({
-            kind: "lever",
-            leverName: ess.name,
-            omens: [],
-            costEx: c,
-            transitions: [[ns, 1.0]],
-            confidence: "exact_deterministic",
-            note: "",
-          });
-        }
-      }
-    }
+    appendMagicMdpActions(actions, st, targets, cache);
     return actions;
   }
 
@@ -628,13 +610,29 @@ export function actionsForMdpState(
     if (targets[i]?.affixSide === "prefix") hitP += 1;
     else hitS += 1;
   }
-  const junkP = Math.max(0, st.nPref - hitP);
-  const junkS = Math.max(0, st.nSuff - hitS);
+  const rawJunkP = Math.max(0, st.nPref - hitP);
+  const rawJunkS = Math.max(0, st.nSuff - hitS);
+  const jk = computeRemovableJunkCounts(
+    st.hasStartingTagLock,
+    rawJunkP,
+    rawJunkS,
+    cache.startingTagLock,
+  );
   if (st.nPref + st.nSuff > 0) {
-    appendAnnulActions(actions, st, targets, cache, junkP, junkS);
+    appendAnnulActions(actions, st, targets, cache, jk);
   }
-  appendChaosWhittlingActions(actions, st, base, targets, cache, junkP, junkS);
-  appendPerfectEssenceActions(actions, st, base, targets, cache, junkP, junkS);
-  appendDesecrateAndFractureActions(actions, st, startKey, base, ilvl, targets, cache, hitP, hitS);
+  appendChaosWhittlingActions(actions, st, base, targets, cache, jk);
+  appendPerfectEssenceActions(actions, st, base, targets, cache, jk);
+  appendDesecrateAndFractureActions(
+    actions,
+    st,
+    restartKey,
+    base,
+    ilvl,
+    targets,
+    cache,
+    hitP,
+    hitS,
+  );
   return actions;
 }

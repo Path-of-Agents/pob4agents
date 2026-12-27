@@ -15,8 +15,10 @@ import {
 import { catalysingModWeight, DEFAULT_CATALYST_REFILL_COST_EX } from "../rules/catalyst_rules.js";
 import {
   boundedMapSet,
+  EMPTY_STARTING_TAG_LOCK_CONTEXT,
   guaranteedAddsTagsForTarget,
   resolveDynamicEffectiveTags,
+  type StartingTagLockContext,
 } from "../rules/dynamic_tags.js";
 import { lowestConfidence } from "../rules/state_helpers.js";
 import { boneFamilyForSlug } from "../rules/version_rules.js";
@@ -98,8 +100,7 @@ export class V2PoolCache {
   readonly minTargetReqLevel: number;
   readonly targetMinReqLevelByIdx: readonly number[];
   readonly modWeightsById: ReadonlyMap<string, number>;
-  readonly startingExtraTags: readonly string[];
-  readonly startingTagLockFractured: boolean;
+  readonly startingTagLock: StartingTagLockContext;
 
   private readonly normalPool: readonly ModEntry[];
   private readonly desecratedPool: readonly ModEntry[];
@@ -119,8 +120,7 @@ export class V2PoolCache {
     jackpot: CompiledJackpotPool,
     opts?: {
       readonly catalystRefillCostEx?: number | undefined;
-      readonly startingExtraTags?: readonly string[] | undefined;
-      readonly startingTagLockFractured?: boolean | undefined;
+      readonly startingTagLock?: StartingTagLockContext | undefined;
     },
   ) {
     this.engine = engine;
@@ -138,8 +138,7 @@ export class V2PoolCache {
     this.desecratedPool = engine.getModTiers(base.poe2dbSlug, "desecrated");
     this.effectiveTags = new Set<string>([...base.tags, "default"]);
     this.targetAddsTagsByIdx = goalSet.allTargets.map(guaranteedAddsTagsForTarget);
-    this.startingExtraTags = opts?.startingExtraTags ? [...opts.startingExtraTags] : [];
-    this.startingTagLockFractured = opts?.startingTagLockFractured === true;
+    this.startingTagLock = opts?.startingTagLock ?? EMPTY_STARTING_TAG_LOCK_CONTEXT;
 
     const wMap = new Map<string, number>();
     let heavySum = 0;
@@ -291,7 +290,7 @@ export class V2PoolCache {
       this.effectiveTags,
       hitMask,
       this.targetAddsTagsByIdx,
-      useStartingTagLock ? this.startingExtraTags : undefined,
+      useStartingTagLock ? this.startingTagLock.extraTags : undefined,
     );
     const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${heavyPad ? 1 : 0}:${resultRarity}:${allowJackpotLiquidation ? 1 : 0}:${catalystTag ?? ""}:${catalystQuality}:${dynamicTagKey}`;
     const cached = this.normalCache.get(key);
@@ -453,7 +452,7 @@ export class V2PoolCache {
       this.effectiveTags,
       hitMask,
       this.targetAddsTagsByIdx,
-      useStartingTagLock ? this.startingExtraTags : undefined,
+      useStartingTagLock ? this.startingTagLock.extraTags : undefined,
     );
     const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${echoes ? 1 : 0}:${bossTag ?? ""}:${dynamicTagKey}`;
     const cached = this.desecrateCache.get(key);

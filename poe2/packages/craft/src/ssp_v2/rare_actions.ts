@@ -4,7 +4,13 @@
  * Pure isomorphic module (0 node:* imports, 0 coupling to `mdp/*`).
  */
 
-import { splitStartingTagLockRemoval } from "../rules/dynamic_tags.js";
+import {
+  computeRemovableJunkCounts,
+  EMPTY_STARTING_TAG_LOCK_CONTEXT,
+  type StartingTagLockContext,
+  splitDesecratedTagLockRemoval,
+  splitOmenOfLightTagLockRemoval,
+} from "../rules/dynamic_tags.js";
 import { CHAOS_ORB_FLOORS, CRAFT_VERSION_RULES, EXALT_ORB_FLOORS } from "../rules/version_rules.js";
 import type { AffixSide, WeightConfidence } from "../types.js";
 import {
@@ -186,9 +192,12 @@ export function appendRareExaltAndDesecrate(
     nonFracturableCount > 0 &&
     (st.desecratedJunkSide === null || st.desecratedJunkSide === undefined);
   const fracturableHitCount = Math.max(0, hitIndices.length - (desecratedCouldBeHit ? 1 : 0));
+  const alreadyHasFractured =
+    st.fracturedTargetIdx >= 0 ||
+    (st.hasStartingTagLock === true && cache.startingTagLock.lockFractured);
   if (
     fracturableCount >= fractureMinFracturableMods &&
-    st.fracturedTargetIdx < 0 &&
+    !alreadyHasFractured &&
     fracturableHitCount > 0
   ) {
     const fracDist: Array<readonly [SspV2State, number]> = [];
@@ -213,32 +222,17 @@ export function splitDesecratedJunkRemoval(
   nextBase: SspV2State,
   prob: number,
   totalJunkCount?: number,
-  lockFractured = false,
+  lockCtx: StartingTagLockContext = EMPTY_STARTING_TAG_LOCK_CONTEXT,
 ): Array<readonly [SspV2State, number]> {
-  const desBranches: Array<readonly [SspV2State, number]> = [];
-  if (!st.hasDesecrated || st.desecratedJunkSide !== removedSide || junkOnRemovedSide <= 0) {
-    desBranches.push([nextBase, prob]);
-  } else {
-    const pClear = 1.0 / junkOnRemovedSide;
-    desBranches.push([
-      { ...nextBase, hasDesecrated: false, desecratedJunkSide: null },
-      prob * pClear,
-    ]);
-    if (junkOnRemovedSide > 1) {
-      desBranches.push([nextBase, prob * (1.0 - pClear)]);
-    }
-  }
-  const junkTot = totalJunkCount ?? junkOnRemovedSide;
-  if (st.hasStartingTagLock !== true || lockFractured || junkTot <= 0) {
-    return desBranches;
-  }
-  const out: Array<readonly [SspV2State, number]> = [];
-  for (const [bSt, bProb] of desBranches) {
-    for (const split of splitStartingTagLockRemoval(st, junkTot, bSt, bProb, lockFractured)) {
-      out.push(split);
-    }
-  }
-  return out;
+  return splitDesecratedTagLockRemoval(
+    st,
+    removedSide,
+    junkOnRemovedSide,
+    nextBase,
+    prob,
+    totalJunkCount ?? junkOnRemovedSide,
+    lockCtx,
+  );
 }
 
 function pushChaosRollFromSubBranches(
@@ -318,7 +312,7 @@ export function appendRareWhittleAndAnnul(
   const base = cache.base;
   const { goalSet } = cache;
   const { junkP, junkS, hitP, hitS } = countJunkSides(st, goalSet);
-  const junkTot = junkP + junkS;
+  const jk = computeRemovableJunkCounts(st.hasStartingTagLock, junkP, junkS, cache.startingTagLock);
   const fracIdx = st.fracturedTargetIdx;
   const fracSide =
     fracIdx >= 0 && (st.hitMask & (1 << fracIdx)) !== 0
@@ -326,15 +320,15 @@ export function appendRareWhittleAndAnnul(
       : null;
 
   // Global `Omen of Whittling` only; per-side `Whittling + Erasure` lives in `appendPerSideWhittleActions`.
-  if (junkTot > 0 && (st.whittleState === 1 || st.whittleState === 2)) {
+  if (jk.remJunkTot > 0 && (st.whittleState === 1 || st.whittleState === 2)) {
     const pSafe = st.whittleState === 1 ? 1.0 : 0.5;
     const subSources: Array<readonly [SspV2State, number]> = [];
     for (const [remP, ws] of [
-      [true, junkP / junkTot],
-      [false, junkS / junkTot],
+      [true, jk.remJunkP / jk.remJunkTot],
+      [false, jk.remJunkS / jk.remJunkTot],
     ] as const) {
       if (ws <= 0) continue;
-      const nextJunk = junkTot - 1;
+      const nextJunk = jk.remJunkTot - 1;
       const baseSub: SspV2State = {
         ...st,
         nPref: st.nPref - (remP ? 1 : 0),
@@ -346,11 +340,11 @@ export function appendRareWhittleAndAnnul(
       for (const b of splitDesecratedJunkRemoval(
         st,
         remP ? "prefix" : "suffix",
-        remP ? junkP : junkS,
+        remP ? jk.remJunkP : jk.remJunkS,
         baseSub,
         ws,
-        junkTot,
-        cache.startingTagLockFractured,
+        jk.remJunkTot,
+        cache.startingTagLock,
       )) {
         subSources.push(b);
       }
@@ -371,22 +365,22 @@ export function appendRareWhittleAndAnnul(
     [
       "prefix",
       "Omen of Sinistral Erasure",
-      junkP,
-      st.nPref - (fracSide === "prefix" ? 1 : 0),
+      jk.remJunkP,
+      st.nPref - (fracSide === "prefix" ? 1 : 0) - jk.fracJunkP,
       hitS > 0 || st.nSuff >= base.maxSuffixes,
     ],
     [
       "suffix",
       "Omen of Dextral Erasure",
-      junkS,
-      st.nSuff - (fracSide === "suffix" ? 1 : 0),
+      jk.remJunkS,
+      st.nSuff - (fracSide === "suffix" ? 1 : 0) - jk.fracJunkS,
       hitP > 0 || st.nPref >= base.maxPrefixes,
     ],
   ];
   for (const [side, omenName, sideJunk, remTot, protectOpp] of erasureSides) {
     if (!protectOpp || sideJunk <= 0 || remTot <= 0) continue;
     const subSources: Array<readonly [SspV2State, number]> = [];
-    const nextJunk = junkTot - 1;
+    const nextJunk = jk.remJunkTot - 1;
     const baseJunkSub: SspV2State = {
       ...st,
       nPref: st.nPref - (side === "prefix" ? 1 : 0),
@@ -400,8 +394,8 @@ export function appendRareWhittleAndAnnul(
       sideJunk,
       baseJunkSub,
       sideJunk / remTot,
-      junkTot,
-      cache.startingTagLockFractured,
+      jk.remJunkTot,
+      cache.startingTagLock,
     )) {
       subSources.push(b);
     }
@@ -435,7 +429,7 @@ export function appendAnnulActions(
 ): void {
   const { goalSet } = cache;
   const { junkP, junkS } = countJunkSides(st, goalSet);
-  const junkTot = junkP + junkS;
+  const jk = computeRemovableJunkCounts(st.hasStartingTagLock, junkP, junkS, cache.startingTagLock);
 
   // Deterministic Omen of Light removal of a missed/junk desecrated mod (reversible desecration loop!)
   if (
@@ -445,8 +439,8 @@ export function appendAnnulActions(
     st.desecratedJunkSide !== undefined
   ) {
     const isP = st.desecratedJunkSide === "prefix";
-    if ((isP && st.nPref > 0 && junkP > 0) || (!isP && st.nSuff > 0 && junkS > 0)) {
-      const nextJunk = junkTot - 1;
+    if ((isP && st.nPref > 0 && jk.remJunkP > 0) || (!isP && st.nSuff > 0 && jk.remJunkS > 0)) {
+      const nextJunk = jk.remJunkTot - 1;
       const cleaned: SspV2State = {
         ...st,
         nPref: st.nPref - (isP ? 1 : 0),
@@ -460,7 +454,7 @@ export function appendAnnulActions(
         "Orb of Annulment",
         ["Omen of Light"],
         mergeTransitions(
-          splitStartingTagLockRemoval(st, junkTot, cleaned, 1.0, cache.startingTagLockFractured),
+          splitOmenOfLightTagLockRemoval(st, nextJunk, cleaned, cache.startingTagLock),
         ),
         "exact_deterministic",
         {
@@ -476,8 +470,8 @@ export function appendAnnulActions(
     [["Omen of Dextral Annulment"], "suffix"],
   ];
   for (const [omens, sideOnly] of annulVariants) {
-    const remP = sideOnly !== "suffix" ? st.nPref : 0;
-    const remS = sideOnly !== "prefix" ? st.nSuff : 0;
+    const remP = sideOnly !== "suffix" ? st.nPref - jk.fracJunkP : 0;
+    const remS = sideOnly !== "prefix" ? st.nSuff - jk.fracJunkS : 0;
     const fracIdx = st.fracturedTargetIdx;
     const fracLock =
       fracIdx >= 0 &&
@@ -487,11 +481,11 @@ export function appendAnnulActions(
     if (remTot <= 0) continue;
     const dist: Array<readonly [SspV2State, number]> = [];
     for (const [side, remSide, sideJunk] of [
-      ["prefix", remP, junkP],
-      ["suffix", remS, junkS],
+      ["prefix", remP, jk.remJunkP],
+      ["suffix", remS, jk.remJunkS],
     ] as const) {
       if (remSide <= 0 || sideJunk <= 0) continue;
-      const nextJunk = junkTot - 1;
+      const nextJunk = jk.remJunkTot - 1;
       const nextBase: SspV2State = {
         ...st,
         nPref: st.nPref - (side === "prefix" ? 1 : 0),
@@ -505,8 +499,8 @@ export function appendAnnulActions(
         sideJunk,
         nextBase,
         sideJunk / remTot,
-        junkTot,
-        cache.startingTagLockFractured,
+        jk.remJunkTot,
+        cache.startingTagLock,
       )) {
         dist.push(b);
       }
@@ -540,6 +534,7 @@ export function appendRarePerfectEssences(
   const base = cache.base;
   const { goalSet } = cache;
   const { junkP, junkS } = countJunkSides(st, goalSet);
+  const jk = computeRemovableJunkCounts(st.hasStartingTagLock, junkP, junkS, cache.startingTagLock);
   const fracIdx = st.fracturedTargetIdx;
   const fracSide =
     fracIdx >= 0 && (st.hitMask & (1 << fracIdx)) !== 0
@@ -558,8 +553,10 @@ export function appendRarePerfectEssences(
     const dsAdd = isP ? 0 : 1;
     for (const lv of plist.slice(0, 2)) {
       for (const [omens, sideOnly] of crystVariants) {
-        const remP = sideOnly !== "suffix" ? st.nPref - (fracSide === "prefix" ? 1 : 0) : 0;
-        const remS = sideOnly !== "prefix" ? st.nSuff - (fracSide === "suffix" ? 1 : 0) : 0;
+        const remP =
+          sideOnly !== "suffix" ? st.nPref - (fracSide === "prefix" ? 1 : 0) - jk.fracJunkP : 0;
+        const remS =
+          sideOnly !== "prefix" ? st.nSuff - (fracSide === "suffix" ? 1 : 0) - jk.fracJunkS : 0;
         const remTot = remP + remS;
         if (remTot <= 0) continue;
         // When the forced side is already full, removing an opposite-side affix cannot free a slot;
@@ -567,14 +564,13 @@ export function appendRarePerfectEssences(
         if (isP && st.nPref >= base.maxPrefixes && remS > 0) continue;
         if (!isP && st.nSuff >= base.maxSuffixes && remP > 0) continue;
         const dist: Array<readonly [SspV2State, number]> = [];
-        const junkTot = junkP + junkS;
-        const nextJunkAfterRem = junkTot - 1;
+        const nextJunkAfterRem = jk.remJunkTot - 1;
         const nextWhittleAfterJunk =
           nextJunkAfterRem > 0 ? (st.whittleState === 1 ? 3 : st.whittleState) : 0;
         const nextHeavyAfterJunk = nextJunkAfterRem > 0 ? st.heavyPad : false;
-        for (const [remSide, sideJunk, dpRem, dsRem] of [
-          [remP, junkP, 1, 0],
-          [remS, junkS, 0, 1],
+        for (const [side, remSide, sideJunk, dpRem, dsRem] of [
+          ["prefix", remP, jk.remJunkP, 1, 0],
+          ["suffix", remS, jk.remJunkS, 0, 1],
         ] as const) {
           if (remSide <= 0 || sideJunk <= 0) continue;
           const np2 = st.nPref - dpRem + dpAdd;
@@ -589,12 +585,14 @@ export function appendRarePerfectEssences(
             heavyPad: nextHeavyAfterJunk,
             hasCrafted: true,
           };
-          for (const b of splitStartingTagLockRemoval(
+          for (const b of splitDesecratedJunkRemoval(
             st,
-            junkTot,
+            side,
+            sideJunk,
             nextSt,
             sideJunk / remTot,
-            cache.startingTagLockFractured,
+            jk.remJunkTot,
+            cache.startingTagLock,
           )) {
             dist.push(b);
           }
