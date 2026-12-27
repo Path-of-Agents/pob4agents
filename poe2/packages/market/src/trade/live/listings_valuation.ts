@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   isRecord,
+  isUnknownArray,
   ownValue,
   readOptionalBoolean,
   readOptionalNumber,
@@ -13,16 +14,7 @@ import {
   DEFAULT_DIVINE_RATE_EX,
   resolveCxCanonicalKey,
 } from "../../prices/cx_valuation.js";
-
-const MOD_KINDS = [
-  "implicit",
-  "explicit",
-  "fractured",
-  "desecrated",
-  "rune",
-  "enchant",
-  "crafted",
-] as const;
+import { MOD_KINDS, recordStructuredRoll, type StatRolls, statValuesById } from "./rolled_stats.js";
 
 const PROPERTY_LINE_MAP: Readonly<Record<string, string>> = {
   Armour: "Armour",
@@ -118,67 +110,6 @@ export function convertPriceToExalted(
   return unitRate !== undefined && unitRate > 0 ? roundTo(amount * unitRate, 4) : null;
 }
 
-function extractStatValues(
-  entry: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, number>> {
-  const out: Record<string, number> = {};
-  const item = isRecord(entry.item) ? entry.item : {};
-  const extended = isRecord(item.extended) ? item.extended : {};
-  const hashes = isRecord(extended.hashes) ? extended.hashes : {};
-  const modsObj = isRecord(extended.mods) ? extended.mods : {};
-  // Track fractured stat suffix + magnitude so an identical fractured mod echoed in `explicit`
-  // hashes is never double-counted.
-  const fracturedExplicitOverlap = new Set<string>();
-
-  for (const domain of ["fractured", "explicit", "implicit", "enchant", "rune", "desecrated"]) {
-    const domainHashes = hashes[domain];
-    const domainMods = modsObj[domain];
-    if (!Array.isArray(domainHashes) || !Array.isArray(domainMods)) {
-      continue;
-    }
-    for (const pair of domainHashes) {
-      if (!Array.isArray(pair) || typeof pair[0] !== "string" || !Array.isArray(pair[1])) {
-        continue;
-      }
-      const statId = pair[0];
-      let sum = 0;
-      for (const idx of pair[1]) {
-        if (typeof idx !== "number") {
-          continue;
-        }
-        const m = domainMods[idx];
-        if (!isRecord(m) || !Array.isArray(m.magnitudes)) {
-          continue;
-        }
-        for (const mag of m.magnitudes) {
-          if (!isRecord(mag)) {
-            continue;
-          }
-          const lo = Number(mag.min ?? 0);
-          const hi = Number(mag.max ?? lo);
-          if (Number.isFinite(lo) && Number.isFinite(hi)) {
-            sum += (lo + hi) / 2;
-          }
-        }
-      }
-      if (sum !== 0) {
-        if (domain === "fractured" && statId.startsWith("fractured.")) {
-          fracturedExplicitOverlap.add(`${statId.slice("fractured.".length)}:${sum}`);
-        } else if (
-          domain === "explicit" &&
-          statId.startsWith("explicit.") &&
-          fracturedExplicitOverlap.has(`${statId.slice("explicit.".length)}:${sum}`)
-        ) {
-          fracturedExplicitOverlap.delete(`${statId.slice("explicit.".length)}:${sum}`);
-          continue;
-        }
-        out[statId] = (out[statId] ?? 0) + sum;
-      }
-    }
-  }
-  return out;
-}
-
 function buildTextCountMap(texts: readonly string[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const t of texts) {
@@ -235,10 +166,11 @@ export function compactTradeListing(
   }
   const fracturedOverlapCounts = buildTextCountMap(rawFracturedTexts);
 
+  const rolls: StatRolls = new Map();
   const mods: string[] = [];
   for (const kind of MOD_KINDS) {
     const rawMods = item[`${kind}Mods`];
-    if (!Array.isArray(rawMods)) {
+    if (!isUnknownArray(rawMods)) {
       continue;
     }
     for (const m of rawMods) {
@@ -246,6 +178,7 @@ export function compactTradeListing(
       if (text.length === 0) {
         continue;
       }
+      recordStructuredRoll(rolls, m, kind, text);
       if (kind === "explicit" && consumeDuplicateText(fracturedOverlapCounts, text)) {
         continue;
       }
@@ -275,7 +208,7 @@ export function compactTradeListing(
     goldFee,
     indexed: readOptionalString(listing, "indexed") ?? "",
     mods,
-    statValuesById: extractStatValues(entry),
+    statValuesById: statValuesById(rolls, item.extended),
   };
 }
 
@@ -436,7 +369,8 @@ export function deduplicateListingsByAccount(
 }
 
 /**
- * Local 24-dim weighted reranking for Guest L1 results (where server-side `weight` is disallowed).
+ * Guest L1 sends a count query. A pseudoMods Sum belongs to the exact weighted query that
+ * produced it, so guest scores always come from the individual rolls.
  */
 export function rerankListingsLocally(
   rows: readonly CompactListingRow[],
@@ -445,9 +379,12 @@ export function rerankListingsLocally(
   return rows
     .map((row) => {
       let score = 0;
-      for (const [statId, weight] of Object.entries(localWeights)) {
-        const val = row.statValuesById[statId];
-        if (val !== undefined && Number.isFinite(val)) {
+      for (const [statId, val] of Object.entries(row.statValuesById)) {
+        // A generic explicit filter also matches these variants. Score each roll once.
+        const weight =
+          ownValue(localWeights, statId) ??
+          ownValue(localWeights, statId.replace(/^(fractured|crafted|desecrated)\./, "explicit."));
+        if (weight !== undefined) {
           score += val * weight;
         }
       }

@@ -11,6 +11,10 @@ See `LICENSE` for the full text of the GNU General Public License version 3.
 
 - **Copyright**: Copyright (c) 2026 lifan-builds
 - **License**: GNU General Public License v3.0 only (`GPL-3.0-only`)
+- **Trade2 modifier valuation (2026-12-26)**: Adapted structured roll extraction and guest scoring
+  from `src/poe2brain/trade/{trade2_client,ranking}.py` at
+  [25a9b6b2](https://github.com/lifan-builds/poe2brain/tree/25a9b6b2b5d45df4c6ce200c1621a25f402bf00f/src/poe2brain/trade)
+  for the TypeScript `@pob4agents/market` listing parser.
 - **Derived & Modified Assets (2026-11-26)**:
   - Crafting modifier weight tables (`poe2/assets/data/modsview_weights.json.gz`, `weights_overrides.json`) and crafting
     domain pool/rules ported to pure TypeScript modules (`@pob4agents/craft`) with Path of Exile 2 `0.5.0+` single-Crafted-mod

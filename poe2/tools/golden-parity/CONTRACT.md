@@ -192,6 +192,7 @@ Applies to all Trade2 surfaces (`pob2 trade link|recommend|shopping-list|apprais
 3. **Three-Tier Degradation & Dual-Mode L1 Complexity Budgets**:
    - **Authenticated L1** (valid local cookie): `weight` group allowed, static complexity budget `<= 160`.
    - **Guest L1** (INTL/TW default without cookie): `count` group only, complexity budget `<= 45` (zero `weight` group) + local 24-dim rerank + full L0 `securable` shortlink.
+     - Guest ranking uses the rolled values from structured modifiers, falling back to `extended` for missing stat IDs. Count fractured echoes once and omit ambiguous rolls. A server `Sum` belongs to its original weighted query and cannot score a guest `count` response.
    - **L0 Shortlink** (CN default without cookie, or auth/rate-limit/offline fallback): `0` Search API calls, hard-locked `securable`.
    - **Graceful Degradation (never crash)**:
      - INTL/TW missing cookie or `HTTP 401`/`403`, `error.code === 8`, or `error.code === 2` with explicit English/Chinese login/authorization rejection wording (e.g. `"logging in"`, `"Please Re-Log"`, `"not authorized"`, `"請先登入"`) -> degrade to Guest L1 / L0 shortlink with `degradedReason: "intl_session_expired"`.
