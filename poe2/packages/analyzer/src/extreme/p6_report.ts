@@ -287,6 +287,7 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
       const parts: string[] = [];
       if (exp.codePath !== undefined) parts.push(`code=\`${exp.codePath}\``);
       else if (exp.code !== undefined) parts.push(`code=(\`${exp.code.length} chars\`)`);
+      else if (exp.codeBytes !== undefined) parts.push(`code=(\`${exp.codeBytes} B\`)`);
       if (exp.buildPath !== undefined) parts.push(`build=\`${exp.buildPath}\``);
       else if (exp.buildFilename !== undefined) parts.push(`build=\`${exp.buildFilename}\``);
       if (exp.poe2dbUrl !== undefined) parts.push(`poe2db=${exp.poe2dbUrl}`);

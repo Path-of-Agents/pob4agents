@@ -156,6 +156,7 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
             allowInGameUnverified: readOptionalBoolean(params, "allow_in_game_unverified"),
             outDir: readNonBlankString(params, "out_dir"),
             exportFormats,
+            full: readOptionalBoolean(params, "full") === true,
             apply,
             applyTier,
             realm,

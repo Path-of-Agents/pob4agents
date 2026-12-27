@@ -44,12 +44,16 @@ export const ExtremeTierExportArtifactSchema = z
     tier: ExtremeTierNameSchema,
     code: z.string().min(1).exactOptional(),
     codePath: z.string().min(1).exactOptional(),
+    codeBytes: z.number().int().nonnegative().exactOptional(),
     buildFilename: z.string().min(1).exactOptional(),
     buildPath: z.string().min(1).exactOptional(),
     buildBytes: z.number().int().nonnegative().exactOptional(),
     buildJson: z.string().min(1).exactOptional(),
     poe2dbUrl: z.string().min(1).exactOptional(),
     poe2dbId: z.string().min(1).exactOptional(),
+    sha256: z.string().min(1).exactOptional(),
+    truncated: z.boolean().exactOptional(),
+    hint: z.string().min(1).exactOptional(),
     warnings: z.array(z.string()).readonly().exactOptional(),
   })
   .strict();

@@ -144,6 +144,63 @@ async function assertDirectInvalidArgsPreserveMainSlot(
   assert.equal(guardMainJson.build.level, 70);
 }
 
+async function assertCompactAndFullExtremeExports(
+  directFile: string,
+  env: NodeJS.ProcessEnv,
+  runtimeDir: string,
+): Promise<void> {
+  const baseArgs = [
+    "extreme",
+    `@${directFile}`,
+    "--autonomous",
+    "--profile",
+    "budget",
+    "--max-rounds",
+    "1",
+    "--max-seconds",
+    "90",
+    "--export-format",
+    "code,build",
+    "--offline",
+    "--json",
+  ];
+  const ephRes = await runCliJson(baseArgs, env, runtimeDir);
+  assert.equal(ephRes.code, 0, ephRes.stdout || ephRes.stderr);
+  assert.equal(ephRes.stderr, "");
+  assert.ok(
+    Buffer.byteLength(ephRes.stdout, "utf8") < 18_000,
+    `default extreme --export-format code,build --json exceeded 18 KB (${Buffer.byteLength(ephRes.stdout, "utf8")} B)`,
+  );
+  const ephParsed = ExtremeOutputSchema.parse(JSON.parse(ephRes.stdout));
+  assert.equal(ephParsed.priceSnapshot.enabled, false);
+  assert.equal(ephParsed.hygiene.sourceUnmodified, true);
+  assert.ok(ephParsed.targetSlot.startsWith("extreme-tmp-"));
+  assert.ok(ephParsed.tierExports !== undefined && ephParsed.tierExports.length === 1);
+  assert.equal(ephParsed.tierExports[0]?.code, undefined);
+  assert.equal(ephParsed.tierExports[0]?.buildJson, undefined);
+  assert.equal(ephParsed.tierExports[0]?.truncated, true);
+  assert.ok(
+    typeof ephParsed.tierExports[0]?.codeBytes === "number" &&
+      ephParsed.tierExports[0].codeBytes > 0,
+  );
+  assert.ok(
+    typeof ephParsed.tierExports[0]?.buildBytes === "number" &&
+      ephParsed.tierExports[0].buildBytes > 0,
+  );
+  assert.ok(
+    typeof ephParsed.tierExports[0]?.sha256 === "string" &&
+      ephParsed.tierExports[0].sha256.length === 64,
+  );
+
+  // Explicit --full inlines full share codes and .build JSON blobs.
+  const ephFullRes = await runCliJson([...baseArgs, "--full"], env, runtimeDir);
+  assert.equal(ephFullRes.code, 0, ephFullRes.stdout || ephFullRes.stderr);
+  const ephFullParsed = ExtremeOutputSchema.parse(JSON.parse(ephFullRes.stdout));
+  assert.ok(typeof ephFullParsed.tierExports?.[0]?.code === "string");
+  assert.ok(typeof ephFullParsed.tierExports?.[0]?.buildJson === "string");
+  assert.equal(ephFullParsed.tierExports?.[0]?.truncated, undefined);
+}
+
 describe("pob2 extreme CLI + Daemon live closed loop: direct @xml ephemeral isolation, offline export, --apply and undo", () => {
   const engineDir = resolveLiveEngineDir();
 
@@ -186,34 +243,7 @@ describe("pob2 extreme CLI + Daemon live closed loop: direct @xml ephemeral isol
       await assertDirectInvalidArgsPreserveMainSlot(directFile, env, runtimeDir);
 
       // 2. Run direct `@xml` extreme WITHOUT --target and WITHOUT --apply: must use ephemeral slot & leave `main` untouched.
-      const ephRes = await runCliJson(
-        [
-          "extreme",
-          `@${directFile}`,
-          "--autonomous",
-          "--profile",
-          "budget",
-          "--max-rounds",
-          "1",
-          "--max-seconds",
-          "90",
-          "--export-format",
-          "code,build",
-          "--offline",
-          "--json",
-        ],
-        env,
-        runtimeDir,
-      );
-      assert.equal(ephRes.code, 0, ephRes.stdout || ephRes.stderr);
-      assert.equal(ephRes.stderr, "");
-      const ephParsed = ExtremeOutputSchema.parse(JSON.parse(ephRes.stdout));
-      assert.equal(ephParsed.priceSnapshot.enabled, false);
-      assert.equal(ephParsed.hygiene.sourceUnmodified, true);
-      assert.ok(ephParsed.targetSlot.startsWith("extreme-tmp-"));
-      assert.ok(ephParsed.tierExports !== undefined && ephParsed.tierExports.length === 1);
-      assert.ok(typeof ephParsed.tierExports[0]?.code === "string");
-      assert.ok(typeof ephParsed.tierExports[0]?.buildJson === "string");
+      await assertCompactAndFullExtremeExports(directFile, env, runtimeDir);
 
       // Confirm `main` still holds Lv70 Witch sentinel AND ephemeral slot was dropped from daemon status.
       const statusRes = await runCliJson(["status", "--json"], env, runtimeDir);

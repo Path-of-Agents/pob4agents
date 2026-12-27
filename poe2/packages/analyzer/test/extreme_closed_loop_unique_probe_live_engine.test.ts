@@ -737,12 +737,20 @@ describe("extreme live PoB2 v0.28.1 closed-loop, unique probe, tree reallocate &
       );
       assert.ok(skippedSlots.has("Boots"), "expected isSocketBound Boots in protectedSlotsSkipped");
 
-      // Check offline exports (code + .build JSON) written cleanly with zero network calls.
+      // Check offline exports (code + .build JSON): compact metadata by default, full files on disk.
       assert.ok(readOnlyOut.tierExports !== undefined && readOnlyOut.tierExports.length > 0);
       const balancedExp = readOnlyOut.tierExports[0];
       assert.ok(balancedExp !== undefined);
-      assert.ok(typeof balancedExp.code === "string" && balancedExp.code.length > 20);
-      assert.ok(shareCodeToXml(balancedExp.code).includes("<PathOfBuilding2"));
+      assert.equal(balancedExp.code, undefined);
+      assert.equal(balancedExp.buildJson, undefined);
+      assert.equal(balancedExp.truncated, true);
+      assert.ok(typeof balancedExp.hint === "string" && balancedExp.hint.includes("--full"));
+      assert.ok(typeof balancedExp.codeBytes === "number" && balancedExp.codeBytes > 20);
+      assert.ok(typeof balancedExp.buildBytes === "number" && balancedExp.buildBytes > 20);
+      assert.ok(typeof balancedExp.sha256 === "string" && balancedExp.sha256.length === 64);
+      assert.ok(typeof balancedExp.codePath === "string" && fs.existsSync(balancedExp.codePath));
+      const diskCode = fs.readFileSync(balancedExp.codePath, "utf8").trim();
+      assert.ok(shareCodeToXml(diskCode).includes("<PathOfBuilding2"));
       assert.ok(typeof balancedExp.buildPath === "string" && fs.existsSync(balancedExp.buildPath));
       const parsedBuildJson: unknown = JSON.parse(fs.readFileSync(balancedExp.buildPath, "utf8"));
       assert.ok(isRecord(parsedBuildJson));

@@ -62,6 +62,7 @@ export interface RunExtremePipelineOptions {
   readonly allowInGameUnverified?: boolean | undefined;
   readonly outDir?: string | undefined;
   readonly exportFormats?: readonly ExtremeExportFormat[] | undefined;
+  readonly full?: boolean | undefined;
   readonly apply?: boolean | undefined;
   readonly applyTier?: ExtremeTierName | undefined;
   readonly realm?: Trade2Realm | undefined;
@@ -387,6 +388,7 @@ export async function runExtremePipeline(
       tierXmlByTier: stacked.tierXmlByTier,
       fallbackXml: p1.effectiveShadowXml,
       outDir: options.outDir,
+      inlinePayloads: options.full === true,
       offline: options.offline,
       lang: options.lang,
       assetsDir: options.assetsDir,

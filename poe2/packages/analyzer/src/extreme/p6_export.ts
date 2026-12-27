@@ -29,12 +29,15 @@ export interface GenerateExtremeTierExportsParams {
   readonly tierXmlByTier: ReadonlyMap<ExtremeTierName, string>;
   readonly fallbackXml: string;
   readonly outDir?: string | undefined;
+  readonly inlinePayloads?: boolean | undefined;
   readonly offline?: boolean | undefined;
   readonly lang?: Poe2DbPageLang | undefined;
   readonly assetsDir?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly httpTransport?: ExtremePoe2DbTransport | undefined;
 }
+
+const EXTREME_EXPORT_TRUNCATED_HINT = "Pass --full to inline full share codes and .build payloads";
 
 /**
  * Validate requested `--export-format` values upfront, hard-rejecting `poe2db` under
@@ -67,6 +70,7 @@ export async function generateExtremeTierExports(
   const wantCode = params.exportFormats.includes("code");
   const wantBuild = params.exportFormats.includes("build");
   const wantPoe2Db = params.exportFormats.includes("poe2db");
+  const inlinePayloads = params.inlinePayloads === true;
   const resolvedOutDir =
     params.outDir !== undefined && params.outDir.trim().length > 0
       ? path.resolve(params.outDir)
@@ -82,12 +86,17 @@ export async function generateExtremeTierExports(
     const rawTierXml = params.tierXmlByTier.get(tier.tier) ?? params.fallbackXml;
     const safeXml = redactSecretsForXml(rawTierXml);
     const tierCode = xmlToShareCode(safeXml);
+    const tierSha256 = sha256Hex(canonicalizePob2XmlForHash(safeXml));
     const warnings: string[] = [];
 
     let code: string | undefined;
     let codePath: string | undefined;
+    let codeBytes: number | undefined;
     if (wantCode) {
-      code = tierCode;
+      codeBytes = Buffer.byteLength(tierCode, "utf8");
+      if (inlinePayloads) {
+        code = tierCode;
+      }
       if (resolvedOutDir !== undefined) {
         codePath = path.join(resolvedOutDir, `extreme-cand-${tier.tier}.code.txt`);
         fs.writeFileSync(codePath, `${tierCode}\n`, "utf8");
@@ -110,7 +119,8 @@ export async function generateExtremeTierExports(
       if (resolvedOutDir !== undefined) {
         buildPath = path.join(resolvedOutDir, `extreme-cand-${tier.tier}.build`);
         fs.writeFileSync(buildPath, exported.json, "utf8");
-      } else {
+      }
+      if (inlinePayloads) {
         buildJson = exported.json;
       }
     }
@@ -140,16 +150,20 @@ export async function generateExtremeTierExports(
       }
     }
 
+    const truncated = !inlinePayloads && (wantCode || wantBuild);
     out.push({
       tier: tier.tier,
       ...(code !== undefined ? { code } : {}),
       ...(codePath !== undefined ? { codePath } : {}),
+      ...(codeBytes !== undefined ? { codeBytes } : {}),
       ...(buildFilename !== undefined ? { buildFilename } : {}),
       ...(buildPath !== undefined ? { buildPath } : {}),
       ...(buildBytes !== undefined ? { buildBytes } : {}),
       ...(buildJson !== undefined ? { buildJson } : {}),
       ...(poe2dbUrl !== undefined ? { poe2dbUrl } : {}),
       ...(poe2dbId !== undefined ? { poe2dbId } : {}),
+      sha256: tierSha256,
+      ...(truncated ? { truncated: true, hint: EXTREME_EXPORT_TRUNCATED_HINT } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     });
   }

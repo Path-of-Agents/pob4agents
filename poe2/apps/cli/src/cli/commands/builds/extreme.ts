@@ -331,7 +331,7 @@ async function handleExtremeCommand(ctx: CliCommandContext): Promise<number> {
     ctx.subArgs,
     {
       positionals: 1,
-      booleans: ["--allow-in-game-unverified", "--clipboard", "--apply"],
+      booleans: ["--allow-in-game-unverified", "--clipboard", "--apply", "--full"],
       strings: [
         "--target",
         "--profile",
@@ -356,6 +356,7 @@ async function handleExtremeCommand(ctx: CliCommandContext): Promise<number> {
   const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
   const profile = parseProfileFlag(parsed.strings.get("--profile"));
   const apply = parsed.booleans.get("--apply") === true;
+  const full = parsed.booleans.get("--full") === true;
   const applyTier = parseApplyTierFlag(parsed.strings.get("--apply-tier"), apply, profile);
   const exportFormats = parseExportFormatsFlag(
     parsed.multiples.get("--export-format") ?? [],
@@ -448,6 +449,7 @@ async function handleExtremeCommand(ctx: CliCommandContext): Promise<number> {
       allow_in_game_unverified: allowInGameUnverified,
       ...(outDir !== undefined ? { out_dir: outDir } : {}),
       ...(exportFormats.length > 0 ? { export_formats: exportFormats } : {}),
+      ...(full ? { full: true } : {}),
       ...(apply ? { apply: true } : {}),
       ...(applyTier !== undefined ? { apply_tier: applyTier } : {}),
       ...(realm !== undefined ? { realm } : {}),
