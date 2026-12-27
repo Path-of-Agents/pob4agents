@@ -232,20 +232,36 @@ export function appendMdpChaosAndErasureActions(
   }
 
   // 3. Omen of Sinistral / Dextral Erasure
+  const prefHasTargetedJunk =
+    (st.hasStartingTagLock === true &&
+      !cache.startingTagLock.lockFractured &&
+      cache.startingTagLock.carrierSide === "prefix") ||
+    (st.hasDesecrated && st.desecratedJunkSide === "prefix");
+  const suffHasTargetedJunk =
+    (st.hasStartingTagLock === true &&
+      !cache.startingTagLock.lockFractured &&
+      cache.startingTagLock.carrierSide === "suffix") ||
+    (st.hasDesecrated && st.desecratedJunkSide === "suffix");
   const erasureSides: ReadonlyArray<readonly [AffixSide, string, number, number, boolean]> = [
     [
       "prefix",
       "Omen of Sinistral Erasure",
       jk.remJunkP,
       remP,
-      hitS > 0 || st.nSuff >= base.maxSuffixes || st.nPref >= base.maxPrefixes,
+      hitS > 0 ||
+        st.nSuff >= base.maxSuffixes ||
+        st.nPref >= base.maxPrefixes ||
+        prefHasTargetedJunk,
     ],
     [
       "suffix",
       "Omen of Dextral Erasure",
       jk.remJunkS,
       remS,
-      hitP > 0 || st.nPref >= base.maxPrefixes || st.nSuff >= base.maxSuffixes,
+      hitP > 0 ||
+        st.nPref >= base.maxPrefixes ||
+        st.nSuff >= base.maxSuffixes ||
+        suffHasTargetedJunk,
     ],
   ];
   for (const [side, omenName, sideJunk, remSide, protectOpp] of erasureSides) {

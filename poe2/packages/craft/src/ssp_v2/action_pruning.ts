@@ -4,7 +4,10 @@
  * and identical-distribution dominance pruning. Pure isomorphic module (0 node:*).
  */
 
-import { computeRemovableJunkCounts, splitStartingTagLockRemoval } from "../rules/dynamic_tags.js";
+import {
+  computeRemovableJunkCounts,
+  splitSideScopedTagLockRemoval,
+} from "../rules/dynamic_tags.js";
 import type { AffixSide, WeightConfidence } from "../types.js";
 import { computeJackpotNetRestartCost } from "./jackpot_whitelist.js";
 import { buildAddTransitions, mergeTransitions, type V2PoolCache } from "./pool_cache.js";
@@ -411,9 +414,9 @@ export function appendFullRareBoneOverwrite(
           dist.push([ns, (weight / remTot) * p]);
         }
       };
-      for (const [remSide, sideJunk, dp, ds] of [
-        [remP, jk.remJunkP, 1, 0],
-        [remS, jk.remJunkS, 0, 1],
+      for (const [side, remSide, sideJunk, dp, ds] of [
+        ["prefix", remP, jk.remJunkP, 1, 0],
+        ["suffix", remS, jk.remJunkS, 0, 1],
       ] as const) {
         if (remSide <= 0 || sideJunk <= 0) continue;
         const nextJunk = jk.remJunkTot - 1;
@@ -424,8 +427,10 @@ export function appendFullRareBoneOverwrite(
           whittleState: nextJunk > 0 ? 3 : 0,
           heavyPad: nextJunk > 0 ? st.heavyPad : false,
         };
-        for (const [sub, subW] of splitStartingTagLockRemoval(
+        for (const [sub, subW] of splitSideScopedTagLockRemoval(
           st,
+          side,
+          sideJunk,
           jk.remJunkTot,
           baseSub,
           sideJunk,

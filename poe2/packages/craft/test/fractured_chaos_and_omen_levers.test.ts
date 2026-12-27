@@ -371,9 +371,11 @@ describe("Naked Chaos on fractured bases, Greater Exaltation, and Sinistral/Dext
     const dexGreaterHit = dexGreater.transitions
       .filter(([ns]) => (ns.hitMask & 0b10) !== 0)
       .reduce((acc, [, p]) => acc + p, 0);
+    // Compressed MDP state does not track draw-1's junk family on draw 2, so mdp 2-draw hit
+    // stays a tight lower bound just below `exactTwoDrawAddProb` (< 0.005 gap).
     assert.ok(
-      Math.abs(dexGreaterHit - exact2Suff) < 0.015,
-      `mdp Greater+Dextral hit (${dexGreaterHit}) should track exactTwoDrawAddProb (${exact2Suff})`,
+      dexGreaterHit <= exact2Suff + 1e-12 && exact2Suff - dexGreaterHit < 0.005,
+      `mdp Greater+Dextral hit (${dexGreaterHit}) should closely track exactTwoDrawAddProb (${exact2Suff})`,
     );
 
     // 2. Omen of Dextral Erasure in mdp & ssp_v2: protects prefix target Life while rolling suffix junk

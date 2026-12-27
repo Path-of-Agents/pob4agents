@@ -11,7 +11,7 @@
 import {
   type RemovableJunkCounts,
   splitOmenOfLightTagLockRemoval,
-  splitStartingTagLockRemoval,
+  splitSideScopedTagLockRemoval,
 } from "../rules/dynamic_tags.js";
 import { boneFamilyForSlug, CRAFT_VERSION_RULES } from "../rules/version_rules.js";
 import type { AffixSide, BaseItemEntry, ItemRarity, TargetSpec } from "../types.js";
@@ -354,8 +354,10 @@ function appendMdpAbyssMarkPhaseA(
       ["suffix", remS, jk.remJunkS],
     ] as const) {
       if (remSide <= 0 || sideJunk <= 0) continue;
-      for (const b of splitStartingTagLockRemoval(
+      for (const b of splitSideScopedTagLockRemoval(
         st,
+        side,
+        sideJunk,
         jk.remJunkTot,
         { ...st, hasAbyssMark: true, abyssMarkSide: side },
         sideJunk / remTotAll,
@@ -402,8 +404,10 @@ function appendMdpAbyssMarkPhaseA(
   for (const [omens, side, sideJunk, remSide] of crystVariants) {
     const c = cache.leverCost("Essence of the Abyss", omens);
     if (c === null) continue;
-    const dist: Array<readonly [MdpState, number]> = splitStartingTagLockRemoval(
+    const dist: Array<readonly [MdpState, number]> = splitSideScopedTagLockRemoval(
       st,
+      side,
+      sideJunk,
       jk.remJunkTot,
       { ...st, hasAbyssMark: true, abyssMarkSide: side },
       sideJunk / remSide,

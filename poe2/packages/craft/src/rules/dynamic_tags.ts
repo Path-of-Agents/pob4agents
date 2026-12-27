@@ -112,6 +112,11 @@ export interface StartingTagLockContext {
   readonly lockFractured: boolean;
   readonly fracturedNonTargetSide: AffixSide | null;
   readonly isDesecrated: boolean;
+  /**
+   * Affix side holding the sole non-fractured non-target `addsTags` carrier when
+   * `carrierCount === 1 && !lockFractured`; `null` when `lockFractured` or `carrierCount !== 1`.
+   */
+  readonly carrierSide?: AffixSide | null | undefined;
 }
 
 export const EMPTY_STARTING_TAG_LOCK_CONTEXT: StartingTagLockContext = {
@@ -120,6 +125,7 @@ export const EMPTY_STARTING_TAG_LOCK_CONTEXT: StartingTagLockContext = {
   lockFractured: false,
   fracturedNonTargetSide: null,
   isDesecrated: false,
+  carrierSide: null,
 };
 
 export interface RemovableJunkCounts {
@@ -155,6 +161,7 @@ export function extractStartingTagLockContext(
   let carrierCount = 0;
   let lockFractured = false;
   let fracturedNonTargetSide: AffixSide | null = null;
+  let singleCarrierSide: AffixSide | null = null;
   let desecratedCarrierCount = 0;
 
   for (const m of mods) {
@@ -168,6 +175,11 @@ export function extractStartingTagLockContext(
     }
     if (!carriesExtra) continue;
     carrierCount += 1;
+    if (m.affixSide === "prefix" || m.affixSide === "suffix") {
+      singleCarrierSide = carrierCount === 1 ? m.affixSide : null;
+    } else {
+      singleCarrierSide = null;
+    }
     if (m.fractured) {
       lockFractured = true;
       if (m.affixSide === "prefix" || m.affixSide === "suffix") {
@@ -185,6 +197,7 @@ export function extractStartingTagLockContext(
     lockFractured,
     fracturedNonTargetSide,
     isDesecrated: carrierCount === 1 && desecratedCarrierCount === 1,
+    carrierSide: !lockFractured && carrierCount === 1 ? singleCarrierSide : null,
   };
 }
 
@@ -373,13 +386,58 @@ export function splitStartingTagLockRemoval<
 }
 
 /**
- * Coupled desecrated-junk + starting-tag-lock removal splitter for `ssp_v2`:
+ * Side-conditioned non-target junk-removal tag-lock splitter:
+ * - When `lockFractured` is true or `carrierCount >= 2`, removing 1 junk mod never clears the lock
+ *   (except defensive clear when `totalJunkCount <= 1` and unfractured).
+ * - When `carrierCount === 1` and `lockCtx.carrierSide` is known (`"prefix" | "suffix"`):
+ *   - Removing junk on the OPPOSITE side (`removedSide !== carrierSide`) clears with prob `0`.
+ *   - Removing junk on `carrierSide` clears with exact prob `1 / junkOnRemovedSide`.
+ * - Falls back to global `splitStartingTagLockRemoval` only if a synthetic context omits `carrierSide`.
+ */
+export function splitSideScopedTagLockRemoval<
+  S extends { readonly hasStartingTagLock?: boolean | undefined },
+>(
+  state: S,
+  removedSide: AffixSide,
+  junkOnRemovedSide: number,
+  totalJunkCount: number,
+  nextWithLockKept: S,
+  prob: number,
+  lockCtx: StartingTagLockContext = EMPTY_STARTING_TAG_LOCK_CONTEXT,
+): Array<readonly [S, number]> {
+  if (state.hasStartingTagLock !== true || lockCtx.lockFractured || junkOnRemovedSide <= 0) {
+    return [[nextWithLockKept, prob]];
+  }
+  const remainingTotalJunk = totalJunkCount - 1;
+  const cleared: S = { ...nextWithLockKept, hasStartingTagLock: false };
+  if (lockCtx.carrierCount >= 2) {
+    return remainingTotalJunk <= 0 ? [[cleared, prob]] : [[nextWithLockKept, prob]];
+  }
+  const knownSide = lockCtx.carrierSide;
+  if (knownSide === "prefix" || knownSide === "suffix") {
+    if (knownSide !== removedSide) {
+      return remainingTotalJunk <= 0 ? [[cleared, prob]] : [[nextWithLockKept, prob]];
+    }
+    if (junkOnRemovedSide <= 1) {
+      return [[cleared, prob]];
+    }
+    const pClear = 1.0 / junkOnRemovedSide;
+    return [
+      [cleared, prob * pClear],
+      [nextWithLockKept, prob * (1.0 - pClear)],
+    ];
+  }
+  return splitStartingTagLockRemoval(state, totalJunkCount, nextWithLockKept, prob, lockCtx);
+}
+
+/**
+ * Side-conditioned coupled desecrated-junk + starting-tag-lock removal splitter for `ssp_v2` & `mdp`:
  * - When `isDesecrated && carrierCount === 1`, both flags belong to the exact same affix so they
- *   clear strictly in lockstep on `removedSide === st.desecratedJunkSide` (and never clear when
- *   removing junk on the opposite side).
- * - When `!isDesecrated && carrierCount === 1` and a separate desecrated junk exists, removing
- *   the desecrated junk does not clear the non-desecrated carrier (unless no removable junk
- *   remains), avoiding impossible single-removal clearing of two distinct affixes.
+ *   clear strictly in lockstep on `removedSide === st.desecratedJunkSide` (prob `1 / junkOnRemovedSide`)
+ *   and never clear when removing junk on the opposite side.
+ * - When `!isDesecrated && carrierCount === 1` and a separate desecrated junk exists, each affix is
+ *   conditioned on its own side (`st.desecratedJunkSide` vs `lockCtx.carrierSide`), preventing both
+ *   impossible cross-side clears and impossible single-removal clears of two distinct affixes.
  */
 export function splitDesecratedTagLockRemoval<
   S extends {
@@ -432,9 +490,55 @@ export function splitDesecratedTagLockRemoval<
     !lockCtx.isDesecrated &&
     lockCtx.carrierCount === 1 &&
     st.hasDesecrated &&
-    st.desecratedJunkSide !== null &&
-    st.desecratedJunkSide !== undefined
+    (st.desecratedJunkSide === "prefix" || st.desecratedJunkSide === "suffix")
   ) {
+    const knownSide = lockCtx.carrierSide;
+    if (knownSide === "prefix" || knownSide === "suffix") {
+      const carrierOnRemovedSide = knownSide === removedSide;
+      if (!desOnRemovedSide && !carrierOnRemovedSide) {
+        return [[nextBase, prob]];
+      }
+      if (!desOnRemovedSide && carrierOnRemovedSide) {
+        return splitSideScopedTagLockRemoval(
+          st,
+          removedSide,
+          junkOnRemovedSide,
+          totalJunkCount,
+          nextBase,
+          prob,
+          lockCtx,
+        );
+      }
+      const pDes = 1.0 / junkOnRemovedSide;
+      const desCleared: S = {
+        ...nextBase,
+        hasDesecrated: false,
+        desecratedJunkSide: null,
+        ...(totalJunkCount <= 1 ? { hasStartingTagLock: false } : {}),
+      };
+      if (!carrierOnRemovedSide) {
+        if (junkOnRemovedSide <= 1) return [[desCleared, prob]];
+        return [
+          [desCleared, prob * pDes],
+          [nextBase, prob * (1.0 - pDes)],
+        ];
+      }
+      // Both distinct affixes (desecrated junk & non-desecrated carrier) sit on `removedSide`:
+      // removing 1 affix on `removedSide` can clear at most one of them (mutually exclusive).
+      if (junkOnRemovedSide <= 1) {
+        return [[desCleared, prob]];
+      }
+      const lockCleared: S = { ...nextBase, hasStartingTagLock: false };
+      const out: Array<readonly [S, number]> = [
+        [desCleared, prob * pDes],
+        [lockCleared, prob * pDes],
+      ];
+      if (junkOnRemovedSide > 2) {
+        out.push([nextBase, prob * ((junkOnRemovedSide - 2) / junkOnRemovedSide)]);
+      }
+      return out;
+    }
+
     const nonDesJunk = Math.max(0, totalJunkCount - 1);
     if (!desOnRemovedSide) {
       return splitStartingTagLockRemoval(st, Math.max(1, nonDesJunk), nextBase, prob, lockCtx);
@@ -479,7 +583,15 @@ export function splitDesecratedTagLockRemoval<
   }
   const out: Array<readonly [S, number]> = [];
   for (const [bSt, bProb] of desBranches) {
-    for (const split of splitStartingTagLockRemoval(st, totalJunkCount, bSt, bProb, lockCtx)) {
+    for (const split of splitSideScopedTagLockRemoval(
+      st,
+      removedSide,
+      junkOnRemovedSide,
+      totalJunkCount,
+      bSt,
+      bProb,
+      lockCtx,
+    )) {
       out.push(split);
     }
   }

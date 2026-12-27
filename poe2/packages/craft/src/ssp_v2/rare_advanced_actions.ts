@@ -9,7 +9,10 @@
  */
 
 import { CATALYST_REFILL_QUALITY } from "../rules/catalyst_rules.js";
-import { computeRemovableJunkCounts, splitStartingTagLockRemoval } from "../rules/dynamic_tags.js";
+import {
+  computeRemovableJunkCounts,
+  splitSideScopedTagLockRemoval,
+} from "../rules/dynamic_tags.js";
 import { lowestConfidence } from "../rules/state_helpers.js";
 import { EXALT_ORB_FLOORS } from "../rules/version_rules.js";
 import type { AffixSide, WeightConfidence } from "../types.js";
@@ -218,8 +221,10 @@ function appendAbyssMarkPhaseA(
       ["suffix", remS, jk.remJunkS],
     ] as const) {
       if (remSide <= 0 || sideJunk <= 0) continue;
-      for (const b of splitStartingTagLockRemoval(
+      for (const b of splitSideScopedTagLockRemoval(
         st,
+        side,
+        sideJunk,
         jk.remJunkTot,
         {
           ...st,
@@ -264,8 +269,10 @@ function appendAbyssMarkPhaseA(
     const sideJunk = side === "prefix" ? jk.remJunkP : jk.remJunkS;
     const remTot = side === "prefix" ? remP : remS;
     if (remTot <= 0 || sideJunk <= 0) continue;
-    const dist: Array<readonly [SspV2State, number]> = splitStartingTagLockRemoval(
+    const dist: Array<readonly [SspV2State, number]> = splitSideScopedTagLockRemoval(
       st,
+      side,
+      sideJunk,
       jk.remJunkTot,
       {
         ...st,

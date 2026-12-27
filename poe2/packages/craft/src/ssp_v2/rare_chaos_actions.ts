@@ -238,21 +238,38 @@ export function appendRareWhittleAndErasure(
     });
   }
 
-  // Side-restricted Erasure Chaos: protects completed/occupied opposite side or opens a full side
+  // Side-restricted Erasure Chaos: protects completed/occupied opposite side, opens a full side,
+  // or deterministically targets a side carrying a starting tag-lock / desecrated junk mod.
+  const prefHasTargetedJunk =
+    (st.hasStartingTagLock === true &&
+      !cache.startingTagLock.lockFractured &&
+      cache.startingTagLock.carrierSide === "prefix") ||
+    (st.hasDesecrated && st.desecratedJunkSide === "prefix");
+  const suffHasTargetedJunk =
+    (st.hasStartingTagLock === true &&
+      !cache.startingTagLock.lockFractured &&
+      cache.startingTagLock.carrierSide === "suffix") ||
+    (st.hasDesecrated && st.desecratedJunkSide === "suffix");
   const erasureSides: ReadonlyArray<readonly [AffixSide, string, number, number, boolean]> = [
     [
       "prefix",
       "Omen of Sinistral Erasure",
       jk.remJunkP,
       st.nPref - (fracSide === "prefix" ? 1 : 0) - jk.fracJunkP,
-      hitS > 0 || st.nSuff >= base.maxSuffixes || st.nPref >= base.maxPrefixes,
+      hitS > 0 ||
+        st.nSuff >= base.maxSuffixes ||
+        st.nPref >= base.maxPrefixes ||
+        prefHasTargetedJunk,
     ],
     [
       "suffix",
       "Omen of Dextral Erasure",
       jk.remJunkS,
       st.nSuff - (fracSide === "suffix" ? 1 : 0) - jk.fracJunkS,
-      hitP > 0 || st.nPref >= base.maxPrefixes || st.nSuff >= base.maxSuffixes,
+      hitP > 0 ||
+        st.nPref >= base.maxPrefixes ||
+        st.nSuff >= base.maxSuffixes ||
+        suffHasTargetedJunk,
     ],
   ];
   for (const [side, omenName, sideJunk, remTot, protectOpp] of erasureSides) {
