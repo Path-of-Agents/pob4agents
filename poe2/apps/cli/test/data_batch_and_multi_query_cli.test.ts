@@ -368,4 +368,29 @@ describe("pob2 data --queries cross-domain batch & subcommand multi -q", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("lists valid --queries keys and an example on unknown keys, and shows a --queries example in data --help", async () => {
+    const errRes = await captureCli([
+      "data",
+      "--queries",
+      '[{"kind":"gem","query":"Spark"}]',
+      "--json",
+    ]);
+    assert.equal(errRes.code, 1);
+    const errOut = parseJsonObj(errRes.stdout);
+    assert.equal(errOut.code, "POE2-INVALID-ARGS");
+    assert.ok(String(errOut.error).includes("Unknown or forbidden key 'kind'"));
+    const hint = String(errOut.hint ?? "");
+    for (const key of ["domain", "query", "realm", "limit"]) {
+      assert.ok(hint.includes(key), `Expected hint to mention '${key}': ${hint}`);
+    }
+    assert.ok(hint.includes('{"domain":"gem","query":"Spark","realm":"cn"}'), hint);
+
+    const helpRes = await captureCli(["data", "--help"]);
+    assert.equal(helpRes.code, 0, helpRes.stderr);
+    assert.ok(
+      helpRes.stdout.includes('[{"domain":"gem","query":"Spark","realm":"cn"}]'),
+      helpRes.stdout,
+    );
+  });
 });

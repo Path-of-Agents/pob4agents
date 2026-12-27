@@ -337,6 +337,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts, --queries batch & subcommand -q): gem, unique, mod, base, rune, companion, translate, tree, supports.",
     usage:
       "<gem|unique|mod|base|rune|companion|translate|tree|supports> [<query...> | -q <term>...] | --queries <json|@file|-> [--realm intl|tw|cn] [--limit 20] [--full]",
+    examples: ['pob2 data --queries \'[{"domain":"gem","query":"Spark","realm":"cn"}]\' --json'],
     subcommands: [
       {
         name: "gem",

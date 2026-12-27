@@ -248,6 +248,12 @@ export class DefaultCommandRegistry implements CliCommandRegistry {
         lines.push(`  ${sub.name.padEnd(pad)}  ${sub.summary}`);
       }
     }
+    if (def.examples !== undefined && def.examples.length > 0) {
+      lines.push("", "Examples:");
+      for (const example of def.examples) {
+        lines.push(`  ${example}`);
+      }
+    }
     return lines.join("\n");
   }
 }

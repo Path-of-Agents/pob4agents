@@ -38,6 +38,7 @@ export function registerCommandFromSpec(
     summary: spec.summary,
     usage: spec.usage,
     ...(spec.helpNotice !== undefined ? { helpNotice: spec.helpNotice } : {}),
+    ...(spec.examples !== undefined ? { examples: spec.examples } : {}),
     ...(spec.subcommands !== undefined ? { subcommands: spec.subcommands } : {}),
     ...(spec.hidden === true ? { hidden: true } : {}),
     handler,

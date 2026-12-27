@@ -87,9 +87,13 @@ function isBatchDomain(value: string): value is DataBatchDomain {
   return VALID_BATCH_DOMAINS.has(value);
 }
 
-function invalidBatchItem(index: number, message: string): never {
+const BATCH_QUERY_KEYS_HINT =
+  'Valid keys: domain, query, id, ids, realm, limit, class, neighbors, domains, includeUnobtainable, tameable, maxSpirit, by, skill, part, onlyPart, allParts, excludePart, requireType, onlyRequire, lineage, tier, family, withSupports. Example: [{"domain":"gem","query":"Spark","realm":"cn"}]';
+
+function invalidBatchItem(index: number, message: string, hint?: string): never {
   throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", `queries[${index}]: ${message}`, {
     exitCode: EXIT_CODES.INVALID_ARGS,
+    ...(hint !== undefined ? { hint } : {}),
   });
 }
 
@@ -320,7 +324,7 @@ export function validateBatchQueryItem(
   }
   for (const key of Object.keys(raw)) {
     if (isPrototypePollutionKey(key) || !ALLOWED_BATCH_QUERY_KEYS.has(key)) {
-      invalidBatchItem(index, `Unknown or forbidden key '${echoArg(key)}'.`);
+      invalidBatchItem(index, `Unknown or forbidden key '${echoArg(key)}'.`, BATCH_QUERY_KEYS_HINT);
     }
   }
   const rawDomain = readOptionalStringField(raw, "domain", index);

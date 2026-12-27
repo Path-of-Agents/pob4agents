@@ -35,6 +35,7 @@ export interface LazyCommandSpec {
   readonly summary: string;
   readonly usage: string;
   readonly helpNotice?: string | undefined;
+  readonly examples?: readonly string[] | undefined;
   readonly subcommands?: readonly CliSubcommandSummary[] | undefined;
   readonly hidden?: boolean | undefined;
 }
