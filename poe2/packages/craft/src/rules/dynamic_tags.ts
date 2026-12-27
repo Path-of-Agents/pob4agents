@@ -12,18 +12,20 @@ export const MAX_POOL_CACHE_ENTRIES = 4_096;
 const SPELL_LOCK_ELEMENTS = ["fire", "cold", "lightning", "chaos", "physical"] as const;
 
 /**
- * Exact PoB2 1.0 `ModItem.lua` non-caster-tagged mod families whose `weightKey` assigns weight 0
- * to `no_<el>_spell_mods` on caster weapons (Wands/Staves).
- *
- * Verified against `PoE2/Data/ModItem.lua`:
- * - Ailment suffixes (`IgniteChanceIncrease`, `FreezeDamageIncrease`, `ShockChanceIncrease`) carry
- *   `modTags = ["elemental", "<el>", "ailment"]` (without `"caster"` or `"Spell"` text), yet have
- *   `weightKey = { "no_<el>_spell_mods", "wand", "staff", "default" }`, `weightVal = { 0, 1, 1, 0 }`.
- * - Utility suffixes (`WitheredEffect`, `IncreasedDecay`, `AdditionalPowerChargeChance`) likewise
- *   carry `no_chaos_spell_mods = 0` / `no_physical_spell_mods = 0` without `"caster"` or `"Spell"`.
- * - Legacy/Focus elemental damage prefixes (`*DamageWeaponPrefix`) carry `no_<el>_spell_mods = 0`.
- * - Conversely, `SpellDamageGainedAs{Fire,Cold,Lightning}` and `ElementalExposureEffect` do NOT
- *   have `no_*_spell_mods` in `ModItem.lua` and intentionally remain eligible.
+ * Exact PoB2 1.0 `Data/ModItem.lua` (v0.28.1+dev.60e8e7c4b761) non-caster-tagged mod families
+ * whose `weightKey` assigns weight 0 to `no_<el>_spell_mods` on caster weapons (Wands/Staves):
+ * - L1366-1370 `IgniteChanceIncrease1..5` (`IgniteChanceIncrease`): `no_fire_spell_mods = 0`
+ * - L1371-1375 `FreezeDamageIncrease1..5` (`FreezeDamageIncrease`): `no_cold_spell_mods = 0`
+ * - L1376-1380 `ShockChanceIncrease1..5` (`ShockChanceIncrease`): `no_lightning_spell_mods = 0`
+ * - L1518 `ChanceForAdditionalPower1` (`AdditionalPowerChargeChance`): `no_physical_spell_mods = 0`
+ * - L1529-1530 `WitherEffect1..2` (`WitheredEffect`): `no_chaos_spell_mods = 0`
+ *   (Note: L2643-2644 `DecayInfluenceWitherMagnitude1..2` share group `WitheredEffect` with
+ *   `weightKey = { "decay", "default" }` and no `no_chaos_spell_mods`, excluded by `modId` below.)
+ * - L1531-1532 `DecayGain1..2` (`IncreasedDecay`): `no_chaos_spell_mods = 0`
+ * - L667-746 `{Fire,Cold,Lightning,Chaos,Physical}DamagePrefixOn{,TwoHand}Weapon*`
+ *   (`*DamageWeaponPrefix`): `no_<el>_spell_mods = 0`
+ * - Conversely, `SpellDamageGainedAs{Fire,Cold,Lightning}` and `ElementalExposureEffect` have no
+ *   `no_*_spell_mods` weightKey in `ModItem.lua` and intentionally remain eligible.
  */
 const FAMILY_SPELL_LOCK_BLOCK_TAG: ReadonlyMap<string, string> = new Map([
   ["IgniteChanceIncrease", "no_fire_spell_mods"],
@@ -40,15 +42,20 @@ const FAMILY_SPELL_LOCK_BLOCK_TAG: ReadonlyMap<string, string> = new Map([
 ]);
 
 export type TagEligibleModInput = Pick<ModEntry, "modTags" | "statText"> & {
+  readonly modId?: string | undefined;
   readonly familyId?: string | undefined;
   readonly families?: readonly string[] | undefined;
 };
+
+function isDecayInfluenceWitherMod(modId: string | undefined, family: string): boolean {
+  return family === "WitheredEffect" && modId !== undefined && modId.startsWith("DecayInfluence");
+}
 
 export function isModTagEligible(
   mod: TagEligibleModInput,
   effectiveTags: ReadonlySet<string>,
 ): boolean {
-  if (mod.familyId !== undefined) {
+  if (mod.familyId !== undefined && !isDecayInfluenceWitherMod(mod.modId, mod.familyId)) {
     const blockTag = FAMILY_SPELL_LOCK_BLOCK_TAG.get(mod.familyId);
     if (blockTag !== undefined && effectiveTags.has(blockTag)) {
       return false;
@@ -56,6 +63,7 @@ export function isModTagEligible(
   }
   if (mod.families !== undefined) {
     for (const fam of mod.families) {
+      if (isDecayInfluenceWitherMod(mod.modId, fam)) continue;
       const blockTag = FAMILY_SPELL_LOCK_BLOCK_TAG.get(fam);
       if (blockTag !== undefined && effectiveTags.has(blockTag)) {
         return false;
@@ -192,4 +200,59 @@ export function boundedMapSet<K, V>(
     }
   }
   map.set(key, value);
+}
+
+/**
+ * Returns true when a concrete starting item has a fractured non-target mod carrying dynamic
+ * `addsTags` not already in `baseTags` (so Annul/Chaos cannot clear `hasStartingTagLock`).
+ */
+export function hasFracturedNonTargetAddsTags(
+  baseTags: readonly string[],
+  mods: readonly Pick<CraftingMod, "modId" | "addsTags" | "fractured">[],
+  targets: readonly TargetSpec[],
+): boolean {
+  if (mods.length === 0) return false;
+  const baseSet = new Set<string>(baseTags);
+  const targetModIds = new Set<string>();
+  for (const t of targets) {
+    for (const id of t.matchingModIds) {
+      targetModIds.add(id);
+    }
+  }
+  for (const m of mods) {
+    if (!m.fractured || targetModIds.has(m.modId)) continue;
+    if (m.addsTags.some((tag) => !baseSet.has(tag))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Splits a non-target junk-removal transition when `hasStartingTagLock` is active:
+ * removing 1 of `junkPoolCount` removable non-target affixes clears the single starting
+ * non-target `addsTags` carrier with probability `1 / junkPoolCount` and preserves it
+ * with probability `(junkPoolCount - 1) / junkPoolCount`, unless `lockFractured` is true.
+ */
+export function splitStartingTagLockRemoval<
+  S extends { readonly hasStartingTagLock?: boolean | undefined },
+>(
+  state: S,
+  junkPoolCount: number,
+  nextWithLockKept: S,
+  prob: number,
+  lockFractured = false,
+): Array<readonly [S, number]> {
+  if (state.hasStartingTagLock !== true || lockFractured || junkPoolCount <= 0) {
+    return [[nextWithLockKept, prob]];
+  }
+  const cleared: S = { ...nextWithLockKept, hasStartingTagLock: false };
+  if (junkPoolCount <= 1) {
+    return [[cleared, prob]];
+  }
+  const pClear = 1.0 / junkPoolCount;
+  return [
+    [cleared, prob * pClear],
+    [nextWithLockKept, prob * (1.0 - pClear)],
+  ];
 }

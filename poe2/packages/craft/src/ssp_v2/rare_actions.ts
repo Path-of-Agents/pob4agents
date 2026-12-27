@@ -4,6 +4,7 @@
  * Pure isomorphic module (0 node:* imports, 0 coupling to `mdp/*`).
  */
 
+import { splitStartingTagLockRemoval } from "../rules/dynamic_tags.js";
 import { CHAOS_ORB_FLOORS, CRAFT_VERSION_RULES, EXALT_ORB_FLOORS } from "../rules/version_rules.js";
 import type { AffixSide, WeightConfidence } from "../types.js";
 import {
@@ -211,16 +212,30 @@ export function splitDesecratedJunkRemoval(
   junkOnRemovedSide: number,
   nextBase: SspV2State,
   prob: number,
+  totalJunkCount?: number,
 ): Array<readonly [SspV2State, number]> {
+  const desBranches: Array<readonly [SspV2State, number]> = [];
   if (!st.hasDesecrated || st.desecratedJunkSide !== removedSide || junkOnRemovedSide <= 0) {
-    return [[nextBase, prob]];
+    desBranches.push([nextBase, prob]);
+  } else {
+    const pClear = 1.0 / junkOnRemovedSide;
+    desBranches.push([
+      { ...nextBase, hasDesecrated: false, desecratedJunkSide: null },
+      prob * pClear,
+    ]);
+    if (junkOnRemovedSide > 1) {
+      desBranches.push([nextBase, prob * (1.0 - pClear)]);
+    }
   }
-  const pClear = 1.0 / junkOnRemovedSide;
-  const out: Array<readonly [SspV2State, number]> = [
-    [{ ...nextBase, hasDesecrated: false, desecratedJunkSide: null }, prob * pClear],
-  ];
-  if (junkOnRemovedSide > 1) {
-    out.push([nextBase, prob * (1.0 - pClear)]);
+  const junkTot = totalJunkCount ?? junkOnRemovedSide;
+  if (st.hasStartingTagLock !== true || junkTot <= 0) {
+    return desBranches;
+  }
+  const out: Array<readonly [SspV2State, number]> = [];
+  for (const [bSt, bProb] of desBranches) {
+    for (const split of splitStartingTagLockRemoval(st, junkTot, bSt, bProb)) {
+      out.push(split);
+    }
   }
   return out;
 }
@@ -326,7 +341,6 @@ export function appendRareWhittleAndAnnul(
         whittleState: nextJunk > 0 ? 3 : 0,
         sideWhittleMask: (st.sideWhittleMask ?? 0) & ~(remP ? 1 : 2),
         heavyPad: nextJunk > 0 ? st.heavyPad : false,
-        hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
       };
       for (const b of splitDesecratedJunkRemoval(
         st,
@@ -334,6 +348,7 @@ export function appendRareWhittleAndAnnul(
         remP ? junkP : junkS,
         baseSub,
         ws,
+        junkTot,
       )) {
         subSources.push(b);
       }
@@ -376,7 +391,6 @@ export function appendRareWhittleAndAnnul(
       nSuff: st.nSuff - (side === "suffix" ? 1 : 0),
       whittleState: nextJunk > 0 ? 3 : 0,
       heavyPad: nextJunk > 0 ? st.heavyPad : false,
-      hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
     };
     for (const b of splitDesecratedJunkRemoval(
       st,
@@ -384,6 +398,7 @@ export function appendRareWhittleAndAnnul(
       sideJunk,
       baseJunkSub,
       sideJunk / remTot,
+      junkTot,
     )) {
       subSources.push(b);
     }
@@ -435,13 +450,18 @@ export function appendAnnulActions(
         nSuff: st.nSuff - (isP ? 0 : 1),
         whittleState: nextJunk > 0 ? 3 : 0,
         heavyPad: nextJunk > 0 ? st.heavyPad : false,
-        hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
         hasDesecrated: false,
         desecratedJunkSide: null,
       };
-      pushLever("Orb of Annulment", ["Omen of Light"], [[cleaned, 1.0]], "exact_deterministic", {
-        note: "光明预兆 + 剥离石：100% 精准剥离废渎灵词缀，开启可逆深渊重洗循环",
-      });
+      pushLever(
+        "Orb of Annulment",
+        ["Omen of Light"],
+        mergeTransitions(splitStartingTagLockRemoval(st, junkTot, cleaned, 1.0)),
+        "exact_deterministic",
+        {
+          note: "光明预兆 + 剥离石：100% 精准剥离废渎灵词缀，开启可逆深渊重洗循环",
+        },
+      );
     }
   }
 
@@ -468,9 +488,15 @@ export function appendAnnulActions(
         nPref: st.nPref - 1,
         whittleState: nextJunk > 0 ? 3 : 0,
         heavyPad: nextJunk > 0 ? st.heavyPad : false,
-        hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
       };
-      for (const b of splitDesecratedJunkRemoval(st, "prefix", junkP, nextBase, junkP / remTot)) {
+      for (const b of splitDesecratedJunkRemoval(
+        st,
+        "prefix",
+        junkP,
+        nextBase,
+        junkP / remTot,
+        junkTot,
+      )) {
         dist.push(b);
       }
     }
@@ -481,9 +507,15 @@ export function appendAnnulActions(
         nSuff: st.nSuff - 1,
         whittleState: nextJunk > 0 ? 3 : 0,
         heavyPad: nextJunk > 0 ? st.heavyPad : false,
-        hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
       };
-      for (const b of splitDesecratedJunkRemoval(st, "suffix", junkS, nextBase, junkS / remTot)) {
+      for (const b of splitDesecratedJunkRemoval(
+        st,
+        "suffix",
+        junkS,
+        nextBase,
+        junkS / remTot,
+        junkTot,
+      )) {
         dist.push(b);
       }
     }
@@ -553,36 +585,36 @@ export function appendRarePerfectEssences(
           junkP > 0 &&
           ((isP && st.nPref - 1 < base.maxPrefixes) || (!isP && st.nSuff < base.maxSuffixes))
         ) {
-          dist.push([
-            {
-              ...st,
-              hitMask: st.hitMask | (1 << idx),
-              nPref: st.nPref - 1 + dpAdd,
-              nSuff: st.nSuff + dsAdd,
-              whittleState: nextWhittleAfterJunk,
-              heavyPad: nextHeavyAfterJunk,
-              hasCrafted: true,
-            },
-            junkP / remTot,
-          ]);
+          const nextSt: SspV2State = {
+            ...st,
+            hitMask: st.hitMask | (1 << idx),
+            nPref: st.nPref - 1 + dpAdd,
+            nSuff: st.nSuff + dsAdd,
+            whittleState: nextWhittleAfterJunk,
+            heavyPad: nextHeavyAfterJunk,
+            hasCrafted: true,
+          };
+          for (const b of splitStartingTagLockRemoval(st, junkTot, nextSt, junkP / remTot)) {
+            dist.push(b);
+          }
         }
         if (
           remS > 0 &&
           junkS > 0 &&
           ((!isP && st.nSuff - 1 < base.maxSuffixes) || (isP && st.nPref < base.maxPrefixes))
         ) {
-          dist.push([
-            {
-              ...st,
-              hitMask: st.hitMask | (1 << idx),
-              nPref: st.nPref + dpAdd,
-              nSuff: st.nSuff - 1 + dsAdd,
-              whittleState: nextWhittleAfterJunk,
-              heavyPad: nextHeavyAfterJunk,
-              hasCrafted: true,
-            },
-            junkS / remTot,
-          ]);
+          const nextSt: SspV2State = {
+            ...st,
+            hitMask: st.hitMask | (1 << idx),
+            nPref: st.nPref + dpAdd,
+            nSuff: st.nSuff - 1 + dsAdd,
+            whittleState: nextWhittleAfterJunk,
+            heavyPad: nextHeavyAfterJunk,
+            hasCrafted: true,
+          };
+          for (const b of splitStartingTagLockRemoval(st, junkTot, nextSt, junkS / remTot)) {
+            dist.push(b);
+          }
         }
         for (let hI = 0; hI < goalSet.allTargets.length; hI += 1) {
           const ht = goalSet.allTargets[hI];

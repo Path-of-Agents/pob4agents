@@ -2,24 +2,33 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  actionsForMdpState,
   CraftMdpSolver,
   CraftSspV2Solver,
   craftingModFromEntry,
   createCraftingState,
+  createFreshMdpState,
+  DEFAULT_V2_GATE_CONFIG,
   PoolStatsCache,
   PriceBook,
   resolveGoalSet,
+  withFracturedMod,
 } from "../src/index.js";
+import { replayConcretePolicy } from "../src/mdp/bellman.js";
+import { encodeMdpState, type MdpAction, type MdpState, stateToMdpKey } from "../src/mdp/cache.js";
 import {
   boundedMapSet,
   extractNonTargetStartingAddsTags,
   guaranteedAddsTagsForTarget,
+  hasFracturedNonTargetAddsTags,
   isModTagEligible,
   resolveDynamicEffectiveTags,
 } from "../src/rules/dynamic_tags.js";
+import { synthesizeHyperedgeActions } from "../src/ssp_v2/hypergraph_actions.js";
 import { compileJackpotPoolForBase } from "../src/ssp_v2/jackpot_whitelist.js";
 import { OrderBookPriceModel } from "../src/ssp_v2/orderbook_prices.js";
 import { V2PoolCache } from "../src/ssp_v2/pool_cache.js";
+import { createFreshV2State } from "../src/ssp_v2/state_codec.js";
 import { loadRealEngine } from "./ssot_fixture_loader.js";
 
 describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-beats-B", () => {
@@ -93,6 +102,35 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
         new Set(["no_fire_spell_mods"]),
       ),
       true,
+    );
+
+    // ModItem.lua L2643-2644 DecayInfluenceWitherMagnitude1..2 share group WitheredEffect with
+    // weightKey={decay, default} (no no_chaos_spell_mods) and must NOT be blocked by no_chaos_spell_mods
+    assert.equal(
+      isModTagEligible(
+        {
+          modId: "DecayInfluenceWitherMagnitude1",
+          familyId: "WitheredEffect",
+          families: ["WitheredEffect"],
+          modTags: ["chaos"],
+          statText: "(15-24)% increased Withered Magnitude",
+        },
+        new Set(["no_chaos_spell_mods"]),
+      ),
+      true,
+    );
+    assert.equal(
+      isModTagEligible(
+        {
+          modId: "WitherEffect1",
+          familyId: "WitheredEffect",
+          families: ["WitheredEffect"],
+          modTags: ["chaos"],
+          statText: "(19-29)% increased Withered Magnitude",
+        },
+        new Set(["no_chaos_spell_mods"]),
+      ),
+      false,
     );
   });
 
@@ -257,6 +295,269 @@ describe("dynamic addsTags elemental lock, ModItem.lua isTagEligible & Why-A-bea
       seed: 42,
     });
     assert.ok(mdpPlan.expectedCostEx !== null && Number.isFinite(mdpPlan.expectedCostEx));
+  });
+
+  it("clears mdp bit-10 hasStartingTagLock on Restart/Annul, splits 1/junkTot removal mass for junkTot=2 unless fractured, and decodes bit-10 in replay", () => {
+    const engine = loadRealEngine();
+    const attuned = engine.resolveBase("Attuned Wand");
+    const pb = PriceBook.build();
+    const ilvl = 82;
+
+    const { resolved: goalSet } = resolveGoalSet(engine, attuned.poe2dbSlug, ilvl, {
+      mustHave: ["T2 Cast Speed"],
+    });
+    const wandMods = engine.getModTiers("Wands", "normal");
+    const igniteEntry = wandMods.find((m) => m.familyId === "IgniteChanceIncrease");
+    const manaEntry = wandMods.find((m) => m.familyId === "IncreasedMana");
+    assert.ok(igniteEntry && manaEntry);
+
+    // Concrete RARE item with 2 non-target junk mods (1P mana + 1S ignite carrying addsTags)
+    const twoJunkUnfractured = createCraftingState(attuned, ilvl, {
+      rarity: "RARE",
+      mods: [craftingModFromEntry(manaEntry), craftingModFromEntry(igniteEntry)],
+    });
+    const twoJunkFractured = createCraftingState(attuned, ilvl, {
+      rarity: "RARE",
+      mods: [craftingModFromEntry(manaEntry), withFracturedMod(craftingModFromEntry(igniteEntry))],
+    });
+
+    const extraTags = extractNonTargetStartingAddsTags(
+      attuned.tags,
+      twoJunkUnfractured.mods,
+      goalSet.allTargets,
+    );
+    assert.equal(extraTags.length, 3);
+    assert.equal(
+      hasFracturedNonTargetAddsTags(attuned.tags, twoJunkUnfractured.mods, goalSet.allTargets),
+      false,
+    );
+    assert.equal(
+      hasFracturedNonTargetAddsTags(attuned.tags, twoJunkFractured.mods, goalSet.allTargets),
+      true,
+    );
+
+    // 1. MDP bit-10 encoding distinctness & Restart reset edge
+    const startKey = stateToMdpKey(twoJunkUnfractured, goalSet.allTargets);
+    const unlockedSameShape: MdpState = { ...startKey, hasStartingTagLock: false };
+    assert.equal(startKey.hasStartingTagLock, true);
+    assert.notEqual(encodeMdpState(startKey), encodeMdpState(unlockedSameShape));
+    const freshKey = createFreshMdpState();
+
+    // 2. MDP Annul on junkTot=2 (unfractured): 50% cleared (hasStartingTagLock=false), 50% kept
+    const mdpCacheUnfrac = new PoolStatsCache(
+      engine,
+      attuned,
+      ilvl,
+      goalSet.allTargets,
+      pb,
+      extraTags,
+      false,
+    );
+    const mdpActsUnfrac = actionsForMdpState(
+      startKey,
+      freshKey,
+      attuned,
+      ilvl,
+      goalSet.allTargets,
+      mdpCacheUnfrac,
+      2.0,
+    );
+    const mdpRestart = mdpActsUnfrac.find((a) => a.kind === "restart");
+    assert.ok(mdpRestart !== undefined);
+    assert.equal(mdpRestart.transitions[0]?.[0].hasStartingTagLock ?? false, false);
+
+    const mdpAnnul = mdpActsUnfrac.find(
+      (a) => a.leverName === "Orb of Annulment" && a.omens.length === 0,
+    );
+    assert.ok(mdpAnnul !== undefined, "expected bare Orb of Annulment action in MDP");
+    let mdpClearedMass = 0;
+    let mdpKeptMass = 0;
+    for (const [ns, p] of mdpAnnul.transitions) {
+      if (ns.hasStartingTagLock === true) mdpKeptMass += p;
+      else mdpClearedMass += p;
+    }
+    assert.ok(
+      Math.abs(mdpClearedMass - 0.5) < 1e-9 && Math.abs(mdpKeptMass - 0.5) < 1e-9,
+      `Expected 0.5/0.5 split on junkTot=2 MDP Annul, got cleared=${mdpClearedMass}, kept=${mdpKeptMass}`,
+    );
+
+    // 3. MDP Chaos + Whittling on junkTot=2 (unfractured) also transfers 0.5 mass to hasStartingTagLock=false
+    const mdpChaos = mdpActsUnfrac.find(
+      (a) => a.leverName === "Chaos Orb" && a.omens.includes("Omen of Whittling"),
+    );
+    assert.ok(mdpChaos !== undefined, "expected Chaos + Whittling in MDP");
+    const mdpChaosClearedMass = mdpChaos.transitions.reduce(
+      (acc, [ns, p]) => acc + (ns.hasStartingTagLock === true ? 0 : p),
+      0,
+    );
+    assert.ok(
+      Math.abs(mdpChaosClearedMass - 0.5) < 1e-9,
+      `Expected 0.5 cleared mass on junkTot=2 MDP Chaos+Whittling, got ${mdpChaosClearedMass}`,
+    );
+
+    // 4. MDP Annul on junkTot=2 when starting addsTags carrier is fractured: 0% cleared, Restart still clears
+    const mdpCacheFrac = new PoolStatsCache(
+      engine,
+      attuned,
+      ilvl,
+      goalSet.allTargets,
+      pb,
+      extraTags,
+      true,
+    );
+    const mdpActsFrac = actionsForMdpState(
+      startKey,
+      freshKey,
+      attuned,
+      ilvl,
+      goalSet.allTargets,
+      mdpCacheFrac,
+      2.0,
+    );
+    const mdpFracAnnul = mdpActsFrac.find(
+      (a) => a.leverName === "Orb of Annulment" && a.omens.length === 0,
+    );
+    assert.ok(mdpFracAnnul !== undefined);
+    const fracClearedMass = mdpFracAnnul.transitions.reduce(
+      (acc, [ns, p]) => acc + (ns.hasStartingTagLock === true ? 0 : p),
+      0,
+    );
+    assert.equal(fracClearedMass, 0, "Fractured starting tag-lock mod must not clear on Annul");
+    const mdpFracRestart = mdpActsFrac.find((a) => a.kind === "restart");
+    assert.equal(mdpFracRestart?.transitions[0]?.[0].hasStartingTagLock ?? false, false);
+  });
+
+  it("decodes mdp bit-10 hasStartingTagLock through replayConcretePolicy and splits junkTot=2 Annul mass 50/50 in ssp_v2", () => {
+    const engine = loadRealEngine();
+    const attuned = engine.resolveBase("Attuned Wand");
+    const pb = PriceBook.build();
+    const priceModel = new OrderBookPriceModel(pb);
+    const ilvl = 82;
+    const { resolved: goalSet } = resolveGoalSet(engine, attuned.poe2dbSlug, ilvl, {
+      mustHave: ["T2 Cast Speed"],
+    });
+    const wandMods = engine.getModTiers("Wands", "normal");
+    const igniteEntry = wandMods.find((m) => m.familyId === "IgniteChanceIncrease");
+    const manaEntry = wandMods.find((m) => m.familyId === "IncreasedMana");
+    assert.ok(igniteEntry && manaEntry);
+
+    const twoJunkUnfractured = createCraftingState(attuned, ilvl, {
+      rarity: "RARE",
+      mods: [craftingModFromEntry(manaEntry), craftingModFromEntry(igniteEntry)],
+    });
+    const extraTags = extractNonTargetStartingAddsTags(
+      attuned.tags,
+      twoJunkUnfractured.mods,
+      goalSet.allTargets,
+    );
+    const startKey = stateToMdpKey(twoJunkUnfractured, goalSet.allTargets);
+    const unlockedSameShape: MdpState = { ...startKey, hasStartingTagLock: false };
+    const freshKey = createFreshMdpState();
+
+    // MDP replayConcretePolicy decodes bit-10 state keys accurately through Annul -> goal & Restart
+    const goalSt: MdpState = { ...unlockedSameShape, hitMask: 1, nSuff: 2 };
+    const startCode = encodeMdpState(startKey);
+    const clearedCode = encodeMdpState({ ...startKey, nPref: 0, hasStartingTagLock: false });
+    const keptCode = encodeMdpState({ ...startKey, nPref: 0, hasStartingTagLock: true });
+    const freshCode = encodeMdpState(freshKey);
+    const synthPolicy = new Map<number, MdpAction>([
+      [
+        startCode,
+        {
+          kind: "lever",
+          leverName: "Orb of Annulment",
+          omens: [],
+          costEx: 2,
+          transitions: [
+            [{ ...startKey, nPref: 0, hasStartingTagLock: false }, 0.5],
+            [{ ...startKey, nPref: 0, hasStartingTagLock: true }, 0.5],
+          ],
+          confidence: "exact_deterministic",
+          note: "",
+        },
+      ],
+      [
+        clearedCode,
+        {
+          kind: "lever",
+          leverName: "Exalted Orb",
+          omens: [],
+          costEx: 1,
+          transitions: [[goalSt, 1.0]],
+          confidence: "exact_deterministic",
+          note: "",
+        },
+      ],
+      [
+        keptCode,
+        {
+          kind: "restart",
+          leverName: "Restart (Fresh Base)",
+          omens: [],
+          costEx: 2,
+          transitions: [[freshKey, 1.0]],
+          confidence: "exact_deterministic",
+          note: "",
+        },
+      ],
+      [
+        freshCode,
+        {
+          kind: "lever",
+          leverName: "Orb of Transmutation",
+          omens: [],
+          costEx: 0.5,
+          transitions: [[goalSt, 1.0]],
+          confidence: "exact_deterministic",
+          note: "",
+        },
+      ],
+    ]);
+    const replay = replayConcretePolicy(
+      twoJunkUnfractured,
+      goalSet.allTargets,
+      synthPolicy,
+      2.0,
+      100,
+      7,
+    );
+    assert.equal(replay.incompleteRate, 0);
+    assert.ok(replay.restartRate > 0.2 && replay.restartRate < 0.8);
+
+    // 6. ssp_v2 Annul on junkTot=2 (hasStartingTagLock=true) splits 0.5 cleared / 0.5 kept
+    const jp = compileJackpotPoolForBase(null, false, attuned.poe2dbSlug, [], goalSet.allTargets);
+    const v2Cache = new V2PoolCache(engine, attuned, ilvl, goalSet, priceModel, jp, {
+      startingExtraTags: extraTags,
+    });
+    const v2TwoJunk = {
+      ...createFreshV2State(),
+      rarity: "RARE" as const,
+      nPref: 1,
+      nSuff: 1,
+      whittleState: 1 as const,
+      hasStartingTagLock: true,
+    };
+    const synth = synthesizeHyperedgeActions(
+      v2TwoJunk,
+      createFreshV2State(),
+      v2Cache,
+      2.0,
+      DEFAULT_V2_GATE_CONFIG,
+    );
+    const v2Annul = synth.actions.find(
+      (a) => a.leverName === "Orb of Annulment" && a.omens.length === 0,
+    );
+    assert.ok(v2Annul !== undefined, "expected bare Orb of Annulment in ssp_v2");
+    let v2ClearedMass = 0;
+    let v2KeptMass = 0;
+    for (const [ns, p] of v2Annul.transitions) {
+      if (ns.hasStartingTagLock === true) v2KeptMass += p;
+      else v2ClearedMass += p;
+    }
+    assert.ok(
+      Math.abs(v2ClearedMass - 0.5) < 1e-9 && Math.abs(v2KeptMass - 0.5) < 1e-9,
+      `Expected 0.5/0.5 split on junkTot=2 ssp_v2 Annul, got cleared=${v2ClearedMass}, kept=${v2KeptMass}`,
+    );
   });
 
   it("emits 1-2 deterministic finite Why-A-beats-B comparisons in planCraftV2 and omits them cleanly when only 1 action exists or infeasible", () => {

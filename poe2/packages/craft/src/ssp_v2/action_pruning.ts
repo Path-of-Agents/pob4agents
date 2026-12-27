@@ -4,6 +4,7 @@
  * and identical-distribution dominance pruning. Pure isomorphic module (0 node:*).
  */
 
+import { splitStartingTagLockRemoval } from "../rules/dynamic_tags.js";
 import type { AffixSide, WeightConfidence } from "../types.js";
 import { computeJackpotNetRestartCost } from "./jackpot_whitelist.js";
 import { buildAddTransitions, mergeTransitions, type V2PoolCache } from "./pool_cache.js";
@@ -410,29 +411,27 @@ export function appendFullRareBoneOverwrite(
       };
       if (remP > 0 && junkP > 0) {
         const nextJunk = junkTot - 1;
-        addSub(
-          {
-            ...st,
-            nPref: st.nPref - 1,
-            whittleState: nextJunk > 0 ? 3 : 0,
-            heavyPad: nextJunk > 0 ? st.heavyPad : false,
-            hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
-          },
-          junkP,
-        );
+        const baseSub: SspV2State = {
+          ...st,
+          nPref: st.nPref - 1,
+          whittleState: nextJunk > 0 ? 3 : 0,
+          heavyPad: nextJunk > 0 ? st.heavyPad : false,
+        };
+        for (const [sub, subW] of splitStartingTagLockRemoval(st, junkTot, baseSub, junkP)) {
+          addSub(sub, subW);
+        }
       }
       if (remS > 0 && junkS > 0) {
         const nextJunk = junkTot - 1;
-        addSub(
-          {
-            ...st,
-            nSuff: st.nSuff - 1,
-            whittleState: nextJunk > 0 ? 3 : 0,
-            heavyPad: nextJunk > 0 ? st.heavyPad : false,
-            hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
-          },
-          junkS,
-        );
+        const baseSub: SspV2State = {
+          ...st,
+          nSuff: st.nSuff - 1,
+          whittleState: nextJunk > 0 ? 3 : 0,
+          heavyPad: nextJunk > 0 ? st.heavyPad : false,
+        };
+        for (const [sub, subW] of splitStartingTagLockRemoval(st, junkTot, baseSub, junkS)) {
+          addSub(sub, subW);
+        }
       }
       for (let i = 0; i < goalSet.allTargets.length; i += 1) {
         const t = goalSet.allTargets[i];

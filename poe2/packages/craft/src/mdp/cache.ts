@@ -200,6 +200,7 @@ export class PoolStatsCache {
   readonly priceBook: PriceBook;
   readonly matchingEssences = new Map<number, LeverEntry[]>();
   readonly matchingPerfEssences = new Map<number, LeverEntry[]>();
+  readonly startingTagLockFractured: boolean;
 
   private readonly normalCache = new Map<string, AddProbSummary>();
   private readonly desecrateCache = new Map<string, AddProbSummary>();
@@ -217,6 +218,7 @@ export class PoolStatsCache {
     targets: readonly TargetSpec[],
     priceBook: PriceBook,
     startingExtraTags: readonly string[] = [],
+    startingTagLockFractured = false,
   ) {
     this.engine = engine;
     this.base = base;
@@ -228,6 +230,7 @@ export class PoolStatsCache {
     this.effectiveBaseTags = new Set<string>([...base.tags, "default"]);
     this.targetAddsTagsByIdx = targets.map(guaranteedAddsTagsForTarget);
     this.startingExtraTags = [...startingExtraTags];
+    this.startingTagLockFractured = startingTagLockFractured;
 
     const slug = base.poe2dbSlug;
     for (const lv of engine.listLevers(undefined, true)) {

@@ -61,9 +61,18 @@ function buildBellmanGraph(
   priceBook: PriceBook,
   baseCostEx: number,
   startingExtraTags: readonly string[] = [],
+  startingTagLockFractured = false,
 ): CompiledBellmanGraph {
   const fullMask = (1 << targets.length) - 1;
-  const cache = new PoolStatsCache(engine, base, ilvl, targets, priceBook, startingExtraTags);
+  const cache = new PoolStatsCache(
+    engine,
+    base,
+    ilvl,
+    targets,
+    priceBook,
+    startingExtraTags,
+    startingTagLockFractured,
+  );
   const stateActions = new Map<number, MdpAction[]>();
   const startCode = encodeMdpState(startKey);
   const visited = new Map<number, MdpState>([[startCode, startKey]]);
@@ -256,6 +265,7 @@ export function solveBellmanPolicy(
   priceBook: PriceBook,
   baseCostEx: number,
   startingExtraTags: readonly string[] = [],
+  startingTagLockFractured = false,
 ): BellmanSolution {
   const graph = buildBellmanGraph(
     engine,
@@ -266,6 +276,7 @@ export function solveBellmanPolicy(
     priceBook,
     baseCostEx,
     startingExtraTags,
+    startingTagLockFractured,
   );
   const nStates = graph.states.length;
   const aArr = Float64Array.from(graph.valuesArr);

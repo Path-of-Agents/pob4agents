@@ -188,6 +188,10 @@ function stepCostForDisplay(act: HyperedgeAction, effBaseCostEx: number): number
   return roundDecimals(act.kind === "restart" ? effBaseCostEx : act.currencyCostEx, 2);
 }
 
+function shareMatchesHit(m: SspV2AlternativeActionMetrics): boolean {
+  return m.poolWeightShare !== null && Math.abs(m.poolWeightShare - m.hitProbability) <= 1e-4;
+}
+
 function formatSummaryZh(
   reasonCode: RejectedAlternativeReasonCode,
   rec: SspV2AlternativeActionMetrics,
@@ -198,11 +202,21 @@ function formatSummaryZh(
   const recName = rec.omens.length > 0 ? `${rec.action} + ${rec.omens.join(" + ")}` : rec.action;
   const rejName = rej.omens.length > 0 ? `${rej.action} + ${rej.omens.join(" + ")}` : rej.action;
   const ratioTxt = costRatio !== null ? `，${costRatio.toFixed(2)}x` : "";
-  const shareTxt =
-    rec.poolWeightShare !== null && rej.poolWeightShare !== null
+  const recShareTxt =
+    rec.poolWeightShare !== null && !shareMatchesHit(rec)
+      ? `，池权重占比 ${(rec.poolWeightShare * 100).toFixed(2)}%`
+      : "";
+  const rejShareTxt =
+    rej.poolWeightShare !== null && !shareMatchesHit(rej)
+      ? `，池权重占比 ${(rej.poolWeightShare * 100).toFixed(2)}%`
+      : "";
+  const bothShareTxt =
+    rec.poolWeightShare !== null &&
+    rej.poolWeightShare !== null &&
+    !(shareMatchesHit(rec) && shareMatchesHit(rej))
       ? `（池权重占比 ${(rej.poolWeightShare * 100).toFixed(2)}% vs ${(rec.poolWeightShare * 100).toFixed(2)}%）`
-      : rej.poolWeightShare !== null
-        ? `（备选池权重占比 ${(rej.poolWeightShare * 100).toFixed(2)}%）`
+      : rec.poolWeightShare === null && rej.poolWeightShare !== null && !shareMatchesHit(rej)
+        ? `（池权重占比 ${(rej.poolWeightShare * 100).toFixed(2)}%）`
         : "";
   if (reasonCode === "ergonomic_gate") {
     return `改用 ${rejName} 期望总成本 ${rej.expectedTotalCostEx.toFixed(1)} Ex，但预计重开 ${rej.expectedRestarts.toFixed(1)} 次 / 点击 ${rej.expectedClicks.toFixed(1)} 次高于推荐 ${recName}（${rec.expectedRestarts.toFixed(1)} 次重开 / ${rec.expectedClicks.toFixed(1)} 次点击），受体感约束淘汰。`;
@@ -212,9 +226,12 @@ function formatSummaryZh(
     return `改用 ${rejName} 预计需 ${rej.expectedClicks.toFixed(1)} 次点击（多点 +${extraClicks.toFixed(1)} 次，期望 ${rej.expectedTotalCostEx.toFixed(1)} Ex），而推荐 ${recName} 仅需 ${rec.expectedClicks.toFixed(1)} 次点击。`;
   }
   if (rec.action === "Restart (Fresh Base)") {
-    return `改用 ${rejName} 续点期望总成本 ${rej.expectedTotalCostEx.toFixed(1)} Ex（较止损重开 ${rec.expectedTotalCostEx.toFixed(1)} Ex 多花 +${deltaCost.toFixed(1)} Ex${ratioTxt}）；单步续点成本 ${rej.stepCostEx.toFixed(2)} Ex（vs 重开底材 ${rec.stepCostEx.toFixed(2)} Ex），单步推进率 ${(rej.hitProbability * 100).toFixed(2)}%${shareTxt}。`;
+    return `继续用 ${rejName} 续做期望总成本 ${rej.expectedTotalCostEx.toFixed(1)} Ex（较止损换白底重开 ${rec.expectedTotalCostEx.toFixed(1)} Ex 多花 +${deltaCost.toFixed(1)} Ex${ratioTxt}）；续做单步 ${rej.stepCostEx.toFixed(2)} Ex vs 重开底材 ${rec.stepCostEx.toFixed(2)} Ex，单步命中 ${(rej.hitProbability * 100).toFixed(2)}%${rejShareTxt}。`;
   }
-  return `改用 ${rejName} 期望总成本 ${rej.expectedTotalCostEx.toFixed(1)} Ex（较推荐 ${recName} ${rec.expectedTotalCostEx.toFixed(1)} Ex 多花 +${deltaCost.toFixed(1)} Ex${ratioTxt}）；单步成本 ${rej.stepCostEx.toFixed(2)} vs ${rec.stepCostEx.toFixed(2)} Ex，推进率 ${(rej.hitProbability * 100).toFixed(2)}% vs ${(rec.hitProbability * 100).toFixed(2)}%${shareTxt}。`;
+  if (rej.action === "Restart (Fresh Base)") {
+    return `继续用 ${recName} 续做期望总成本 ${rec.expectedTotalCostEx.toFixed(1)} Ex（较止损换白底重开 ${rej.expectedTotalCostEx.toFixed(1)} Ex 省 ${deltaCost.toFixed(1)} Ex）；续做单步 ${rec.stepCostEx.toFixed(2)} Ex（单步命中 ${(rec.hitProbability * 100).toFixed(2)}%${recShareTxt}）vs 重开底材 ${rej.stepCostEx.toFixed(2)} Ex。`;
+  }
+  return `改用 ${rejName} 期望总成本 ${rej.expectedTotalCostEx.toFixed(1)} Ex（较推荐 ${recName} ${rec.expectedTotalCostEx.toFixed(1)} Ex 多花 +${deltaCost.toFixed(1)} Ex${ratioTxt}）；单步成本 ${rej.stepCostEx.toFixed(2)} vs ${rec.stepCostEx.toFixed(2)} Ex，推进率 ${(rej.hitProbability * 100).toFixed(2)}% vs ${(rec.hitProbability * 100).toFixed(2)}%${bothShareTxt}。`;
 }
 
 function collectPlaybookSids(

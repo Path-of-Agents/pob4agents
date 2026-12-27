@@ -6,6 +6,7 @@
  * Pure isomorphic module (0 node:* imports).
  */
 
+import { splitStartingTagLockRemoval } from "../rules/dynamic_tags.js";
 import {
   AUGMENT_ORB_FLOORS,
   boneFamilyForSlug,
@@ -138,26 +139,28 @@ function appendAnnulActions(
     const c = cache.leverCost("Orb of Annulment", omens);
     if (c === null) continue;
     const dist: Array<readonly [MdpState, number]> = [];
-    const nextJunk = junkP + junkS - 1;
+    const junkTot = junkP + junkS;
     if (remP > 0 && junkP > 0) {
-      dist.push([
-        {
-          ...st,
-          nPref: st.nPref - 1,
-          ...(nextJunk <= 0 ? { hasStartingTagLock: false } : {}),
-        },
+      for (const b of splitStartingTagLockRemoval(
+        st,
+        junkTot,
+        { ...st, nPref: st.nPref - 1 },
         junkP / remTot,
-      ]);
+        cache.startingTagLockFractured,
+      )) {
+        dist.push(b);
+      }
     }
     if (remS > 0 && junkS > 0) {
-      dist.push([
-        {
-          ...st,
-          nSuff: st.nSuff - 1,
-          ...(nextJunk <= 0 ? { hasStartingTagLock: false } : {}),
-        },
+      for (const b of splitStartingTagLockRemoval(
+        st,
+        junkTot,
+        { ...st, nSuff: st.nSuff - 1 },
         junkS / remTot,
-      ]);
+        cache.startingTagLockFractured,
+      )) {
+        dist.push(b);
+      }
     }
     for (let idx = 0; idx < targets.length; idx += 1) {
       const t = targets[idx];
@@ -214,22 +217,29 @@ function appendChaosWhittlingActions(
     ];
     for (const [remPFlag, ws] of sides) {
       if (ws <= 0) continue;
-      const sub: MdpState = {
+      const baseSub: MdpState = {
         ...st,
         nPref: st.nPref - (remPFlag ? 1 : 0),
         nSuff: st.nSuff - (remPFlag ? 0 : 1),
-        ...(junkTot - 1 <= 0 ? { hasStartingTagLock: false } : {}),
       };
-      const probs = cache.normalAddProbs(
-        sub.nPref < base.maxPrefixes,
-        sub.nSuff < base.maxSuffixes,
-        floor,
-        st.hitMask,
-        sub.hasStartingTagLock === true,
-      );
-      conf = probs.confidence;
-      for (const [ns, p] of addDist(sub, targets, probs)) {
-        dist.push([ns, ws * p]);
+      for (const [sub, subW] of splitStartingTagLockRemoval(
+        st,
+        junkTot,
+        baseSub,
+        ws,
+        cache.startingTagLockFractured,
+      )) {
+        const probs = cache.normalAddProbs(
+          sub.nPref < base.maxPrefixes,
+          sub.nSuff < base.maxSuffixes,
+          floor,
+          st.hitMask,
+          sub.hasStartingTagLock === true,
+        );
+        conf = probs.confidence;
+        for (const [ns, p] of addDist(sub, targets, probs)) {
+          dist.push([ns, subW * p]);
+        }
       }
     }
     if (dist.length > 0) {
@@ -280,30 +290,43 @@ function appendPerfectEssenceActions(
         const remTot = remP + remS - (fracLocked ? 1 : 0);
         if (remTot <= 0) continue;
 
+        const junkTot = junkP + junkS;
         const dist: Array<readonly [MdpState, number]> = [];
         if (remP > 0 && junkP > 0 && ((isP && st.nPref - 1 < maxP) || (!isP && st.nSuff < maxS))) {
-          dist.push([
-            {
-              ...st,
-              hitMask: st.hitMask | (1 << idx),
-              nPref: st.nPref - 1 + dpAdd,
-              nSuff: st.nSuff + dsAdd,
-              hasCrafted: true,
-            },
+          const nextSt: MdpState = {
+            ...st,
+            hitMask: st.hitMask | (1 << idx),
+            nPref: st.nPref - 1 + dpAdd,
+            nSuff: st.nSuff + dsAdd,
+            hasCrafted: true,
+          };
+          for (const b of splitStartingTagLockRemoval(
+            st,
+            junkTot,
+            nextSt,
             junkP / remTot,
-          ]);
+            cache.startingTagLockFractured,
+          )) {
+            dist.push(b);
+          }
         }
         if (remS > 0 && junkS > 0 && ((!isP && st.nSuff - 1 < maxS) || (isP && st.nPref < maxP))) {
-          dist.push([
-            {
-              ...st,
-              hitMask: st.hitMask | (1 << idx),
-              nPref: st.nPref + dpAdd,
-              nSuff: st.nSuff - 1 + dsAdd,
-              hasCrafted: true,
-            },
+          const nextSt: MdpState = {
+            ...st,
+            hitMask: st.hitMask | (1 << idx),
+            nPref: st.nPref + dpAdd,
+            nSuff: st.nSuff - 1 + dsAdd,
+            hasCrafted: true,
+          };
+          for (const b of splitStartingTagLockRemoval(
+            st,
+            junkTot,
+            nextSt,
             junkS / remTot,
-          ]);
+            cache.startingTagLockFractured,
+          )) {
+            dist.push(b);
+          }
         }
         for (let hI = 0; hI < targets.length; hI += 1) {
           const ht = targets[hI];

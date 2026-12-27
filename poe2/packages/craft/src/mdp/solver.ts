@@ -9,7 +9,10 @@ import type { ModPoolEngine } from "../pool/engine.js";
 import type { TargetQueryInput } from "../pool/target_resolver.js";
 import { compareBuyVsCraft, PriceBook } from "../price_book.js";
 import { percentileSorted, roundDecimals } from "../prng.js";
-import { extractNonTargetStartingAddsTags } from "../rules/dynamic_tags.js";
+import {
+  extractNonTargetStartingAddsTags,
+  hasFracturedNonTargetAddsTags,
+} from "../rules/dynamic_tags.js";
 import { assertRareCraftableBase } from "../rules/errors.js";
 import {
   cloneCraftingState,
@@ -235,6 +238,7 @@ export class CraftMdpSolver {
     priceBook: PriceBook,
     baseCostEx: number,
     startingExtraTags: readonly string[] = [],
+    startingTagLockFractured = false,
   ): BellmanSolution {
     return solveBellmanPolicy(
       this.engine,
@@ -245,6 +249,7 @@ export class CraftMdpSolver {
       priceBook,
       baseCostEx,
       startingExtraTags,
+      startingTagLockFractured,
     );
   }
 
@@ -492,6 +497,7 @@ export class CraftMdpSolver {
     }
 
     const startingExtraTags = extractNonTargetStartingAddsTags(bEntry.tags, st.mods, targets);
+    const startingTagLockFractured = hasFracturedNonTargetAddsTags(bEntry.tags, st.mods, targets);
     if (!values.has(startCode)) {
       const sol2 = this.solveBellman(
         startKey,
@@ -501,6 +507,7 @@ export class CraftMdpSolver {
         pb,
         baseCostEx,
         startingExtraTags,
+        startingTagLockFractured,
       );
       for (const [k, v] of sol2.policy.entries()) policy.set(k, v);
       for (const [k, v] of sol2.values.entries()) values.set(k, v);

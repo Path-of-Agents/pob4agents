@@ -347,7 +347,6 @@ export function appendPerSideWhittleActions(
       whittleState: nextJunk > 0 ? 3 : 0,
       sideWhittleMask: sideW & ~(remP ? 1 : 2),
       heavyPad: nextJunk > 0 ? st.heavyPad : false,
-      hasStartingTagLock: nextJunk > 0 ? st.hasStartingTagLock : false,
     };
     for (const [lname, floor] of CHAOS_ORB_FLOORS) {
       const dist: Array<readonly [SspV2State, number]> = [];
@@ -357,13 +356,14 @@ export function appendPerSideWhittleActions(
       let jpProb = 0;
       let jpResaleW = 0;
       const jpByResale = new Map<number, number>();
-      // Same desecrated-junk split and jackpot accounting as `appendRareWhittleAndAnnul`.
+      // Same desecrated-junk & starting-tag-lock split and jackpot accounting as `appendRareWhittleAndAnnul`.
       for (const [branch, branchW] of splitDesecratedJunkRemoval(
         st,
         remP ? "prefix" : "suffix",
         sideJunk,
         sub,
         1.0,
+        junkTot,
       )) {
         const probs = cache.normalAddProbs(
           branch.nPref < base.maxPrefixes,

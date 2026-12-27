@@ -268,6 +268,12 @@ describe("craft plan-v2 min_clicks high-cost Markdown hint", () => {
       );
       assert.equal(nextMdZh.code, 0, nextMdZh.stderr || nextMdZh.stdout);
       assert.ok(nextMdZh.stdout.includes("为什么选 A 不选 B"), nextMdZh.stdout);
+      assert.ok(nextMdZh.stdout.includes("止损换白底重开"), nextMdZh.stdout);
+      assert.ok(nextMdZh.stdout.includes("继续 崇高石"), nextMdZh.stdout);
+      // Identical hitProbability/poolWeightShare (0.88% vs 0.88%) must not repeat both percentages
+      assert.equal(nextMdZh.stdout.includes("0.88%，池权重占比 0.88%"), false, nextMdZh.stdout);
+      // Distinct 3-choice unveil hitProbability (2.08%) vs poolWeightShare (0.69%) stays shown
+      assert.ok(nextMdZh.stdout.includes("2.08%，池权重占比 0.69%"), nextMdZh.stdout);
 
       const nextMdEn = await captureCli(
         ["craft", "next-v2", "--text", rareHelmet, "--want", "Life", "--sims", "40"],
@@ -275,6 +281,8 @@ describe("craft plan-v2 min_clicks high-cost Markdown hint", () => {
       );
       assert.equal(nextMdEn.code, 0, nextMdEn.stderr || nextMdEn.stdout);
       assert.ok(nextMdEn.stdout.includes("Why A Beats B"), nextMdEn.stdout);
+      assert.ok(nextMdEn.stdout.includes("Restart on fresh base"), nextMdEn.stdout);
+      assert.equal(nextMdEn.stdout.includes("0.88%, pool share 0.88%"), false, nextMdEn.stdout);
 
       const nextJson = await captureCli(
         ["craft", "next-v2", "--text", rareHelmet, "--want", "Life", "--sims", "40", "--json"],
