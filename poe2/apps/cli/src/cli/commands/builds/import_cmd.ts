@@ -132,6 +132,34 @@ function formatImportSummaryMarkdown(params: {
   return lines.join("\n");
 }
 
+function resolveImportFileSourceHint(resolvedInput: {
+  readonly fromClipboard: boolean;
+  readonly sourceLabel: string;
+}): string | undefined {
+  if (
+    resolvedInput.fromClipboard ||
+    resolvedInput.sourceLabel === "inline" ||
+    resolvedInput.sourceLabel === "stdin"
+  ) {
+    return undefined;
+  }
+  return path.basename(resolvedInput.sourceLabel);
+}
+
+function writeOptionalImportXmlOut(
+  xml: string,
+  xmlOutRaw: string | undefined,
+  cwd: string,
+): string | null {
+  if (xmlOutRaw === undefined || xmlOutRaw.trim().length === 0) {
+    return null;
+  }
+  const dest = path.resolve(cwd, xmlOutRaw);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, xml.endsWith("\n") ? xml : `${xml}\n`, "utf8");
+  return dest;
+}
+
 async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
@@ -208,6 +236,7 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     : applyD2CoreVariantFlag(resolvedInput.content, variantFlag, "import");
 
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
+  const fileSourceHint = resolveImportFileSourceHint(resolvedInput);
   let resolved: Awaited<ReturnType<typeof resolveFullPoe2BuildSource>>;
   try {
     resolved = await resolveFullPoe2BuildSource(effectiveSource, {
@@ -218,6 +247,7 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
       strict: strictImport ? true : undefined,
       platform: ctx.options.platform,
       timeoutMs: timeoutSec !== undefined ? Math.round(timeoutSec * 1000) : undefined,
+      ...(fileSourceHint !== undefined ? { sourceHint: fileSourceHint } : {}),
     });
   } catch (err) {
     if (resolvedInput.fromClipboard && err instanceof AppError) {
@@ -227,18 +257,11 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
   }
 
   const fmt = parseImportFormat(parsed.strings.get("--format"));
-  const xmlOutRaw = parsed.strings.get("--xml-out");
-  let writtenXmlPath: string | null = null;
-  if (xmlOutRaw !== undefined && xmlOutRaw.trim().length > 0) {
-    const dest = path.resolve(ctx.cwd, xmlOutRaw);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(
-      dest,
-      resolved.xml.endsWith("\n") ? resolved.xml : `${resolved.xml}\n`,
-      "utf8",
-    );
-    writtenXmlPath = dest;
-  }
+  const writtenXmlPath = writeOptionalImportXmlOut(
+    resolved.xml,
+    parsed.strings.get("--xml-out"),
+    ctx.cwd,
+  );
 
   let loadedResult: Record<string, unknown> | undefined;
   if (parsed.booleans.get("--load") === true) {

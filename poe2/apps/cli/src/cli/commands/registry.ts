@@ -119,30 +119,48 @@ export class DefaultCommandRegistry implements CliCommandRegistry {
 
   formatBriefHelp(version: string): string {
     const visible = this.list(false);
+    const byName = new Map(visible.map((d) => [d.name, d]));
     const lines: string[] = [
-      `${CLI_NAME} ${version} (poe2) — Headless Path of Exile 2 (0.5.5+) CLI`,
-      "Global: [--json] [--compact] [--fields <p1,p2>] [--section <s1,s2>] [--out <file>] [--max-output-bytes <n>] [--red-text-ack <key>] [--autonomous] [--offline] [--quiet|-q] [-V|--version] [-h|--help]",
-      "Input Guard (#TG-TS1): >4,096-char bare inline strings rejected; pass --clipboard, @<file>, or '-' (stdin).",
-      "Trade2 Lock: all tablet/trade queries hard-lock status.option='securable' (Instant Buyout only; --status/--cookie/--poesessid forbidden).",
-      "",
-      "Commands:",
+      `${CLI_NAME} ${version} (poe2) — Headless Path of Exile 2 CLI (${visible.length} commands)`,
+      "Global: --json --compact --fields <p> --section <s> --out <f> --max-output-bytes <n> --red-text-ack <k> --autonomous --offline -q -V -h",
+      "Guards: >4,096B inline rejected (use @file, --clipboard, or '-'); Trade2 hard-locks status.option='securable'.",
+      `Tip: run '${CLI_NAME} help <cmd> [sub]' for full flags/examples, or '${CLI_NAME} help --json' for schema.`,
     ];
 
-    const rows: Array<readonly [string, string]> = [];
-    for (const def of visible) {
-      if (def.subcommands !== undefined && def.subcommands.length > 0) {
-        for (const sub of def.subcommands) {
-          rows.push([`${def.name} ${sub.name}`, sub.usage]);
-        }
-      } else {
-        rows.push([def.name, def.usage]);
+    const emitted = new Set<string>();
+    const appendGroup = (title: string, members: readonly CliCommandDef[]): void => {
+      if (members.length === 0) {
+        return;
       }
+      lines.push("", `${title}:`);
+      const flat: string[] = [];
+      const withSubs: CliCommandDef[] = [];
+      for (const def of members) {
+        emitted.add(def.name);
+        if (def.subcommands !== undefined && def.subcommands.length > 0) {
+          withSubs.push(def);
+        } else {
+          flat.push(def.name);
+        }
+      }
+      if (flat.length > 0) {
+        lines.push(`  ${flat.join(", ")}`);
+      }
+      for (const def of withSubs) {
+        const subNames = def.subcommands?.map((sub) => `${def.name} ${sub.name}`) ?? [];
+        lines.push(`  ${subNames.join(", ")}`);
+      }
+    };
+
+    for (const group of COMMAND_GROUPS) {
+      const members = group.names
+        .map((n) => byName.get(n))
+        .filter((d): d is CliCommandDef => d !== undefined);
+      appendGroup(group.title, members);
     }
 
-    const pad = rows.reduce((max, [name]) => Math.max(max, name.length), 16);
-    for (const [label, usage] of rows) {
-      lines.push(`  ${label.padEnd(pad)}  ${usage}`);
-    }
+    const extra = visible.filter((d) => !emitted.has(d.name));
+    appendGroup("Other Commands", extra);
     return lines.join("\n");
   }
 

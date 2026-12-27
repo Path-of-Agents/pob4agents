@@ -21,7 +21,8 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       },
       {
         name: "db",
-        usage: "[--slot <S>] [--search <query>] [--sort <stat>] [--limit 15] [--offline-catalog]",
+        usage:
+          "[--slot <S>] [--search <query>] [--sort <stat>] [--limit 15] [--full] [--offline-catalog]",
         summary: "Rank PoE2 uniques against loaded build slot or search offline unique catalog.",
       },
     ],

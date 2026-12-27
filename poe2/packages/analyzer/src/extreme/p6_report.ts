@@ -148,6 +148,10 @@ export function writeExtremeArtifacts(params: {
   };
 }
 
+function shortSha256(hash: string): string {
+  return hash.slice(0, 12);
+}
+
 /**
  * Format bilingual Markdown Pareto report with the two-tier xQc Mode (Beta) banner.
  */
@@ -190,7 +194,7 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
         ]
       : []),
     `- **Red-Text Gate**: state=\`${output.gate.state ?? "CLEAR"}\`, coreCount=\`${output.gate.coreCount}\`, gateKey=\`${output.gate.gateKey ?? "none"}\``,
-    `- **Source Integrity (I1)**: unmodified=\`${String(output.hygiene.sourceUnmodified)}\` (SHA-256 \`${output.hygiene.sourceSha256Before.slice(0, 12)}...\`)`,
+    `- **Source Integrity (I1)**: unmodified=\`${String(output.hygiene.sourceUnmodified)}\` (SHA-256 \`${shortSha256(output.hygiene.sourceSha256Before)}\`)`,
     `- **Trigger / Frequency Model**: kind=\`${output.triggerModel.kind}\`, skill=\`${output.triggerModel.skillName}\`, rawDPS=\`${output.triggerModel.rawPanelDps}\`, modeledRealDPS=\`${output.triggerModel.modeledRealDps}\`${output.triggerModel.durationSec !== undefined ? `, duration=\`${output.triggerModel.durationSec}s\`` : ""}${output.triggerModel.cdrPct !== undefined ? `, cdr=\`${output.triggerModel.cdrPct}%\`` : ""}, cappedByMinUseTime=\`${String(output.triggerModel.cappedByMinUseTime)}\``,
     `- **Convergence**: rounds=\`${output.convergence.roundsExecuted}/${output.convergence.maxRounds}\`, elapsed=\`${output.convergence.elapsedSeconds}s/${output.convergence.maxSeconds}s\`, reason=\`${output.convergence.stoppedReason}\``,
   ];
@@ -276,7 +280,7 @@ export function formatExtremeMarkdownReport(output: ExtremeOutput): string {
       "",
       "## Apply Result",
       output.applied !== null
-        ? `- Applied tier \`${output.applied.tier}\` to slot \`${output.applied.slot}\` (SHA-256 \`${output.applied.sha256.slice(0, 12)}...\`; run \`pob2 undo\` to revert).`
+        ? `- Applied tier \`${output.applied.tier}\` to slot \`${output.applied.slot}\` (SHA-256 \`${shortSha256(output.applied.sha256)}\`; run \`pob2 undo\` to revert).`
         : "- `--apply` did not modify the source slot (no surviving tier upgrades met apply criteria).",
     );
   }

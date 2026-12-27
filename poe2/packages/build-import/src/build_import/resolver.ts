@@ -79,6 +79,7 @@ export interface ResolveBuildSourceOptions extends UrlGuardOptions {
   readonly disableLocalBuilds?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
   readonly engineDir?: string | undefined;
+  readonly sourceHint?: string | undefined;
   readonly store?: GameDataStore | undefined;
   readonly textFetcher?: ((url: string, timeoutMs: number) => Promise<string>) | undefined;
   readonly wegamePoster?: WeGameEndpointPoster | undefined;
@@ -297,7 +298,10 @@ export async function resolvePoe2BuildSource(
 
   // 4. Inline XML or PoB2 share code
   if (raw.startsWith("<")) {
-    const decoded = decodeBuildPayloadPure(raw, "inline_xml", undefined, { isHttpSource: false });
+    const xmlHint = options.sourceHint?.trim();
+    const decoded = decodeBuildPayloadPure(raw, xmlHint || "inline_xml", xmlHint, {
+      isHttpSource: false,
+    });
     return appendStalePre10Warnings({
       xml: decoded.xml,
       code: decoded.code,
@@ -323,7 +327,10 @@ export async function resolvePoe2BuildSource(
   }
 
   assertNotInlineBuildPlannerJson(raw);
-  const decoded = decodeBuildPayloadPure(raw, "inline_code", undefined, { isHttpSource: false });
+  const codeHint = options.sourceHint?.trim();
+  const decoded = decodeBuildPayloadPure(raw, codeHint || "inline_code", codeHint, {
+    isHttpSource: false,
+  });
   return appendStalePre10Warnings({
     xml: decoded.xml,
     code: decoded.code,

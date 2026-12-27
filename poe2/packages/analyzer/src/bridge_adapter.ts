@@ -416,6 +416,7 @@ export interface FullBuildResolutionOptions {
   readonly platform?: NodeJS.Platform | undefined;
   readonly timeoutMs?: number | undefined;
   readonly strict?: boolean | undefined;
+  readonly sourceHint?: string | undefined;
 }
 
 /**
@@ -451,6 +452,7 @@ export async function resolveFullPoe2BuildSource(
       offline: options.offline,
       timeoutMs: options.timeoutMs,
       strict: options.strict,
+      sourceHint: options.sourceHint,
     });
   } catch (err) {
     // Re-throw security, cross-game, offline, zip-bomb, strict fidelity, maxroll guidance, or explicit .build format errors immediately.

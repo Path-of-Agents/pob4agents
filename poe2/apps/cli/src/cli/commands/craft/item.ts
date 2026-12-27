@@ -478,7 +478,7 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
     args,
     {
       positionals: Number.POSITIVE_INFINITY,
-      booleans: ["--no-sanctified", "--offline-catalog"],
+      booleans: ["--no-sanctified", "--offline-catalog", "--full"],
       strings: [
         "--slot",
         "--search",
@@ -501,6 +501,7 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
       fallback: 15,
     }) ?? 15;
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
+  const full = parsed.booleans.get("--full") === true;
   const forceOffline = parsed.booleans.get("--offline-catalog") === true || ctx.flags.offline;
 
   if (rawSlot !== undefined && rawSlot.trim().length > 0 && !forceOffline) {
@@ -518,6 +519,7 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
           ...(sortStat !== undefined ? { stat: sortStat } : {}),
           top: limit,
           eval_sanctified: parsed.booleans.get("--no-sanctified") !== true,
+          ...(full ? { include_raw: true } : {}),
         },
         {
           runtimeDir: ctx.runtimeDir,

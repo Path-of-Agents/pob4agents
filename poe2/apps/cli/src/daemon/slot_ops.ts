@@ -268,9 +268,13 @@ export async function executeDaemonSlotLoad(
   }
 
   const trimmedInput = rawInput.trim();
+  const explicitSourceLabel = readOptionalString(params, "sourceLabel");
   validateUrl(trimmedInput, { expectedGame: "poe2", cliSubcommand: "load" });
   if (trimmedInput.startsWith("<")) {
-    validateBuildXml(trimmedInput, { expectedGame: "poe2", sourceHint: "load" });
+    validateBuildXml(trimmedInput, {
+      expectedGame: "poe2",
+      sourceHint: explicitSourceLabel ?? "load",
+    });
   }
   const shouldOverlapPrewarm =
     trimmedInput.startsWith("<") ||
@@ -293,8 +297,9 @@ export async function executeDaemonSlotLoad(
     offline,
     strict,
     platform: host.getPlatform(),
+    ...(explicitSourceLabel !== undefined ? { sourceHint: explicitSourceLabel } : {}),
   });
-  const sourceLabel = readOptionalString(params, "sourceLabel") ?? resolved.sourceLabel;
+  const sourceLabel = explicitSourceLabel ?? resolved.sourceLabel;
   const escapedXml = escapeQuotedGtInXmlTags(resolved.xml);
   const skeleton = ensurePoe2XmlSkeletonSections(escapedXml);
   const loadXml = skeleton.xml;

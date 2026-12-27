@@ -15,6 +15,17 @@
   "truncated": true,
   "entries": [
     {
+      "id": "explicit.stat_3299347043",
+      "baseStatId": "explicit.stat_3299347043",
+      "filterMode": "scalar",
+      "groupType": "explicit",
+      "text": "# to maximum Life",
+      "intlText": "# to maximum Life",
+      "filter": {
+        "id": "explicit.stat_3299347043"
+      }
+    },
+    {
       "id": "explicit.stat_1633735772",
       "baseStatId": "explicit.stat_1633735772",
       "filterMode": "scalar",
@@ -23,17 +34,6 @@
       "intlText": "#% less maximum Life",
       "filter": {
         "id": "explicit.stat_1633735772"
-      }
-    },
-    {
-      "id": "explicit.stat_836936635",
-      "baseStatId": "explicit.stat_836936635",
-      "filterMode": "scalar",
-      "groupType": "explicit",
-      "text": "Regenerate #% of maximum Life per second",
-      "intlText": "Regenerate #% of maximum Life per second",
-      "filter": {
-        "id": "explicit.stat_836936635"
       }
     }
   ]

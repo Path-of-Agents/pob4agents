@@ -79,7 +79,9 @@ export function findActiveSpecAttrs(xmlText: string): string | undefined {
   if (tree.selfClosing) {
     return "";
   }
-  const specs = scanXmlOpenTags(tree.inner, "Spec", { caseInsensitive: true }).map((t) => t.header);
+  const specs = scanXmlOpenTags(tree.inner, "Spec", { caseInsensitive: true }).map((t) =>
+    t.selfClosing ? `${t.header}/` : t.header,
+  );
   const rawActive = ACTIVE_SPEC_ATTR_RE.exec(tree.header)?.[1];
   const activeIdx = rawActive !== undefined ? Number.parseInt(rawActive, 10) : 1;
   return (activeIdx >= 1 && activeIdx <= specs.length ? specs[activeIdx - 1] : specs[0]) ?? "";

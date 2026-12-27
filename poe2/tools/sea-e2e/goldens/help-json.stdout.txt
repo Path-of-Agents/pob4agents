@@ -168,8 +168,8 @@
     },
     {
       "name": "extreme",
-      "summary": "[Beta · xQc Mode] Native 7-phase CoW Pareto optimizer & 7-gate veto auditor (Beta (xQc Mode): single-daemon read-only local optimization (~1-2 min, ~4K-7K tokens, zero source mutation); multi-subagent clients may optionally fan out on top for cross-archetype deep research (outer loop drives token cost). Feedback welcome.)",
-      "usage": "[source] [--clipboard] [--target <slot>] [--autonomous] [--profile <budget|balanced|endgame|boss|all>] [--budget-div <n>] [--overcap <n>] [--chaos-floor <n>] [--max-rounds <n>] [--max-seconds <n>] [--inject-allocates <slot:n1,n2>]... [--override-json <file|json>] [--allow-in-game-unverified] [--export-format <code|build|poe2db>]... [--apply] [--apply-tier <budget|balanced|endgame|boss>] [--realm <intl|tw|cn>] [--out-dir <path>] [--json]"
+      "summary": "[Beta · xQc Mode] Native 7-phase CoW Pareto optimizer & 7-gate veto auditor (~1-2 min, read-only by default).",
+      "usage": "[source] [--clipboard] [--target <slot>] [--autonomous] [--profile <budget|balanced|endgame|boss|all>] [--budget-div <n>] [--overcap <n>] [--chaos-floor <n>] [--max-rounds <n>] [--max-seconds <n>] [--inject-allocates <slot:n1,n2>]... [--override-json <file|json>] [--allow-in-game-unverified] [--export-format <code|build|poe2db>]... [--apply] [--apply-tier <budget|balanced|endgame|boss>] [--realm <intl|tw|cn>] [--out-dir <path>] [--full] [--json]"
     },
     {
       "name": "fix-gaps",
