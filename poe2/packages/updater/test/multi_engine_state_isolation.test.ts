@@ -336,8 +336,11 @@ describe("multi-engine update_state isolation and engineDir identity", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-win32-casing-"));
     try {
       const rtDir = path.join(tmp, "rt");
-      const mixedEng = path.join(tmp, "PoB2MixedCase");
-      const lowerEng = path.join(tmp, "pob2mixedcase");
+      // Guaranteed mixed-case parent segment ensures POSIX lookups never collide with win32-folded
+      // lowercase keys even when mkdtempSync generates an all-lowercase random suffix on Linux.
+      const caseRoot = path.join(tmp, "CaseRoot");
+      const mixedEng = path.join(caseRoot, "PoB2MixedCase");
+      const lowerEng = path.join(caseRoot, "pob2mixedcase");
       const fixture = makeSignedReleaseFixture(
         "0.28.0",
         "e149e23ace8f0af29a50b385d0703c28b3b74701",
@@ -380,6 +383,29 @@ describe("multi-engine update_state isolation and engineDir identity", () => {
       // Under POSIX platform, different casing does NOT inherit the mixed-case entry.
       const posixLoaded = loadUpdateStateForEngine(lowerEng, rtDir, { env: {}, platform: "linux" });
       assert.deepEqual(posixLoaded, {});
+
+      // Pure POSIX save/load remains strictly case-sensitive for mixed vs lowercase engine dirs.
+      const rtPosix = path.join(tmp, "rt-posix");
+      saveUpdateState(
+        {
+          game: "poe2",
+          state: STATE_UPDATED,
+          engineDir: mixedEng,
+          releaseTag: "poe2-v0.2.25",
+          upstreamCommit: "fedcba987654",
+        },
+        rtPosix,
+        {},
+        { platform: "linux" },
+      );
+      assert.equal(
+        loadUpdateStateForEngine(mixedEng, rtPosix, { env: {}, platform: "linux" }).upstreamCommit,
+        "fedcba987654",
+      );
+      assert.deepEqual(
+        loadUpdateStateForEngine(lowerEng, rtPosix, { env: {}, platform: "linux" }),
+        {},
+      );
 
       // Virtual Windows paths work identically regardless of host OS.
       const rtVirtual = path.join(tmp, "rt-virtual");

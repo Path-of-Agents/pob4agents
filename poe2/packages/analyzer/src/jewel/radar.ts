@@ -589,10 +589,16 @@ export async function scanSpecialJewelRadar(
   }));
   const occupiedTargets = candidates.filter((c) => c.occupied === true);
   if (occupiedTargets.length > 0) {
-    const sample = occupiedTargets
-      .slice(0, 4)
-      .map((c) => `#${c.socketNodeId}(${c.equippedJewelName ?? "equipped"})`)
-      .join(", ");
+    const uniqueOccupiedLabels: string[] = [];
+    const seenOccupiedSocketIds = new Set<number | null>();
+    for (const c of occupiedTargets) {
+      if (seenOccupiedSocketIds.has(c.socketNodeId)) {
+        continue;
+      }
+      seenOccupiedSocketIds.add(c.socketNodeId);
+      uniqueOccupiedLabels.push(`#${c.socketNodeId}(${c.equippedJewelName ?? "equipped"})`);
+    }
+    const sample = uniqueOccupiedLabels.slice(0, 4).join(", ");
     warnings.push(
       `Overwrite net-delta warning: ${occupiedTargets.length} candidate(s) target already-occupied jewel socket(s) [${sample}]; compare net delta against replacing the equipped jewel rather than treating as an empty socket.`,
     );

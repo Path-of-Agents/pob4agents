@@ -44,6 +44,7 @@ import { handleD2CoreNotesCommand } from "./d2core_notes.js";
 import { emitBuildPlannerExport, parseExportCommandFlags } from "./export_build_helper.js";
 import {
   CLI_INTAKE_MAX_JSON_BYTES,
+  CLI_INTAKE_PINNED_WARNING_MAX_CHARS,
   CLI_INTAKE_WARNING_MAX_CHARS,
   enforceCliIntakeByteBudget,
   truncateWarningChars,
@@ -87,7 +88,7 @@ export function mergePreResolvedLoadResult(
     const { pinned, others } = prioritizeIntakeWarnings(cleaned);
     const cappedWarns = Array.from(
       new Set([
-        ...pinned.map((w) => truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS)),
+        ...pinned.map((w) => truncateWarningChars(w, CLI_INTAKE_PINNED_WARNING_MAX_CHARS)),
         ...others.map((w) => truncateWarningChars(w, CLI_INTAKE_WARNING_MAX_CHARS)),
       ]),
     )

@@ -346,8 +346,10 @@ export function validateBatchQueryItem(
   const realmRaw = readOptionalStringField(raw, "realm", index);
   const realm = realmRaw !== undefined ? parseTrade2RealmFlag(realmRaw) : defaults.defaultRealm;
   const limit =
-    readOptionalIntField(raw, "limit", index, { min: 1, max: 100 }) ??
-    (domainLower === "supports" ? defaults.defaultSupportsLimit : defaults.defaultLimit);
+    readOptionalIntField(raw, "limit", index, {
+      min: 1,
+      max: domainLower === "rune" ? 500 : 100,
+    }) ?? (domainLower === "supports" ? defaults.defaultSupportsLimit : defaults.defaultLimit);
   const includeUnobtainable = readOptionalBooleanField(raw, "includeUnobtainable", index);
   if (
     includeUnobtainable !== undefined &&

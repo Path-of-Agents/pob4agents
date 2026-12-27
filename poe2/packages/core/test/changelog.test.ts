@@ -155,7 +155,8 @@ describe("@pob4agents/core changelog", () => {
       entries: enOnlyEntry,
       lang: "zh-CN",
     });
-    assert.equal(zhFallback.text, "English only note");
+    assert.equal(zhFallback.text, "## v0.5.0\n\nEnglish only note");
+    assert.equal(zhFallback.notes[0]?.text, "English only note");
 
     assert.equal(parseChangelogLang("zh-TW"), "zh-TW");
     assert.equal(parseChangelogLang("en"), "en");
@@ -175,7 +176,23 @@ describe("@pob4agents/core changelog", () => {
     const rendered = formatChangelogText(announced);
     assert.ok(rendered.includes(CHANGELOG_BEGIN_MARKER));
     assert.ok(rendered.includes(CHANGELOG_END_MARKER));
-    assert.ok(rendered.includes("Major release 0.1.2"));
+    assert.ok(rendered.includes("## v0.1.2\n\nMajor release 0.1.2"));
+
+    const multi = buildChangelogPayload({
+      installed: "0.1.3",
+      markdown: SAMPLE_CHANGELOG,
+      limit: 2,
+      lang: "en",
+    });
+    const renderedMulti = formatChangelogText(multi);
+    const idx013 = renderedMulti.indexOf("## v0.1.3");
+    const idx012 = renderedMulti.indexOf("## v0.1.2");
+    assert.ok(
+      idx013 >= 0 && idx012 > idx013,
+      "multi-version output must include ordered ## vX.Y.Z headings",
+    );
+    assert.ok(multi.text.includes("## v0.1.3\n\nSilent hotfix 0.1.3 without announcement."));
+    assert.ok(multi.text.includes("## v0.1.2\n\nMajor release 0.1.2: added tablet planner."));
 
     const emptySinceZh = buildChangelogPayload({
       installed: "0.1.3",

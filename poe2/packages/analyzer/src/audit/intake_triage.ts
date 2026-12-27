@@ -273,7 +273,7 @@ function collectIntakeWarnings(
   }
   const { pinned, others } = prioritizeIntakeWarnings(raw);
   return [
-    ...pinned.map((w) => truncatePinnedIntakeWarning(w, 180)),
+    ...pinned.map((w) => truncatePinnedIntakeWarning(w, 260)),
     ...others.map((w) => truncateUtf8Text(w, 180)),
   ];
 }

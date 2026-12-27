@@ -371,9 +371,22 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
       );
       assert.equal(plain.code, 0);
       assert.ok(plain.stdout.includes(CHANGELOG_BEGIN_MARKER));
-      assert.ok(plain.stdout.includes("Major update 0.1.2"));
+      assert.ok(plain.stdout.includes("## v0.1.2\n\nMajor update 0.1.2"));
       assert.equal(plain.stdout.includes("Silent patch 0.1.3"), false);
       assert.equal(readSeenVersion(sandbox.runtimeDir), null);
+
+      const plainMulti = await captureCli(
+        ["changelog", "--limit", "2", "--lang", "zh-CN"],
+        sandbox.env,
+        "0.1.3",
+      );
+      assert.equal(plainMulti.code, 0);
+      const idx013 = plainMulti.stdout.indexOf("## v0.1.3");
+      const idx012 = plainMulti.stdout.indexOf("## v0.1.2");
+      assert.ok(
+        idx013 >= 0 && idx012 > idx013,
+        `Expected ## v0.1.3 and ## v0.1.2 headings in plain changelog output, got:\n${plainMulti.stdout}`,
+      );
 
       const jsonRes = await captureCli(
         [

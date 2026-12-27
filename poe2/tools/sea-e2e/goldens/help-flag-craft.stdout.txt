@@ -1,4 +1,4 @@
-pob2 craft — PoE2 0.5.5+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.
+pob2 craft — PoE2 1.0+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.
 
 Usage:
   pob2 craft <inspect|odds|plan|plan-v2|next|next-v2|sweetspot|buy-vs-craft|for-slot|omens|base-price|verify-playbook|emulate> [options]

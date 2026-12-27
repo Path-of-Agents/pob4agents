@@ -389,7 +389,8 @@ export function queryGameData(
   }
   const store = options.store ?? getGameDataStore(options);
   const realm = options.realm ?? "intl";
-  const limit = Math.max(1, Math.min(100, options.limit ?? 20));
+  const maxLimit = kind === "rune" ? Math.max(500, store.getRuneInstillData().runes.length) : 100;
+  const limit = Math.max(1, Math.min(maxLimit, options.limit ?? 20));
   const needleLow = normalizeLookupKey(query);
   const needleFolded = foldHan(needleLow);
 

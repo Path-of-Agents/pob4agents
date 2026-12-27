@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hasStrictTraditionalHan } from "@pob4agents/core";
 import { POE2_NON_ANOINTABLE_NOTABLES_I18N } from "@pob4agents/game-data";
-import { GameDataStore, queryGameData } from "../src/index.js";
+import { expandZhTreeQueryTerms } from "../src/data_query_tree_zh.js";
+import { exportTranslateCatalog, GameDataStore, queryGameData } from "../src/index.js";
 
 const ALL_13_CHARM_BASES_CN: ReadonlyArray<readonly [string, string]> = [
   ["Amethyst Charm", "紫晶咒符"],
@@ -301,5 +302,16 @@ describe("PoE2 1.0 CN charm bases, abyssal/desecrated Spirit translations, and t
     });
     assert.equal(hiddenTr.cnStatus, "OK");
     assert.ok(hiddenTr.items.some((item) => item.en === "Hidden Forms" && item.cn === "隐迹藏形"));
+  });
+
+  it("expands both official CN Armour Break forms in tree search while preserving official CN keyword vs stat labels", () => {
+    assert.deepEqual(expandZhTreeQueryTerms("护甲破损"), ["armour break"]);
+    assert.deepEqual(expandZhTreeQueryTerms("护甲粉碎"), ["armour break"]);
+
+    const exported = exportTranslateCatalog(store, { includeStats: true });
+    assert.equal(exported.entries["Armour Break"]?.domain, "keyword");
+    assert.equal(exported.entries["Armour Break"]?.cn, "护甲粉碎");
+    assert.equal(exported.entries["#% reduced Armour Break taken"]?.domain, "stat");
+    assert.equal(exported.entries["#% reduced Armour Break taken"]?.cn, "受到的护甲破损降低 #%");
   });
 });

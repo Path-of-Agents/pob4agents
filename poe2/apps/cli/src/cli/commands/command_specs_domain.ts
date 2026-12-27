@@ -33,7 +33,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "craft",
     name: "craft",
     summary:
-      "PoE2 0.5.5+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.",
+      "PoE2 1.0+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.",
     usage:
       "<inspect|odds|plan|plan-v2|next|next-v2|sweetspot|buy-vs-craft|for-slot|omens|base-price|verify-playbook|emulate> [options]",
     subcommands: [
@@ -124,7 +124,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
   {
     group: "rune_instill",
     name: "rune",
-    summary: "Rank, list, and inspect PoE2 0.5.5+ runes, soul cores, and idols (live or offline).",
+    summary: "Rank, list, and inspect PoE2 1.0+ runes, soul cores, and idols (live or offline).",
     usage: "<rank|list|inspect> [options]",
     subcommands: [
       {
@@ -149,7 +149,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
   {
     group: "rune_instill",
     name: "instill",
-    summary: "Pareto-rank, lookup, and bridge 875 ordered PoE2 0.5.5+ amulet instillations.",
+    summary: "Pareto-rank, lookup, and bridge 875 ordered PoE2 1.0+ amulet instillations.",
     usage: "<rank|lookup|bridge> [options]",
     subcommands: [
       {
@@ -168,7 +168,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "bridge",
         usage: "<emotion>",
-        summary: "Bridge short/legacy Distilled/live 0.5.5 Liquid Emotion names.",
+        summary: "Bridge short/legacy Distilled/live 1.0+ Liquid Emotion names.",
       },
     ],
   },

@@ -76,7 +76,7 @@
     },
     {
       "name": "craft",
-      "summary": "PoE2 0.5.5+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.",
+      "summary": "PoE2 1.0+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.",
       "subcommands": [
         {
           "name": "inspect"
@@ -193,7 +193,7 @@
     },
     {
       "name": "instill",
-      "summary": "Pareto-rank, lookup, and bridge 875 ordered PoE2 0.5.5+ amulet instillations.",
+      "summary": "Pareto-rank, lookup, and bridge 875 ordered PoE2 1.0+ amulet instillations.",
       "subcommands": [
         {
           "name": "rank"
@@ -290,7 +290,7 @@
     },
     {
       "name": "rune",
-      "summary": "Rank, list, and inspect PoE2 0.5.5+ runes, soul cores, and idols (live or offline).",
+      "summary": "Rank, list, and inspect PoE2 1.0+ runes, soul cores, and idols (live or offline).",
       "subcommands": [
         {
           "name": "rank"

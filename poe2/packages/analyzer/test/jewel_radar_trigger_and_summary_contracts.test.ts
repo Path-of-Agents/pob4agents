@@ -201,6 +201,29 @@ describe("jewel-radar occupancy/noRadius, node-power strip, uncapped rune rank, 
     assert.ok(tl300.overwriteWarning?.includes("Viper Eye"));
     assert.ok(report.warnings.some((w) => w.includes("Skipped duplicate Split Personality")));
     assert.ok(report.warnings.some((w) => w.includes("Overwrite net-delta warning")));
+
+    // Multiple jewel families targeting the same occupied socket must appear only once in [...].
+    const multiFamilyReport = await scanSpecialJewelRadar(transport, {
+      topologyOverride: topology,
+      families: ["Time-Lost", "Against the Darkness", "Split Personality"],
+    });
+    const overwriteWarn = multiFamilyReport.warnings.find((w) =>
+      w.startsWith("Overwrite net-delta warning:"),
+    );
+    assert.ok(overwriteWarn !== undefined, "expected Overwrite net-delta warning");
+    const bracketMatch = /\[([^\]]+)\]/.exec(overwriteWarn);
+    assert.ok(bracketMatch !== null, `expected bracketed socket list in: ${overwriteWarn}`);
+    const entries = (bracketMatch[1] ?? "").split(",").map((s) => s.trim());
+    const socketIds = entries.map((entry) => /^#(\d+)\(/.exec(entry)?.[1] ?? entry);
+    assert.equal(
+      new Set(socketIds).size,
+      socketIds.length,
+      `expected unique socket IDs inside overwrite warning brackets, got: ${overwriteWarn}`,
+    );
+    assert.ok(
+      entries.includes("#300(Viper Eye)") && entries.includes("#200(Split Personality)"),
+      `expected both occupied sockets represented once in deterministic order, got: ${overwriteWarn}`,
+    );
   });
 
   it("strips PoB2 color escape codes from node_power rows", () => {

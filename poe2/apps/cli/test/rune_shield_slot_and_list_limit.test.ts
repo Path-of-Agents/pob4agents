@@ -175,7 +175,7 @@ describe("rune offline-heuristic shield slot mapping and rune list limit", () =>
     }
   });
 
-  it("allows rune list --limit up to full catalog size (>= 319) and emits PoE2 1.0 instill miss copy", async () => {
+  it("allows rune list and data rune --limit up to full catalog size (>= 319) and emits PoE2 1.0+ copy", async () => {
     const rtDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-rune-list-limit-"));
     try {
       const listRes = await captureCli(["rune", "list", "--limit", "500", "--json"], rtDir);
@@ -186,6 +186,42 @@ describe("rune offline-heuristic shield slot mapping and rune list limit", () =>
       const count = typeof listObj.count === "number" ? listObj.count : 0;
       assert.ok(total >= 319, `Expected >= 319 runes in catalog, got ${total}`);
       assert.equal(count, total, "rune list --limit 500 must return the entire rune catalog");
+
+      const dataRuneRes = await captureCli(["data", "rune", "--limit", "500", "--json"], rtDir);
+      assert.equal(dataRuneRes.code, 0, dataRuneRes.stdout + dataRuneRes.stderr);
+      const dataRuneObj = parseJsonObject(dataRuneRes.stdout);
+      assert.equal(dataRuneObj.ok, true);
+      assert.equal(
+        dataRuneObj.count,
+        total,
+        "data rune --limit 500 must align with rune list --limit 500 and return the full catalog",
+      );
+
+      const batchRuneRes = await captureCli(
+        ["data", "--queries", '[{"domain":"rune","query":"","limit":500}]', "--json"],
+        rtDir,
+      );
+      assert.equal(batchRuneRes.code, 0, batchRuneRes.stdout + batchRuneRes.stderr);
+      const batchRuneObj = parseJsonObject(batchRuneRes.stdout);
+      assert.equal(batchRuneObj.ok, true);
+      const batchResults = Array.isArray(batchRuneObj.results) ? batchRuneObj.results : [];
+      const firstBatch = batchResults[0];
+      assert.ok(isRecord(firstBatch), "expected first batch result record");
+      assert.equal(
+        firstBatch.count,
+        total,
+        "data --queries rune limit=500 must return the full catalog",
+      );
+
+      const gemOverCap = await captureCli(["data", "gem", "--limit", "101", "--json"], rtDir);
+      assert.equal(gemOverCap.code, 1, "non-rune data subcommands keep --limit <= 100");
+
+      for (const cmd of ["rune", "craft", "instill"] as const) {
+        const helpRes = await captureCli([cmd, "--help"], rtDir);
+        assert.equal(helpRes.code, 0, `${cmd} --help failed: ${helpRes.stderr}`);
+        assert.match(helpRes.stdout, /PoE2 1\.0\+/);
+        assert.doesNotMatch(helpRes.stdout, /0\.5\.5/);
+      }
 
       const missRes = await captureCli(
         ["instill", "lookup", "nonexistent_notable_xyz_999", "--json"],

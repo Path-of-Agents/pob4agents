@@ -278,6 +278,11 @@ describe("load --intake Knight Squire 6-slot warning retention", () => {
       squireIdx >= 0 && gateIdx >= 0 && squireIdx < gateIdx,
       `Expected [squire-6slot-missing] ahead of [RED-TEXT-GATE], got: ${JSON.stringify(daemonWarns)}`,
     );
+    assert.equal(
+      daemonWarns[squireIdx],
+      `[squire-6slot-missing] ${WEGAME_SQUIRE_WARNING}`,
+      "daemon intake must retain full bilingual Squire warning without tail truncation when within budget",
+    );
 
     // 2. Cold-start CLI path: CLI pre-resolves WeGame URL, daemon runs intake on share code only,
     //    then CLI runs mergePreResolvedLoadResult + enforceCliIntakeByteBudget.
@@ -320,9 +325,16 @@ describe("load --intake Knight Squire 6-slot warning retention", () => {
       cliWarns.some((w) => w.includes("[RED-TEXT-GATE]")),
       `Expected [RED-TEXT-GATE] in CLI intake warnings, got: ${JSON.stringify(cliWarns)}`,
     );
+    const cliSquireIdx = cliWarns.findIndex((w) => w.startsWith("[squire-6slot-missing]"));
+    const cliGateIdx = cliWarns.findIndex((w) => w.startsWith("[RED-TEXT-GATE"));
     assert.ok(
-      cliWarns.some((w) => w.includes("骑士侍从 6 槽装备") || w.includes("squire-6slot-missing")),
-      `Expected WeGame Squire 6-slot warning in CLI intake warnings, got: ${JSON.stringify(cliWarns)}`,
+      cliSquireIdx >= 0 && cliGateIdx >= 0 && cliSquireIdx < cliGateIdx,
+      `Expected [squire-6slot-missing] ahead of [RED-TEXT-GATE] in CLI intake warnings, got: ${JSON.stringify(cliWarns)}`,
+    );
+    assert.equal(
+      cliWarns[cliSquireIdx],
+      `[squire-6slot-missing] ${WEGAME_SQUIRE_WARNING}`,
+      "CLI intake under 5500B/6000B budget must preserve full Squire warning without tail truncation",
     );
 
     // 3. Long d2core variantName before "squireGear 6-slot equipment" still stays pinned across truncation.

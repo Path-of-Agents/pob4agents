@@ -47,9 +47,9 @@ Build Inspection, Audit, Compare & What-If:
 
 Items, Crafting, Runes, Instills & Rebalance:
   item          Inspect PoE2 items (--slot/--slots/--text/--file/--clipboard, #37 --ablate, auto tablet delegation) & unique ranking/catalog (item db).
-  craft         PoE2 0.5.5+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.
-  rune          Rank, list, and inspect PoE2 0.5.5+ runes, soul cores, and idols (live or offline).
-  instill       Pareto-rank, lookup, and bridge 875 ordered PoE2 0.5.5+ amulet instillations.
+  craft         PoE2 1.0+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.
+  rune          Rank, list, and inspect PoE2 1.0+ runes, soul cores, and idols (live or offline).
+  instill       Pareto-rank, lookup, and bridge 875 ordered PoE2 1.0+ amulet instillations.
   fix-gaps      5-stage zero-buy PoE2 attribute & resistance cap+overcap gap solver (never equalizes resists).
   spirit        PoE2 discrete Spirit knapsack solver (offline --budget packing, --build-summary, or daemon slot).
 

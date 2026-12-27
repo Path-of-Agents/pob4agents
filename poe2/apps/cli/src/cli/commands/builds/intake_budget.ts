@@ -17,6 +17,7 @@ import { normalizeCliEnvelope } from "../../output.js";
 
 export const CLI_INTAKE_MAX_JSON_BYTES = 5_500;
 export const CLI_INTAKE_WARNING_MAX_CHARS = 180;
+export const CLI_INTAKE_PINNED_WARNING_MAX_CHARS = 260;
 
 const PINNED_WARNING_MIN_BYTES = 160;
 

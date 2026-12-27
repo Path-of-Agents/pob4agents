@@ -57,6 +57,7 @@ const ZH_TREE_TERM_TABLE: ReadonlyArray<readonly [string, string]> = Object.entr
   持续伤害: "damage over time",
   召唤生物: "minion",
   护甲破损: "armour break",
+  护甲粉碎: "armour break",
   重度晕眩: "heavy stun",
   重晕: "heavy stun",
   眩晕积蓄: "stun buildup",
