@@ -331,6 +331,7 @@ function queryMods(
     if (
       matchesNeedle(m.name, needleLow, needleFolded) ||
       (m.nameCn !== undefined && matchesNeedle(m.nameCn, needleLow, needleFolded)) ||
+      (m.nameTw !== undefined && matchesNeedle(m.nameTw, needleLow, needleFolded)) ||
       matchesNeedle(m.modId, needleLow, needleFolded) ||
       matchesNeedle(m.group, needleLow, needleFolded) ||
       matchesNeedle(m.text, needleLow, needleFolded) ||

@@ -158,18 +158,19 @@ export function appendRemainingEntityEntries(
 
   for (const dm of POE2_DESECRATED_MOD_NAME_I18N) {
     const cn = cleanCnValue(dm.cn);
+    const tw = cleanTwValue(dm.tw);
     const searchFields = dedupeStrings(
-      [dm.nameEn, dm.textEn, dm.textCn, dm.group, dm.statId],
-      [dm.modId, cn],
+      [dm.modId, dm.textEn, dm.textCn, dm.group, dm.statId],
+      [dm.nameEn, cn, tw],
     );
     out.push({
       domain: "keyword",
       id: dm.modId,
       disambiguation: `desecrated_mod:${dm.itemClassSlug.toLowerCase()}`,
       kind: "desecrated_mod",
-      en: dm.modId,
+      en: dm.nameEn,
       cn,
-      tw: null,
+      tw,
       obtainable: true,
       officialAliases: [],
       ...(searchFields !== undefined ? { searchFields } : {}),

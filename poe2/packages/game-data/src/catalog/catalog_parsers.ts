@@ -352,6 +352,7 @@ export function parseModsViewSummary(raw: unknown): readonly ModPoolSummaryEntry
       modId: entry.modId,
       name: entry.nameEn,
       nameCn: entry.cn,
+      nameTw: entry.tw,
       affix: entry.affix,
       group: entry.group,
       ilvl: entry.ilvl,

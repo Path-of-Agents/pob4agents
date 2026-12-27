@@ -62,6 +62,7 @@ export interface ModPoolSummaryEntry {
   readonly modId: string;
   readonly name: string;
   readonly nameCn?: string | undefined;
+  readonly nameTw?: string | undefined;
   readonly affix: string;
   readonly group: string;
   readonly ilvl: number;

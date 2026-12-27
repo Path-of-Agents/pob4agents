@@ -175,9 +175,6 @@ export {
   findXmlOpenTagEnd,
   scanXmlOpenTags,
   scanXmlTagBlocks,
-  type XmlScannedOpenTag,
-  type XmlScannedTagBlock,
-  type XmlTagScanOptions,
 } from "./guardrails/xml_tag_scan.js";
 export {
   evaluateFactCardAssertionValue,

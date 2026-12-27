@@ -92,6 +92,36 @@ describe("item db --search live engine UniqueDB & engine catalog lookup", () => 
     }
   });
 
+  it("falls back cleanly to offline_catalog on 'item db --slot ... --search ...' when no engine is bootstrapped and no daemon is running", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-item-db-unbootstrapped-"));
+    try {
+      const assets = locatePoe2Assets();
+      const missingEngine = path.join(tmpDir, "no-such-engine");
+      const res = await captureCli(
+        ["item", "db", "--slot", "Weapon 1", "--search", "Tablet", "--limit", "3", "--json"],
+        {
+          runtimeDir: tmpDir,
+          cwd: tmpDir,
+          env: {
+            ...process.env,
+            POB2_RUNTIME_DIR: tmpDir,
+            POB2_ENGINE_DIR: missingEngine,
+            POB2_ASSETS_DIR: assets.assetsRoot,
+            POB2_NO_CHANGELOG_NOTICE: "1",
+          },
+        },
+      );
+      assert.equal(res.code, 0, res.stderr || res.stdout);
+      const parsed: unknown = JSON.parse(res.stdout);
+      assert.ok(isRecord(parsed) && isUnknownArray(parsed.results), res.stdout);
+      assert.equal(parsed.ok, true);
+      assert.equal(parsed.mode, "offline_catalog");
+      assert.ok(parsed.results.length >= 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   const liveEngineDir = resolveLiveEngineDir();
   it("evaluates 'item db --slot Weapon 1 --search Screamcatcher' against live engine UniqueDB when a build is loaded", {
     skip: liveEngineDir.length === 0 ? "POB2_ENGINE_DIR not configured" : false,

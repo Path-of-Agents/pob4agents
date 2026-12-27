@@ -13,14 +13,14 @@ import {
 import { type CraftDataStore, inspectBasePool, inspectItemText } from "@pob4agents/craft";
 import { type AffinityCatalogIndex, normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import { queryGameData } from "@pob4agents/game-store";
-import { resolveEngineRoot } from "@pob4agents/lua-bridge";
+import { isValidEngineDir, resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { priceSingleItem } from "@pob4agents/market";
 import { lockSecurableQuery } from "@pob4agents/market/pure";
 import type { AffinityAuditResult } from "@pob4agents/schema";
 import { parseRealm } from "@pob4agents/solvers";
 import { loadCraftEngine, loadTrade2MetaBundle } from "../../../assets/data_loader.js";
 import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
-import { callDaemon } from "../../../daemon/index.js";
+import { callDaemon, hasRunningDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
 import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
@@ -504,44 +504,65 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
   const full = parsed.booleans.get("--full") === true;
   const forceOffline = parsed.booleans.get("--offline-catalog") === true || ctx.flags.offline;
 
+  const engineDir = resolveEngineRoot(ctx.runtimeDir, {
+    env: ctx.env,
+    platform: ctx.options.platform,
+  });
+  const hasValidEngine = isValidEngineDir(engineDir, {
+    env: ctx.env,
+    platform: ctx.options.platform,
+  });
+
   if (rawSlot !== undefined && rawSlot.trim().length > 0 && !forceOffline) {
-    // Live slot ranking (and live UniqueDB --search when a build & engine are loaded).
-    const canonSlot = normalizePoe2EquipmentSlot(rawSlot, { command: "item db" });
-    const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
-    const sortStat = parsed.strings.get("--sort") ?? parsed.strings.get("--stat");
-    try {
-      const res = await callDaemon(
-        "uniques",
-        {
-          target,
-          slot: canonSlot,
-          ...(searchQuery.length > 0 ? { search: searchQuery } : {}),
-          ...(sortStat !== undefined ? { stat: sortStat } : {}),
-          top: limit,
-          eval_sanctified: parsed.booleans.get("--no-sanctified") !== true,
-          ...(full ? { include_raw: true } : {}),
-        },
-        {
-          runtimeDir: ctx.runtimeDir,
-          env: ctx.env,
-          platform: ctx.options.platform,
-          timeoutMs: 90_000,
-        },
-      );
-      return emitCommandOutput(
-        ctx,
-        res,
-        formatLiveUniquesMarkdown(res, canonSlot, resolveDisplayLang(ctx)),
-      );
-    } catch (err) {
-      const canFallbackToCatalog =
-        searchQuery.length > 0 &&
-        err instanceof AppError &&
-        (err.code === "POE2-NO-BUILD" ||
-          err.code === "POE2-ENGINE-NOT-FOUND" ||
-          err.category === "EngineUnavailable");
-      if (!canFallbackToCatalog) {
-        throw err;
+    // Live slot ranking (and live UniqueDB --search when a build & engine are available).
+    // For `--search`, skip spawning a cold daemon when no valid engine is bootstrapped and no
+    // daemon is running, while keeping strict fallback codes so genuine daemon bugs propagate.
+    const shouldTryLive =
+      searchQuery.length === 0 ||
+      hasValidEngine ||
+      (await hasRunningDaemon({
+        runtimeDir: ctx.runtimeDir,
+        env: ctx.env,
+        platform: ctx.options.platform,
+      }));
+    if (shouldTryLive) {
+      const canonSlot = normalizePoe2EquipmentSlot(rawSlot, { command: "item db" });
+      const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
+      const sortStat = parsed.strings.get("--sort") ?? parsed.strings.get("--stat");
+      try {
+        const res = await callDaemon(
+          "uniques",
+          {
+            target,
+            slot: canonSlot,
+            ...(searchQuery.length > 0 ? { search: searchQuery } : {}),
+            ...(sortStat !== undefined ? { stat: sortStat } : {}),
+            top: limit,
+            eval_sanctified: parsed.booleans.get("--no-sanctified") !== true,
+            ...(full ? { include_raw: true } : {}),
+          },
+          {
+            runtimeDir: ctx.runtimeDir,
+            env: ctx.env,
+            platform: ctx.options.platform,
+            timeoutMs: 90_000,
+          },
+        );
+        return emitCommandOutput(
+          ctx,
+          res,
+          formatLiveUniquesMarkdown(res, canonSlot, resolveDisplayLang(ctx)),
+        );
+      } catch (err) {
+        const canFallbackToCatalog =
+          searchQuery.length > 0 &&
+          err instanceof AppError &&
+          (err.code === "POE2-NO-BUILD" ||
+            err.code === "POE2-ENGINE-NOT-FOUND" ||
+            err.category === "EngineUnavailable");
+        if (!canFallbackToCatalog) {
+          throw err;
+        }
       }
     }
   }
@@ -551,10 +572,6 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
     assetsDir: ctx.options.assetsDir,
     cwd: ctx.cwd,
     env: ctx.env,
-  });
-  const engineDir = resolveEngineRoot(ctx.runtimeDir, {
-    env: ctx.env,
-    platform: ctx.options.platform,
   });
   const catalogRes = queryGameData("unique", effectiveQuery, {
     assetsDir: effectiveAssetsDir,
