@@ -89,7 +89,13 @@ function isPobMetaTagBody(text: string, bodyStart: number, bodyEnd: number): boo
   }
   if (len === 6 || len === 7 || len === 10) {
     const lower = text.slice(bodyStart, bodyEnd).toLowerCase();
-    if (lower === "custom" || lower === "mutated" || lower === "unscalable") {
+    if (
+      lower === "custom" ||
+      lower === "prefix" ||
+      lower === "suffix" ||
+      lower === "mutated" ||
+      lower === "unscalable"
+    ) {
       return true;
     }
   }
@@ -174,6 +180,7 @@ function stripTagCaseInsensitive(
 export interface StrippedDomainMod {
   readonly cleanedText: string;
   readonly domain: ModDomain;
+  readonly sideHint: AffixSide | null;
   readonly fractured: boolean;
   readonly isCrafted: boolean;
   readonly isDesecrated: boolean;
@@ -207,7 +214,19 @@ export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
   let fractured = false;
   let isCrafted = false;
   let isDesecrated = false;
+  let sideHint: AffixSide | null = null;
   let domain: ModDomain = "explicit";
+
+  const prefixTag = stripTagCaseInsensitive(s, "{prefix}");
+  if (prefixTag.matched) {
+    sideHint = "prefix";
+    s = prefixTag.text;
+  }
+  const suffixTag = stripTagCaseInsensitive(s, "{suffix}");
+  if (suffixTag.matched) {
+    sideHint = "suffix";
+    s = suffixTag.text;
+  }
 
   for (const tag of ["{fractured}", "(fractured)", "(破裂)", "（破裂）", "(分裂)", "（分裂）"]) {
     const r = stripTagCaseInsensitive(s, tag);
@@ -264,6 +283,7 @@ export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
   return {
     cleanedText: rangeRes.cleanText,
     domain,
+    sideHint,
     fractured,
     isCrafted,
     isDesecrated,
@@ -472,7 +492,7 @@ function consumeSectionLine(
     cleanText: strippedDom.cleanedText,
     inlineRanges: rangeRes.inlineRanges,
     unscalable: strippedDom.unscalable || unscal.unscalable,
-    sideHint: st.pendingSide,
+    sideHint: st.pendingSide ?? strippedDom.sideHint,
     nameHint: st.pendingName,
     tierHint: st.pendingTier,
   });

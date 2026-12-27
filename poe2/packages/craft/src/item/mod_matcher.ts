@@ -14,7 +14,7 @@ import type {
   ModEntry,
   StaleBaseWarning,
 } from "../types.js";
-import { extractBounds, extractValues } from "./clipboard_parser.js";
+import { extractBounds, extractInlineRanges, extractValues } from "./clipboard_parser.js";
 
 export function pickBestModEntry(
   candidates: readonly ModEntry[],
@@ -156,10 +156,20 @@ export function checkOutOfRangeWarning(
   return null;
 }
 
+function extractValuesWithRangeMidpoints(text: string): number[] {
+  const direct = extractValues(text);
+  const cleaned = extractInlineRanges(text).cleanText;
+  const bounds = extractBounds(cleaned);
+  if (bounds.length > direct.length) {
+    return bounds.map(([lo, hi]) => (lo + hi) / 2);
+  }
+  return direct;
+}
+
 /** #34-B1 defense-in-depth: extract numeric rolls from translated text, falling back to raw line. */
 export function extractRollValues(lookupMod: string, rawMod: string): number[] {
-  const fromLookup = extractValues(lookupMod);
-  return fromLookup.length > 0 ? fromLookup : extractValues(rawMod);
+  const fromLookup = extractValuesWithRangeMidpoints(lookupMod);
+  return fromLookup.length > 0 ? fromLookup : extractValuesWithRangeMidpoints(rawMod);
 }
 
 /**

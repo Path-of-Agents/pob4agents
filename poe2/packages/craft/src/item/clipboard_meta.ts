@@ -118,7 +118,7 @@ const FLAVOR_HEADER_KEYS: ReadonlySet<string> = new Set([
 
 const IGNORED_META_KEYS: ReadonlySet<string> = new Set(
   [
-    "itemclass 物品类别 物品類別 物品种类 物品種類 sockets 插槽 插槽数 levelreq level str dex int prefix suffix",
+    "itemclass 物品类别 物品類別 物品种类 物品種類 sockets 插槽 插槽数 levelreq level str dex int prefix suffix crafted",
     "armour evasion evasionrating energyshield ward runicward spirit uniqueid rune charmslots requirements",
     "requires catalyst catalystquality limitedto radius blockchance chancetoblock block 格挡几率 格擋機率",
     "physicaldamage elementaldamage chaosdamage criticalhitchance attackspersecond weaponrange",
