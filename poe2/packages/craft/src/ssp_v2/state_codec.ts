@@ -36,6 +36,7 @@ import type {
 
 export const SSP_V2_MAX_TARGETS = 8;
 export const HEAVY_PAD_WEIGHT_THRESHOLD = 2000;
+const SSP_V2_LOW30_MOD = 1_073_741_824; // 2^30; keeps codes without abyssMarkSide bit-identical (< 2^30)
 
 export function createFreshV2State(): SspV2State {
   return {
@@ -69,7 +70,7 @@ export function encodeV2State(st: SspV2State): number {
         ? 2
         : 3;
   const sideW = (st.sideWhittleMask ?? 0) & 3;
-  return (
+  const low30 =
     (st.hasStartingTagLock ? 1 << 29 : 0) |
     ((rar & 3) << 27) |
     ((st.hitMask & 0xff) << 19) |
@@ -81,32 +82,50 @@ export function encodeV2State(st: SspV2State): number {
     (st.hasCrafted ? 1 << 7 : 0) |
     (st.hasAbyssMark ? 1 << 6 : 0) |
     ((desCode & 3) << 4) |
-    (fracCode & 0xf)
-  );
+    (fracCode & 0xf);
+  const markSideCode =
+    st.hasAbyssMark === true
+      ? st.abyssMarkSide === "prefix"
+        ? 1
+        : st.abyssMarkSide === "suffix"
+          ? 2
+          : 0
+      : 0;
+  return low30 + markSideCode * SSP_V2_LOW30_MOD;
 }
 
 export function decodeV2State(code: number): SspV2State {
-  const hasStartingTagLock = ((code >>> 29) & 1) !== 0;
-  const rarBits = (code >>> 27) & 3;
+  const markSideCode = Math.floor(code / SSP_V2_LOW30_MOD);
+  const low = code - markSideCode * SSP_V2_LOW30_MOD;
+  const hasStartingTagLock = ((low >>> 29) & 1) !== 0;
+  const rarBits = (low >>> 27) & 3;
   const rarity: SspV2Rarity = rarBits === 0 ? "NORMAL" : rarBits === 1 ? "MAGIC" : "RARE";
-  const whittleRaw = (code >>> 11) & 3;
+  const whittleRaw = (low >>> 11) & 3;
   const whittleState: WhittleSafetyCode =
     whittleRaw === 1 ? 1 : whittleRaw === 2 ? 2 : whittleRaw === 3 ? 3 : 0;
-  const desCode = (code >>> 4) & 3;
+  const desCode = (low >>> 4) & 3;
   const desecratedJunkSide: AffixSide | null =
     desCode === 1 ? "prefix" : desCode === 2 ? "suffix" : null;
-  const fracCode = code & 0xf;
+  const fracCode = low & 0xf;
   const fracturedTargetIdx = fracCode >= 1 && fracCode <= SSP_V2_MAX_TARGETS ? fracCode - 1 : -1;
+  const hasAbyssMarkFlag = ((low >>> 6) & 1) !== 0;
+  const abyssMarkSide: AffixSide | undefined =
+    hasAbyssMarkFlag && markSideCode === 1
+      ? "prefix"
+      : hasAbyssMarkFlag && markSideCode === 2
+        ? "suffix"
+        : undefined;
   return {
     rarity,
-    hitMask: (code >>> 19) & 0xff,
-    nPref: (code >>> 16) & 7,
-    nSuff: (code >>> 13) & 7,
+    hitMask: (low >>> 19) & 0xff,
+    nPref: (low >>> 16) & 7,
+    nSuff: (low >>> 13) & 7,
     whittleState,
-    sideWhittleMask: (code >>> 9) & 3,
-    heavyPad: ((code >>> 8) & 1) !== 0,
-    hasCrafted: ((code >>> 7) & 1) !== 0,
-    hasAbyssMark: ((code >>> 6) & 1) !== 0,
+    sideWhittleMask: (low >>> 9) & 3,
+    heavyPad: ((low >>> 8) & 1) !== 0,
+    hasCrafted: ((low >>> 7) & 1) !== 0,
+    hasAbyssMark: hasAbyssMarkFlag,
+    ...(abyssMarkSide !== undefined ? { abyssMarkSide } : {}),
     hasDesecrated: desCode !== 0,
     desecratedJunkSide,
     fracturedTargetIdx,
@@ -296,16 +315,20 @@ export function craftingStateToV2State(
     (junkSuffCount > 0 && minJunkSuff < minTargetSuff ? 2 : 0);
 
   let desecratedJunkSide: AffixSide | null = null;
+  let abyssMarkSide: AffixSide | undefined;
   for (const m of state.mods) {
     if (m.isDesecrated && !m.fractured && !targetModIds.has(m.modId)) {
       desecratedJunkSide = m.affixSide;
-      break;
+    }
+    if (m.isAbyssMark && (m.affixSide === "prefix" || m.affixSide === "suffix")) {
+      abyssMarkSide = m.affixSide;
     }
   }
 
   const { nPref, nSuff } = effectiveAffixCounts(state);
   const hasStartingTagLock =
     extractNonTargetStartingAddsTags(state.base.tags, state.mods, goalSet.allTargets).length > 0;
+  const markActive = hasAbyssMark(state);
   return {
     rarity: v2Rarity,
     hitMask,
@@ -315,7 +338,8 @@ export function craftingStateToV2State(
     sideWhittleMask,
     heavyPad,
     hasCrafted: hasCraftedMod(state),
-    hasAbyssMark: hasAbyssMark(state),
+    hasAbyssMark: markActive,
+    ...(markActive && abyssMarkSide !== undefined ? { abyssMarkSide } : {}),
     hasDesecrated: hasDesecratedMod(state),
     desecratedJunkSide,
     fracturedTargetIdx,

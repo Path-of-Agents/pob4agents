@@ -352,7 +352,10 @@ export function extractPlaybookSteps(
       popcountBits(ns.hitMask) > curHits ||
       (curState.fracturedTargetIdx < 0 && ns.fracturedTargetIdx >= 0);
     const isStageProgress = (ns: typeof curState): boolean =>
-      isTargetProgress(ns) || (curState.rarity === "NORMAL" && ns.rarity === "MAGIC");
+      isTargetProgress(ns) ||
+      (curState.rarity === "NORMAL" && ns.rarity === "MAGIC") ||
+      (!curState.hasAbyssMark && ns.hasAbyssMark === true && popcountBits(ns.hitMask) >= curHits) ||
+      (curState.hasDesecrated && !ns.hasDesecrated && popcountBits(ns.hitMask) >= curHits);
 
     const targetProg = act.transitions.filter(([ns]) => isTargetProgress(ns));
     const prog =

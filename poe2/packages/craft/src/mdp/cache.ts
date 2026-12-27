@@ -24,6 +24,7 @@ import {
   lowestConfidence,
 } from "../rules/state_helpers.js";
 import type {
+  AffixSide,
   BaseItemEntry,
   CraftingState,
   ItemRarity,
@@ -40,8 +41,12 @@ export interface MdpState {
   readonly nSuff: number;
   readonly hasCrafted: boolean;
   readonly hasDesecrated: boolean;
+  /** When `hasDesecrated` is true and the desecrated mod is non-target junk, records its side for Omen of Light removal. */
+  readonly desecratedJunkSide?: AffixSide | null | undefined;
   readonly hasFracturedTarget: boolean;
   readonly hasAbyssMark: boolean;
+  /** Affix side occupied by `Mark of the Abyssal Lord` when `hasAbyssMark` is true. */
+  readonly abyssMarkSide?: AffixSide | null | undefined;
   readonly hasStartingTagLock?: boolean | undefined;
 }
 
@@ -75,12 +80,28 @@ export function createFreshMdpState(): MdpState {
   };
 }
 
+const MDP_LOW_MOD = 32_768; // 15 low bits (safe up to 38 targets within IEEE-754 integers)
+
 /**
- * Lossless integer key encoding for `MdpState` (safe up to 41 targets within IEEE-754 integers).
+ * Lossless integer key encoding for `MdpState` (safe up to 38 targets within IEEE-754 integers).
  * Avoids string allocations in hot Bellman / BFS / transition-merging loops.
  */
 export function encodeMdpState(st: MdpState): number {
   const rar = st.rarity === "NORMAL" ? 0 : st.rarity === "MAGIC" ? 1 : 2;
+  const desJunkCode = st.hasDesecrated
+    ? st.desecratedJunkSide === "prefix"
+      ? 1
+      : st.desecratedJunkSide === "suffix"
+        ? 2
+        : 0
+    : 0;
+  const markSideCode = st.hasAbyssMark
+    ? st.abyssMarkSide === "prefix"
+      ? 1
+      : st.abyssMarkSide === "suffix"
+        ? 2
+        : 0
+    : 0;
   const low =
     rar |
     ((st.nPref & 3) << 2) |
@@ -89,8 +110,47 @@ export function encodeMdpState(st: MdpState): number {
     (st.hasDesecrated ? 1 << 7 : 0) |
     (st.hasFracturedTarget ? 1 << 8 : 0) |
     (st.hasAbyssMark ? 1 << 9 : 0) |
-    (st.hasStartingTagLock ? 1 << 10 : 0);
-  return st.hitMask * 2048 + low;
+    (st.hasStartingTagLock ? 1 << 10 : 0) |
+    ((desJunkCode & 3) << 11) |
+    ((markSideCode & 3) << 13);
+  return st.hitMask * MDP_LOW_MOD + low;
+}
+
+export function decodeMdpState(code: number): MdpState {
+  const hitMask = Math.floor(code / MDP_LOW_MOD);
+  const low = code - hitMask * MDP_LOW_MOD;
+  const rarBits = low & 3;
+  const rarity: ItemRarity = rarBits === 0 ? "NORMAL" : rarBits === 1 ? "MAGIC" : "RARE";
+  const hasDesecrated = ((low >> 7) & 1) !== 0;
+  const hasAbyssMark = ((low >> 9) & 1) !== 0;
+  const desJunkBits = (low >> 11) & 3;
+  const desecratedJunkSide: AffixSide | null | undefined = hasDesecrated
+    ? desJunkBits === 1
+      ? "prefix"
+      : desJunkBits === 2
+        ? "suffix"
+        : null
+    : undefined;
+  const markSideBits = (low >> 13) & 3;
+  const abyssMarkSide: AffixSide | undefined =
+    hasAbyssMark && markSideBits === 1
+      ? "prefix"
+      : hasAbyssMark && markSideBits === 2
+        ? "suffix"
+        : undefined;
+  return {
+    rarity,
+    hitMask,
+    nPref: (low >> 2) & 3,
+    nSuff: (low >> 4) & 3,
+    hasCrafted: ((low >> 6) & 1) !== 0,
+    hasDesecrated,
+    ...(desecratedJunkSide !== undefined ? { desecratedJunkSide } : {}),
+    hasFracturedTarget: ((low >> 8) & 1) !== 0,
+    hasAbyssMark,
+    ...(abyssMarkSide !== undefined ? { abyssMarkSide } : {}),
+    ...(((low >> 10) & 1) !== 0 ? { hasStartingTagLock: true } : {}),
+  };
 }
 
 export function mdpStatesEqual(a: MdpState, b: MdpState): boolean {
@@ -100,12 +160,14 @@ export function mdpStatesEqual(a: MdpState, b: MdpState): boolean {
 export function stateToMdpKey(state: CraftingState, targets: readonly TargetSpec[]): MdpState {
   let mask = 0;
   let hasFracTarget = false;
+  const targetModIds = new Set<string>();
   for (let idx = 0; idx < targets.length; idx += 1) {
     const t = targets[idx];
     if (t === undefined) continue;
     const hitMod = state.mods.find((m) => t.matchingModIds.has(m.modId));
     if (hitMod !== undefined) {
       mask |= 1 << idx;
+      targetModIds.add(hitMod.modId);
       if (hitMod.fractured) {
         hasFracTarget = true;
       }
@@ -114,15 +176,34 @@ export function stateToMdpKey(state: CraftingState, targets: readonly TargetSpec
   const { nPref, nSuff } = effectiveAffixCounts(state);
   const hasStartingTagLock =
     extractNonTargetStartingAddsTags(state.base.tags, state.mods, targets).length > 0;
+  const hasDes = hasDesecratedMod(state);
+  const hasMark = hasAbyssMark(state);
+  let desecratedJunkSide: AffixSide | null = null;
+  let abyssMarkSide: AffixSide | undefined;
+  for (const m of state.mods) {
+    if (
+      m.isDesecrated &&
+      !m.fractured &&
+      !targetModIds.has(m.modId) &&
+      (m.affixSide === "prefix" || m.affixSide === "suffix")
+    ) {
+      desecratedJunkSide = m.affixSide;
+    }
+    if (m.isAbyssMark && (m.affixSide === "prefix" || m.affixSide === "suffix")) {
+      abyssMarkSide = m.affixSide;
+    }
+  }
   return {
     rarity: state.rarity,
     hitMask: mask,
     nPref,
     nSuff,
     hasCrafted: hasCraftedMod(state),
-    hasDesecrated: hasDesecratedMod(state),
+    hasDesecrated: hasDes,
+    ...(hasDes ? { desecratedJunkSide } : {}),
     hasFracturedTarget: hasFracTarget,
-    hasAbyssMark: hasAbyssMark(state),
+    hasAbyssMark: hasMark,
+    ...(hasMark && abyssMarkSide !== undefined ? { abyssMarkSide } : {}),
     ...(hasStartingTagLock ? { hasStartingTagLock: true } : {}),
   };
 }
@@ -425,29 +506,55 @@ export class PoolStatsCache {
       boundedMapSet(this.desecrateCache, key, empty);
       return empty;
     }
-    const hitProbs = new Map<number, number>();
-    let remProb = 1.0;
+    // Exact joint 3-choice unveil allocation under target priority order, matching `pool/actions.ts`
+    // and `ssp_v2/pool_cache.ts`: P(pick target_i) = P(any of target_0..i) - P(any of target_0..i-1).
+    // Under Abyssal Echoes, reroll iff NO target appeared in offer 1 (prob 1 - P_all), multiplying
+    // each target acceptance probability by (1 + (1 - P_all)).
+    const cumIds = new Set<string>();
+    const rawPicks: Array<readonly [number, number]> = [];
+    let prevCumProb = 0.0;
     for (let i = 0; i < this.targets.length; i += 1) {
       if ((hitMask & (1 << i)) !== 0) continue;
       const t = this.targets[i];
       if (t === undefined) continue;
-      let p3 = exactThreeChoiceUnveilProb(elig, t.matchingModIds);
-      if (echoes) {
-        p3 = 1.0 - (1.0 - p3) ** 2;
+      for (const id of t.matchingModIds) cumIds.add(id);
+      const cumProb = exactThreeChoiceUnveilProb(elig, cumIds);
+      const delta = Math.max(0.0, cumProb - prevCumProb);
+      if (delta > 1e-12) {
+        rawPicks.push([i, delta]);
       }
-      if (p3 > 0) {
-        const eff = Math.min(remProb, p3);
-        hitProbs.set(i, eff);
-        remProb = Math.max(0.0, remProb - eff);
-      }
+      prevCumProb = Math.max(prevCumProb, cumProb);
     }
+    const singleMissProb = Math.max(0.0, 1.0 - prevCumProb);
+    const echoMult = echoes ? 1.0 + singleMissProb : 1.0;
+    const hitProbs = new Map<number, number>();
+    for (const [i, p] of rawPicks) {
+      hitProbs.set(i, p * echoMult);
+    }
+    const remProb = echoes ? singleMissProb * singleMissProb : singleMissProb;
+
+    let nonTargetTotW = 0;
+    let nonTargetPrefW = 0;
     let totW = 0;
     let prefW = 0;
     for (const [m, w] of elig) {
       totW += w;
       if (m.affixSide === "prefix") prefW += w;
+      if (!cumIds.has(m.modId)) {
+        nonTargetTotW += w;
+        if (m.affixSide === "prefix") nonTargetPrefW += w;
+      }
     }
-    const fracP = totW > 0 ? prefW / totW : 0.5;
+    const fracP =
+      nonTargetTotW > 0
+        ? nonTargetPrefW / nonTargetTotW
+        : totW > 0
+          ? prefW / totW
+          : openP && !openS
+            ? 1.0
+            : !openP && openS
+              ? 0.0
+              : 0.5;
     const res: AddProbSummary = {
       hitProbs,
       missPref: remProb * fracP,

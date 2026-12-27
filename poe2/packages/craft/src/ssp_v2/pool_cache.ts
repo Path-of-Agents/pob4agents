@@ -87,6 +87,7 @@ export function boneFamilyForBaseSlug(slug: string): string | null {
 export class V2PoolCache {
   readonly engine: ModPoolEngine;
   readonly base: BaseItemEntry;
+  readonly boneFamily: string | null;
   readonly ilvl: number;
   readonly goalSet: ResolvedGoalSet;
   readonly priceModel: OrderBookPriceModel;
@@ -125,6 +126,7 @@ export class V2PoolCache {
   ) {
     this.engine = engine;
     this.base = base;
+    this.boneFamily = boneFamilyForBaseSlug(base.poe2dbSlug);
     this.ilvl = ilvl;
     this.goalSet = goalSet;
     this.priceModel = priceModel;

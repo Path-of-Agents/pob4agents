@@ -15,6 +15,7 @@ import {
 import type { BaseItemEntry, CraftingState, PolicyStep, TargetSpec } from "../types.js";
 import {
   createFreshMdpState,
+  decodeMdpState,
   encodeMdpState,
   type MdpAction,
   type MdpState,
@@ -403,18 +404,8 @@ export function replayConcretePolicy(
     if (!stateIdx.has(code)) {
       const sid = states.length;
       stateIdx.set(code, sid);
-      // Dummy non-goal placeholder if state code only appeared as key
-      states.push({
-        rarity: "RARE",
-        hitMask: Math.floor(code / 2048),
-        nPref: (code >> 2) & 3,
-        nSuff: (code >> 4) & 3,
-        hasCrafted: ((code >> 6) & 1) !== 0,
-        hasDesecrated: ((code >> 7) & 1) !== 0,
-        hasFracturedTarget: ((code >> 8) & 1) !== 0,
-        hasAbyssMark: ((code >> 9) & 1) !== 0,
-        ...(((code >> 10) & 1) !== 0 ? { hasStartingTagLock: true } : {}),
-      });
+      // Lossless decode when state code only appeared as a policy map key
+      states.push(decodeMdpState(code));
     }
     for (const [ns] of act.transitions) {
       intern(ns);

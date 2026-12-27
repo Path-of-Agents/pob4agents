@@ -3,23 +3,15 @@
  * High-end PoE2 crafting hyperedges for CraftSolver v2 (`ssp_v2`):
  * - Omen of Catalysing Exaltation (consumed jewellery catalyst quality -> tag weight boost)
  * - Omen of Greater Exaltation (exact 2-draw Exalted Orb composition)
- * - Essence of the Abyss (6th-mod Mark isolation -> 0%-risk Bone replacement)
- * - Per-side Whittling + Sinistral/Dextral Erasure (same-side lowest required level)
+ * - Essence of the Abyss (Mark of the Abyssal Lord -> 0%-risk Bone replacement & junk cleansing)
  * - Orb of Alchemy 4-mod Rare opener
  * Pure isomorphic module (0 node:* imports, 0 coupling to `mdp/*`).
- *
- * `Omen of Whittling` + `Omen of Sinistral/Dextral Erasure` on one Chaos Orb is verified: Craft of
- * Exile's live PoE 2 0.5.5.5 emulator (`beta.craftofexile.com/packages/files/package_poe2.js`)
- * exposes `OmenOnChaosLowestLevelMod` together with `OmenOnChaosPrefix`/`OmenOnChaosSuffix`, its
- * `omenIncompatibilities` table (~byte 470001) only excludes Prefix-vs-Suffix, and `poe2_chaos()`
- * (~byte 496150) consumes both, filters out fractured and off-side affixes, then removes the
- * lowest `minlvl` one (ties uniformly at random) before rolling a new affix. Live reports agree.
  */
 
 import { CATALYST_REFILL_QUALITY } from "../rules/catalyst_rules.js";
 import { computeRemovableJunkCounts, splitStartingTagLockRemoval } from "../rules/dynamic_tags.js";
 import { lowestConfidence } from "../rules/state_helpers.js";
-import { CHAOS_ORB_FLOORS, CRAFT_VERSION_RULES, EXALT_ORB_FLOORS } from "../rules/version_rules.js";
+import { EXALT_ORB_FLOORS } from "../rules/version_rules.js";
 import type { AffixSide, WeightConfidence } from "../types.js";
 import type { PushLeverFn } from "./action_pruning.js";
 import {
@@ -30,7 +22,7 @@ import {
   poolWeightShareOf,
   type V2PoolCache,
 } from "./pool_cache.js";
-import { splitDesecratedJunkRemoval } from "./rare_actions.js";
+import { legalBoneTiersForIlvl } from "./rare_actions.js";
 import { countJunkSides, encodeV2State } from "./state_codec.js";
 import type { SspV2State } from "./types.js";
 
@@ -126,7 +118,6 @@ export function appendCatalysingAndGreaterExalt(
   cache: V2PoolCache,
   pushLever: PushLeverFn,
 ): void {
-  if (st.hitMask === 0) return;
   const { base, goalSet } = cache;
   const openPCount = Math.max(0, base.maxPrefixes - st.nPref);
   const openSCount = Math.max(0, base.maxSuffixes - st.nSuff);
@@ -136,7 +127,7 @@ export function appendCatalysingAndGreaterExalt(
 
   // 1. Omen of Catalysing Exaltation (consumed matching catalyst quality -> tag weight boost)
   const refillCostEx = cache.catalystRefillCostEx;
-  if (cache.relevantCatalystTags.length > 0) {
+  if (st.hitMask !== 0 && cache.relevantCatalystTags.length > 0) {
     for (const cat of cache.relevantCatalystTags) {
       if (!cat.targetIndices.some((i) => (st.hitMask & (1 << i)) === 0)) continue;
       const catVariants: ReadonlyArray<readonly [readonly string[], boolean, boolean]> = [
@@ -187,7 +178,7 @@ export function appendCatalysingAndGreaterExalt(
   }
 
   // 2. Omen of Greater Exaltation (exact 2-draw Exalted Orb when >=2 open slots remain)
-  if (openPCount + openSCount >= 2) {
+  if (openPCount + openSCount >= 2 && (st.hitMask !== 0 || st.nPref + st.nSuff >= 1)) {
     const greaterVariants: ReadonlyArray<readonly [readonly string[], AffixSide | null]> = [
       [["Omen of Greater Exaltation"], null],
       ...(openPCount >= 2
@@ -204,6 +195,221 @@ export function appendCatalysingAndGreaterExalt(
           note: "高阶崇高预兆：单次消耗追加 2 条词缀",
         });
       }
+    }
+  }
+}
+
+function appendAbyssMarkPhaseA(
+  st: SspV2State,
+  cache: V2PoolCache,
+  pushLever: PushLeverFn,
+  jk: ReturnType<typeof computeRemovableJunkCounts>,
+  fracIdx: number,
+  fracSide: AffixSide | null,
+): void {
+  const { goalSet } = cache;
+  const remP = st.nPref - (fracSide === "prefix" ? 1 : 0) - jk.fracJunkP;
+  const remS = st.nSuff - (fracSide === "suffix" ? 1 : 0) - jk.fracJunkS;
+  const remTotAll = remP + remS;
+  if (remTotAll > 0) {
+    const bareDist: Array<readonly [SspV2State, number]> = [];
+    for (const [side, remSide, sideJunk] of [
+      ["prefix", remP, jk.remJunkP],
+      ["suffix", remS, jk.remJunkS],
+    ] as const) {
+      if (remSide <= 0 || sideJunk <= 0) continue;
+      for (const b of splitStartingTagLockRemoval(
+        st,
+        jk.remJunkTot,
+        {
+          ...st,
+          hasAbyssMark: true,
+          abyssMarkSide: side,
+          whittleState: 3,
+          sideWhittleMask: 0,
+        },
+        sideJunk / remTotAll,
+        cache.startingTagLock,
+      )) {
+        bareDist.push(b);
+      }
+    }
+    for (let i = 0; i < goalSet.allTargets.length; i += 1) {
+      const t = goalSet.allTargets[i];
+      if (t === undefined || (st.hitMask & (1 << i)) === 0 || i === fracIdx) continue;
+      bareDist.push([
+        {
+          ...st,
+          hitMask: st.hitMask & ~(1 << i),
+          hasAbyssMark: true,
+          abyssMarkSide: t.affixSide,
+          whittleState: 3,
+          sideWhittleMask: 0,
+        },
+        1.0 / remTotAll,
+      ]);
+    }
+    if (isUnitDistribution(bareDist)) {
+      pushLever("Essence of the Abyss", [], mergeTransitions(bareDist), "exact_deterministic", {
+        note: "裸深渊精华：将非分裂词缀转为深渊领主之印，供后续骨头零风险定点替换",
+      });
+    }
+  }
+
+  const abyssVariants: ReadonlyArray<readonly [readonly string[], AffixSide]> = [
+    ...(jk.remJunkP > 0 ? ([[["Omen of Sinistral Crystallisation"], "prefix"]] as const) : []),
+    ...(jk.remJunkS > 0 ? ([[["Omen of Dextral Crystallisation"], "suffix"]] as const) : []),
+  ];
+  for (const [omens, side] of abyssVariants) {
+    const sideJunk = side === "prefix" ? jk.remJunkP : jk.remJunkS;
+    const remTot = side === "prefix" ? remP : remS;
+    if (remTot <= 0 || sideJunk <= 0) continue;
+    const dist: Array<readonly [SspV2State, number]> = splitStartingTagLockRemoval(
+      st,
+      jk.remJunkTot,
+      {
+        ...st,
+        hasAbyssMark: true,
+        abyssMarkSide: side,
+        whittleState: 3,
+        sideWhittleMask: 0,
+      },
+      sideJunk / remTot,
+      cache.startingTagLock,
+    );
+    for (let i = 0; i < goalSet.allTargets.length; i += 1) {
+      const t = goalSet.allTargets[i];
+      if (t === undefined || (st.hitMask & (1 << i)) === 0 || i === fracIdx) continue;
+      if (t.affixSide !== side) continue;
+      dist.push([
+        {
+          ...st,
+          hitMask: st.hitMask & ~(1 << i),
+          hasAbyssMark: true,
+          abyssMarkSide: side,
+          whittleState: 3,
+          sideWhittleMask: 0,
+        },
+        1.0 / remTot,
+      ]);
+    }
+    // A non-target, non-junk affix on that side (crafted/desecrated filler) has no branch here;
+    // never let a distribution summing to < 1 leak an under-counted cost into the solver.
+    if (!isUnitDistribution(dist)) continue;
+    pushLever("Essence of the Abyss", omens, mergeTransitions(dist), "exact_deterministic", {
+      note: `深渊精华 + ${omens[0]}：将${side === "prefix" ? "前缀" : "后缀"}废词转为深渊领主之印，供后续骨头零风险定点替换`,
+    });
+  }
+}
+
+function appendAbyssMarkPhaseB(
+  st: SspV2State,
+  freshState: SspV2State,
+  cache: V2PoolCache,
+  bfam: string,
+  jk: ReturnType<typeof computeRemovableJunkCounts>,
+  pushLever: PushLeverFn,
+): void {
+  const { base, goalSet } = cache;
+  const markSide: AffixSide | null =
+    st.abyssMarkSide === "prefix" || st.abyssMarkSide === "suffix"
+      ? st.abyssMarkSide
+      : jk.remJunkP > 0
+        ? "prefix"
+        : jk.remJunkS > 0
+          ? "suffix"
+          : null;
+  if (markSide === null) return;
+  if ((markSide === "prefix" && st.nPref <= 0) || (markSide === "suffix" && st.nSuff <= 0)) {
+    return;
+  }
+  const nextJunk = Math.max(0, jk.remJunkTot - 1);
+  const sub: SspV2State = {
+    ...st,
+    nPref: markSide === "prefix" ? st.nPref - 1 : st.nPref,
+    nSuff: markSide === "suffix" ? st.nSuff - 1 : st.nSuff,
+    hasAbyssMark: false,
+    abyssMarkSide: null,
+    whittleState: nextJunk > 0 ? 3 : 0,
+    sideWhittleMask: 0,
+    heavyPad: nextJunk > 0 ? st.heavyPad : false,
+  };
+  const openP = sub.nPref < base.maxPrefixes;
+  const openS = sub.nSuff < base.maxSuffixes;
+  if (!openP && !openS) return;
+
+  const boneTiers = legalBoneTiersForIlvl(bfam, cache.ilvl);
+  const markVariants: Array<
+    readonly [readonly string[], boolean, boolean, boolean, string | null]
+  > = [
+    [[], openP, openS, false, null],
+    [["Omen of Sinistral Necromancy"], openP, false, false, null],
+    [["Omen of Dextral Necromancy"], false, openS, false, null],
+    [["Omen of Abyssal Echoes"], openP, openS, true, null],
+    [["Omen of Sinistral Necromancy", "Omen of Abyssal Echoes"], openP, false, true, null],
+    [["Omen of Dextral Necromancy", "Omen of Abyssal Echoes"], false, openS, true, null],
+  ];
+  for (const boss of cache.relevantBossOmens) {
+    if (!boss.targetIndices.some((i) => (sub.hitMask & (1 << i)) === 0)) continue;
+    markVariants.push([[boss.omenName], openP, openS, false, boss.bossTag]);
+    markVariants.push([
+      [boss.omenName, "Omen of Abyssal Echoes"],
+      openP,
+      openS,
+      true,
+      boss.bossTag,
+    ]);
+    if (openP && boss.hasPrefixTarget) {
+      markVariants.push([
+        [boss.omenName, "Omen of Sinistral Necromancy"],
+        true,
+        false,
+        false,
+        boss.bossTag,
+      ]);
+      markVariants.push([
+        [boss.omenName, "Omen of Sinistral Necromancy", "Omen of Abyssal Echoes"],
+        true,
+        false,
+        true,
+        boss.bossTag,
+      ]);
+    }
+    if (openS && boss.hasSuffixTarget) {
+      markVariants.push([
+        [boss.omenName, "Omen of Dextral Necromancy"],
+        false,
+        true,
+        false,
+        boss.bossTag,
+      ]);
+      markVariants.push([
+        [boss.omenName, "Omen of Dextral Necromancy", "Omen of Abyssal Echoes"],
+        false,
+        true,
+        true,
+        boss.bossTag,
+      ]);
+    }
+  }
+
+  for (const boneSpec of boneTiers) {
+    for (const [omens, op, os, ech, bossTag] of markVariants) {
+      if (!op && !os) continue;
+      const probs = cache.desecrateProbs(
+        op,
+        os,
+        boneSpec.minModLevelFloor,
+        sub.hitMask,
+        ech,
+        bossTag,
+        sub.hasStartingTagLock === true,
+      );
+      const trans = buildAddTransitions(sub, freshState, goalSet, probs, { setDesecrated: true });
+      pushLever(boneSpec.name, omens, trans, probs.confidence, {
+        poolWeightShare: poolWeightShareOf(probs),
+        note: "骨头 100% 定点吞掉深渊领主之印（零误伤其余词缀）",
+      });
     }
   }
 }
@@ -226,199 +432,21 @@ export function appendAbyssMarkActions(
       ? (goalSet.allTargets[fracIdx]?.affixSide ?? null)
       : null;
 
-  // Phase A: Apply Essence of the Abyss on a 5..6-mod Rare item with >=2 hits & junk to mark a junk slot
   const hitCount = st.nPref + st.nSuff - junkP - junkS;
+  const hasFullSide = st.nPref >= base.maxPrefixes || st.nSuff >= base.maxSuffixes;
+  const hasFracturedBase =
+    fracIdx >= 0 || (st.hasStartingTagLock === true && cache.startingTagLock.lockFractured);
   if (
     !st.hasAbyssMark &&
-    st.nPref + st.nSuff >= 5 &&
-    hitCount >= 2 &&
-    (jk.remJunkP > 0 || jk.remJunkS > 0)
+    (jk.remJunkP > 0 || jk.remJunkS > 0) &&
+    ((st.nPref + st.nSuff >= 5 && hitCount >= 2) ||
+      (hasFullSide && hitCount >= 1 && st.nPref + st.nSuff >= 4) ||
+      (hasFracturedBase && st.nPref + st.nSuff >= 3))
   ) {
-    const abyssVariants: ReadonlyArray<readonly [readonly string[], AffixSide]> = [
-      ...(jk.remJunkP > 0 ? ([[["Omen of Sinistral Crystallisation"], "prefix"]] as const) : []),
-      ...(jk.remJunkS > 0 ? ([[["Omen of Dextral Crystallisation"], "suffix"]] as const) : []),
-    ];
-    for (const [omens, side] of abyssVariants) {
-      const sideJunk = side === "prefix" ? jk.remJunkP : jk.remJunkS;
-      const fracJunk = side === "prefix" ? jk.fracJunkP : jk.fracJunkS;
-      const remTot =
-        (side === "prefix" ? st.nPref : st.nSuff) - (fracSide === side ? 1 : 0) - fracJunk;
-      if (remTot <= 0 || sideJunk <= 0) continue;
-      // Only synthesize when this side has pure junk (100% safe) or 1 removable target max
-      const dist: Array<readonly [SspV2State, number]> = splitStartingTagLockRemoval(
-        st,
-        jk.remJunkTot,
-        { ...st, hasAbyssMark: true },
-        sideJunk / remTot,
-        cache.startingTagLock,
-      );
-      for (let i = 0; i < goalSet.allTargets.length; i += 1) {
-        const t = goalSet.allTargets[i];
-        if (t === undefined || (st.hitMask & (1 << i)) === 0 || i === fracIdx) continue;
-        if (t.affixSide !== side) continue;
-        dist.push([{ ...st, hitMask: st.hitMask & ~(1 << i), hasAbyssMark: true }, 1.0 / remTot]);
-      }
-      // A non-target, non-junk affix on that side (crafted/desecrated filler) has no branch here;
-      // never let a distribution summing to < 1 leak an under-counted cost into the solver.
-      if (!isUnitDistribution(dist)) continue;
-      pushLever("Essence of the Abyss", omens, mergeTransitions(dist), "exact_deterministic", {
-        note: `深渊精华 + ${omens[0]}：将${side === "prefix" ? "前缀" : "后缀"}废词转为深渊领主之印，供后续骨头零风险定点替换`,
-      });
-    }
+    appendAbyssMarkPhaseA(st, cache, pushLever, jk, fracIdx, fracSide);
     return;
   }
-
-  // Phase B: Replace Mark of the Abyssal Lord with a Desecration Bone (0% risk to all target mods!)
-  if (st.hasAbyssMark && (jk.remJunkP > 0 || jk.remJunkS > 0)) {
-    const boneSpec =
-      bfam === "Cranium" || bfam === "Vertebrae"
-        ? {
-            name: `Preserved ${bfam}`,
-            minModLevelFloor: CRAFT_VERSION_RULES.currencyMinModLevelFloors.bone.preserved,
-          }
-        : cache.ilvl >= CRAFT_VERSION_RULES.currencyMinModLevelFloors.bone.ancient
-          ? {
-              name: `Ancient ${bfam}`,
-              minModLevelFloor: CRAFT_VERSION_RULES.currencyMinModLevelFloors.bone.ancient,
-            }
-          : {
-              name: `Preserved ${bfam}`,
-              minModLevelFloor: CRAFT_VERSION_RULES.currencyMinModLevelFloors.bone.preserved,
-            };
-    const sub: SspV2State = {
-      ...st,
-      nPref: jk.remJunkP > 0 ? st.nPref - 1 : st.nPref,
-      nSuff: jk.remJunkP > 0 ? st.nSuff : st.nSuff - 1,
-      hasAbyssMark: false,
-    };
-    const openP = sub.nPref < base.maxPrefixes;
-    const openS = sub.nSuff < base.maxSuffixes;
-    const markVariants: ReadonlyArray<readonly [readonly string[], boolean, boolean, boolean]> = [
-      [[], openP, openS, false],
-      [["Omen of Abyssal Echoes"], openP, openS, true],
-      ...(openP
-        ? ([
-            [["Omen of Sinistral Necromancy", "Omen of Abyssal Echoes"], true, false, true],
-          ] as const)
-        : []),
-      ...(openS
-        ? ([[["Omen of Dextral Necromancy", "Omen of Abyssal Echoes"], false, true, true]] as const)
-        : []),
-    ];
-    for (const [omens, op, os, ech] of markVariants) {
-      if (!op && !os) continue;
-      const probs = cache.desecrateProbs(
-        op,
-        os,
-        boneSpec.minModLevelFloor,
-        sub.hitMask,
-        ech,
-        null,
-        sub.hasStartingTagLock === true,
-      );
-      const trans = buildAddTransitions(sub, freshState, goalSet, probs, { setDesecrated: true });
-      pushLever(boneSpec.name, omens, trans, probs.confidence, {
-        poolWeightShare: poolWeightShareOf(probs),
-        note: "骨头 100% 定点吞掉深渊领主之印（零误伤其余 5 词）",
-      });
-    }
-  }
-}
-
-/**
- * Chaos Orb + `Omen of Whittling` + `Omen of Sinistral/Dextral Erasure`: the pair is legal and the
- * removal is the lowest required-level affix *of that side* (fractured and off-side affixes are
- * filtered first, ties are uniform). Only generated when `sideWhittleMask` proved that side has
- * junk strictly below that side's targets; a tie (`whittleState === 2`) is handled by
- * `appendRareWhittleAndAnnul`, which models the uniform tie risk.
- */
-export function appendPerSideWhittleActions(
-  st: SspV2State,
-  freshState: SspV2State,
-  cache: V2PoolCache,
-  pushLever: PushLeverFn,
-): void {
-  const sideW = st.sideWhittleMask ?? 0;
-  if (sideW === 0) return;
-  const { base, goalSet } = cache;
-  const { junkP, junkS } = countJunkSides(st, goalSet);
-  const jk = computeRemovableJunkCounts(st.hasStartingTagLock, junkP, junkS, cache.startingTagLock);
-  const configs: ReadonlyArray<readonly [boolean, string, number]> = [
-    ...((sideW & 1) !== 0 && jk.remJunkP > 0
-      ? ([[true, "Omen of Sinistral Erasure", jk.remJunkP]] as const)
-      : []),
-    ...((sideW & 2) !== 0 && jk.remJunkS > 0
-      ? ([[false, "Omen of Dextral Erasure", jk.remJunkS]] as const)
-      : []),
-  ];
-  for (const [remP, erasureOmen, sideJunk] of configs) {
-    const nextJunk = jk.remJunkTot - 1;
-    const sub: SspV2State = {
-      ...st,
-      nPref: st.nPref - (remP ? 1 : 0),
-      nSuff: st.nSuff - (remP ? 0 : 1),
-      whittleState: nextJunk > 0 ? 3 : 0,
-      sideWhittleMask: sideW & ~(remP ? 1 : 2),
-      heavyPad: nextJunk > 0 ? st.heavyPad : false,
-    };
-    for (const [lname, floor] of CHAOS_ORB_FLOORS) {
-      const dist: Array<readonly [SspV2State, number]> = [];
-      let conf: WeightConfidence = "verified_community";
-      let shareSum = 0;
-      let shareWeight = 0;
-      let jpProb = 0;
-      let jpResaleW = 0;
-      const jpByResale = new Map<number, number>();
-      // Same desecrated-junk & starting-tag-lock split and jackpot accounting as `appendRareWhittleAndAnnul`.
-      for (const [branch, branchW] of splitDesecratedJunkRemoval(
-        st,
-        remP ? "prefix" : "suffix",
-        sideJunk,
-        sub,
-        1.0,
-        jk.remJunkTot,
-        cache.startingTagLock,
-      )) {
-        const probs = cache.normalAddProbs(
-          branch.nPref < base.maxPrefixes,
-          branch.nSuff < base.maxSuffixes,
-          floor,
-          branch.hitMask,
-          branch.heavyPad,
-          "RARE",
-          true,
-          null,
-          0,
-          branch.hasStartingTagLock === true,
-        );
-        conf = probs.confidence;
-        const share = poolWeightShareOf(probs);
-        if (share !== null) {
-          shareSum += branchW * share;
-          shareWeight += branchW;
-        }
-        for (const [ns, p] of buildAddTransitions(branch, freshState, goalSet, probs)) {
-          dist.push([ns, branchW * p]);
-        }
-        if (probs.jackpotProb > 0) {
-          jpProb += branchW * probs.jackpotProb;
-          jpResaleW += branchW * probs.jackpotProb * probs.jackpotAvgResaleEx;
-          for (const [jpP, resale] of probs.jackpotOutcomes) {
-            jpByResale.set(resale, (jpByResale.get(resale) ?? 0) + branchW * jpP);
-          }
-        }
-      }
-      const jpOutcomes: Array<readonly [number, number]> = [...jpByResale.entries()].map(
-        ([resale, p]) => [p, resale] as const,
-      );
-      pushLever(lname, ["Omen of Whittling", erasureOmen], mergeTransitions(dist), conf, {
-        replacementReturnProb: jpProb,
-        jackpotProb: jpProb,
-        jackpotResaleEx: jpProb > 0 ? jpResaleW / jpProb : 0,
-        jackpotOutcomes: jpOutcomes,
-        poolWeightShare: shareWeight > 0 ? shareSum / shareWeight : null,
-        note: `分侧消减（Whittling + ${erasureOmen}）：按同侧最低需求等级定点剔除${remP ? "前缀" : "后缀"}废词，跨侧保护对侧低级毕业词（平级不置安全位，不给该侧边）`,
-      });
-    }
+  if (st.hasAbyssMark) {
+    appendAbyssMarkPhaseB(st, freshState, cache, bfam, jk, pushLever);
   }
 }

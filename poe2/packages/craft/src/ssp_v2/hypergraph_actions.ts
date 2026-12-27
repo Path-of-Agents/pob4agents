@@ -24,14 +24,17 @@ import {
   appendAnnulActions,
   appendRareExaltAndDesecrate,
   appendRarePerfectEssences,
-  appendRareWhittleAndAnnul,
 } from "./rare_actions.js";
 import {
   appendAbyssMarkActions,
   appendCatalysingAndGreaterExalt,
   appendNormalAlchemyOpener,
-  appendPerSideWhittleActions,
 } from "./rare_advanced_actions.js";
+import {
+  appendPerSideWhittleActions,
+  appendRareNakedChaosActions,
+  appendRareWhittleAndErasure,
+} from "./rare_chaos_actions.js";
 import { encodeV2State } from "./state_codec.js";
 import type { HumanGateConfig, SspV2State } from "./types.js";
 
@@ -252,13 +255,18 @@ export function synthesizeHyperedgeActions(
   if (st.rarity === "MAGIC") {
     appendMagicItemActions(st, freshState, cache, pushLever);
   } else if (st.rarity === "RARE") {
-    appendRareExaltAndDesecrate(st, freshState, cache, pushLever);
-    appendCatalysingAndGreaterExalt(st, freshState, cache, pushLever);
-    appendAbyssMarkActions(st, freshState, cache, pushLever);
-    appendRareWhittleAndAnnul(st, freshState, cache, pushLever);
-    appendPerSideWhittleActions(st, freshState, cache, pushLever);
-    appendAnnulActions(st, cache, pushLever);
-    appendRarePerfectEssences(st, cache, pushLever);
+    if (st.hasAbyssMark === true && !st.hasDesecrated && cache.boneFamily !== null) {
+      appendAbyssMarkActions(st, freshState, cache, pushLever);
+    } else {
+      appendRareExaltAndDesecrate(st, freshState, cache, pushLever);
+      appendCatalysingAndGreaterExalt(st, freshState, cache, pushLever);
+      appendAbyssMarkActions(st, freshState, cache, pushLever);
+      appendRareNakedChaosActions(st, freshState, cache, pushLever);
+      appendRareWhittleAndErasure(st, freshState, cache, pushLever);
+      appendPerSideWhittleActions(st, freshState, cache, pushLever);
+      appendAnnulActions(st, cache, pushLever);
+      appendRarePerfectEssences(st, cache, pushLever);
+    }
   }
 
   const selected = pruneParetoDominatedActions(raw);

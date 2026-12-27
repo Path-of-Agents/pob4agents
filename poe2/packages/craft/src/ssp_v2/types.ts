@@ -44,6 +44,8 @@ export interface SspV2State {
   readonly hasCrafted: boolean;
   /** Whether the item currently bears `Mark of the Abyssal Lord` (Essence of the Abyss; next Bone replaces it with 0% collateral risk). */
   readonly hasAbyssMark?: boolean | undefined;
+  /** Affix side occupied by `Mark of the Abyssal Lord` when `hasAbyssMark` is true (determines which slot Bone frees). */
+  readonly abyssMarkSide?: AffixSide | null | undefined;
   readonly hasDesecrated: boolean;
   /** When `hasDesecrated` is true and the desecrated affix is non-target junk, records its side for Omen of Light removal. */
   readonly desecratedJunkSide?: AffixSide | null | undefined;
