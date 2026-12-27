@@ -169,6 +169,15 @@ export {
   type XmlSkeletonCompletionResult,
 } from "./guardrails/xml_skeleton.js";
 export {
+  escapeQuotedGtInXmlTags,
+  findXmlOpenTagEnd,
+  scanXmlOpenTags,
+  scanXmlTagBlocks,
+  type XmlScannedOpenTag,
+  type XmlScannedTagBlock,
+  type XmlTagScanOptions,
+} from "./guardrails/xml_tag_scan.js";
+export {
   evaluateFactCardAssertionValue,
   FACT_CARD_PROBE_ASSERTIONS,
   type FactCardProbeAssertion,

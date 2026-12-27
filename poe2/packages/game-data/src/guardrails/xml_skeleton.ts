@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, echoText, toAsciiLower } from "@pob4agents/core";
 import { resolvePoe2ClassSpecForBuild } from "../classes/class_specs.js";
+import { findXmlOpenTagEnd } from "./xml_tag_scan.js";
 
 export interface XmlSkeletonCompletionResult {
   readonly xml: string;
@@ -72,11 +73,12 @@ function stripCommentsAndNotesLinear(xml: string): string {
       pos = nextIdx + 6;
       continue;
     }
-    const openEnd = lower.indexOf(">", nextIdx + 6);
-    if (openEnd < 0) {
+    const openEndExcl = findXmlOpenTagEnd(xml, nextIdx);
+    if (openEndExcl < 0) {
       chunks.push(xml.slice(pos));
       break;
     }
+    const openEnd = openEndExcl - 1;
     chunks.push(xml.slice(pos, nextIdx));
     if (lower.charCodeAt(openEnd - 1) === 47) {
       // Self-closing `<Notes/>`
@@ -183,10 +185,11 @@ function findFirstOpenTagRange(
       continue;
     }
     if (isTagNameBoundary(lower.charCodeAt(tagIdx + needle.length))) {
-      const end = xml.indexOf(">", tagIdx + needle.length);
-      if (end < 0 || end >= toIdx) {
+      const endExcl = findXmlOpenTagEnd(xml, tagIdx);
+      if (endExcl < 0 || endExcl - 1 >= toIdx) {
         return null;
       }
+      const end = endExcl - 1;
       return { start: tagIdx, end, selfClosing: xml.charCodeAt(end - 1) === 47 };
     }
     pos = tagIdx + needle.length;

@@ -3,9 +3,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseBuildInfoFromXml } from "@pob4agents/analyzer";
-import { decodeXmlEntities } from "@pob4agents/build-import/pure";
+import { decodeXmlEntities, readXmlAttr } from "@pob4agents/build-import/pure";
 import { AppError, EXIT_CODES, echoPath, isRecord, shareCodeToXml } from "@pob4agents/core";
-import { validateBuildXml } from "@pob4agents/game-data";
+import { scanXmlOpenTags, scanXmlTagBlocks, validateBuildXml } from "@pob4agents/game-data";
 import {
   type EquippedSlotAudit,
   isUnknownArray,
@@ -13,19 +13,6 @@ import {
   resolveItemAugmentTypes,
   type StatSnapshot,
 } from "@pob4agents/solvers";
-
-const PLAYER_STAT_RE =
-  /<\s*PlayerStat\b[^>]*\bstat\s*=\s*["']([^"']+)["'][^>]*\bvalue\s*=\s*["']([^"']+)["'][^>]*\/?>/gi;
-const PLAYER_STAT_REV_RE =
-  /<\s*PlayerStat\b[^>]*\bvalue\s*=\s*["']([^"']+)["'][^>]*\bstat\s*=\s*["']([^"']+)["'][^>]*\/?>/gi;
-const ITEMS_BLOCK_RE = /<\s*Items\b[^>]*>([\s\S]*?)<\s*\/\s*Items\s*>/i;
-const SLOT_TAG_RE = /<\s*Slot\b([^>]*)\/?>/gi;
-const ITEM_BLOCK_RE = /<\s*Item\b([^>]*)>([\s\S]*?)<\s*\/\s*Item\s*>/gi;
-const ATTR_NAME_RE = /\bname\s*=\s*["']([^"']*)["']/i;
-const ATTR_ITEM_ID_RE = /\bitemId\s*=\s*["'](\d+)["']/i;
-const ATTR_ID_RE = /\bid\s*=\s*["'](\d+)["']/i;
-const CONFIG_CUSTOM_MODS_RE =
-  /<\s*Input\b[^>]*\bname\s*=\s*["']customMods["'][^>]*\bstring\s*=\s*["']([^"']*)["']/i;
 
 const CATALYST_SLOTS: ReadonlySet<string> = new Set(["amulet", "ring 1", "ring 2"]);
 const WEAPON_SLOT_NAMES: ReadonlySet<string> = new Set([
@@ -37,22 +24,14 @@ const WEAPON_SLOT_NAMES: ReadonlySet<string> = new Set([
 
 function parsePlayerStats(xml: string): Map<string, number> {
   const out = new Map<string, number>();
-  for (const [re, statIdx, valIdx] of [
-    [PLAYER_STAT_RE, 1, 2],
-    [PLAYER_STAT_REV_RE, 2, 1],
-  ] as const) {
-    re.lastIndex = 0;
-    let m = re.exec(xml);
-    while (m !== null) {
-      const key = m[statIdx]?.trim();
-      const rawVal = m[valIdx]?.trim();
-      if (key !== undefined && key.length > 0 && rawVal !== undefined) {
-        const num = Number(rawVal);
-        if (Number.isFinite(num)) {
-          out.set(key, num);
-        }
+  for (const tag of scanXmlOpenTags(xml, "PlayerStat", { caseInsensitive: true })) {
+    const key = readXmlAttr(tag.header, "stat")?.trim();
+    const rawVal = readXmlAttr(tag.header, "value")?.trim();
+    if (key !== undefined && key.length > 0 && rawVal !== undefined && rawVal.length > 0) {
+      const num = Number(rawVal);
+      if (Number.isFinite(num)) {
+        out.set(key, num);
       }
-      m = re.exec(xml);
     }
   }
   return out;
@@ -264,20 +243,16 @@ export function extractOfflineFixGapsFromXml(
 ): XmlFixGapsExtraction {
   const buildInfo = parseBuildInfoFromXml(xml);
   const pstats = parsePlayerStats(xml);
-  const itemsBlock = ITEMS_BLOCK_RE.exec(xml)?.[1] ?? "";
+  const itemsBlock = scanXmlTagBlocks(xml, "Items", { caseInsensitive: true })[0]?.inner ?? "";
 
   const slotById = new Map<number, string>();
-  SLOT_TAG_RE.lastIndex = 0;
-  let sm = SLOT_TAG_RE.exec(itemsBlock);
-  while (sm !== null) {
-    const attrs = sm[1] ?? "";
-    const sname = ATTR_NAME_RE.exec(attrs)?.[1]?.trim() ?? "";
-    const iidRaw = ATTR_ITEM_ID_RE.exec(attrs)?.[1];
-    const iid = iidRaw !== undefined ? Number.parseInt(iidRaw, 10) : 0;
+  for (const slotTag of scanXmlOpenTags(itemsBlock, "Slot", { caseInsensitive: true })) {
+    const sname = readXmlAttr(slotTag.header, "name")?.trim() ?? "";
+    const iidRaw = readXmlAttr(slotTag.header, "itemId")?.trim();
+    const iid = iidRaw !== undefined && /^\d+$/.test(iidRaw) ? Number.parseInt(iidRaw, 10) : 0;
     if (sname.length > 0 && iid > 0 && !slotById.has(iid)) {
       slotById.set(iid, sname);
     }
-    sm = SLOT_TAG_RE.exec(itemsBlock);
   }
 
   const acc = {
@@ -295,15 +270,14 @@ export function extractOfflineFixGapsFromXml(
   };
 
   const slots: EquippedSlotAudit[] = [];
-  ITEM_BLOCK_RE.lastIndex = 0;
-  let im = ITEM_BLOCK_RE.exec(itemsBlock);
-  while (im !== null) {
-    const attrs = im[1] ?? "";
-    const idRaw = ATTR_ID_RE.exec(attrs)?.[1];
-    const itemId = idRaw !== undefined ? Number.parseInt(idRaw, 10) : 0;
+  for (const itemBlock of scanXmlTagBlocks(itemsBlock, "Item", { caseInsensitive: true })) {
+    if (itemBlock.selfClosing) {
+      continue;
+    }
+    const idRaw = readXmlAttr(itemBlock.header, "id")?.trim();
+    const itemId = idRaw !== undefined && /^\d+$/.test(idRaw) ? Number.parseInt(idRaw, 10) : 0;
     const slotName = slotById.get(itemId);
-    const rawText = decodeXmlEntities((im[2] ?? "").trim());
-    im = ITEM_BLOCK_RE.exec(itemsBlock);
+    const rawText = decodeXmlEntities(itemBlock.inner.trim());
 
     if (slotName === undefined) {
       continue;
@@ -339,9 +313,15 @@ export function extractOfflineFixGapsFromXml(
     });
   }
 
-  const customMods = CONFIG_CUSTOM_MODS_RE.exec(xml)?.[1];
+  let customMods: string | undefined;
+  for (const inp of scanXmlOpenTags(xml, "Input", { caseInsensitive: true })) {
+    if (readXmlAttr(inp.header, "name")?.trim().toLowerCase() === "custommods") {
+      customMods = readXmlAttr(inp.header, "string");
+      break;
+    }
+  }
   if (customMods !== undefined && customMods.length > 0) {
-    accumulateTextStats(decodeXmlEntities(customMods), acc);
+    accumulateTextStats(customMods, acc);
   }
 
   const hasPlayerStats =

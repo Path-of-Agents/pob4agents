@@ -16,8 +16,11 @@ import {
 } from "@pob4agents/core";
 import {
   buildPoe2ClassNameToIdMap,
+  escapeQuotedGtInXmlTags,
   POE2_FALLBACK_CLASS_NAMES,
   resolvePoe2Classes,
+  scanXmlOpenTags,
+  scanXmlTagBlocks,
   validateBuildXml,
 } from "@pob4agents/game-data";
 import type { BridgeClient, EngineCaller } from "@pob4agents/lua-bridge";
@@ -27,10 +30,6 @@ import type {
   BuildSourceResolver,
 } from "./compare/compare.js";
 import type { AnalyzerWorker, SlotHistoryAdapter } from "./worker_adapter.js";
-
-const BUILD_TAG_RE = /<\s*Build\b([^>]*)>/i;
-const TREE_BLOCK_RE = /<\s*Tree\b([^>]*)>([\s\S]*?)<\/\s*Tree\s*>/i;
-const SPEC_TAG_RE = /<\s*Spec\b([^>]*)>/gi;
 
 const DEFAULT_CLASS_NAME_TO_ID: ReadonlyMap<string, number> =
   buildPoe2ClassNameToIdMap(POE2_FALLBACK_CLASS_NAMES);
@@ -130,20 +129,18 @@ function extractSpecMetadata(xmlNoComments: string): {
   readonly classId: number | null;
   readonly treeVersion: string | null;
 } {
-  const treeMatch = TREE_BLOCK_RE.exec(xmlNoComments);
+  const treeBlock = scanXmlTagBlocks(xmlNoComments, "Tree", { caseInsensitive: true })[0];
   const specHeaders: string[] = [];
   let activeIdx: number | null = null;
 
-  if (treeMatch !== null) {
-    const treeHeader = treeMatch[1] ?? "";
-    const treeBody = treeMatch[2] ?? "";
-    for (const m of treeBody.matchAll(SPEC_TAG_RE)) {
-      specHeaders.push(m[1] ?? "");
+  if (treeBlock !== undefined) {
+    for (const spec of scanXmlOpenTags(treeBlock.inner, "Spec", { caseInsensitive: true })) {
+      specHeaders.push(spec.header);
     }
-    activeIdx = readNonNegativeIntXmlAttr(treeHeader, "activeSpec");
+    activeIdx = readNonNegativeIntXmlAttr(treeBlock.header, "activeSpec");
   } else {
-    for (const m of xmlNoComments.matchAll(SPEC_TAG_RE)) {
-      specHeaders.push(m[1] ?? "");
+    for (const spec of scanXmlOpenTags(xmlNoComments, "Spec", { caseInsensitive: true })) {
+      specHeaders.push(spec.header);
     }
   }
 
@@ -303,7 +300,8 @@ function extractNotesTagInner(xml: string): string {
 
 export function parseBuildInfoFromXml(xml: string, options?: ParseBuildInfoOptions): BuildInfo {
   const xmlNoComments = stripXmlComments(xml);
-  const buildAttrs = BUILD_TAG_RE.exec(xmlNoComments)?.[1] ?? "";
+  const buildAttrs =
+    scanXmlOpenTags(xmlNoComments, "Build", { caseInsensitive: true })[0]?.header ?? "";
   const parsedLevel = readNonNegativeIntXmlAttr(buildAttrs, "level") ?? 1;
   const level = Math.max(1, Math.min(MAX_CHARACTER_LEVEL, parsedLevel));
   const rawClassName = readXmlAttr(buildAttrs, "className")?.trim() ?? "";
@@ -540,11 +538,16 @@ export function ensureCodeAndXml(codeOrXml: string): {
   const trimmed = codeOrXml.trim();
   if (trimmed.startsWith("<")) {
     validateBuildXml(trimmed, { expectedGame: "poe2", sourceHint: "slot_export" });
-    return { xml: trimmed, code: xmlToShareCode(trimmed) };
+    const normalized = escapeQuotedGtInXmlTags(trimmed);
+    return { xml: normalized, code: xmlToShareCode(normalized) };
   }
   const xml = shareCodeToXml(trimmed);
   validateBuildXml(xml, { expectedGame: "poe2", sourceHint: "slot_export" });
-  return { xml, code: trimmed };
+  const normalized = escapeQuotedGtInXmlTags(xml);
+  return {
+    xml: normalized,
+    code: normalized !== xml ? xmlToShareCode(normalized) : trimmed,
+  };
 }
 
 export interface ExportBuildFromWorkerOptions {

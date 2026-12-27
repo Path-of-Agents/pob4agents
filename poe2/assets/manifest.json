@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 42,
+    "lua": 43,
     "data": 31,
-    "total": 73
+    "total": 74
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -130,8 +130,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 22513,
-      "sha256": "d52ca08c5e1c49feb533b14aef7251b8654167f5867ab0b8b28e39b566749366"
+      "bytes": 22701,
+      "sha256": "4bb3954d15af395784ee4c029f0cacd62ec412322a1c0d1866c02e090fccef57"
     },
     {
       "file": "lua/poe2_split_personality_shield.lua",
@@ -162,6 +162,11 @@
       "file": "lua/poe2_ward_probe.lua",
       "bytes": 7052,
       "sha256": "720c7d2247765296c2ee5680e15a59ffd7dcf719d0f060c07a3fac43be8b5cf2"
+    },
+    {
+      "file": "lua/poe2_xml_quote_gt_shield.lua",
+      "bytes": 7756,
+      "sha256": "ef8e4853d06e110e58c70e563c27604ac907477aaa09256c10467f1fcf181616"
     },
     {
       "file": "lua/red_text_probe.lua",

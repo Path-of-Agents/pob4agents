@@ -15,6 +15,7 @@ import {
 import { isUnknownArray, readOptionalString, readStringOr, xmlToShareCode } from "@pob4agents/core";
 import {
   ensurePoe2XmlSkeletonSections,
+  escapeQuotedGtInXmlTags,
   parseSquireSignalsFromXml,
   resolveLocalizedPoe2ClassName,
   resolvePoe2ClassLocale,
@@ -474,9 +475,11 @@ export async function runBridgeLoadWithFixups(
   resolvedCode: string,
   resolvedXml: string,
 ): Promise<BridgeLoadWithFixupsResult> {
-  const skeleton = ensurePoe2XmlSkeletonSections(resolvedXml);
-  const loadXml = skeleton.changed ? skeleton.xml : resolvedXml;
-  const loadCode = skeleton.changed ? xmlToShareCode(loadXml) : resolvedCode;
+  const escapedXml = escapeQuotedGtInXmlTags(resolvedXml);
+  const skeleton = ensurePoe2XmlSkeletonSections(escapedXml);
+  const loadXml = skeleton.xml;
+  const loadCode =
+    skeleton.changed || escapedXml !== resolvedXml ? xmlToShareCode(loadXml) : resolvedCode;
   const impRes = await client.call("import_code", { code: loadCode, mode: "replace" });
   const fixups = await applyPostLoadFixups({
     call: (m, p) => client.call(m, p),

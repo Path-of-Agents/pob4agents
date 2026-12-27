@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { scanXmlOpenTags, scanXmlTagBlocks } from "@pob4agents/game-data";
 import {
   type AlternateClassStartBinding,
   findDisconnectedPassiveNodes,
@@ -15,14 +16,6 @@ import {
 } from "./fox_idol_bonded.js";
 import { type EquippedItemRawTuple, scanResOverrideLinesInItems } from "./res_override.js";
 
-const BUILD_TAG_RE = /<Build\b([^>]*)>/i;
-const ITEMS_BLOCK_RE = /<Items\b([^>]*)>([\s\S]*?)<\/Items>/i;
-const ITEM_SET_RE = /<ItemSet\b([^>]*)>([\s\S]*?)<\/ItemSet>/gi;
-const SLOT_TAG_RE = /<Slot\b([^>]*)\/?>/gi;
-const ITEM_TAG_RE = /<Item\b([^>]*)>([\s\S]*?)<\/Item>/gi;
-const TREE_BLOCK_RE = /<Tree\b([^>]*)>([\s\S]*?)<\/Tree>/i;
-const SPEC_BLOCK_RE = /<Spec\b([^>]*)>([\s\S]*?)<\/Spec>/gi;
-const SOCKET_TAG_RE = /<Socket\b([^>]*)\/?>/gi;
 const JEWEL_SLOT_NAME_RE = /^Jewel\s+(\d+)$/i;
 const ALTERNATE_CLASS_START_RE =
   /\bCan Allocate Passive(?: Skills)? from the ([A-Za-z]+)'s starting point\b/i;
@@ -66,7 +59,7 @@ export interface XmlPostLoadAnalysisResult {
 }
 
 export function parseBuildMetaFromXml(xmlText: string): XmlBuildMeta {
-  const buildAttrs = BUILD_TAG_RE.exec(xmlText)?.[1] ?? "";
+  const buildAttrs = scanXmlOpenTags(xmlText, "Build", { caseInsensitive: true })[0]?.header ?? "";
   const className = (readXmlAttr(buildAttrs, "className") ?? "").trim();
   const ascendClassName = (readXmlAttr(buildAttrs, "ascendClassName") ?? "").trim();
   const levelStr = readXmlAttr(buildAttrs, "level");
@@ -106,23 +99,19 @@ function extractItemTitle(rawText: string): string {
  * Extract equipped `<Item>` entries from a PoB2 build XML (`<Items>` `<Slot>` + `<Item>`).
  */
 export function extractEquippedItemsFromXml(xmlText: string): readonly XmlEquippedItem[] {
-  const itemsMatch = ITEMS_BLOCK_RE.exec(xmlText);
-  if (itemsMatch === null) {
+  const itemsBlock = scanXmlTagBlocks(xmlText, "Items", { caseInsensitive: true })[0];
+  if (itemsBlock === undefined || itemsBlock.selfClosing) {
     return [];
   }
-  const itemsAttrs = itemsMatch[1] ?? "";
-  const itemsBody = itemsMatch[2] ?? "";
+  const itemsAttrs = itemsBlock.header;
+  const itemsBody = itemsBlock.inner;
   const activeSetId = (readXmlAttr(itemsAttrs, "activeItemSet") ?? "1").trim();
 
   let slotSearchRegion = itemsBody;
-  const itemSets: Array<{ readonly id: string; readonly body: string }> = [];
-  ITEM_SET_RE.lastIndex = 0;
-  let setMatch = ITEM_SET_RE.exec(itemsBody);
-  while (setMatch !== null) {
-    const id = (readXmlAttr(setMatch[1] ?? "", "id") ?? "").trim();
-    itemSets.push({ id, body: setMatch[2] ?? "" });
-    setMatch = ITEM_SET_RE.exec(itemsBody);
-  }
+  const itemSets = scanXmlTagBlocks(itemsBody, "ItemSet", { caseInsensitive: true }).map((blk) => ({
+    id: (readXmlAttr(blk.header, "id") ?? "").trim(),
+    body: blk.inner,
+  }));
   if (itemSets.length > 0) {
     const chosen = itemSets.find((s) => s.id === activeSetId) ?? itemSets[0];
     if (chosen !== undefined) {
@@ -131,32 +120,27 @@ export function extractEquippedItemsFromXml(xmlText: string): readonly XmlEquipp
   }
 
   const slotByItemId = new Map<number, string>();
-  SLOT_TAG_RE.lastIndex = 0;
-  let slotMatch = SLOT_TAG_RE.exec(slotSearchRegion);
-  while (slotMatch !== null) {
-    const attrs = slotMatch[1] ?? "";
+  for (const slotTag of scanXmlOpenTags(slotSearchRegion, "Slot", { caseInsensitive: true })) {
+    const attrs = slotTag.header;
     const sname = (readXmlAttr(attrs, "name") ?? "").trim();
     const idRaw = (readXmlAttr(attrs, "itemId") ?? "").trim();
     const iid = /^\d+$/.test(idRaw) ? Number.parseInt(idRaw, 10) : 0;
     if (sname.length > 0 && iid > 0 && !slotByItemId.has(iid)) {
       slotByItemId.set(iid, sname);
     }
-    slotMatch = SLOT_TAG_RE.exec(slotSearchRegion);
   }
   if (slotByItemId.size === 0) {
     return [];
   }
 
   const equipped: XmlEquippedItem[] = [];
-  ITEM_TAG_RE.lastIndex = 0;
-  let itemMatch = ITEM_TAG_RE.exec(itemsBody);
-  while (itemMatch !== null) {
-    const attrs = itemMatch[1] ?? "";
+  for (const itemBlock of scanXmlTagBlocks(itemsBody, "Item", { caseInsensitive: true })) {
+    const attrs = itemBlock.header;
     const idRaw = (readXmlAttr(attrs, "id") ?? "").trim();
     const iid = /^\d+$/.test(idRaw) ? Number.parseInt(idRaw, 10) : 0;
     const slotName = slotByItemId.get(iid);
     if (slotName !== undefined) {
-      const rawText = decodeXmlEntities(itemMatch[2] ?? "").trim();
+      const rawText = decodeXmlEntities(itemBlock.inner).trim();
       if (rawText.length > 0) {
         equipped.push({
           slotName,
@@ -166,7 +150,6 @@ export function extractEquippedItemsFromXml(xmlText: string): readonly XmlEquipp
         });
       }
     }
-    itemMatch = ITEM_TAG_RE.exec(itemsBody);
   }
   return equipped;
 }
@@ -178,25 +161,22 @@ export function extractEquippedItemsFromXml(xmlText: string): readonly XmlEquipp
 export function extractAlternateClassStartsFromXml(
   xmlText: string,
 ): readonly AlternateClassStartBinding[] {
-  const itemsMatch = ITEMS_BLOCK_RE.exec(xmlText);
-  if (itemsMatch === null) {
+  const itemsBlock = scanXmlTagBlocks(xmlText, "Items", { caseInsensitive: true })[0];
+  if (itemsBlock === undefined || itemsBlock.selfClosing) {
     return [];
   }
-  const itemsBody = itemsMatch[2] ?? "";
+  const itemsBody = itemsBlock.inner;
   const classByItemId = new Map<number, string>();
-  ITEM_TAG_RE.lastIndex = 0;
-  let itemMatch = ITEM_TAG_RE.exec(itemsBody);
-  while (itemMatch !== null) {
-    const idRaw = (readXmlAttr(itemMatch[1] ?? "", "id") ?? "").trim();
+  for (const itemBlock of scanXmlTagBlocks(itemsBody, "Item", { caseInsensitive: true })) {
+    const idRaw = (readXmlAttr(itemBlock.header, "id") ?? "").trim();
     const iid = /^\d+$/.test(idRaw) ? Number.parseInt(idRaw, 10) : 0;
     if (iid > 0) {
-      const rawText = decodeXmlEntities(itemMatch[2] ?? "");
+      const rawText = decodeXmlEntities(itemBlock.inner);
       const m = ALTERNATE_CLASS_START_RE.exec(rawText);
       if (m?.[1] !== undefined) {
         classByItemId.set(iid, m[1]);
       }
     }
-    itemMatch = ITEM_TAG_RE.exec(itemsBody);
   }
   if (classByItemId.size === 0) {
     return [];
@@ -214,24 +194,16 @@ export function extractAlternateClassStartsFromXml(
     }
   };
 
-  const treeMatch = TREE_BLOCK_RE.exec(xmlText);
-  if (treeMatch !== null) {
-    const activeSpecRaw = (readXmlAttr(treeMatch[1] ?? "", "activeSpec") ?? "1").trim();
+  const treeBlock = scanXmlTagBlocks(xmlText, "Tree", { caseInsensitive: true })[0];
+  if (treeBlock !== undefined && !treeBlock.selfClosing) {
+    const activeSpecRaw = (readXmlAttr(treeBlock.header, "activeSpec") ?? "1").trim();
     const activeSpecIdx = /^\d+$/.test(activeSpecRaw)
       ? Math.max(1, Number.parseInt(activeSpecRaw, 10))
       : 1;
-    const specBodies: string[] = [];
-    SPEC_BLOCK_RE.lastIndex = 0;
-    let specMatch = SPEC_BLOCK_RE.exec(treeMatch[2] ?? "");
-    while (specMatch !== null) {
-      specBodies.push(specMatch[2] ?? "");
-      specMatch = SPEC_BLOCK_RE.exec(treeMatch[2] ?? "");
-    }
-    const chosenBody = specBodies[activeSpecIdx - 1] ?? specBodies[0] ?? "";
-    SOCKET_TAG_RE.lastIndex = 0;
-    let sockMatch = SOCKET_TAG_RE.exec(chosenBody);
-    while (sockMatch !== null) {
-      const attrs = sockMatch[1] ?? "";
+    const specBlocks = scanXmlTagBlocks(treeBlock.inner, "Spec", { caseInsensitive: true });
+    const chosenBody = specBlocks[activeSpecIdx - 1]?.inner ?? specBlocks[0]?.inner ?? "";
+    for (const sockTag of scanXmlOpenTags(chosenBody, "Socket", { caseInsensitive: true })) {
+      const attrs = sockTag.header;
       const nidRaw = (readXmlAttr(attrs, "nodeId") ?? "").trim();
       const iidRaw = (readXmlAttr(attrs, "itemId") ?? "").trim();
       if (/^\d+$/.test(nidRaw) && /^\d+$/.test(iidRaw)) {
@@ -242,7 +214,6 @@ export function extractAlternateClassStartsFromXml(
         }
         recordSocket(nodeId, itemId);
       }
-      sockMatch = SOCKET_TAG_RE.exec(chosenBody);
     }
   }
 
@@ -290,27 +261,20 @@ export function extractActiveSpecWeaponSetNodeIds(xmlText: string): {
   readonly ws3: ReadonlySet<number>;
 } {
   const empty = { ws1: new Set<number>(), ws2: new Set<number>(), ws3: new Set<number>() };
-  const treeMatch = TREE_BLOCK_RE.exec(xmlText);
-  if (treeMatch === null) {
+  const treeBlock = scanXmlTagBlocks(xmlText, "Tree", { caseInsensitive: true })[0];
+  if (treeBlock === undefined || treeBlock.selfClosing) {
     return empty;
   }
-  const activeSpecRaw = (readXmlAttr(treeMatch[1] ?? "", "activeSpec") ?? "1").trim();
+  const activeSpecRaw = (readXmlAttr(treeBlock.header, "activeSpec") ?? "1").trim();
   const activeSpecIdx = /^\d+$/.test(activeSpecRaw)
     ? Math.max(1, Number.parseInt(activeSpecRaw, 10))
     : 1;
-  const specBodies: string[] = [];
-  SPEC_BLOCK_RE.lastIndex = 0;
-  let specMatch = SPEC_BLOCK_RE.exec(treeMatch[2] ?? "");
-  while (specMatch !== null) {
-    specBodies.push(specMatch[2] ?? "");
-    specMatch = SPEC_BLOCK_RE.exec(treeMatch[2] ?? "");
-  }
-  const chosenBody = specBodies[activeSpecIdx - 1] ?? specBodies[0] ?? "";
+  const specBlocks = scanXmlTagBlocks(treeBlock.inner, "Spec", { caseInsensitive: true });
+  const chosenBody = specBlocks[activeSpecIdx - 1]?.inner ?? specBlocks[0]?.inner ?? "";
   const parseWs = (num: 1 | 2 | 3): Set<number> => {
     const out = new Set<number>();
-    const re = new RegExp(`<WeaponSet${num}\\b([^>]*)\\/?>`, "i");
-    const m = re.exec(chosenBody);
-    const nodesAttr = m?.[1] !== undefined ? (readXmlAttr(m[1], "nodes") ?? "") : "";
+    const wsTag = scanXmlOpenTags(chosenBody, `WeaponSet${num}`, { caseInsensitive: true })[0];
+    const nodesAttr = wsTag !== undefined ? (readXmlAttr(wsTag.header, "nodes") ?? "") : "";
     for (const tok of nodesAttr.matchAll(/\d+/g)) {
       const id = Number.parseInt(tok[0], 10);
       if (Number.isInteger(id) && id > 0) out.add(id);

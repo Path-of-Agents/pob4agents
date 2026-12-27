@@ -27,6 +27,7 @@ import {
 } from "@pob4agents/core";
 import {
   ensurePoe2XmlSkeletonSections,
+  escapeQuotedGtInXmlTags,
   validateBuildXml,
   validateUrl,
 } from "@pob4agents/game-data";
@@ -294,9 +295,11 @@ export async function executeDaemonSlotLoad(
     platform: host.getPlatform(),
   });
   const sourceLabel = readOptionalString(params, "sourceLabel") ?? resolved.sourceLabel;
-  const skeleton = ensurePoe2XmlSkeletonSections(resolved.xml);
-  const loadXml = skeleton.changed ? skeleton.xml : resolved.xml;
-  const loadCode = skeleton.changed ? xmlToShareCode(loadXml) : resolved.code;
+  const escapedXml = escapeQuotedGtInXmlTags(resolved.xml);
+  const skeleton = ensurePoe2XmlSkeletonSections(escapedXml);
+  const loadXml = skeleton.xml;
+  const loadCode =
+    skeleton.changed || escapedXml !== resolved.xml ? xmlToShareCode(loadXml) : resolved.code;
   const rec = host.getSlotRecord(target);
 
   const forceReload = readOptionalBoolean(params, "force") === true;
@@ -402,7 +405,7 @@ export async function executeDaemonSlotLoad(
       }
     });
   } else {
-    const offlineFixup = await runOfflineNoEngineFixups(resolved.xml, buildInfo);
+    const offlineFixup = await runOfflineNoEngineFixups(loadXml, buildInfo);
     fixupWarnings = offlineFixup.fixupWarnings;
     loadExtras = offlineFixup.loadExtras;
     commitRecord();

@@ -13,6 +13,7 @@ import {
 } from "@pob4agents/core";
 import {
   ensurePoe2XmlSkeletonSections,
+  escapeQuotedGtInXmlTags,
   validateBuildXml,
   validateUrl,
 } from "@pob4agents/game-data";
@@ -276,15 +277,20 @@ async function resolveDirectExtremeSource(
     validateUrl(trimmed, { expectedGame: "poe2", cliSubcommand: "extreme" });
     if (trimmed.startsWith("<")) {
       validateBuildXml(trimmed, { expectedGame: "poe2", sourceHint: sourceLabel });
-      const skel = ensurePoe2XmlSkeletonSections(trimmed);
-      return { source: xmlToShareCode(skel.changed ? skel.xml : trimmed), sourceLabel };
+      const escaped = escapeQuotedGtInXmlTags(trimmed);
+      const skel = ensurePoe2XmlSkeletonSections(escaped);
+      return { source: xmlToShareCode(skel.xml), sourceLabel };
     }
     if (/^[A-Za-z0-9_-]{32,}$/.test(trimmed)) {
       try {
         const xml = shareCodeToXml(trimmed);
         validateBuildXml(xml, { expectedGame: "poe2", sourceHint: sourceLabel });
-        const skel = ensurePoe2XmlSkeletonSections(xml);
-        return { source: skel.changed ? xmlToShareCode(skel.xml) : trimmed, sourceLabel };
+        const escaped = escapeQuotedGtInXmlTags(xml);
+        const skel = ensurePoe2XmlSkeletonSections(escaped);
+        return {
+          source: skel.changed || escaped !== xml ? xmlToShareCode(skel.xml) : trimmed,
+          sourceLabel,
+        };
       } catch (err) {
         if (err instanceof AppError && err.category === "CrossGameBlock") {
           throw err;

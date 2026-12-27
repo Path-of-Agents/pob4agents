@@ -1,28 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { scanXmlOpenTags, scanXmlTagBlocks } from "@pob4agents/game-data";
 import { RUNE_NAME_LIKE_RE } from "./wegame/translate_types.js";
+import { readXmlAttr } from "./xml_text.js";
 
-const SKILLS_OPEN_TAG_RE = /<Skills\b([^>]*)>/i;
-const BUILD_OPEN_TAG_RE = /<Build\b([^>]*)>/i;
 const MAIN_SOCKET_GROUP_ATTR_RE = /\bmainSocketGroup="(\d+)"/i;
-const SKILL_SET_BLOCK_RE = /(<SkillSet\b[^>]*>)([\s\S]*?)(<\/SkillSet>)/gi;
-const SKILL_TAG_RE = /<Skill\b([^>]*)>([\s\S]*?)<\/Skill>/gi;
-const GEM_OPEN_TAG_RE = /<Gem(?=[\s/>])([^>]*)>/gi;
-const GEM_CLOSE_TAG_RE = /<\/Gem>/gi;
-const ITEM_BLOCK_RE = /(<Item\b[^>]*\bid="(\d+)"[^>]*>)([\s\S]*?)(<\/Item>)/gi;
-
-function readXmlAttr(attrs: string, name: string): string | undefined {
-  const rx = new RegExp(`\\b${name}="([^"]*)"`, "i");
-  return rx.exec(attrs)?.[1];
-}
-
-function unescapeAttr(raw: string): string {
-  return raw
-    .replaceAll("&apos;", "'")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&amp;", "&");
-}
 
 interface ParsedXmlGem {
   readonly rawTag: string;
@@ -53,36 +34,18 @@ function isSupportGem(skillId: string, gemId: string): boolean {
 
 function parseGemsInBody(body: string): ParsedXmlGem[] {
   const out: ParsedXmlGem[] = [];
-  GEM_OPEN_TAG_RE.lastIndex = 0;
-  let m = GEM_OPEN_TAG_RE.exec(body);
-  while (m !== null) {
-    const openStart = m.index;
-    const openEnd = openStart + m[0].length;
-    const rawAttrs = m[1] ?? "";
-    const isSelfClosing = rawAttrs.endsWith("/");
-    const attrs = isSelfClosing ? rawAttrs.slice(0, -1) : rawAttrs;
-    let elemEnd = openEnd;
-    if (!isSelfClosing) {
-      GEM_CLOSE_TAG_RE.lastIndex = openEnd;
-      const closeMatch = GEM_CLOSE_TAG_RE.exec(body);
-      if (closeMatch === null) {
-        break;
-      }
-      elemEnd = closeMatch.index + closeMatch[0].length;
-      GEM_OPEN_TAG_RE.lastIndex = elemEnd;
-    }
-    const rawTag = body.slice(openStart, elemEnd);
-    const skillId = unescapeAttr(readXmlAttr(attrs, "skillId") ?? "").trim();
-    const gemId = unescapeAttr(readXmlAttr(attrs, "gemId") ?? "").trim();
-    const nameSpec = unescapeAttr(readXmlAttr(attrs, "nameSpec") ?? "").trim();
+  for (const gemBlock of scanXmlTagBlocks(body, "Gem", { caseInsensitive: true })) {
+    const attrs = gemBlock.header;
+    const skillId = (readXmlAttr(attrs, "skillId") ?? "").trim();
+    const gemId = (readXmlAttr(attrs, "gemId") ?? "").trim();
+    const nameSpec = (readXmlAttr(attrs, "nameSpec") ?? "").trim();
     out.push({
-      rawTag,
+      rawTag: gemBlock.full,
       skillId,
       gemId,
       nameSpec,
       isSupport: isSupportGem(skillId, gemId),
     });
-    m = GEM_OPEN_TAG_RE.exec(body);
   }
   return out;
 }
@@ -182,11 +145,12 @@ function sanitizeSkillSetContent(
   activeSkillNamesLower: Set<string>,
 ): SanitizedSkillSetResult {
   const groups: ParsedXmlSkillGroup[] = [];
-  SKILL_TAG_RE.lastIndex = 0;
-  let m = SKILL_TAG_RE.exec(content);
-  while (m !== null) {
-    const attrs = m[1] ?? "";
-    const body = m[2] ?? "";
+  for (const skillBlock of scanXmlTagBlocks(content, "Skill", { caseInsensitive: true })) {
+    if (skillBlock.selfClosing) {
+      continue;
+    }
+    const attrs = skillBlock.header;
+    const body = skillBlock.inner;
     const gems = parseGemsInBody(body);
     for (const g of gems) {
       if (!g.isSupport && g.nameSpec.length > 0) {
@@ -194,17 +158,16 @@ function sanitizeSkillSetContent(
       }
     }
     groups.push({
-      fullMatch: m[0],
-      start: m.index,
-      end: m.index + m[0].length,
+      fullMatch: skillBlock.full,
+      start: skillBlock.start,
+      end: skillBlock.end,
       attrs,
       body,
       enabled: (readXmlAttr(attrs, "enabled") ?? "true").toLowerCase() !== "false",
-      slot: unescapeAttr(readXmlAttr(attrs, "slot") ?? "").trim(),
-      source: unescapeAttr(readXmlAttr(attrs, "source") ?? "").trim(),
+      slot: (readXmlAttr(attrs, "slot") ?? "").trim(),
+      source: (readXmlAttr(attrs, "source") ?? "").trim(),
       gems,
     });
-    m = SKILL_TAG_RE.exec(content);
   }
   if (groups.length === 0) {
     return { content, remapMainSocketGroup: undefined };
@@ -355,22 +318,27 @@ function remapBuildMainSocketGroup(
   if (remap === undefined) {
     return xml;
   }
-  return xml.replace(BUILD_OPEN_TAG_RE, (fullTag, attrs: string) => {
-    const attrMatch = MAIN_SOCKET_GROUP_ATTR_RE.exec(attrs);
-    if (attrMatch?.[1] === undefined) {
-      return fullTag;
-    }
-    const oldIdx = Number.parseInt(attrMatch[1], 10);
-    if (!Number.isInteger(oldIdx) || oldIdx < 1) {
-      return fullTag;
-    }
-    const newIdx = remap(oldIdx);
-    if (newIdx === undefined || newIdx === oldIdx) {
-      return fullTag;
-    }
-    const updatedAttrs = attrs.replace(MAIN_SOCKET_GROUP_ATTR_RE, `mainSocketGroup="${newIdx}"`);
-    return `<Build${updatedAttrs}>`;
-  });
+  const buildTag = scanXmlOpenTags(xml, "Build", { caseInsensitive: true })[0];
+  if (buildTag === undefined) {
+    return xml;
+  }
+  const attrMatch = MAIN_SOCKET_GROUP_ATTR_RE.exec(buildTag.header);
+  if (attrMatch?.[1] === undefined) {
+    return xml;
+  }
+  const oldIdx = Number.parseInt(attrMatch[1], 10);
+  if (!Number.isInteger(oldIdx) || oldIdx < 1) {
+    return xml;
+  }
+  const newIdx = remap(oldIdx);
+  if (newIdx === undefined || newIdx === oldIdx) {
+    return xml;
+  }
+  const updatedFull = buildTag.full.replace(
+    MAIN_SOCKET_GROUP_ATTR_RE,
+    `mainSocketGroup="${newIdx}"`,
+  );
+  return `${xml.slice(0, buildTag.start)}${updatedFull}${xml.slice(buildTag.end)}`;
 }
 
 function sanitizeInvalidItemRunes(
@@ -381,36 +349,51 @@ function sanitizeInvalidItemRunes(
   if (activeSkillNamesLower.size === 0 || !xml.includes("Rune:")) {
     return xml;
   }
-  return xml.replace(
-    ITEM_BLOCK_RE,
-    (full, openTag: string, itemId: string, body: string, closeTag: string) => {
-      if (!body.includes("Rune:")) {
-        return full;
-      }
-      const lines = body.split(/\r?\n/);
-      let changed = false;
-      const kept: string[] = [];
-      for (const ln of lines) {
-        const m = /^(\s*)Rune:\s*(.+?)\s*$/i.exec(ln);
-        if (m?.[2] !== undefined) {
-          const runeName = m[2].trim();
-          const low = runeName.toLowerCase();
-          if (activeSkillNamesLower.has(low) && !RUNE_NAME_LIKE_RE.test(runeName)) {
-            changed = true;
-            warnings.add(
-              `[poe2db-import] Stripped invalid 'Rune: ${runeName}' header from Item #${itemId} (matches an active skill name rather than a PoE2 rune/soul core).`,
-            );
-            continue;
-          }
+  const itemBlocks = scanXmlTagBlocks(xml, "Item", { caseInsensitive: true });
+  if (itemBlocks.length === 0) {
+    return xml;
+  }
+  let cursor = 0;
+  let out = "";
+  let anyChanged = false;
+  for (const block of itemBlocks) {
+    if (block.selfClosing || !block.inner.includes("Rune:")) {
+      continue;
+    }
+    const itemId = (readXmlAttr(block.header, "id") ?? "").trim();
+    if (!/^\d+$/.test(itemId)) {
+      continue;
+    }
+    const lines = block.inner.split(/\r?\n/);
+    let changed = false;
+    const kept: string[] = [];
+    for (const ln of lines) {
+      const m = /^(\s*)Rune:\s*(.+?)\s*$/i.exec(ln);
+      if (m?.[2] !== undefined) {
+        const runeName = m[2].trim();
+        const low = runeName.toLowerCase();
+        if (activeSkillNamesLower.has(low) && !RUNE_NAME_LIKE_RE.test(runeName)) {
+          changed = true;
+          warnings.add(
+            `[poe2db-import] Stripped invalid 'Rune: ${runeName}' header from Item #${itemId} (matches an active skill name rather than a PoE2 rune/soul core).`,
+          );
+          continue;
         }
-        kept.push(ln);
       }
-      if (!changed) {
-        return full;
-      }
-      return `${openTag}${kept.join("\n")}${closeTag}`;
-    },
-  );
+      kept.push(ln);
+    }
+    if (!changed) {
+      continue;
+    }
+    anyChanged = true;
+    out += xml.slice(cursor, block.start);
+    out += `${block.openTag}${kept.join("\n")}${block.closeTag}`;
+    cursor = block.end;
+  }
+  if (!anyChanged) {
+    return xml;
+  }
+  return out + xml.slice(cursor);
 }
 
 export interface Poe2DbSanitizeResult {
@@ -428,19 +411,26 @@ export interface Poe2DbSanitizeResult {
 export function sanitizePoe2DbImportedXml(xml: string): Poe2DbSanitizeResult {
   const warnings = new Set<string>();
   const activeSkillNamesLower = new Set<string>();
-  const skillsAttrs = SKILLS_OPEN_TAG_RE.exec(xml)?.[1] ?? "";
+  const skillsAttrs = scanXmlOpenTags(xml, "Skills", { caseInsensitive: true })[0]?.header ?? "";
   const activeSkillSetId = readXmlAttr(skillsAttrs, "activeSkillSet")?.trim();
   let matchedActiveSet = false;
   let activeRemap: MainSocketGroupRemapper | undefined;
   let firstRemap: MainSocketGroupRemapper | undefined;
   let skillSetCount = 0;
 
-  const afterSkills = xml.replace(
-    SKILL_SET_BLOCK_RE,
-    (_full, openTag: string, body: string, closeTag: string) => {
+  const skillSetBlocks = scanXmlTagBlocks(xml, "SkillSet", { caseInsensitive: true });
+  let afterSkills = xml;
+  if (skillSetBlocks.length > 0) {
+    let cursor = 0;
+    let built = "";
+    let anySkillSetChanged = false;
+    for (const block of skillSetBlocks) {
+      if (block.selfClosing) {
+        continue;
+      }
       skillSetCount += 1;
-      const setId = readXmlAttr(openTag, "id")?.trim();
-      const sanitized = sanitizeSkillSetContent(body, warnings, activeSkillNamesLower);
+      const setId = readXmlAttr(block.header, "id")?.trim();
+      const sanitized = sanitizeSkillSetContent(block.inner, warnings, activeSkillNamesLower);
       if (skillSetCount === 1) {
         firstRemap = sanitized.remapMainSocketGroup;
       }
@@ -453,9 +443,17 @@ export function sanitizePoe2DbImportedXml(xml: string): Poe2DbSanitizeResult {
         matchedActiveSet = true;
         activeRemap = sanitized.remapMainSocketGroup;
       }
-      return `${openTag}${sanitized.content}${closeTag}`;
-    },
-  );
+      if (sanitized.content !== block.inner) {
+        anySkillSetChanged = true;
+        built += xml.slice(cursor, block.start);
+        built += `${block.openTag}${sanitized.content}${block.closeTag}`;
+        cursor = block.end;
+      }
+    }
+    if (anySkillSetChanged) {
+      afterSkills = built + xml.slice(cursor);
+    }
+  }
   const effectiveRemap = matchedActiveSet ? activeRemap : firstRemap;
   const afterMainGroup = remapBuildMainSocketGroup(afterSkills, effectiveRemap);
   const afterItems = sanitizeInvalidItemRunes(afterMainGroup, activeSkillNamesLower, warnings);

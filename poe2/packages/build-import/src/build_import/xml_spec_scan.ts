@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-const TREE_BLOCK_RE = /<Tree\b([^>]*)>([\s\S]*?)<\/Tree\s*>/i;
-const EMPTY_TREE_RE = /<Tree\b[^>]*\/>/i;
-const SPEC_ATTRS_RE = /<Spec\b([^>]*)>/gi;
+import { scanXmlOpenTags, scanXmlTagBlocks } from "@pob4agents/game-data";
+
 const ACTIVE_SPEC_ATTR_RE = /\bactiveSpec\s*=\s*["']\s*(\d+)\s*["']/i;
 const NODES_ATTR_RE = /\bnodes\s*=\s*["']([^"']*)["']/i;
-const FIRST_SPEC_NODES_RE = /<Spec\b[^>]*\bnodes\s*=\s*["']([^"']*)["']/i;
 
 function stripXmlCommentsOnce(text: string): string {
   let out = "";
@@ -74,12 +72,15 @@ function stripXmlComments(xmlText: string): string {
  */
 export function findActiveSpecAttrs(xmlText: string): string | undefined {
   const xml = stripXmlComments(xmlText);
-  const tree = TREE_BLOCK_RE.exec(xml);
-  if (tree === null) {
-    return EMPTY_TREE_RE.test(xml) ? "" : undefined;
+  const tree = scanXmlTagBlocks(xml, "Tree", { caseInsensitive: true })[0];
+  if (tree === undefined) {
+    return undefined;
   }
-  const specs = [...(tree[2] ?? "").matchAll(SPEC_ATTRS_RE)].map((m) => m[1] ?? "");
-  const rawActive = ACTIVE_SPEC_ATTR_RE.exec(tree[1] ?? "")?.[1];
+  if (tree.selfClosing) {
+    return "";
+  }
+  const specs = scanXmlOpenTags(tree.inner, "Spec", { caseInsensitive: true }).map((t) => t.header);
+  const rawActive = ACTIVE_SPEC_ATTR_RE.exec(tree.header)?.[1];
   const activeIdx = rawActive !== undefined ? Number.parseInt(rawActive, 10) : 1;
   return (activeIdx >= 1 && activeIdx <= specs.length ? specs[activeIdx - 1] : specs[0]) ?? "";
 }
@@ -90,10 +91,20 @@ export function extractActiveSpecNodeIds(xmlText: string): number[] {
     return [];
   }
   const activeAttrs = findActiveSpecAttrs(xmlText);
-  const chosen =
-    activeAttrs !== undefined
-      ? (NODES_ATTR_RE.exec(activeAttrs)?.[1] ?? "")
-      : (FIRST_SPEC_NODES_RE.exec(xmlText)?.[1] ?? "");
+  let chosen = "";
+  if (activeAttrs !== undefined) {
+    chosen = NODES_ATTR_RE.exec(activeAttrs)?.[1] ?? "";
+  } else {
+    for (const spec of scanXmlOpenTags(stripXmlComments(xmlText), "Spec", {
+      caseInsensitive: true,
+    })) {
+      const nodes = NODES_ATTR_RE.exec(spec.header)?.[1];
+      if (nodes !== undefined) {
+        chosen = nodes;
+        break;
+      }
+    }
+  }
   const seen = new Set<number>();
   const numRe = /\d+/g;
   let nm = numRe.exec(chosen);
