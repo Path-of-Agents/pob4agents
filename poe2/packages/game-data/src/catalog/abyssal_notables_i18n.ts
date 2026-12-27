@@ -25,3 +25,59 @@ export const POE2_ABYSSAL_NOTABLES_I18N: readonly AbyssalNotableI18nEntry[] = [
     statCn: "至少有 100 个贡品时，精魂提高 8%",
   },
 ];
+
+export interface DesecratedModNameI18nEntry {
+  readonly modId: string;
+  readonly nameEn: string;
+  readonly cn: string;
+  readonly affix: "Prefix" | "Suffix";
+  readonly group: string;
+  readonly ilvl: number;
+  readonly itemClassSlug: string;
+  readonly textEn: string;
+  readonly textCn: string;
+  readonly statId: string;
+}
+
+/**
+ * Verified simplified-CN bidirectional mod-name bindings for PoE2 1.0 Abyssal desecrated
+ * modifiers (zero traditional TW leakage in `cn`).
+ */
+export const POE2_DESECRATED_MOD_NAME_I18N: readonly DesecratedModNameI18nEntry[] = [
+  {
+    modId: "AbyssModHelmAmanamuSuffixSpiritReservationEfficiency",
+    nameEn: "of Amanamu",
+    cn: "守魂者",
+    affix: "Suffix",
+    group: "SpiritReservationEfficiency",
+    ilvl: 65,
+    itemClassSlug: "Helmets",
+    textEn: "(4-8)% increased Spirit Reservation Efficiency of Skills",
+    textCn: "技能的精魂保留效能提高 (4-8)%",
+    statId: "explicit.stat_53386210",
+  },
+  {
+    modId: "AbyssModBodyArmourAmanamuSuffixSpiritReservationEfficiency",
+    nameEn: "of Amanamu",
+    cn: "守魂者",
+    affix: "Suffix",
+    group: "SpiritReservationEfficiency",
+    ilvl: 65,
+    itemClassSlug: "Body_Armours",
+    textEn: "(6-12)% increased Spirit Reservation Efficiency of Skills",
+    textCn: "技能的精魂保留效能提高 (6-12)%",
+    statId: "explicit.stat_53386210",
+  },
+  {
+    modId: "AbyssModGenWeaponAmanamuSuffixSpiritReservationEfficiency",
+    nameEn: "of Amanamu",
+    cn: "守魂者",
+    affix: "Suffix",
+    group: "SpiritReservationEfficiency",
+    ilvl: 65,
+    itemClassSlug: "Weapons",
+    textEn: "(5-10)% increased Spirit Reservation Efficiency of Skills",
+    textCn: "技能的精魂保留效能提高 (5-10)%",
+    statId: "explicit.stat_53386210",
+  },
+];

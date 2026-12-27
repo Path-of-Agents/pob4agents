@@ -330,9 +330,11 @@ function queryMods(
   for (const m of store.getModSummaries()) {
     if (
       matchesNeedle(m.name, needleLow, needleFolded) ||
+      (m.nameCn !== undefined && matchesNeedle(m.nameCn, needleLow, needleFolded)) ||
       matchesNeedle(m.modId, needleLow, needleFolded) ||
       matchesNeedle(m.group, needleLow, needleFolded) ||
       matchesNeedle(m.text, needleLow, needleFolded) ||
+      (m.textCn !== undefined && matchesNeedle(m.textCn, needleLow, needleFolded)) ||
       matchesNeedle(m.itemClassSlug, needleLow, needleFolded) ||
       (m.statId !== undefined && matchesNeedle(m.statId, needleLow, needleFolded))
     ) {

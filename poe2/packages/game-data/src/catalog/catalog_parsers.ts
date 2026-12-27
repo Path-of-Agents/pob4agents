@@ -7,6 +7,7 @@ import {
   readOptionalString,
   readStringArray,
 } from "@pob4agents/core";
+import { POE2_DESECRATED_MOD_NAME_I18N } from "./abyssal_notables_i18n.js";
 import type {
   CatalogEmotionEntry,
   CatalogGemEntry,
@@ -346,6 +347,22 @@ export function parseModsViewSummary(raw: unknown): readonly ModPoolSummaryEntry
       pushSupplemental(BOOTS_CHRONOMANCY_COOLDOWN_RECOVERY_MODS);
     }
   }
+  pushSupplemental(
+    POE2_DESECRATED_MOD_NAME_I18N.map((entry) => ({
+      modId: entry.modId,
+      name: entry.nameEn,
+      nameCn: entry.cn,
+      affix: entry.affix,
+      group: entry.group,
+      ilvl: entry.ilvl,
+      weight: 1,
+      text: entry.textEn,
+      textCn: entry.textCn,
+      itemClassSlug: entry.itemClassSlug,
+      pool: "desecrated",
+      statId: entry.statId,
+    })),
+  );
   return out;
 }
 

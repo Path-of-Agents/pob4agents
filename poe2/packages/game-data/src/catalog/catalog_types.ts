@@ -61,11 +61,13 @@ export interface CatalogGemEntry {
 export interface ModPoolSummaryEntry {
   readonly modId: string;
   readonly name: string;
+  readonly nameCn?: string | undefined;
   readonly affix: string;
   readonly group: string;
   readonly ilvl: number;
   readonly weight: number;
   readonly text: string;
+  readonly textCn?: string | undefined;
   readonly itemClassSlug: string;
   readonly pool?: string | undefined;
   readonly statId?: string | undefined;

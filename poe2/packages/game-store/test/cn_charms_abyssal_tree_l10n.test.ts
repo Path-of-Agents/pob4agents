@@ -88,6 +88,42 @@ describe("PoE2 1.0 CN charm bases, abyssal/desecrated Spirit translations, and t
     assert.equal(sk.targetRealmValue, "守魂者");
     assert.equal(sk.cnStatus, "OK");
 
+    const desecratedModHit = cnHit.items.find(
+      (item) => item.en === "AbyssModHelmAmanamuSuffixSpiritReservationEfficiency",
+    );
+    assert.ok(
+      desecratedModHit !== undefined,
+      `expected AbyssModHelmAmanamuSuffixSpiritReservationEfficiency in translate '守魂者', got ${JSON.stringify(cnHit.items)}`,
+    );
+    assert.equal(desecratedModHit.cn, "守魂者");
+    assert.equal(desecratedModHit.cnStatus, "OK");
+    assert.equal(hasStrictTraditionalHan(String(desecratedModHit.cn)), false);
+
+    const reverseModTr = queryGameData(
+      "translate",
+      "AbyssModHelmAmanamuSuffixSpiritReservationEfficiency",
+      { store, realm: "cn" },
+    );
+    assert.equal(reverseModTr.cnStatus, "OK");
+    assert.ok(
+      reverseModTr.items.some(
+        (item) =>
+          item.en === "AbyssModHelmAmanamuSuffixSpiritReservationEfficiency" &&
+          item.cn === "守魂者",
+      ),
+    );
+
+    const modQuery = queryGameData("mod", "守魂者", { store, realm: "cn" });
+    assert.ok(
+      modQuery.count >= 3,
+      `expected >= 3 desecrated mods for '守魂者', got ${modQuery.count}`,
+    );
+    assert.ok(
+      modQuery.items.some(
+        (item) => item.modId === "AbyssModHelmAmanamuSuffixSpiritReservationEfficiency",
+      ),
+    );
+
     const enHit = queryGameData("translate", "Spiritkeeper", { store, realm: "cn" });
     assert.equal(enHit.cnStatus, "OK");
     assert.ok(enHit.items.some((item) => item.en === "Spiritkeeper" && item.cn === "守魂者"));
