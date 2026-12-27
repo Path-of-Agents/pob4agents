@@ -213,6 +213,60 @@ describe("rune offline-heuristic shield slot mapping and rune list limit", () =>
         "data --queries rune limit=500 must return the full catalog",
       );
 
+      // Top-level --limit 500 succeeds for all-rune --queries batches and subcommand -q batches,
+      // while mixed or non-rune batches keep the 100 cap.
+      const allRuneTopLimit = await captureCli(
+        ["data", "--queries", '[{"domain":"rune","query":""}]', "--limit", "500", "--json"],
+        rtDir,
+      );
+      assert.equal(allRuneTopLimit.code, 0, allRuneTopLimit.stdout + allRuneTopLimit.stderr);
+      const allRuneTopObj = parseJsonObject(allRuneTopLimit.stdout);
+      const allRuneFirst = Array.isArray(allRuneTopObj.results) ? allRuneTopObj.results[0] : null;
+      assert.ok(isRecord(allRuneFirst), "expected first all-rune batch result");
+      assert.equal(allRuneFirst.count, total);
+
+      const multiQRune = await captureCli(
+        ["data", "rune", "-q", "Iron", "-q", "Desert", "--limit", "500", "--json"],
+        rtDir,
+      );
+      assert.equal(multiQRune.code, 0, multiQRune.stdout + multiQRune.stderr);
+
+      const mixedOverCap = await captureCli(
+        [
+          "data",
+          "--queries",
+          '[{"domain":"rune","query":""},{"domain":"gem","query":"Arc"}]',
+          "--limit",
+          "500",
+          "--json",
+        ],
+        rtDir,
+      );
+      assert.equal(mixedOverCap.code, 1, "mixed batch must keep top-level --limit <= 100");
+
+      const overRuneCap = String(Math.max(500, total) + 1);
+      for (const badLimit of ["0", "-1", "NaN", overRuneCap]) {
+        const badSingle = await captureCli(["data", "rune", "--limit", badLimit, "--json"], rtDir);
+        assert.equal(badSingle.code, 1, `data rune --limit ${badLimit} must be rejected`);
+        const badTopBatch = await captureCli(
+          ["data", "--queries", '[{"domain":"rune","query":""}]', "--limit", badLimit, "--json"],
+          rtDir,
+        );
+        assert.equal(badTopBatch.code, 1, `all-rune batch --limit ${badLimit} must be rejected`);
+      }
+      for (const badItemLimit of [0, -1, Math.max(500, total) + 1]) {
+        const badPerItem = await captureCli(
+          [
+            "data",
+            "--queries",
+            JSON.stringify([{ domain: "rune", query: "", limit: badItemLimit }]),
+            "--json",
+          ],
+          rtDir,
+        );
+        assert.equal(badPerItem.code, 1, `rune batch item limit=${badItemLimit} must be rejected`);
+      }
+
       const gemOverCap = await captureCli(["data", "gem", "--limit", "101", "--json"], rtDir);
       assert.equal(gemOverCap.code, 1, "non-rune data subcommands keep --limit <= 100");
 

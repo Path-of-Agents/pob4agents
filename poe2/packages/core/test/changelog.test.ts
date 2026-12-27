@@ -194,6 +194,34 @@ describe("@pob4agents/core changelog", () => {
     assert.ok(multi.text.includes("## v0.1.3\n\nSilent hotfix 0.1.3 without announcement."));
     assert.ok(multi.text.includes("## v0.1.2\n\nMajor release 0.1.2: added tablet planner."));
 
+    // Direct entries with v-/poe2-v-prefixed versions normalize without producing `## vv...`,
+    // and entries whose text already starts with `## ` are not double-prefixed.
+    const normalizedHeadings = buildChangelogPayload({
+      installed: "0.5.2",
+      entries: [
+        { version: "poe2-v0.5.2", announced: true, zh: "新版本说明", en: "Normalized tag note" },
+        { version: "v0.5.1", announced: true, zh: "已有 v 前缀", en: "Already v-prefixed" },
+        {
+          version: "0.5.0",
+          announced: true,
+          zh: "## v0.5.0\n\n自带标题行",
+          en: "## v0.5.0\n\nPre-headed note",
+        },
+      ],
+      limit: 3,
+      lang: "en",
+    });
+    assert.equal(normalizedHeadings.text.includes("## vv"), false);
+    assert.equal(normalizedHeadings.text.includes("## vpoe2-"), false);
+    assert.ok(normalizedHeadings.text.includes("## v0.5.2\n\nNormalized tag note"));
+    assert.ok(normalizedHeadings.text.includes("## v0.5.1\n\nAlready v-prefixed"));
+    assert.ok(normalizedHeadings.text.includes("## v0.5.0\n\nPre-headed note"));
+    assert.equal(
+      normalizedHeadings.text.split("## v0.5.0").length - 1,
+      1,
+      "pre-headed entry must not receive a duplicate ## v0.5.0 heading",
+    );
+
     const emptySinceZh = buildChangelogPayload({
       installed: "0.1.3",
       markdown: SAMPLE_CHANGELOG,

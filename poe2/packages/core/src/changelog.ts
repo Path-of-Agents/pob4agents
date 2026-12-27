@@ -330,7 +330,13 @@ export function buildChangelogPayload(options: BuildChangelogPayloadOptions): Ch
       if (body.length === 0) {
         return "";
       }
-      return /^##\s+/.test(body) ? body : `## v${item.version}\n\n${body}`;
+      if (/^##\s+/.test(body)) {
+        return body;
+      }
+      const normalizedVer =
+        parseSemverDetails(item.version)?.normalized ??
+        item.version.trim().replace(/^(?:poe2-)?v+/i, "");
+      return `## v${normalizedVer}\n\n${body}`;
     })
     .filter((text) => text.length > 0);
   let combined = bodyParts.join("\n\n");

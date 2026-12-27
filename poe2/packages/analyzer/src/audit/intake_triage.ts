@@ -43,11 +43,7 @@ function pinnedIntakeWarningRank(trimmed: string): number {
   return -1;
 }
 
-/**
- * Attach a short, unlosable machine prefix (`[squire-6slot-missing]`) to Squire 6-slot gap
- * warnings on first recognition so multi-stage UTF-8 truncations (down to 48B) never sever
- * mid-body keywords and cause re-classification to drop the warning.
- */
+/** Prefix Squire 6-slot gap warnings with `[squire-6slot-missing]` so truncations keep them pinned. */
 export function normalizePinnedIntakeWarning(warning: string): string {
   const trimmed = warning.trimStart();
   if (isSquireEquipmentGapWarning(trimmed) && !trimmed.startsWith(SQUIRE_GEAR_MISSING_PREFIX)) {
@@ -425,10 +421,7 @@ export interface CompactIntakeInput {
   readonly maxBytes?: number | undefined;
 }
 
-/**
- * Assemble a high-density, budget-bounded (`<= 5.5 KB` UTF-8 JSON) single-shot composite
- * triage payload for `pob2 load <src> --intake`.
- */
+/** Assemble a compact `<= 5.5 KB` JSON triage payload for `pob2 load <src> --intake`. */
 export function buildCompactIntakePayload(input: CompactIntakeInput): Record<string, unknown> {
   const maxBytes = input.maxBytes ?? INTAKE_MAX_JSON_BYTES;
   const { loadResult, diagnoseResult, redTextGate } = input;

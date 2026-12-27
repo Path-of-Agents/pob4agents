@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { AppError, EXIT_CODES, echoArg, GAME_ID } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, GAME_ID, isRecord } from "@pob4agents/core";
 import {
   type DataQueryKind,
+  getDataQueryMaxLimit,
   getGameDataStore,
   queryGameData,
   querySupportsForward,
@@ -218,13 +219,17 @@ export async function handleDataMultiDomainBatch(ctx: CliCommandContext): Promis
   }
   const full = parsed.booleans.get("--full") === true;
   const defaultRealm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
-  const explicitLimit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
-    min: 1,
-    max: 100,
+  const engineDirRaw = parsed.strings.get("--engine-dir");
+  const spectresRaw = parsed.strings.get("--spectres-lua");
+  const engineDir =
+    engineDirRaw !== undefined
+      ? path.resolve(ctx.cwd, engineDirRaw)
+      : resolveEngineRoot(ctx.runtimeDir, { env: ctx.env, platform: ctx.options.platform });
+  const effectiveAssetsDir = resolveEffectiveAssetsDir({
+    assetsDir: ctx.options.assetsDir,
+    cwd: ctx.cwd,
+    env: ctx.env,
   });
-  const defaultLimit = explicitLimit ?? (full ? FULL_BATCH_LIMIT : DEFAULT_BATCH_LIMIT);
-  const defaultSupportsLimit =
-    explicitLimit ?? (full ? FULL_SUPPORTS_BATCH_LIMIT : DEFAULT_SUPPORTS_BATCH_LIMIT);
 
   const rawPayload = await readBatchQueriesPayload(queriesRaw, ctx);
   if (!Array.isArray(rawPayload)) {
@@ -255,21 +260,6 @@ export async function handleDataMultiDomainBatch(ctx: CliCommandContext): Promis
     );
   }
 
-  const entries = rawPayload.map((item, idx) =>
-    validateBatchQueryItem(item, idx, { defaultRealm, defaultLimit, defaultSupportsLimit }),
-  );
-
-  const engineDirRaw = parsed.strings.get("--engine-dir");
-  const spectresRaw = parsed.strings.get("--spectres-lua");
-  const engineDir =
-    engineDirRaw !== undefined
-      ? path.resolve(ctx.cwd, engineDirRaw)
-      : resolveEngineRoot(ctx.runtimeDir, { env: ctx.env, platform: ctx.options.platform });
-  const effectiveAssetsDir = resolveEffectiveAssetsDir({
-    assetsDir: ctx.options.assetsDir,
-    cwd: ctx.cwd,
-    env: ctx.env,
-  });
   const store = getGameDataStore({
     assetsDir: effectiveAssetsDir,
     engineDir,
@@ -277,6 +267,29 @@ export async function handleDataMultiDomainBatch(ctx: CliCommandContext): Promis
     env: ctx.env,
     ...(spectresRaw !== undefined ? { spectresLuaPath: path.resolve(ctx.cwd, spectresRaw) } : {}),
   });
+  const runeMaxLimit = getDataQueryMaxLimit("rune", store);
+  const allRuneBatch = rawPayload.every(
+    (item) =>
+      isRecord(item) &&
+      typeof item.domain === "string" &&
+      item.domain.trim().toLowerCase() === "rune",
+  );
+  const explicitLimit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
+    min: 1,
+    max: allRuneBatch ? runeMaxLimit : 100,
+  });
+  const defaultLimit = explicitLimit ?? (full ? FULL_BATCH_LIMIT : DEFAULT_BATCH_LIMIT);
+  const defaultSupportsLimit =
+    explicitLimit ?? (full ? FULL_SUPPORTS_BATCH_LIMIT : DEFAULT_SUPPORTS_BATCH_LIMIT);
+
+  const entries = rawPayload.map((item, idx) =>
+    validateBatchQueryItem(item, idx, {
+      defaultRealm,
+      defaultLimit,
+      defaultSupportsLimit,
+      runeMaxLimit,
+    }),
+  );
 
   const results: Record<string, unknown>[] = [];
   let totalCount = 0;

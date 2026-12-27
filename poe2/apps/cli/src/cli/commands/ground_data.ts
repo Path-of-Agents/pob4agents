@@ -13,6 +13,7 @@ import {
   createEngineDirFactProbeRunner,
   type DataQueryKind,
   detectInstalledEnginePatch,
+  getDataQueryMaxLimit,
   getGameDataStore,
   groundBatchQuery,
   groundQuery,
@@ -405,15 +406,12 @@ function resolveDataQueryMaxLimit(
   ctx: CliCommandContext,
   effectiveAssetsDir: string | undefined,
 ): number {
-  if (kind !== "rune") {
-    return 100;
-  }
-  const runeCount = getGameDataStore({
+  const store = getGameDataStore({
     assetsDir: effectiveAssetsDir,
     runtimeDir: ctx.runtimeDir,
     env: ctx.env,
-  }).getRuneInstillData().runes.length;
-  return Math.max(500, runeCount);
+  });
+  return getDataQueryMaxLimit(kind, store);
 }
 
 async function handleDataGroup(ctx: CliCommandContext): Promise<number> {

@@ -369,6 +369,30 @@ const VALID_DATA_KINDS: ReadonlySet<string> = new Set([
   "tree",
 ]);
 
+const DEFAULT_DATA_QUERY_LIMIT = 20;
+const DEFAULT_DATA_QUERY_MAX_LIMIT = 100;
+const MIN_DATA_RUNE_MAX_LIMIT = 500;
+
+export function getDataQueryMaxLimit(
+  kind: DataQueryKind | "supports",
+  store: GameDataStore,
+): number {
+  if (kind === "rune") {
+    return Math.max(MIN_DATA_RUNE_MAX_LIMIT, store.getRuneInstillData().runes.length);
+  }
+  return DEFAULT_DATA_QUERY_MAX_LIMIT;
+}
+
+function normalizeDataQueryLimit(rawLimit: number | undefined, maxLimit: number): number {
+  if (rawLimit === undefined || Number.isNaN(rawLimit)) {
+    return Math.min(DEFAULT_DATA_QUERY_LIMIT, maxLimit);
+  }
+  if (!Number.isFinite(rawLimit)) {
+    return rawLimit > 0 ? maxLimit : 1;
+  }
+  return Math.max(1, Math.min(maxLimit, Math.trunc(rawLimit)));
+}
+
 /**
  * `#40` Unified offline encyclopedia query (`pob2 data <gem|unique|mod|base|rune|companion|translate|tree>`).
  */
@@ -389,8 +413,8 @@ export function queryGameData(
   }
   const store = options.store ?? getGameDataStore(options);
   const realm = options.realm ?? "intl";
-  const maxLimit = kind === "rune" ? Math.max(500, store.getRuneInstillData().runes.length) : 100;
-  const limit = Math.max(1, Math.min(maxLimit, options.limit ?? 20));
+  const maxLimit = getDataQueryMaxLimit(kind, store);
+  const limit = normalizeDataQueryLimit(options.limit, maxLimit);
   const needleLow = normalizeLookupKey(query);
   const needleFolded = foldHan(needleLow);
 

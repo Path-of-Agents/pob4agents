@@ -317,6 +317,7 @@ export function validateBatchQueryItem(
     readonly defaultRealm: Trade2Realm;
     readonly defaultLimit: number;
     readonly defaultSupportsLimit: number;
+    readonly runeMaxLimit?: number | undefined;
   },
 ): ParsedBatchQueryEntry {
   if (!isRecord(raw)) {
@@ -345,10 +346,11 @@ export function validateBatchQueryItem(
   const query = readOptionalStringField(raw, "query", index, true) ?? "";
   const realmRaw = readOptionalStringField(raw, "realm", index);
   const realm = realmRaw !== undefined ? parseTrade2RealmFlag(realmRaw) : defaults.defaultRealm;
+  const runeMaxLimit = Math.max(500, defaults.runeMaxLimit ?? 500);
   const limit =
     readOptionalIntField(raw, "limit", index, {
       min: 1,
-      max: domainLower === "rune" ? 500 : 100,
+      max: domainLower === "rune" ? runeMaxLimit : 100,
     }) ?? (domainLower === "supports" ? defaults.defaultSupportsLimit : defaults.defaultLimit);
   const includeUnobtainable = readOptionalBooleanField(raw, "includeUnobtainable", index);
   if (

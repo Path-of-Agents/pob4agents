@@ -20,7 +20,12 @@ import {
   TABLET_BASES,
   TABLET_UNIQUES,
 } from "@pob4agents/game-data";
-import { GameDataStore, groundQuery, queryGameData } from "@pob4agents/game-store";
+import {
+  GameDataStore,
+  getDataQueryMaxLimit,
+  groundQuery,
+  queryGameData,
+} from "@pob4agents/game-store";
 import type { MissingTranslationEntry } from "../src/store.js";
 
 const SAMPLE_SPECTRES_LUA = `
@@ -374,6 +379,23 @@ Magic Utility Flasks cannot be Used
 
       const runeRes = queryGameData("rune", "Rune", { store });
       assert.ok(runeRes.count > 0);
+
+      // Non-finite and out-of-range limits must stay strictly bounded (never dump unbounded on NaN).
+      const runeCatalogLen = store.getRuneInstillData().runes.length;
+      const runeMax = getDataQueryMaxLimit("rune", store);
+      assert.equal(runeMax, Math.max(500, runeCatalogLen));
+      assert.equal(getDataQueryMaxLimit("gem", store), 100);
+      assert.equal(queryGameData("rune", "", { store, limit: Number.NaN }).count, 20);
+      assert.equal(queryGameData("gem", "", { store, limit: Number.NaN }).count, 20);
+      assert.equal(queryGameData("rune", "", { store, limit: 0 }).count, 1);
+      assert.equal(queryGameData("rune", "", { store, limit: -5 }).count, 1);
+      assert.equal(queryGameData("rune", "", { store, limit: Number.NEGATIVE_INFINITY }).count, 1);
+      assert.equal(
+        queryGameData("rune", "", { store, limit: Number.POSITIVE_INFINITY }).count,
+        Math.min(runeCatalogLen, runeMax),
+      );
+      assert.equal(queryGameData("gem", "", { store, limit: Number.POSITIVE_INFINITY }).count, 100);
+      assert.equal(queryGameData("gem", "", { store, limit: 9999 }).count, 100);
 
       // Bidirectional 1.0 rename aliases: Bladed Spear <-> Sword Spear & Rune of Liberation <-> Rune of Acrobatics
       const bladedSpear = queryGameData("base", "Bladed Spear", { store });
