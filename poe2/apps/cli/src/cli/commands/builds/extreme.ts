@@ -25,6 +25,7 @@ import {
   EXTREME_TIERS,
   type ExtremeExportFormat,
   ExtremeExportFormatSchema,
+  type ExtremeOutput,
   ExtremeOutputSchema,
   type ExtremeProfile,
   ExtremeProfileSchema,
@@ -326,6 +327,56 @@ async function resolveDirectExtremeSource(
   }
 }
 
+function compactCliffNotesForDefaultJson(notes: readonly string[]): readonly string[] {
+  if (notes.length <= 2) {
+    return notes;
+  }
+  const cliffLabels: string[] = [];
+  const otherNotes: string[] = [];
+  const cliffPrefix = "Cliff detected on '";
+  for (const note of notes) {
+    if (note.startsWith(cliffPrefix)) {
+      const endQuote = note.indexOf("'; ", cliffPrefix.length);
+      if (endQuote > cliffPrefix.length) {
+        cliffLabels.push(note.slice(cliffPrefix.length, endQuote));
+        continue;
+      }
+    }
+    otherNotes.push(note);
+  }
+  const compact: string[] = [];
+  if (cliffLabels.length > 1) {
+    const preview = cliffLabels.slice(0, 2).join(", ");
+    const extra = cliffLabels.length > 2 ? ` (+${cliffLabels.length - 2} more)` : "";
+    compact.push(
+      `Cliff detected on ${cliffLabels.length} candidates (see vetoLedger): ${preview}${extra}.`,
+    );
+  } else if (cliffLabels.length === 1) {
+    const first = notes.find((n) => n.startsWith("Cliff detected on '"));
+    if (first !== undefined) {
+      compact.push(first);
+    }
+  }
+  const maxOther = 2;
+  compact.push(...otherNotes.slice(0, maxOther));
+  if (otherNotes.length > maxOther) {
+    compact.push(
+      `+${otherNotes.length - maxOther} more remediation notes (pass --full for full log).`,
+    );
+  }
+  return compact;
+}
+
+function compactExtremeJsonOutput(data: ExtremeOutput): ExtremeOutput {
+  return {
+    ...data,
+    tiers: data.tiers.map((tier) => ({
+      ...tier,
+      cliffRemediationNotes: compactCliffNotesForDefaultJson(tier.cliffRemediationNotes),
+    })),
+  };
+}
+
 async function handleExtremeCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
@@ -469,7 +520,9 @@ async function handleExtremeCommand(ctx: CliCommandContext): Promise<number> {
 
   const validated = ExtremeOutputSchema.safeParse(res);
   const markdown = validated.success ? formatExtremeMarkdownReport(validated.data) : undefined;
-  return emitCommandOutput(ctx, res, markdown);
+  const outputPayload: Readonly<Record<string, unknown>> =
+    validated.success && ctx.flags.json && !full ? compactExtremeJsonOutput(validated.data) : res;
+  return emitCommandOutput(ctx, outputPayload, markdown);
 }
 
 export function registerExtremeCommand(registry: CliCommandRegistry): void {

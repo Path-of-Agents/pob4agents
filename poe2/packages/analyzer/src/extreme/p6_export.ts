@@ -80,6 +80,8 @@ export async function generateExtremeTierExports(
   }
 
   const poe2dbCache = new Map<string, { readonly url: string; readonly id: string }>();
+  const seenCompactWarnings = new Set<string>();
+  let truncatedHintEmitted = false;
   const out: ExtremeTierExportArtifact[] = [];
 
   for (const tier of params.tiers) {
@@ -113,7 +115,12 @@ export async function generateExtremeTierExports(
         assetsDir: params.assetsDir,
         env: params.env,
       });
-      warnings.push(...exported.warnings);
+      for (const w of exported.warnings) {
+        if (inlinePayloads || !seenCompactWarnings.has(w)) {
+          seenCompactWarnings.add(w);
+          warnings.push(w);
+        }
+      }
       buildFilename = exported.filename;
       buildBytes = Buffer.byteLength(exported.json, "utf8");
       if (resolvedOutDir !== undefined) {
@@ -151,6 +158,10 @@ export async function generateExtremeTierExports(
     }
 
     const truncated = !inlinePayloads && (wantCode || wantBuild);
+    const includeHint = truncated && !truncatedHintEmitted;
+    if (includeHint) {
+      truncatedHintEmitted = true;
+    }
     out.push({
       tier: tier.tier,
       ...(code !== undefined ? { code } : {}),
@@ -163,7 +174,8 @@ export async function generateExtremeTierExports(
       ...(poe2dbUrl !== undefined ? { poe2dbUrl } : {}),
       ...(poe2dbId !== undefined ? { poe2dbId } : {}),
       sha256: tierSha256,
-      ...(truncated ? { truncated: true, hint: EXTREME_EXPORT_TRUNCATED_HINT } : {}),
+      ...(truncated ? { truncated: true } : {}),
+      ...(includeHint ? { hint: EXTREME_EXPORT_TRUNCATED_HINT } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     });
   }
