@@ -101,8 +101,10 @@ export function registerItemEvalHandlers(
           await rankUniquesForBuild(worker, {
             slot,
             stat: readNonBlankString(params, "stat"),
+            search: readNonBlankString(params, "search"),
             top: readOptionalNumber(params, "top"),
             evalSanctified: readOptionalBoolean(params, "eval_sanctified"),
+            includeRaw: readOptionalBoolean(params, "include_raw"),
             maxScan: readOptionalNumber(params, "max_scan"),
           }),
         ),

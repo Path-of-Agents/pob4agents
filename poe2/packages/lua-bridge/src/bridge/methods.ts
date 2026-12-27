@@ -121,6 +121,7 @@ export type EngineMethodParams = {
     readonly includeRaw?: boolean | undefined;
     readonly maxScan?: number;
     readonly stat?: string;
+    readonly search?: string;
   };
   trade_generate_query: {
     readonly slotName: string;

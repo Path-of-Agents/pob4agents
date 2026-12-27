@@ -13,6 +13,7 @@ import {
 import { type CraftDataStore, inspectBasePool, inspectItemText } from "@pob4agents/craft";
 import { type AffinityCatalogIndex, normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import { queryGameData } from "@pob4agents/game-store";
+import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { priceSingleItem } from "@pob4agents/market";
 import { lockSecurableQuery } from "@pob4agents/market/pure";
 import type { AffinityAuditResult } from "@pob4agents/schema";
@@ -502,37 +503,45 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const forceOffline = parsed.booleans.get("--offline-catalog") === true || ctx.flags.offline;
 
-  if (
-    rawSlot !== undefined &&
-    rawSlot.trim().length > 0 &&
-    !forceOffline &&
-    searchQuery.length === 0
-  ) {
-    // Live slot ranking: callDaemon reuses a running daemon and auto-starts one otherwise.
+  if (rawSlot !== undefined && rawSlot.trim().length > 0 && !forceOffline) {
+    // Live slot ranking (and live UniqueDB --search when a build & engine are loaded).
     const canonSlot = normalizePoe2EquipmentSlot(rawSlot, { command: "item db" });
     const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
     const sortStat = parsed.strings.get("--sort") ?? parsed.strings.get("--stat");
-    const res = await callDaemon(
-      "uniques",
-      {
-        target,
-        slot: canonSlot,
-        ...(sortStat !== undefined ? { stat: sortStat } : {}),
-        top: limit,
-        eval_sanctified: parsed.booleans.get("--no-sanctified") !== true,
-      },
-      {
-        runtimeDir: ctx.runtimeDir,
-        env: ctx.env,
-        platform: ctx.options.platform,
-        timeoutMs: 90_000,
-      },
-    );
-    return emitCommandOutput(
-      ctx,
-      res,
-      formatLiveUniquesMarkdown(res, canonSlot, resolveDisplayLang(ctx)),
-    );
+    try {
+      const res = await callDaemon(
+        "uniques",
+        {
+          target,
+          slot: canonSlot,
+          ...(searchQuery.length > 0 ? { search: searchQuery } : {}),
+          ...(sortStat !== undefined ? { stat: sortStat } : {}),
+          top: limit,
+          eval_sanctified: parsed.booleans.get("--no-sanctified") !== true,
+        },
+        {
+          runtimeDir: ctx.runtimeDir,
+          env: ctx.env,
+          platform: ctx.options.platform,
+          timeoutMs: 90_000,
+        },
+      );
+      return emitCommandOutput(
+        ctx,
+        res,
+        formatLiveUniquesMarkdown(res, canonSlot, resolveDisplayLang(ctx)),
+      );
+    } catch (err) {
+      const canFallbackToCatalog =
+        searchQuery.length > 0 &&
+        err instanceof AppError &&
+        (err.code === "POE2-NO-BUILD" ||
+          err.code === "POE2-ENGINE-NOT-FOUND" ||
+          err.category === "EngineUnavailable");
+      if (!canFallbackToCatalog) {
+        throw err;
+      }
+    }
   }
 
   const effectiveQuery = searchQuery.length > 0 ? searchQuery : (rawSlot ?? "");
@@ -541,8 +550,15 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
     cwd: ctx.cwd,
     env: ctx.env,
   });
+  const engineDir = resolveEngineRoot(ctx.runtimeDir, {
+    env: ctx.env,
+    platform: ctx.options.platform,
+  });
   const catalogRes = queryGameData("unique", effectiveQuery, {
     assetsDir: effectiveAssetsDir,
+    engineDir,
+    runtimeDir: ctx.runtimeDir,
+    env: ctx.env,
     realm,
     limit,
   });

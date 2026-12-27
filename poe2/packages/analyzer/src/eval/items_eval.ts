@@ -43,6 +43,7 @@ import {
 export interface RankUniquesOptions {
   readonly slot: string;
   readonly stat?: string | undefined;
+  readonly search?: string | undefined;
   readonly top?: number | undefined;
   readonly evalSanctified?: boolean | undefined;
   readonly includeRaw?: boolean | undefined;
@@ -54,6 +55,7 @@ export interface RankUniquesResult extends VersionStampMeta {
   readonly game: "poe2";
   readonly slot: string;
   readonly stat: string;
+  readonly search?: string | undefined;
   readonly baseStat: number;
   readonly baseDps: number;
   readonly baseEhp: number;
@@ -76,6 +78,7 @@ export async function rankUniquesForBuild(
   const evalSanctified = options.evalSanctified ?? true;
 
   const stat = options.stat?.trim() ?? "";
+  const search = options.search?.trim() ?? "";
   const rpcParams: EngineMethodParams["rank_uniques_slot"] = {
     slot: canonSlot,
     top,
@@ -83,6 +86,7 @@ export async function rankUniquesForBuild(
     ...(options.includeRaw === true ? { includeRaw: true } : {}),
     ...(maxScan !== undefined ? { maxScan } : {}),
     ...(stat.length > 0 ? { stat } : {}),
+    ...(search.length > 0 ? { search } : {}),
   };
 
   const res = await worker.call("rank_uniques_slot", rpcParams, 60_000);
@@ -94,6 +98,7 @@ export async function rankUniquesForBuild(
       game: GAME_ID,
       slot: readStringOr(res, "slot") || canonSlot,
       stat: readStringOr(res, "stat") || options.stat || "CombinedDPS",
+      ...(search.length > 0 ? { search } : {}),
       baseStat: readFiniteNumber(res, "baseStat", 0),
       baseDps: readFiniteNumber(res, "baseDps", 0),
       baseEhp: readFiniteNumber(res, "baseEhp", 0),
