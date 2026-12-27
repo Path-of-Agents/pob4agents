@@ -10,9 +10,11 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { type NodeUnlockConstraint, normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
+import { loadRuntimeZhTwDict } from "@pob4agents/game-store";
 import { findTreeLua, readTreeLuaNodes, resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import {
+  formatOrderedRecipe,
   lookupInstillByRecipe,
   lookupRune,
   normalizeEmotionName,
@@ -297,7 +299,21 @@ function handleInstillLookup(ctx: CliCommandContext, args: readonly string[]): n
   const query = parsed.positionals.join(" ").trim();
   const warnings: string[] = [];
 
-  let matches = searchInstills(catalog, query, limit);
+  let runtimeTwByEn: ReadonlyMap<string, string> | undefined;
+  try {
+    const engineDir = resolveEngineRoot(ctx.runtimeDir, {
+      env: ctx.env,
+      platform: ctx.options.platform,
+    });
+    const twLookup = loadRuntimeZhTwDict({ engineDir, kinds: ["passives"] });
+    if (twLookup.enToTw.size > 0) {
+      runtimeTwByEn = twLookup.enToTw;
+    }
+  } catch {
+    // Optional runtime zh-rTW pack: degrade cleanly to bundled catalog.
+  }
+
+  let matches = searchInstills(catalog, query, limit, runtimeTwByEn);
   let reason: string | undefined;
 
   if (emotionsCsv !== undefined) {
@@ -334,11 +350,17 @@ function handleInstillLookup(ctx: CliCommandContext, args: readonly string[]): n
     warnings.push(`[no-match] ${reason}`);
   }
 
+  const displayLang = resolveDisplayLang(ctx);
   const instills: Record<string, unknown>[] = [];
   for (const inst of matches) {
     const priced = priceInstillRecipe(inst, catalog);
     if (priced.ok) {
-      instills.push({ ...priced.value, stats: [...inst.stats] });
+      const resolvedZhTw = inst.zhTw ?? runtimeTwByEn?.get(inst.name.toLowerCase()) ?? "";
+      instills.push({
+        ...priced.value,
+        ...(resolvedZhTw.length > 0 ? { zhTw: resolvedZhTw } : {}),
+        stats: [...inst.stats],
+      });
     }
   }
 
@@ -354,10 +376,25 @@ function handleInstillLookup(ctx: CliCommandContext, args: readonly string[]): n
   const lines =
     instills.length === 0
       ? [reason ?? "No matching PoE2 amulet instillation found."]
-      : instills.map(
-          (item) =>
-            `- ${readStringOr(item, "name")} (${readStringOr(item, "zhCn")}) [node=${readNumberOr(item, "nodeId")}] | ~${readNumberOr(item, "totalCostEx").toFixed(1)} Ex | ${readStringOr(item, "orderedDisplayEn")}`,
-        );
+      : instills.map((item, idx) => {
+          const inst = matches[idx];
+          const zhLabel =
+            displayLang === "zh-TW" && readStringOr(item, "zhTw").length > 0
+              ? readStringOr(item, "zhTw")
+              : readStringOr(item, "zhCn");
+          const formattedRecipe =
+            inst !== undefined
+              ? formatOrderedRecipe(
+                  inst.recipe,
+                  catalog,
+                  displayLang === "zh-TW" ? "zh-TW" : displayLang === "zh-CN" ? "zh-CN" : "en",
+                )
+              : null;
+          const recipeDisplay = formattedRecipe?.ok
+            ? formattedRecipe.value
+            : readStringOr(item, "orderedDisplayEn");
+          return `- ${readStringOr(item, "name")} (${zhLabel}) [node=${readNumberOr(item, "nodeId")}] | ~${readNumberOr(item, "totalCostEx").toFixed(1)} Ex | ${recipeDisplay}`;
+        });
   return emitCommandOutput(ctx, payload, lines.join("\n"));
 }
 

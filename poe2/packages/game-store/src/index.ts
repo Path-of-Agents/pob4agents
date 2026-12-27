@@ -38,3 +38,12 @@ export type {
   SupportsForwardQueryResult,
   SupportsReverseQueryResult,
 } from "./support_query_types.js";
+export {
+  DEFAULT_ZH_TW_DICT_KINDS,
+  getStoreRuntimeZhTwLookup,
+  type LoadRuntimeZhTwDictOptions,
+  loadRuntimeZhTwDict,
+  type RuntimeZhTwLookup,
+  resolveRuntimeZhTwToEn,
+  type ZhTwDictKind,
+} from "./zh_tw_runtime.js";

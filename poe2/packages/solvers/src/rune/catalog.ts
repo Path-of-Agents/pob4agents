@@ -3,6 +3,7 @@ import {
   AppError,
   EXIT_CODES,
   err,
+  foldHan,
   ok,
   type Result,
   readBooleanOr,
@@ -48,6 +49,7 @@ export interface InstillRecipe {
   readonly nodeId: number;
   readonly name: string;
   readonly zhCn: string;
+  readonly zhTw?: string | undefined;
   readonly recipe: readonly [string, string, string];
   readonly stats: readonly string[];
 }
@@ -104,28 +106,59 @@ export function lookupInstill(catalog: RuneInstillCatalog, query: string): Insti
   if (/^\d+$/.test(trimmed)) {
     return catalog.instillsByNodeId.get(Number.parseInt(trimmed, 10)) ?? null;
   }
-  return catalog.instillsByKey.get(normalizeLookupKey(trimmed)) ?? null;
+  const key = normalizeLookupKey(trimmed);
+  const direct = catalog.instillsByKey.get(key);
+  if (direct !== undefined) {
+    return direct;
+  }
+  const folded = foldHan(key);
+  return folded !== key ? (catalog.instillsByKey.get(folded) ?? null) : null;
 }
 
 export function searchInstills(
   catalog: RuneInstillCatalog,
   query: string,
   limit = 20,
+  extraTwByEn?: ReadonlyMap<string, string> | undefined,
 ): readonly InstillRecipe[] {
   const q = normalizeLookupKey(query);
   if (q.length === 0) {
     return catalog.instills.slice(0, Math.max(0, limit));
   }
+  const qFolded = foldHan(q);
   const exact = lookupInstill(catalog, query);
   const hits: InstillRecipe[] = exact !== null ? [exact] : [];
   const seen = new Set<number>(exact !== null ? [exact.nodeId] : []);
 
+  // Pass 1: exact match on runtime zh-rTW names (when supplied via extraTwByEn).
+  if (extraTwByEn !== undefined && extraTwByEn.size > 0 && hits.length < limit) {
+    for (const inst of catalog.instills) {
+      if (seen.has(inst.nodeId)) {
+        continue;
+      }
+      const tw = inst.zhTw ?? extraTwByEn.get(inst.name.toLowerCase()) ?? "";
+      if (tw.length === 0) {
+        continue;
+      }
+      const twKey = normalizeLookupKey(tw);
+      if (twKey === q || foldHan(twKey) === qFolded) {
+        hits.push(inst);
+        seen.add(inst.nodeId);
+        if (hits.length >= limit) {
+          return hits;
+        }
+      }
+    }
+  }
+
+  // Pass 2: substring match across EN, zhCn, zhTw (catalog + runtime), and stats (with foldHan).
   for (const inst of catalog.instills) {
     if (seen.has(inst.nodeId)) {
       continue;
     }
-    const blob = `${inst.name.toLowerCase()} ${inst.zhCn.toLowerCase()} ${inst.stats.join(" ").toLowerCase()}`;
-    if (blob.includes(q)) {
+    const tw = inst.zhTw ?? extraTwByEn?.get(inst.name.toLowerCase()) ?? "";
+    const blob = `${inst.name.toLowerCase()} ${inst.zhCn.toLowerCase()} ${tw.toLowerCase()} ${inst.stats.join(" ").toLowerCase()}`;
+    if (blob.includes(q) || (qFolded.length > 0 && foldHan(blob).includes(qFolded))) {
       hits.push(inst);
       seen.add(inst.nodeId);
       if (hits.length >= limit) {
@@ -294,19 +327,26 @@ export function parseRuneInstillCatalog(raw: unknown): Result<RuneInstillCatalog
       if (rec.length !== 3 || r0 === undefined || r1 === undefined || r2 === undefined) {
         continue;
       }
+      const zhTw = readStringOr(ins, "zh_tw").trim();
       const item: InstillRecipe = {
         nodeId: Math.floor(readNumberOr(ins, "node_id", 0)),
         name: readStringOr(ins, "name"),
         zhCn: readStringOr(ins, "zh_cn"),
+        ...(zhTw.length > 0 ? { zhTw } : {}),
         recipe: [r0, r1, r2],
         stats: readStringArray(ins, "stats"),
       };
       instills.push(item);
       instillsByNodeId.set(item.nodeId, item);
       instillsByRecipe.set(recipeKey(r0, r1, r2), item);
-      for (const alias of [item.name, item.zhCn]) {
+      for (const alias of [item.name, item.zhCn, item.zhTw ?? ""]) {
         if (alias.length > 0) {
-          instillsByKey.set(normalizeLookupKey(alias), item);
+          const norm = normalizeLookupKey(alias);
+          instillsByKey.set(norm, item);
+          const folded = foldHan(norm);
+          if (folded !== norm && !instillsByKey.has(folded)) {
+            instillsByKey.set(folded, item);
+          }
         }
       }
     }

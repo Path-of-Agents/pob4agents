@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, echoArg, err, ok, ownValue, type Result } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  echoArg,
+  err,
+  foldHan,
+  ok,
+  ownValue,
+  type Result,
+} from "@pob4agents/core";
 import { compareAscii, normalizeLookupKey, roundDecimals } from "../shared/guards.js";
 import type { EmotionEntry, InstillRecipe, RuneEntry, RuneInstillCatalog } from "./catalog.js";
 
@@ -115,16 +124,25 @@ export function normalizeEmotionName(
     );
   }
   const key = normalizeLookupKey(raw);
+  const foldedKey = foldHan(key);
   let found = catalog.emotionsByKey.get(key);
+  if (found === undefined && foldedKey !== key) {
+    found = catalog.emotionsByKey.get(foldedKey);
+  }
   if (found === undefined) {
-    for (const pref of LIVE_EMOTION_PREFIXES) {
-      if (key.startsWith(pref)) {
-        const tail = key.slice(pref.length).trim();
-        const candidate = catalog.emotionsByKey.get(tail);
-        if (candidate !== undefined) {
-          found = candidate;
-          break;
+    for (const candidateKey of foldedKey !== key ? [key, foldedKey] : [key]) {
+      for (const pref of LIVE_EMOTION_PREFIXES) {
+        if (candidateKey.startsWith(pref)) {
+          const tail = candidateKey.slice(pref.length).trim();
+          const candidate = catalog.emotionsByKey.get(tail);
+          if (candidate !== undefined) {
+            found = candidate;
+            break;
+          }
         }
+      }
+      if (found !== undefined) {
+        break;
       }
     }
   }
@@ -210,7 +228,7 @@ export function resolveRunePriceEx(
 export function formatOrderedRecipe(
   recipe: readonly [string, string, string],
   catalog: RuneInstillCatalog,
-  lang: "en" | "zh-CN" = "en",
+  lang: "en" | "zh-CN" | "zh-TW" = "en",
 ): Result<string> {
   const parts: string[] = [];
   for (const short of recipe) {
@@ -219,7 +237,9 @@ export function formatOrderedRecipe(
       return res;
     }
     const em = res.value;
-    if (lang === "zh-CN" && em.zhCn.length > 0) {
+    if (lang === "zh-TW" && em.zhTw.length > 0) {
+      parts.push(`${em.zhTw} (${em.liveName})`);
+    } else if (lang === "zh-CN" && em.zhCn.length > 0) {
       parts.push(`${em.zhCn} (${em.liveName})`);
     } else {
       parts.push(em.liveName);
@@ -234,6 +254,7 @@ export interface PricedInstillRecipe {
   readonly nodeId: number;
   readonly name: string;
   readonly zhCn: string;
+  readonly zhTw?: string | undefined;
   readonly orderedRecipe: readonly [string, string, string];
   readonly totalCostEx: number;
   readonly priceSources: readonly string[];
@@ -259,6 +280,7 @@ export function priceInstillRecipe(
     nodeId: instill.nodeId,
     name: instill.name,
     zhCn: instill.zhCn,
+    ...(instill.zhTw !== undefined && instill.zhTw.length > 0 ? { zhTw: instill.zhTw } : {}),
     orderedRecipe: instill.recipe,
     totalCostEx: roundDecimals(Math.max(0.01, totalEx), 3),
     priceSources: [...sources].sort(compareAscii),
