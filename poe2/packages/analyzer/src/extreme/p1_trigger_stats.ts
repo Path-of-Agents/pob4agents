@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readOptionalNumber, readStringOr } from "@pob4agents/core";
+import { scanXmlOpenTags } from "@pob4agents/game-data";
 import type { TreeGraph } from "@pob4agents/solvers";
 import type { EquippedItemsResult } from "../inspect.js";
 import { roundTo } from "../worker_adapter.js";
@@ -11,9 +12,8 @@ const ATTACK_OR_WEAPON_CDR_RE =
   /\b(?:attack|attacks|melee|bow|bows|crossbow|crossbows|spear|spears|mace|maces|axe|axes|sword|swords|quarterstaff|quarterstaves|flail|flails|dagger|daggers|claw|claws|unarmed|weapon)\b/i;
 const CDR_INC_RE = /(\d+(?:\.\d+)?)%\s+increased\s+cooldown\s+recovery\s+rate/i;
 const CDR_RED_RE = /(\d+(?:\.\d+)?)%\s+reduced\s+cooldown\s+recovery\s+rate/i;
-const XML_ITEMSET_TAG_RE = /<ItemSet\b[^>]*>/gi;
-const XML_WEAPON_SET_ATTR_RE = /\bweaponSet="([123])"/i;
-const XML_ID_ATTR_RE = /\bid="([^"]+)"/i;
+const XML_WEAPON_SET_ATTR_RE = /\bweaponSet\s*=\s*["']([123])["']/i;
+const XML_ID_ATTR_RE = /\bid\s*=\s*["']([^"']+)["']/i;
 
 function sumCdrPctFromModLines(
   lines: readonly string[],
@@ -82,8 +82,8 @@ function resolveActiveWeaponSetForCdr(
   if (shadowXml !== undefined && shadowXml.length > 0) {
     const activeId = items.activeItemSetId !== null ? String(items.activeItemSetId) : undefined;
     let fallbackWs: 1 | 2 | 3 | undefined;
-    for (const m of shadowXml.matchAll(XML_ITEMSET_TAG_RE)) {
-      const tag = m[0];
+    for (const itemSetTag of scanXmlOpenTags(shadowXml, "ItemSet", { caseInsensitive: true })) {
+      const tag = itemSetTag.header;
       const wsM = XML_WEAPON_SET_ATTR_RE.exec(tag);
       if (wsM?.[1] === undefined) continue;
       const wsNum = Number.parseInt(wsM[1], 10);

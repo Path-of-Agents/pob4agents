@@ -58,6 +58,7 @@ describe("item db --search live engine UniqueDB & engine catalog lookup", () => 
           "Grants Skill: Level (1-20) Eternal Screams",
           "(83-97)% more Spell Damage",
           "+30 to Intelligence",
+          "{tags:physical}Enemies Pinned by you are Pacified",
           "]],",
           "}",
         ].join("\n"),
@@ -87,6 +88,36 @@ describe("item db --search live engine UniqueDB & engine catalog lookup", () => 
       assert.ok(isRecord(hit), `Expected Screamcatcher in ${res.stdout}`);
       assert.equal(hit.baseType, "Roaring Staff");
       assert.notEqual(hit.modsMissingInEngine, true);
+
+      // Mod-body keyword parity (not in title or baseType) in offline catalog mode
+      const modBodyRes = await captureCli(
+        [
+          "item",
+          "db",
+          "--search",
+          "Enemies Pinned by you are Pacified",
+          "--offline-catalog",
+          "--json",
+        ],
+        {
+          runtimeDir: tmpDir,
+          cwd: tmpDir,
+          env: {
+            ...process.env,
+            POB2_RUNTIME_DIR: tmpDir,
+            POB2_ENGINE_DIR: fakeEngine,
+            POB2_ASSETS_DIR: assets.assetsRoot,
+            POB2_NO_CHANGELOG_NOTICE: "1",
+          },
+        },
+      );
+      assert.equal(modBodyRes.code, 0, modBodyRes.stderr || modBodyRes.stdout);
+      const modBodyParsed: unknown = JSON.parse(modBodyRes.stdout);
+      assert.ok(isRecord(modBodyParsed) && isUnknownArray(modBodyParsed.results));
+      assert.ok(
+        modBodyParsed.results.some((r) => isRecord(r) && r.name === "Screamcatcher"),
+        `Expected Screamcatcher via mod-body search in offline catalog: ${modBodyRes.stdout}`,
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -123,7 +154,7 @@ describe("item db --search live engine UniqueDB & engine catalog lookup", () => 
   });
 
   const liveEngineDir = resolveLiveEngineDir();
-  it("evaluates 'item db --slot Weapon 1 --search Screamcatcher' against live engine UniqueDB when a build is loaded", {
+  it("evaluates 'item db --slot Weapon 1 --search' (title + mod-body keyword + POE2-NO-BUILD fallback) against live engine UniqueDB", {
     skip: liveEngineDir.length === 0 ? "POB2_ENGINE_DIR not configured" : false,
   }, async () => {
     const assets = locatePoe2Assets();
@@ -146,6 +177,22 @@ describe("item db --search live engine UniqueDB & engine catalog lookup", () => 
       announceStderr: () => {},
     });
     try {
+      // 1. Valid engine + running daemon with NO loaded build (POE2-NO-BUILD) -> clean fallback to catalog
+      const noBuildRes = await captureCli(
+        ["item", "db", "--slot", "Weapon 1", "--search", "Screamcatcher", "--json"],
+        { runtimeDir: tmpDir, cwd: tmpDir, env },
+      );
+      assert.equal(noBuildRes.code, 0, noBuildRes.stderr || noBuildRes.stdout);
+      const noBuildPayload: unknown = JSON.parse(noBuildRes.stdout);
+      assert.ok(isRecord(noBuildPayload) && isUnknownArray(noBuildPayload.results));
+      assert.equal(noBuildPayload.mode, "offline_catalog");
+      const noBuildHit = noBuildPayload.results.find(
+        (r) => isRecord(r) && r.name === "Screamcatcher",
+      );
+      assert.ok(isRecord(noBuildHit), `Expected Screamcatcher on POE2-NO-BUILD fallback`);
+      assert.notEqual(noBuildHit.modsMissingInEngine, true);
+
+      // 2. Load build -> live engine UniqueDB search by title AND by distinct mod-body keyword
       const loadRes = await captureCli(["load", xmlToShareCode(WITCH_STAFF_TEST_XML), "--json"], {
         runtimeDir: tmpDir,
         cwd: tmpDir,
@@ -153,21 +200,26 @@ describe("item db --search live engine UniqueDB & engine catalog lookup", () => 
       });
       assert.equal(loadRes.code, 0, loadRes.stderr || loadRes.stdout);
 
-      const searchRes = await captureCli(
-        ["item", "db", "--slot", "Weapon 1", "--search", "Screamcatcher", "--json"],
-        { runtimeDir: tmpDir, cwd: tmpDir, env },
-      );
-      assert.equal(searchRes.code, 0, searchRes.stderr || searchRes.stdout);
-      const payload: unknown = JSON.parse(searchRes.stdout);
-      assert.ok(isRecord(payload) && isUnknownArray(payload.results), searchRes.stdout);
-      assert.notEqual(payload.mode, "offline_catalog");
-      assert.equal(payload.slot, "Weapon 1");
-      assert.equal(payload.search, "Screamcatcher");
-      const hit = payload.results.find((r) => isRecord(r) && r.name === "Screamcatcher");
-      assert.ok(isRecord(hit), `Expected Screamcatcher in live results: ${searchRes.stdout}`);
-      assert.equal(hit.baseName, "Roaring Staff");
-      assert.notEqual(hit.modsMissingInEngine, true);
-      assert.equal(typeof hit.dps, "number");
+      for (const query of ["Screamcatcher", "Enemies Pinned by you are Pacified"]) {
+        const searchRes = await captureCli(
+          ["item", "db", "--slot", "Weapon 1", "--search", query, "--json"],
+          { runtimeDir: tmpDir, cwd: tmpDir, env },
+        );
+        assert.equal(searchRes.code, 0, searchRes.stderr || searchRes.stdout);
+        const payload: unknown = JSON.parse(searchRes.stdout);
+        assert.ok(isRecord(payload) && isUnknownArray(payload.results), searchRes.stdout);
+        assert.notEqual(payload.mode, "offline_catalog");
+        assert.equal(payload.slot, "Weapon 1");
+        assert.equal(payload.search, query);
+        const hit = payload.results.find((r) => isRecord(r) && r.name === "Screamcatcher");
+        assert.ok(
+          isRecord(hit),
+          `Expected Screamcatcher in live results for '${query}': ${searchRes.stdout}`,
+        );
+        assert.equal(hit.baseName, "Roaring Staff");
+        assert.notEqual(hit.modsMissingInEngine, true);
+        assert.equal(typeof hit.dps, "number");
+      }
     } finally {
       await daemon.stop().catch(() => undefined);
       fs.rmSync(tmpDir, { recursive: true, force: true });

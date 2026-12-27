@@ -436,3 +436,51 @@ export function scanXmlTagBlocks(
 
   return out;
 }
+
+/**
+ * Linear O(n) quote-aware attribute reader for an XML open-tag header string.
+ * Skips quoted values of preceding attributes so nested `attr="..."` text inside another
+ * attribute's quotes never false-matches.
+ */
+export function readXmlTagAttr(header: string, targetName: string): string | undefined {
+  const targetLow = targetName.toLowerCase();
+  const len = header.length;
+  let i = 0;
+  while (i < len) {
+    while (i < len && /\s/.test(header.charAt(i))) {
+      i += 1;
+    }
+    const nameStart = i;
+    while (i < len && !/[\s=/>]/.test(header.charAt(i))) {
+      i += 1;
+    }
+    const name = header.slice(nameStart, i);
+    while (i < len && /\s/.test(header.charAt(i))) {
+      i += 1;
+    }
+    if (i >= len || header.charCodeAt(i) !== 61) {
+      if (i === nameStart) {
+        i += 1;
+      }
+      continue;
+    }
+    i += 1;
+    while (i < len && /\s/.test(header.charAt(i))) {
+      i += 1;
+    }
+    const q = header.charCodeAt(i);
+    if (q !== 34 && q !== 39) {
+      continue;
+    }
+    const valStart = i + 1;
+    const valEnd = header.indexOf(q === 34 ? '"' : "'", valStart);
+    if (valEnd < 0) {
+      return undefined;
+    }
+    if (name.toLowerCase() === targetLow) {
+      return header.slice(valStart, valEnd);
+    }
+    i = valEnd + 1;
+  }
+  return undefined;
+}

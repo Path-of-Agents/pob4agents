@@ -140,6 +140,28 @@ local function eval_unique(build, calc_func, item, slot_name, use_full_dps)
 	return out
 end
 
+local function match_str_or_zh(s, search_low)
+	if type(s) ~= "string" or s == "" then return false end
+	if s:lower():find(search_low, 1, true) ~= nil then return true end
+	local zh = tr_zh(s)
+	if type(zh) == "string" and zh ~= "" and zh:lower():find(search_low, 1, true) ~= nil then
+		return true
+	end
+	return false
+end
+
+local function match_mod_lines(lines, search_low)
+	if type(lines) ~= "table" then return false end
+	for i = 1, #lines do
+		local ml = lines[i]
+		local line = type(ml) == "table" and ml.line or ml
+		if match_str_or_zh(line, search_low) then
+			return true
+		end
+	end
+	return false
+end
+
 local function matches_unique_search(item, search_low)
 	if search_low == "" then return true end
 	local fields = {
@@ -147,14 +169,27 @@ local function matches_unique_search(item, search_low)
 		item.name,
 		item.baseName,
 		item.base and item.base.name or nil,
-		tr_zh(item.title),
-		tr_zh(item.name),
-		tr_zh(item.baseName),
 	}
-	for i = 1, 7 do
-		local v = fields[i]
-		if type(v) == "string" and v ~= "" and v:lower():find(search_low, 1, true) ~= nil then
+	for i = 1, 4 do
+		if match_str_or_zh(fields[i], search_low) then
 			return true
+		end
+	end
+	if type(item.raw) == "string" and item.raw ~= "" then
+		if item.raw:lower():find(search_low, 1, true) ~= nil then
+			return true
+		end
+	end
+	if match_mod_lines(item.implicitModLines, search_low) then return true end
+	if match_mod_lines(item.explicitModLines, search_low) then return true end
+	if match_mod_lines(item.enchantModLines, search_low) then return true end
+	if match_mod_lines(item.runeModLines, search_low) then return true end
+	if type(PobToolsTranslateDisplay) == "function" and type(item.raw) == "string" and item.raw ~= "" then
+		for line in item.raw:gmatch("[^\r\n]+") do
+			local zh = tr_zh(line)
+			if type(zh) == "string" and zh ~= "" and zh:lower():find(search_low, 1, true) ~= nil then
+				return true
+			end
 		end
 	end
 	return false

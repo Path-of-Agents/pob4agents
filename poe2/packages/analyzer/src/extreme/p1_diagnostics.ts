@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readOptionalNumber, readStringOr } from "@pob4agents/core";
+import { scanXmlOpenTags } from "@pob4agents/game-data";
 import type {
   EnemyEleResistsContext,
   ExtremeBaselineSnapshot,
@@ -12,11 +13,10 @@ import { readFiniteNumber, readRecordArray, roundTo } from "../worker_adapter.js
 import type { MainSkillCalibrationResult } from "./p1_skill_calibrate.js";
 import { isSupportGemRecord, resolveEquippedSlotItems } from "./p1_skill_probe.js";
 
-const XML_INPUT_TAG_RE = /<Input\b[^>]*>/gi;
-const ENEMY_ELE_RES_ELEMENT_RE = /\bname="enemy(Fire|Cold|Lightning)Resist"/i;
-const NEG_NUMBER_ATTR_RE = /\bnumber="(-\d+(?:\.\d+)?)"/i;
-const CRIT_RECENTLY_NAME_RE = /\bname="conditionCritRecently"/i;
-const BOOLEAN_TRUE_ATTR_RE = /\bboolean="true"/i;
+const ENEMY_ELE_RES_ELEMENT_RE = /\bname\s*=\s*["']enemy(Fire|Cold|Lightning)Resist["']/i;
+const NEG_NUMBER_ATTR_RE = /\bnumber\s*=\s*["'](-\d+(?:\.\d+)?)["']/i;
+const CRIT_RECENTLY_NAME_RE = /\bname\s*=\s*["']conditionCritRecently["']/i;
+const BOOLEAN_TRUE_ATTR_RE = /\bboolean\s*=\s*["']true["']/i;
 const ITEM_SOURCE_ID_RE = /^item:(\d+)(?::|$)/i;
 
 /**
@@ -44,8 +44,8 @@ export function detectNegativeEnemyEleResists(
     lightning = checkEl("Lightning");
   }
 
-  for (const match of shadowXml.matchAll(XML_INPUT_TAG_RE)) {
-    const tag = match[0];
+  for (const inputTag of scanXmlOpenTags(shadowXml, "Input", { caseInsensitive: true })) {
+    const tag = inputTag.header;
     const elMatch = ENEMY_ELE_RES_ELEMENT_RE.exec(tag);
     if (elMatch?.[1] === undefined) {
       continue;
@@ -69,8 +69,8 @@ export function detectNegativeEnemyEleResists(
  * Return true if `<Config>` explicitly sets `conditionCritRecently` to `boolean="true"`.
  */
 export function hasActiveConditionCritRecentlyInput(shadowXml: string): boolean {
-  for (const match of shadowXml.matchAll(XML_INPUT_TAG_RE)) {
-    const tag = match[0];
+  for (const inputTag of scanXmlOpenTags(shadowXml, "Input", { caseInsensitive: true })) {
+    const tag = inputTag.header;
     if (CRIT_RECENTLY_NAME_RE.test(tag) && BOOLEAN_TRUE_ATTR_RE.test(tag)) {
       return true;
     }

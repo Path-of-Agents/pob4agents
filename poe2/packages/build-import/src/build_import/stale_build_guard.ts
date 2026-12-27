@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { getPatch10RemovedGemNote, parseTreeVersionTuple } from "@pob4agents/game-data";
+import {
+  getPatch10RemovedGemNote,
+  parseTreeVersionTuple,
+  scanXmlOpenTags,
+} from "@pob4agents/game-data";
 import { findActiveSpecAttrs } from "./xml_spec_scan.js";
+import { readXmlAttr } from "./xml_text.js";
 
 const TREE_VERSION_ATTR_RE = /\btreeVersion\s*=\s*"([^"]+)"/i;
-const GEM_NAME_SPEC_RE = /<Gem\b[^>]*\bnameSpec\s*=\s*"([^"]+)"/gi;
 
 /**
  * True iff `treeVersion` parses as an explicit legacy `0.x` tree version (`0_1`, `0_4`, `0_5`, etc.).
@@ -32,15 +36,6 @@ function extractActiveTreeVersion(xml: string): string | undefined {
   return fallback?.[1]?.trim();
 }
 
-function unescapeBasicXmlAttr(raw: string): string {
-  return raw
-    .replaceAll("&apos;", "'")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&amp;", "&");
-}
-
 /**
  * Inspect imported `<PathOfBuilding2>` XML for pre-1.0 (`0.x`) passive tree versions or
  * Patch 1.0 removed gems, returning a `[stale-pre-1.0-build]` banner warning when matched.
@@ -50,17 +45,14 @@ export function detectStalePre10BuildWarnings(xml: string): readonly string[] {
   const isLegacyTree = isExplicitLegacyZeroXTree(treeVersion);
 
   const removedGems = new Set<string>();
-  GEM_NAME_SPEC_RE.lastIndex = 0;
-  let match = GEM_NAME_SPEC_RE.exec(xml);
-  while (match !== null) {
-    const rawName = match[1];
+  for (const gemTag of scanXmlOpenTags(xml, "Gem", { caseInsensitive: true })) {
+    const rawName = readXmlAttr(gemTag.header, "nameSpec");
     if (rawName !== undefined && rawName.trim().length > 0) {
-      const name = unescapeBasicXmlAttr(rawName).trim();
+      const name = rawName.trim();
       if (getPatch10RemovedGemNote(name) !== undefined) {
         removedGems.add(name);
       }
     }
-    match = GEM_NAME_SPEC_RE.exec(xml);
   }
 
   if (!isLegacyTree && removedGems.size === 0) {

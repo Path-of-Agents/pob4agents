@@ -327,11 +327,12 @@ async function resolveDirectExtremeSource(
   }
 }
 
-function compactCliffNotesForDefaultJson(notes: readonly string[]): readonly string[] {
+export function compactCliffNotesForDefaultJson(notes: readonly string[]): readonly string[] {
   if (notes.length <= 2) {
     return notes;
   }
   const cliffLabels: string[] = [];
+  const cliffNotes: string[] = [];
   const otherNotes: string[] = [];
   const cliffPrefix = "Cliff detected on '";
   for (const note of notes) {
@@ -339,6 +340,7 @@ function compactCliffNotesForDefaultJson(notes: readonly string[]): readonly str
       const endQuote = note.indexOf("'; ", cliffPrefix.length);
       if (endQuote > cliffPrefix.length) {
         cliffLabels.push(note.slice(cliffPrefix.length, endQuote));
+        cliffNotes.push(note);
         continue;
       }
     }
@@ -351,11 +353,8 @@ function compactCliffNotesForDefaultJson(notes: readonly string[]): readonly str
     compact.push(
       `Cliff detected on ${cliffLabels.length} candidates (see vetoLedger): ${preview}${extra}.`,
     );
-  } else if (cliffLabels.length === 1) {
-    const first = notes.find((n) => n.startsWith("Cliff detected on '"));
-    if (first !== undefined) {
-      compact.push(first);
-    }
+  } else if (cliffNotes[0] !== undefined) {
+    compact.push(cliffNotes[0]);
   }
   const maxOther = 2;
   compact.push(...otherNotes.slice(0, maxOther));

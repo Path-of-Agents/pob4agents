@@ -10,8 +10,9 @@ import {
   POB2_ENV_KEYS,
   xmlToShareCode,
 } from "@pob4agents/core";
-import { validateBuildXml } from "@pob4agents/game-data";
+import { scanXmlOpenTags, validateBuildXml } from "@pob4agents/game-data";
 import { migrateLegacyQuestRewardsXml } from "./legacy_quest_migrate.js";
+import { readXmlAttr } from "./xml_text.js";
 
 export interface LocalBuildEntry {
   readonly name: string;
@@ -55,10 +56,6 @@ export interface ImportedLocalBuild {
 }
 
 const ROOT_TAG_RE = /<\s*(PathOfBuilding2?)\b/;
-const BUILD_TAG_RE = /<\s*Build\b([^>]*)>/i;
-const ATTR_LEVEL_RE = /\blevel\s*=\s*["'](\d+)["']/i;
-const ATTR_CLASS_RE = /\bclassName\s*=\s*["']([^"']*)["']/i;
-const ATTR_ASC_RE = /\bascendClassName\s*=\s*["']([^"']*)["']/i;
 const ATTR_TREE_VER_RE = /\btreeVersion\s*=\s*["']([^"']+)["']/i;
 
 /**
@@ -121,11 +118,12 @@ function parseXmlHeaderMetadata(headText: string): {
   const game: "poe2" | "poe1" | "unknown" =
     rootTag === "PathOfBuilding2" ? "poe2" : rootTag === "PathOfBuilding" ? "poe1" : "unknown";
 
-  const buildAttrs = BUILD_TAG_RE.exec(headText)?.[1] ?? "";
-  const levelStr = ATTR_LEVEL_RE.exec(buildAttrs)?.[1];
-  const level = levelStr !== undefined ? Number.parseInt(levelStr, 10) : null;
-  const className = ATTR_CLASS_RE.exec(buildAttrs)?.[1]?.trim() || null;
-  const ascendClassName = ATTR_ASC_RE.exec(buildAttrs)?.[1]?.trim() || null;
+  const buildAttrs = scanXmlOpenTags(headText, "Build", { caseInsensitive: true })[0]?.header ?? "";
+  const levelRaw = readXmlAttr(buildAttrs, "level")?.trim();
+  const level =
+    levelRaw !== undefined && /^\d+$/.test(levelRaw) ? Number.parseInt(levelRaw, 10) : null;
+  const className = readXmlAttr(buildAttrs, "className")?.trim() || null;
+  const ascendClassName = readXmlAttr(buildAttrs, "ascendClassName")?.trim() || null;
   const treeVersion = ATTR_TREE_VER_RE.exec(headText)?.[1]?.trim() || null;
 
   return { game, className, ascendClassName, level, treeVersion };

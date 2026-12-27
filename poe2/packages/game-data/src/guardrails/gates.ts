@@ -8,16 +8,31 @@ import {
   redactSecrets,
 } from "@pob4agents/core";
 import { getValidPoe2ClassNames } from "../classes/class_table.js";
+import { readXmlTagAttr, scanXmlOpenTags, scanXmlTagBlocks } from "./xml_tag_scan.js";
 
-const XML_NOTES_STRIP_RE = /<Notes\b[^>]*>[\s\S]*?<\/Notes>/gi;
 const XML_ROOT_TAG_RE = /<\s*(PathOfBuilding2?)\b/;
 const XML_TREE_VER_RE = /\btreeVersion\s*=\s*["']([^"']+)["']/g;
 const XML_TARGET_VER_RE = /\btargetVersion\s*=\s*["']([^"']+)["']/g;
-const XML_CLASS_RE = /<\s*Build\b[^>]*\bclassName\s*=\s*["']([^"']+)["']/;
-const XML_SLOT_RE = /<\s*Slot\b[^>]*\bname\s*=\s*["']([^"']+)["']/g;
 const POE1_TREE_VER_RE = /^(?:2|3)_\d+/;
 const POE2_TREE_VER_RE = /^(?:0|1)_\d+/;
 const POE2_1_0_TREE_RE = /^1_\d+/;
+
+function stripNotesBlocks(xml: string): string {
+  const blocks = scanXmlTagBlocks(xml, "Notes", { caseInsensitive: true });
+  if (blocks.length === 0) {
+    return xml;
+  }
+  let out = "";
+  let cursor = 0;
+  for (const block of blocks) {
+    if (block.start >= cursor) {
+      out += xml.slice(cursor, block.start);
+      cursor = block.end;
+    }
+  }
+  out += xml.slice(cursor);
+  return out;
+}
 
 export const POE1_ONLY_CLASSES: ReadonlySet<string> = new Set(["marauder", "templar", "scion"]);
 export const POE2_1_0_SHARED_CLASSES: ReadonlySet<string> = new Set(["duelist", "shadow"]);
@@ -54,21 +69,25 @@ export interface ValidateBuildXmlOptions {
  */
 export function validateBuildXml(xmlText: string, options: ValidateBuildXmlOptions = {}): void {
   const expectedGame = options.expectedGame ?? "poe2";
-  const cleaned = xmlText
-    .replace(/^\ufeff/, "")
-    .trim()
-    .replace(XML_NOTES_STRIP_RE, "");
-  if (!cleaned.startsWith("<")) {
+  const trimmed = xmlText.replace(/^\ufeff/, "").trim();
+  if (!trimmed.startsWith("<")) {
     return;
   }
+  const cleaned = stripNotesBlocks(trimmed);
 
   const rootMatch = XML_ROOT_TAG_RE.exec(cleaned.slice(0, 1024));
   const rootTag = rootMatch?.[1] ?? null;
   const treeVersions = collectMatches(cleaned, XML_TREE_VER_RE);
   const targetVersions = collectMatches(cleaned, XML_TARGET_VER_RE);
-  const classMatch = XML_CLASS_RE.exec(cleaned.slice(0, 4096));
-  const className = classMatch?.[1]?.trim().toLowerCase() ?? "";
-  const slots = collectMatches(cleaned, XML_SLOT_RE);
+  const buildHeader = scanXmlOpenTags(cleaned, "Build", { caseInsensitive: true })[0]?.header ?? "";
+  const className = (readXmlTagAttr(buildHeader, "className") ?? "").trim().toLowerCase();
+  const slots: string[] = [];
+  for (const slotTag of scanXmlOpenTags(cleaned, "Slot", { caseInsensitive: true })) {
+    const val = readXmlTagAttr(slotTag.header, "name");
+    if (val !== undefined) {
+      slots.push(val);
+    }
+  }
   const srcArg =
     options.sourceHint !== undefined && options.sourceHint.length > 0
       ? ` "${options.sourceHint}"`

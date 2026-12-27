@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { translatePoe2ClassOrAscendancy } from "@pob4agents/game-data";
+import {
+  scanXmlOpenTags,
+  scanXmlTagBlocks,
+  translatePoe2ClassOrAscendancy,
+} from "@pob4agents/game-data";
 import { extractActiveSpecNodeIds } from "./classify.js";
 import { extractEquippedItemsFromXml, parseBuildMetaFromXml } from "./fixups/scan.js";
 import { readXmlAttr } from "./xml_text.js";
-
-const BUILD_TAG_RE = /<\s*Build\b([^>]*)>/i;
-const PLAYER_STAT_RE = /<\s*PlayerStat\b([^>]*)\/?>/gi;
-const SKILLS_BLOCK_RE = /<\s*Skills\b([^>]*)>([\s\S]*?)<\s*\/\s*Skills\s*>/i;
-const SKILL_SET_RE = /<\s*SkillSet\b([^>]*)>([\s\S]*?)<\s*\/\s*SkillSet\s*>/gi;
-const SKILL_BLOCK_RE = /<\s*Skill\b([^>]*)>([\s\S]*?)<\s*\/\s*Skill\s*>/gi;
-const GEM_TAG_RE = /<\s*Gem\b([^>]*)\/?>/gi;
 
 export interface XmlImportSummary {
   readonly level: number;
@@ -36,24 +33,18 @@ function parseSkillsSummary(
   xml: string,
   mainSocketGroup: number,
 ): { readonly skillGroupsCount: number; readonly mainSkillLabel: string } {
-  const skillsMatch = SKILLS_BLOCK_RE.exec(xml);
-  if (skillsMatch === null) {
+  const skillsBlock = scanXmlTagBlocks(xml, "Skills", { caseInsensitive: true })[0];
+  if (skillsBlock === undefined || skillsBlock.selfClosing) {
     return { skillGroupsCount: 0, mainSkillLabel: "" };
   }
-  const skillsAttrs = skillsMatch[1] ?? "";
-  let region = skillsMatch[2] ?? "";
+  const skillsAttrs = skillsBlock.header;
+  let region = skillsBlock.inner;
   const activeSetId = (readXmlAttr(skillsAttrs, "activeSkillSet") ?? "1").trim();
 
-  const sets: Array<{ readonly id: string; readonly body: string }> = [];
-  SKILL_SET_RE.lastIndex = 0;
-  let setMatch = SKILL_SET_RE.exec(region);
-  while (setMatch !== null) {
-    sets.push({
-      id: (readXmlAttr(setMatch[1] ?? "", "id") ?? "").trim(),
-      body: setMatch[2] ?? "",
-    });
-    setMatch = SKILL_SET_RE.exec(region);
-  }
+  const sets = scanXmlTagBlocks(region, "SkillSet", { caseInsensitive: true }).map((b) => ({
+    id: (readXmlAttr(b.header, "id") ?? "").trim(),
+    body: b.inner,
+  }));
   if (sets.length > 0) {
     const chosen = sets.find((s) => s.id === activeSetId) ?? sets[0];
     if (chosen !== undefined) {
@@ -62,32 +53,24 @@ function parseSkillsSummary(
   }
 
   const labels: string[] = [];
-  SKILL_BLOCK_RE.lastIndex = 0;
-  let sm = SKILL_BLOCK_RE.exec(region);
-  while (sm !== null) {
-    const sAttrs = sm[1] ?? "";
-    const sBody = sm[2] ?? "";
-    let label = (readXmlAttr(sAttrs, "label") ?? "").trim();
-    if (label.length === 0) {
-      GEM_TAG_RE.lastIndex = 0;
-      let gm = GEM_TAG_RE.exec(sBody);
-      while (gm !== null) {
-        const gAttrs = gm[1] ?? "";
-        const enabled = (readXmlAttr(gAttrs, "enabled") ?? "true").trim().toLowerCase() !== "false";
+  for (const skillBlock of scanXmlTagBlocks(region, "Skill", { caseInsensitive: true })) {
+    let label = (readXmlAttr(skillBlock.header, "label") ?? "").trim();
+    if (label.length === 0 && !skillBlock.selfClosing) {
+      for (const gemTag of scanXmlOpenTags(skillBlock.inner, "Gem", { caseInsensitive: true })) {
+        const enabled =
+          (readXmlAttr(gemTag.header, "enabled") ?? "true").trim().toLowerCase() !== "false";
         const gemName = (
-          readXmlAttr(gAttrs, "nameSpec") ??
-          readXmlAttr(gAttrs, "skillId") ??
+          readXmlAttr(gemTag.header, "nameSpec") ??
+          readXmlAttr(gemTag.header, "skillId") ??
           ""
         ).trim();
         if (enabled && gemName.length > 0) {
           label = gemName;
           break;
         }
-        gm = GEM_TAG_RE.exec(sBody);
       }
     }
     labels.push(label);
-    sm = SKILL_BLOCK_RE.exec(region);
   }
 
   const idx = Math.max(0, mainSocketGroup - 1);
@@ -101,7 +84,7 @@ function parseSkillsSummary(
  */
 export function extractXmlImportSummaryAndStats(xml: string): XmlImportSummaryAndStats {
   const meta = parseBuildMetaFromXml(xml);
-  const buildAttrs = BUILD_TAG_RE.exec(xml)?.[1] ?? "";
+  const buildAttrs = scanXmlOpenTags(xml, "Build", { caseInsensitive: true })[0]?.header ?? "";
   const rawMainGroup = readXmlAttr(buildAttrs, "mainSocketGroup");
   const parsedMainGroup =
     rawMainGroup !== undefined && /^\d+$/.test(rawMainGroup.trim())
@@ -120,17 +103,13 @@ export function extractXmlImportSummaryAndStats(xml: string): XmlImportSummaryAn
   const { skillGroupsCount, mainSkillLabel } = parseSkillsSummary(xml, mainSocketGroup);
 
   const stats: Record<string, number | string> = {};
-  PLAYER_STAT_RE.lastIndex = 0;
-  let pm = PLAYER_STAT_RE.exec(xml);
-  while (pm !== null) {
-    const attrs = pm[1] ?? "";
-    const statKey = (readXmlAttr(attrs, "stat") ?? "").trim();
-    const rawVal = (readXmlAttr(attrs, "value") ?? "").trim();
+  for (const statTag of scanXmlOpenTags(xml, "PlayerStat", { caseInsensitive: true })) {
+    const statKey = (readXmlAttr(statTag.header, "stat") ?? "").trim();
+    const rawVal = (readXmlAttr(statTag.header, "value") ?? "").trim();
     if (statKey.length > 0 && rawVal.length > 0) {
       const asNum = Number(rawVal);
       stats[statKey] = Number.isFinite(asNum) ? asNum : rawVal;
     }
-    pm = PLAYER_STAT_RE.exec(xml);
   }
 
   const statsSource = Object.keys(stats).length > 0 ? "xml_player_stat" : "none";

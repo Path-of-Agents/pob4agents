@@ -7,6 +7,7 @@ import {
   parseBuildMetaFromXml,
 } from "../src/build_import/fixups/scan.js";
 import { sanitizePoe2DbImportedXml } from "../src/build_import/poe2db_sanitize.js";
+import { extractXmlImportSummaryAndStats } from "../src/build_import/xml_summary.js";
 
 describe("build-import quote-aware XML scanning", () => {
   it("parses Build, Spec, WeaponSet, Items, Slots, and SkillSets containing quoted '>'", () => {
@@ -62,5 +63,41 @@ describe("build-import quote-aware XML scanning", () => {
     assert.equal(sanitized.changed, true);
     assert.ok(sanitized.xml.includes('mainSocketGroup="1"'));
     assert.equal(sanitized.xml.includes("Rune: Spark"), false);
+  });
+
+  it("extractXmlImportSummaryAndStats preserves mainSocketGroup=2 and mainSkillLabel with double-quoted, single-quoted, and &gt; Build/Skill/Gem attributes", () => {
+    const buildVariants = [
+      '<Build level="92" title="Act 1 -> Endgame" className="Witch" ascendClassName="Blood Mage" mainSocketGroup="2"/>',
+      "<Build level='92' title='Act 1 -> Endgame' className='Witch' ascendClassName='Blood Mage' mainSocketGroup='2'/>",
+      '<Build level="92" title="Act 1 -&gt; Endgame" className="Witch" ascendClassName="Blood Mage" mainSocketGroup="2"/>',
+    ];
+    for (const buildTag of buildVariants) {
+      const xml = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        "<PathOfBuilding2>",
+        `  ${buildTag}`,
+        '  <Tree activeSpec="1"><Spec title="Act 1 -> Endgame" treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447,100"/></Tree>',
+        '  <Skills activeSkillSet="1" note="old -> new">',
+        '    <SkillSet id="1" label="act1 -> maps">',
+        '      <Skill enabled="true" note="clear -> starter">',
+        '        <Gem note="a -> b" nameSpec="Spark" enabled="true"/>',
+        "      </Skill>",
+        '      <Skill enabled="true" note="boss -> main">',
+        '        <Gem note="x -> y" nameSpec="Comet" enabled="true"/>',
+        "      </Skill>",
+        "    </SkillSet>",
+        "  </Skills>",
+        '  <PlayerStat note="p -> q" stat="CombinedDPS" value="123456"/>',
+        "</PathOfBuilding2>",
+      ].join("\n");
+
+      const extracted = extractXmlImportSummaryAndStats(xml);
+      assert.equal(extracted.summary.mainSocketGroup, 2);
+      assert.equal(extracted.summary.mainSkillLabel, "Comet");
+      assert.equal(extracted.summary.skillGroupsCount, 2);
+      assert.equal(extracted.summary.className, "Witch");
+      assert.equal(extracted.summary.allocatedNodesCount, 2);
+      assert.equal(extracted.stats.CombinedDPS, 123456);
+    }
   });
 });

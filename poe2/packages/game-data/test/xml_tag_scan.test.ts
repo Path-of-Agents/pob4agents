@@ -7,6 +7,7 @@ import {
   findXmlOpenTagEnd,
   scanXmlOpenTags,
   scanXmlTagBlocks,
+  validateBuildXml,
 } from "../src/index.js";
 
 describe("xml_tag_scan & escapeQuotedGtInXmlTags", () => {
@@ -104,5 +105,53 @@ describe("xml_tag_scan & escapeQuotedGtInXmlTags", () => {
       ),
     );
     assert.deepEqual(res.addedSections, ["Tree", "Skills", "Items"]);
+  });
+
+  it("validateBuildXml blocks PoE1-only class and slot across normal, quoted '->', and '&gt;' forms without false positives on valid PoE2 builds", () => {
+    const classVariants = [
+      '<PathOfBuilding2><Build level="90" className="Marauder"/><Tree activeSpec="1"><Spec treeVersion="1_0"/></Tree></PathOfBuilding2>',
+      '<PathOfBuilding2><Build title="A -> B" className="Marauder"/><Tree activeSpec="1"><Spec treeVersion="1_0"/></Tree></PathOfBuilding2>',
+      "<PathOfBuilding2><Build title='A -> B' className='Marauder'/><Tree activeSpec='1'><Spec treeVersion='1_0'/></Tree></PathOfBuilding2>",
+      '<PathOfBuilding2><Build title="A -&gt; B" className="Marauder"/><Tree activeSpec="1"><Spec treeVersion="1_0"/></Tree></PathOfBuilding2>',
+    ];
+    for (const xml of classVariants) {
+      assert.throws(
+        () => validateBuildXml(xml, { expectedGame: "poe2" }),
+        (err: unknown) =>
+          err instanceof Error &&
+          "code" in err &&
+          err.code === "POE2-CROSS-GAME-BLOCK" &&
+          "ruleId" in err &&
+          err.ruleId === "XML_POE1_CLASS_IN_POB2",
+      );
+    }
+
+    const slotVariants = [
+      '<PathOfBuilding2><Build level="90" className="Witch"/><Items activeItemSet="1"><ItemSet id="1"><Slot name="Flask 3" itemId="1"/></ItemSet></Items></PathOfBuilding2>',
+      '<PathOfBuilding2><Build level="90" className="Witch"/><Items activeItemSet="1"><ItemSet id="1"><Slot note="x -> y" name="Flask 3" itemId="1"/></ItemSet></Items></PathOfBuilding2>',
+      "<PathOfBuilding2><Build level='90' className='Witch'/><Items activeItemSet='1'><ItemSet id='1'><Slot note='x -> y' name='Flask 3' itemId='1'/></ItemSet></Items></PathOfBuilding2>",
+      '<PathOfBuilding2><Build level="90" className="Witch"/><Items activeItemSet="1"><ItemSet id="1"><Slot note="x -&gt; y" name="Flask 3" itemId="1"/></ItemSet></Items></PathOfBuilding2>',
+    ];
+    for (const xml of slotVariants) {
+      assert.throws(
+        () => validateBuildXml(xml, { expectedGame: "poe2" }),
+        (err: unknown) =>
+          err instanceof Error &&
+          "code" in err &&
+          err.code === "POE2-CROSS-GAME-BLOCK" &&
+          "ruleId" in err &&
+          err.ruleId === "XML_POE1_SLOT_IN_POB2",
+      );
+    }
+
+    const validPoe2Variants = [
+      '<PathOfBuilding2><Build level="90" className="Witch"/><Notes label="a -> b">Mention Marauder and Flask 3 safely</Notes><Items activeItemSet="1"><ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet></Items></PathOfBuilding2>',
+      '<PathOfBuilding2><Build title="Act 1 -> Endgame" className="Witch"/><Notes>Act 1 -> Endgame</Notes><Items activeItemSet="1"><ItemSet id="1"><Slot note="swap -> main" name="Weapon 1" itemId="1"/></ItemSet></Items></PathOfBuilding2>',
+      "<PathOfBuilding2><Build title='Act 1 -> Endgame' className='Witch'/><Items activeItemSet='1'><ItemSet id='1'><Slot note='swap -> main' name='Weapon 1' itemId='1'/></ItemSet></Items></PathOfBuilding2>",
+      '<PathOfBuilding2><Build title="Act 1 -&gt; Endgame" className="Witch"/><Items activeItemSet="1"><ItemSet id="1"><Slot note="swap -&gt; main" name="Weapon 1" itemId="1"/></ItemSet></Items></PathOfBuilding2>',
+    ];
+    for (const xml of validPoe2Variants) {
+      assert.doesNotThrow(() => validateBuildXml(xml, { expectedGame: "poe2" }));
+    }
   });
 });

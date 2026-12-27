@@ -57,5 +57,26 @@ describe("offline bundled Trade2 stats snapshot core high-frequency stats", () =
       assert.equal(resolved.filter.id, expectedId, `INTL spec '${spec}'`);
       assert.equal(resolved.filter.value?.min, expectedMin, `INTL spec '${spec}'`);
     }
+
+    const twBundle = await loadTrade2MetaBundle("tw", { offline: true });
+    assert.equal(twBundle.source, "fixture");
+
+    const twCases: ReadonlyArray<readonly [string, string, number]> = [
+      ["最大生命>=80", "explicit.stat_3299347043", 80],
+      ["精魂>=30", "explicit.stat_3981240776", 30],
+      ["火焰抗性>=30", "explicit.stat_3372524247", 30],
+      ["移動速度>=20", "explicit.stat_2250533757", 20],
+      ["最大能量護盾>=50", "explicit.stat_3489782002", 50],
+      ["點力量>=30", "explicit.stat_4080418644", 30],
+      ["點敏捷>=30", "explicit.stat_3261801346", 30],
+      ["點智慧>=30", "explicit.stat_328541901", 30],
+    ];
+
+    for (const [spec, expectedId, expectedMin] of twCases) {
+      const resolved = resolveStatFilterSpec(spec, twBundle.statCatalog);
+      assert.equal(resolved.matchedId, expectedId, `TW spec '${spec}'`);
+      assert.equal(resolved.filter.id, expectedId, `TW spec '${spec}'`);
+      assert.equal(resolved.filter.value?.min, expectedMin, `TW spec '${spec}'`);
+    }
   });
 });

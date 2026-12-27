@@ -339,4 +339,78 @@ io.stdout:flush()
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("matches unique mod-body lines and PobToolsTranslateDisplay ZH names/mods in unique_rank_kernel search", {
+    skip: !hasRealEngine,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-unique-search-lua-"));
+    try {
+      const assets = locatePoe2Assets();
+      const luaDir = assets.luaDir.replaceAll("\\", "/");
+      const body = `
+local kernel_path = ${JSON.stringify(`${luaDir}/unique_rank_kernel.lua`)}
+_G.PobToolsTranslateDisplay = function(s)
+  local map = {
+    ["Screamcatcher"] = "捕啸者",
+    ["Roaring Staff"] = "咆哮长杖",
+    ["Enemies Pinned by you are Pacified"] = "被你钉身的敌人会陷入安抚状态",
+  }
+  return map[s] or s
+end
+local screamcatcher = {
+  title = "Screamcatcher",
+  baseName = "Roaring Staff",
+  base = { name = "Roaring Staff", type = "Staff" },
+  raw = "Rarity: UNIQUE\\nScreamcatcher\\nRoaring Staff\\nImplicits: 2\\nGrants Skill: Level (1-20) Eternal Screams\\nEnemies Pinned by you are Pacified",
+  implicitModLines = { { line = "Grants Skill: Level (1-20) Eternal Screams" } },
+  explicitModLines = { { line = "Enemies Pinned by you are Pacified" } },
+}
+local decoy = {
+  title = "Plain Staff",
+  baseName = "Quarterstaff",
+  base = { name = "Quarterstaff", type = "Staff" },
+  raw = "Rarity: UNIQUE\\nPlain Staff\\nQuarterstaff\\n+10 to Strength",
+  explicitModLines = { { line = "+10 to Strength" } },
+}
+local build = {
+  itemsTab = {
+    slots = { ["Weapon 1"] = {} },
+    IsItemValidForSlot = function() return true end,
+  },
+  calcsTab = {
+    GetMiscCalculator = function()
+      return function(arg)
+        return { CombinedDPS = arg.repItem == screamcatcher and 2500 or 1100, TotalEHP = 5000 }
+      end, { CombinedDPS = 1000, TotalEHP = 5000 }
+    end,
+  },
+}
+package.loaded.pob_host = {
+  now_ms = function() return 0 end,
+  get_build = function() return build end,
+  frame = function() end,
+  with_batch_gc = function(fn) return fn(function() end) end,
+}
+_G.launch = { main = { uniqueDB = { loading = false, list = { screamcatcher, decoy } } } }
+local kernel = dofile(kernel_path)
+local out = {}
+for _, q in ipairs({ "Enemies Pinned by you are Pacified", "eternal screams", "捕啸者", "被你钉身", "no_such_unique_xyz" }) do
+  local res = kernel.rpc_handlers.rank_uniques_slot({ slot = "Weapon 1", search = q, evalSanctified = false })
+  local names = {}
+  for _, row in ipairs(res.results or {}) do names[#names + 1] = row.name end
+  out[q] = names
+end
+io.stdout:write(dkjson.encode(out), "\\n")
+io.stdout:flush()
+`;
+      const result = runLuajitHarness(liveEngineDir, runtimeDir, "unique-rank-search", body);
+      assert.deepEqual(ownValue(result, "Enemies Pinned by you are Pacified"), ["Screamcatcher"]);
+      assert.deepEqual(ownValue(result, "eternal screams"), ["Screamcatcher"]);
+      assert.deepEqual(ownValue(result, "捕啸者"), ["Screamcatcher"]);
+      assert.deepEqual(ownValue(result, "被你钉身"), ["Screamcatcher"]);
+      assert.deepEqual(ownValue(result, "no_such_unique_xyz"), []);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { isRecord, isUnknownArray } from "@pob4agents/core";
 import { EXTREME_EXPERIMENTAL_WARNING_EN } from "@pob4agents/schema";
+import { compactCliffNotesForDefaultJson } from "../src/cli/commands/builds/extreme.js";
 import { captureCli } from "./support/cli.js";
 
 describe("CLI help brevity, extreme notice dedup, import filename echo, and item db --full", () => {
@@ -83,5 +84,24 @@ describe("CLI help brevity, extreme notice dedup, import filename echo, and item
     assert.ok(isRecord(parsed));
     assert.equal(parsed.ok, true);
     assert.equal(parsed.count, 2);
+  });
+
+  it("compacts cliff notes without duplicating malformed same-prefix entries", () => {
+    const malformed = "Cliff detected on 'unterminated without semicolon";
+    const valid =
+      "Cliff detected on 'Unique Swap (Body Armour): Doryani's Prototype'; prioritize resistance/attribute/spirit headroom before re-attempting.";
+    const other = "Round 2: hard floors remain unmet.";
+
+    const single = compactCliffNotesForDefaultJson([malformed, valid, other]);
+    assert.deepEqual(single, [valid, malformed, other]);
+
+    const secondValid =
+      "Cliff detected on 'Unique Swap (Body Armour): Loreweave'; prioritize resistance/attribute/spirit headroom before re-attempting.";
+    const multi = compactCliffNotesForDefaultJson([malformed, valid, secondValid, other]);
+    assert.equal(
+      multi[0],
+      "Cliff detected on 2 candidates (see vetoLedger): Unique Swap (Body Armour): Doryani's Prototype, Unique Swap (Body Armour): Loreweave.",
+    );
+    assert.deepEqual(multi.slice(1), [malformed, other]);
   });
 });
