@@ -6,7 +6,12 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { isRecord, ownValue } from "@pob4agents/core";
 import { UpdateAppError } from "@pob4agents/platform";
-import { loadUpdateState, loadUpdateStateForEngine, STATE_UPDATED } from "@pob4agents/updater";
+import {
+  EngineBusyError,
+  loadUpdateState,
+  loadUpdateStateForEngine,
+  STATE_UPDATED,
+} from "@pob4agents/updater";
 import { saveUpdateState } from "../src/engine/state.js";
 import {
   MAX_PERSISTED_ENGINES,
@@ -15,38 +20,41 @@ import {
 } from "../src/engine/state_store.js";
 
 describe("update_state lock live-PID boundary and engines LRU cap", () => {
-  it("refuses to preempt a live-PID .update_state.lock at 30s and aborts commit if lock ownership is lost", () => {
+  it("never preempts a live-PID .update_state.lock past 30s/300s while reclaiming dead-PID and corrupt >30s locks", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-state-lock-live-pid-"));
     try {
       const rtDir = path.join(tmp, "rt");
       fs.mkdirSync(rtDir, { recursive: true });
       const lockPath = path.join(rtDir, UPDATE_STATE_LOCK_FILENAME);
-      const livePayload = JSON.stringify({
-        pid: process.pid,
-        ts: Date.now() / 1000 - 45,
-        token: "active-live-holder",
-      });
-      fs.writeFileSync(lockPath, livePayload, "utf8");
-      const age45 = new Date(Date.now() - 45_000);
-      fs.utimesSync(lockPath, age45, age45);
 
-      // Live PID aged 45s (> 30s corrupt threshold, < 300s live-PID ceiling) must NOT be preempted.
-      assert.throws(
-        () =>
-          saveUpdateState(
-            { game: "poe2", state: STATE_UPDATED, engineDir: path.join(tmp, "eng-blocked") },
-            rtDir,
-            {},
-            { platform: "win32", lockWaitMs: 60 },
-          ),
-        (err: unknown) =>
-          err instanceof UpdateAppError && err.message.includes("Timed out waiting"),
-      );
-      assert.equal(
-        fs.readFileSync(lockPath, "utf8"),
-        livePayload,
-        "live holder's lock file must remain untouched",
-      );
+      // Live PID aged both 45s (> 30s) and 360s (> 300s) must NEVER be preempted; contender throws EngineBusyError.
+      for (const ageSec of [45, 360] as const) {
+        const livePayload = JSON.stringify({
+          pid: process.pid,
+          ts: Date.now() / 1000 - ageSec,
+          token: `active-live-holder-${ageSec}`,
+        });
+        fs.writeFileSync(lockPath, livePayload, "utf8");
+        const oldDate = new Date(Date.now() - ageSec * 1000);
+        fs.utimesSync(lockPath, oldDate, oldDate);
+
+        assert.throws(
+          () =>
+            saveUpdateState(
+              { game: "poe2", state: STATE_UPDATED, engineDir: path.join(tmp, `eng-${ageSec}`) },
+              rtDir,
+              {},
+              { platform: "win32", lockWaitMs: 60 },
+            ),
+          (err: unknown) =>
+            err instanceof EngineBusyError && err.message.includes("Timed out waiting"),
+        );
+        assert.equal(
+          fs.readFileSync(lockPath, "utf8"),
+          livePayload,
+          `live holder's lock file (age=${ageSec}s) must remain untouched`,
+        );
+      }
 
       // Dead PID lock is reclaimed immediately and save succeeds.
       fs.writeFileSync(
@@ -71,8 +79,51 @@ describe("update_state lock live-PID boundary and engines LRU cap", () => {
       });
       assert.equal(afterDead.releaseTag, "poe2-v0.3.0");
 
-      // Pre-commit token check refuses commit if another process took over the lock mid-section.
-      const stateFile = path.join(rtDir, "update_state.json");
+      // Corrupt/truncated lock aged > 30s is reclaimed and save succeeds.
+      fs.writeFileSync(lockPath, "{corrupt", "utf8");
+      const age35 = new Date(Date.now() - 35_000);
+      fs.utimesSync(lockPath, age35, age35);
+      saveUpdateState(
+        {
+          game: "poe2",
+          state: STATE_UPDATED,
+          engineDir: path.join(tmp, "eng-after-corrupt"),
+          releaseTag: "poe2-v0.3.1",
+        },
+        rtDir,
+        {},
+        { platform: "win32", lockWaitMs: 200 },
+      );
+      const afterCorrupt = loadUpdateStateForEngine(path.join(tmp, "eng-after-corrupt"), rtDir, {
+        env: {},
+        platform: "win32",
+      });
+      assert.equal(afterCorrupt.releaseTag, "poe2-v0.3.1");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed before commit when lock ownership is lost or refreshFileLock returns failed (empty or truncated JSON)", (t) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-state-lock-fail-closed-"));
+    try {
+      const rtDir = path.join(tmp, "rt");
+      const engSeed = path.join(tmp, "eng-seed");
+      const lockPath = path.join(rtDir, UPDATE_STATE_LOCK_FILENAME);
+      const stateFile = saveUpdateState(
+        {
+          game: "poe2",
+          state: STATE_UPDATED,
+          engineDir: engSeed,
+          releaseTag: "poe2-v0.3.0-initial",
+        },
+        rtDir,
+        {},
+        { platform: "win32" },
+      );
+      const initialStateText = fs.readFileSync(stateFile, "utf8");
+
+      // 1. Lost ownership (another holder overwrote lock token) aborts commit.
       assert.throws(
         () =>
           withUpdateStateLock(
@@ -91,6 +142,63 @@ describe("update_state lock live-PID boundary and engines LRU cap", () => {
           err instanceof UpdateAppError && err.message.includes("Lost PoB2 update state lock"),
       );
       fs.rmSync(lockPath, { force: true });
+
+      // 2. Empty file or truncated corrupt JSON inside critical section -> refreshFileLock returns "failed"
+      // -> saveUpdateState MUST throw (never fail-open), keep update_state.json intact, and not delete lockPath.
+      for (const corruptedLockBody of ["", '{"pid":123,"token":"trunc'] as const) {
+        let injected = false;
+        const origReadFileSync = fs.readFileSync;
+        const readSpy = t.mock.method(
+          fs,
+          "readFileSync",
+          (...args: Parameters<typeof fs.readFileSync>) => {
+            const target = args[0];
+            if (
+              !injected &&
+              typeof target === "string" &&
+              path.resolve(target) === path.resolve(stateFile)
+            ) {
+              injected = true;
+              fs.writeFileSync(lockPath, corruptedLockBody, "utf8");
+            }
+            return origReadFileSync.apply(fs, args);
+          },
+        );
+        try {
+          assert.throws(
+            () =>
+              saveUpdateState(
+                {
+                  game: "poe2",
+                  state: STATE_UPDATED,
+                  engineDir: path.join(tmp, "eng-must-not-write"),
+                  releaseTag: "poe2-v9.9.9-bad",
+                },
+                rtDir,
+                {},
+                { platform: "win32", lockWaitMs: 200 },
+              ),
+            (err: unknown) =>
+              err instanceof UpdateAppError &&
+              err.message.includes("Failed to verify PoB2 update state lock ownership"),
+          );
+        } finally {
+          readSpy.mock.restore();
+        }
+        assert.equal(injected, true, "expected spy to inject corrupted lock mid-critical-section");
+        assert.equal(
+          fs.readFileSync(stateFile, "utf8"),
+          initialStateText,
+          "existing update_state.json must remain byte-identical when lock verification fails",
+        );
+        assert.equal(
+          fs.existsSync(lockPath),
+          true,
+          "corrupted/unowned lock file must not be deleted by releaseFileLock",
+        );
+        assert.equal(fs.readFileSync(lockPath, "utf8"), corruptedLockBody);
+        fs.rmSync(lockPath, { force: true });
+      }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

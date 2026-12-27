@@ -9,9 +9,9 @@ import { isPidAlive } from "./pid.js";
 export interface FileLockOptions {
   /**
    * Stale age threshold (in seconds) when the lock file records a PID that is still alive.
-   * Defaults to `staleSec`. Setting this higher than `staleSec` prevents prematurely breaking
-   * a live holder's lock while still reclaiming dead-PID locks immediately and empty/corrupt
-   * lock files after `staleSec`.
+   * Defaults to `staleSec`. Setting this to `Number.POSITIVE_INFINITY` never preempts a
+   * confirmed live-PID holder while still reclaiming dead-PID locks immediately and
+   * empty/corrupt lock files after `staleSec`.
    */
   readonly livePidStaleSec?: number | undefined;
 }
@@ -40,13 +40,25 @@ export function isFileLockStale(
       return mtimeAgeSec > staleSec;
     }
     const pid = typeof raw.pid === "number" ? raw.pid : undefined;
-    if (pid !== undefined && pid > 0 && pid !== process.pid && !isPidAlive(pid)) {
-      return true;
+    let livePidHolder = false;
+    if (pid !== undefined && pid > 0) {
+      if (pid === process.pid) {
+        livePidHolder = true;
+      } else {
+        // Call isPidAlive once to avoid double-check drift between dead/live branches.
+        if (!isPidAlive(pid)) {
+          return true;
+        }
+        livePidHolder = true;
+      }
     }
-    const livePidHolder = pid !== undefined && pid > 0 && (pid === process.pid || isPidAlive(pid));
+    const liveLimit = options?.livePidStaleSec;
+    if (livePidHolder && liveLimit === Number.POSITIVE_INFINITY) {
+      return false;
+    }
     const ageLimitSec =
-      livePidHolder && options?.livePidStaleSec !== undefined
-        ? Math.max(staleSec, options.livePidStaleSec)
+      livePidHolder && liveLimit !== undefined && !Number.isNaN(liveLimit)
+        ? Math.max(staleSec, liveLimit)
         : staleSec;
     if (mtimeAgeSec > ageLimitSec) {
       return true;

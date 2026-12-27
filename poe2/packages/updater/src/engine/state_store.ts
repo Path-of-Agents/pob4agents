@@ -10,16 +10,18 @@ import {
   tryAcquireFileLock,
   UpdateAppError,
 } from "@pob4agents/platform";
+import { EngineBusyError } from "../errors.js";
 
 export const UPDATE_STATE_LOCK_FILENAME = ".update_state.lock" as const;
 /** Stale age (s) for corrupt/empty state locks; dead PIDs are reclaimed immediately. */
 export const UPDATE_STATE_LOCK_STALE_SEC = 30;
 /**
- * Hard ceiling (s) before preempting a lock whose recorded PID is still alive, protecting
- * active holders past 30s (e.g. slow disk / AV pause) from premature takeover while still
- * preventing permanent deadlocks after long system sleeps.
+ * Never preempt a lock whose recorded PID is confirmed alive: contenders wait up to
+ * `UPDATE_STATE_LOCK_WAIT_MS` and fail with `EngineBusyError` instead of racing a live writer's
+ * commit window. Dead-PID locks still reclaim immediately, and empty/corrupt lock files reclaim
+ * after `UPDATE_STATE_LOCK_STALE_SEC` (30s).
  */
-export const UPDATE_STATE_LOCK_LIVE_PID_STALE_SEC = 300;
+export const UPDATE_STATE_LOCK_LIVE_PID_STALE_SEC = Number.POSITIVE_INFINITY;
 export const UPDATE_STATE_LOCK_WAIT_MS = 5_000;
 const UPDATE_STATE_LOCK_POLL_MS = 10;
 const WIN32_ABSENT_PERM_RETRY_LIMIT = 5;
@@ -34,8 +36,13 @@ function sleepSyncMs(ms: number): void {
 /**
  * Short cross-process mutex guarding read-modify-write of shared `runtimeDir/update_state.json`
  * so concurrent updaters on distinct `engineDir` paths never drop each other's `engines` entry.
- * Protects live-PID locks past the 30s corrupt-file threshold and supplies `assertStillHeld`
- * so a stalled writer whose lock was taken over cannot overwrite its successor's state.
+ * Lock contract:
+ * - Never preempts a confirmed live-PID holder (`livePidStaleSec: Infinity`; contenders throw
+ *   `EngineBusyError` after `lockWaitMs`); dead PIDs reclaim immediately and corrupt/empty lock
+ *   files reclaim after 30s.
+ * - `assertStillHeld` requires strict `refreshFileLock(...) === "renewed"` before commit
+ *   (fail-closed on both `"lost"` and `"failed"`), refusing to execute `atomicWriteJson` when
+ *   lock ownership cannot be proven.
  */
 export function withUpdateStateLock<T>(
   filePath: string,
@@ -89,23 +96,31 @@ export function withUpdateStateLock<T>(
       break;
     }
     if (Date.now() >= deadline) {
-      throw new UpdateAppError(
-        "POE2-UPDATE-ERROR",
+      throw new EngineBusyError(
         `Timed out waiting for PoB2 update state lock at ${echoPath(lockPath)}.`,
-        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+        { details: { lockPath } },
       );
     }
     sleepSyncMs(UPDATE_STATE_LOCK_POLL_MS);
   }
   const heldToken = token;
   const assertStillHeld = (): void => {
-    if (refreshFileLock(lockPath, heldToken) === "lost") {
+    const status = refreshFileLock(lockPath, heldToken);
+    if (status === "renewed") {
+      return;
+    }
+    if (status === "lost") {
       throw new UpdateAppError(
         "POE2-UPDATE-ERROR",
         `Lost PoB2 update state lock at ${echoPath(lockPath)} before commit; refusing to overwrite newer state.`,
         { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
       );
     }
+    throw new UpdateAppError(
+      "POE2-UPDATE-ERROR",
+      `Failed to verify PoB2 update state lock ownership at ${echoPath(lockPath)} before commit; refusing to overwrite state.`,
+      { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+    );
   };
   try {
     return run(assertStillHeld);
@@ -155,7 +170,7 @@ export function prunePersistedEngines(
     if (a.order !== b.order) {
       return b.order - a.order;
     }
-    return a.key.localeCompare(b.key);
+    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
   });
 
   const keepKeys = new Set(ranked.slice(0, cap).map((r) => r.key));

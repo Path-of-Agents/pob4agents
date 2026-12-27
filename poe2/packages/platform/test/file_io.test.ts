@@ -110,7 +110,7 @@ describe("@pob4agents/platform file locks", () => {
     });
   });
 
-  it("protects live-PID locks past staleSec up to livePidStaleSec while reclaiming dead-PID and corrupt locks", () => {
+  it("protects live-PID locks past staleSec up to livePidStaleSec (incl. Infinity) while reclaiming dead-PID and corrupt locks", () => {
     withLockPath((lockPath) => {
       // Live PID aged 45s (> 30s staleSec, < 300s livePidStaleSec) must NOT be preempted.
       writeLock(lockPath, { pid: process.pid, ts: Date.now() / 1000 - 45, token: "live-45s" });
@@ -118,25 +118,33 @@ describe("@pob4agents/platform file locks", () => {
       fs.utimesSync(lockPath, age45, age45);
       assert.equal(tryAcquireFileLock(lockPath, 30, { livePidStaleSec: 300 }), null);
 
-      // Live PID aged 305s (> 300s hard ceiling) IS reclaimed to avoid permanent deadlock.
+      // Live PID aged 305s (> 300s): never preempted when livePidStaleSec is Infinity, reclaimed when finite 300s.
       writeLock(lockPath, { pid: process.pid, ts: Date.now() / 1000 - 305, token: "live-305s" });
       const age305 = new Date(Date.now() - 305_000);
       fs.utimesSync(lockPath, age305, age305);
+      assert.equal(
+        tryAcquireFileLock(lockPath, 30, { livePidStaleSec: Number.POSITIVE_INFINITY }),
+        null,
+      );
       const tokLive = tryAcquireFileLock(lockPath, 30, { livePidStaleSec: 300 });
       assert.notEqual(tokLive, null);
       releaseFileLock(lockPath, tokLive ?? "");
 
-      // Dead PID is reclaimed immediately regardless of livePidStaleSec.
+      // Dead PID is reclaimed immediately even when livePidStaleSec is Infinity.
       writeLock(lockPath, { pid: 0x7ffffff0, ts: Date.now() / 1000, token: "dead-fresh" });
-      const tokDead = tryAcquireFileLock(lockPath, 30, { livePidStaleSec: 300 });
+      const tokDead = tryAcquireFileLock(lockPath, 30, {
+        livePidStaleSec: Number.POSITIVE_INFINITY,
+      });
       assert.notEqual(tokDead, null);
       releaseFileLock(lockPath, tokDead ?? "");
 
-      // Empty/corrupt lock aged 35s (> 30s staleSec) is reclaimed without waiting 300s.
+      // Empty/corrupt lock aged 35s (> 30s staleSec) is reclaimed even when livePidStaleSec is Infinity.
       fs.writeFileSync(lockPath, "", "utf8");
       const age35 = new Date(Date.now() - 35_000);
       fs.utimesSync(lockPath, age35, age35);
-      const tokCorrupt = tryAcquireFileLock(lockPath, 30, { livePidStaleSec: 300 });
+      const tokCorrupt = tryAcquireFileLock(lockPath, 30, {
+        livePidStaleSec: Number.POSITIVE_INFINITY,
+      });
       assert.notEqual(tokCorrupt, null);
       releaseFileLock(lockPath, tokCorrupt ?? "");
     });
