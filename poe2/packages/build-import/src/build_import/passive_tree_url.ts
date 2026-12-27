@@ -66,9 +66,7 @@ export interface Poe1BlockedPassiveTreeUrl {
 }
 
 export type PassiveTreeUrlClassification =
-  | ValidPassiveTreeUrl
-  | InvalidPassiveTreeUrl
-  | Poe1BlockedPassiveTreeUrl;
+  ValidPassiveTreeUrl | InvalidPassiveTreeUrl | Poe1BlockedPassiveTreeUrl;
 
 export interface PassiveTreeMasterySelection {
   readonly effectId: number;

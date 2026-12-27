@@ -16,13 +16,7 @@ import type { CliCommandContext } from "../../types.js";
 import { buildNormalBaseQuery, createCliTrade2Session } from "../trade/helpers.js";
 
 export type BasePriceStatus =
-  | "ok"
-  | "no-cookie"
-  | "no-league"
-  | "offline-blocked"
-  | "rate-limited"
-  | "empty"
-  | "error";
+  "ok" | "no-cookie" | "no-league" | "offline-blocked" | "rate-limited" | "empty" | "error";
 
 export interface BasePriceReport {
   readonly status: BasePriceStatus;

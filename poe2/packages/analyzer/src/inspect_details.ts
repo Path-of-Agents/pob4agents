@@ -14,11 +14,7 @@ import { type AllocatedTreeNotableEntry, BridgeListSkillsMetaSchema } from "@pob
 import { readNumberArray, readRecord, readStringArray } from "./worker_adapter.js";
 
 type TreeHighlightKind =
-  | "ascendancy_notable"
-  | "ascendancy_minor"
-  | "keystone"
-  | "notable"
-  | "passive";
+  "ascendancy_notable" | "ascendancy_minor" | "keystone" | "notable" | "passive";
 
 interface TreeHighlightNode {
   readonly nodeId: number;

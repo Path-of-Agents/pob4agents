@@ -4,12 +4,7 @@ import { FACT_CARD_PROBE_ASSERTIONS_1_0 } from "./fact_card_probes_1_0.js";
 import type { FactCard } from "./fact_cards.js";
 
 export type FactCardProbeKind =
-  | "misc_constant"
-  | "tree_classes"
-  | "gems_field"
-  | "craft_rule"
-  | "engine_stat"
-  | "lua_pattern";
+  "misc_constant" | "tree_classes" | "gems_field" | "craft_rule" | "engine_stat" | "lua_pattern";
 
 export type FactCardProbeComparator = "eq" | "gte" | "lte" | "contains" | "exists";
 export type FactCardProbeValue = string | number | boolean;

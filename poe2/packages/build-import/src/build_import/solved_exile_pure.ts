@@ -65,8 +65,7 @@ export interface ParsedSolvedExileBuildUrl {
 }
 
 export type SolvedExileUnsupportedReason =
-  | "solvedexile_profile_page_unsupported"
-  | "solvedexile_unsupported_url";
+  "solvedexile_profile_page_unsupported" | "solvedexile_unsupported_url";
 
 export interface UnsupportedSolvedExileUrl {
   readonly status: "unsupported";

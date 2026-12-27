@@ -25,11 +25,7 @@ import { getRuntimePassiveZhLookup, type RuntimePassiveZhLookup } from "./data_q
 import type { GameDataStore } from "./store.js";
 
 export type PassiveTreeNodeEntryType =
-  | "keystone"
-  | "ascendancy_notable"
-  | "notable"
-  | "ascendancy_passive"
-  | "passive_node";
+  "keystone" | "ascendancy_notable" | "notable" | "ascendancy_passive" | "passive_node";
 
 export interface IndexedTreeNode {
   readonly nodeId: number;

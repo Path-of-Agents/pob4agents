@@ -133,11 +133,7 @@ export interface PruneGuardrailResult {
 }
 
 export type PrunePriorityTier =
-  | "empty_socket"
-  | "dead_twig"
-  | "low_roi_detour"
-  | "low_impact"
-  | "protected";
+  "empty_socket" | "dead_twig" | "low_roi_detour" | "low_impact" | "protected";
 
 export interface ParentProtectedClusterNote {
   readonly rootNodeId: number;

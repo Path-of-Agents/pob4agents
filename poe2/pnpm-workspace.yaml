@@ -8,17 +8,17 @@ strictPeerDependencies: true
 engineStrict: true
 
 catalog:
-  "@babel/parser": ^8.1.6
-  "@babel/types": ^8.1.6
-  "@biomejs/biome": 2.6.10
-  "@modelcontextprotocol/core": ^2.5.0
+  "@babel/parser": ^8.1.9
+  "@babel/types": ^8.1.8
+  "@biomejs/biome": 2.6.11
+  "@modelcontextprotocol/core": ^2.6.0
   "@modelcontextprotocol/node": ^2.1.2
-  "@modelcontextprotocol/server": ^2.5.0
+  "@modelcontextprotocol/server": ^2.6.0
   "@types/node": ^26.6.12
   esbuild: ^0.28.2
-  koffi: ^3.5.0
+  koffi: ^3.5.1
   postject: 1.0.0-alpha.6
-  typescript: ~7.0.2
+  typescript: ~7.1.2
   zod: ^4.6.7
 
 allowBuilds:

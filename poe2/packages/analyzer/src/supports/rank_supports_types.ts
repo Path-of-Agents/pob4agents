@@ -7,14 +7,10 @@ import type { ShadowConfigOverrides } from "../what_if/config_overrides.js";
 export type RankSupportsMetric = "dps" | "ehp";
 
 export type RankSupportsFullDpsScope =
-  | "global_multi_group"
-  | "single_group"
-  | "combined_single_group";
+  "global_multi_group" | "single_group" | "combined_single_group";
 
 export type SupportConflictReason =
-  | "same_group_family_conflict"
-  | "build_unique_support_conflict"
-  | "emotion_resource_conflict";
+  "same_group_family_conflict" | "build_unique_support_conflict" | "emotion_resource_conflict";
 
 export interface RankedSupportEmotionConflict {
   readonly kind: EmotionSupportConflictKind;

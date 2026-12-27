@@ -26,14 +26,7 @@ import {
 } from "./store.js";
 
 export type DataQueryKind =
-  | "gem"
-  | "unique"
-  | "mod"
-  | "base"
-  | "rune"
-  | "companion"
-  | "translate"
-  | "tree";
+  "gem" | "unique" | "mod" | "base" | "rune" | "companion" | "translate" | "tree";
 
 export interface DataQueryOptions extends GameDataStoreOptions {
   readonly realm?: Trade2Realm | undefined;

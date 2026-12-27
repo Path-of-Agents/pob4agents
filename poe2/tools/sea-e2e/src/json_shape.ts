@@ -75,8 +75,7 @@ function render(node: ShapeNode, at: string, lines: string[]): void {
 }
 
 export type ShapeProjection =
-  | { readonly ok: true; readonly text: string }
-  | { readonly ok: false; readonly problem: string };
+  { readonly ok: true; readonly text: string } | { readonly ok: false; readonly problem: string };
 
 /**
  * The shape of a JSON answer: one `path: type` line for every key, sorted, and no value. Array

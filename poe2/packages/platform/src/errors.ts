@@ -10,9 +10,7 @@ import {
 import type { ErrorCategory, ErrorCode } from "@pob4agents/schema";
 
 export type UpdaterContractCode =
-  | "POE2-RUNTIME-DIR-PERMISSION"
-  | "POE2-BOOTSTRAP-PRECHECK-FAILED"
-  | ErrorCode;
+  "POE2-RUNTIME-DIR-PERMISSION" | "POE2-BOOTSTRAP-PRECHECK-FAILED" | ErrorCode;
 
 const PERM_ERR_CODES: ReadonlySet<string> = new Set(["EACCES", "EPERM", "EROFS"]);
 const PERM_MSG_RE =

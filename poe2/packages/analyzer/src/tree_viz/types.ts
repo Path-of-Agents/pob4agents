@@ -48,13 +48,7 @@ export interface TreeVizEdge {
 }
 
 export type TreeVizNodeKind =
-  | "classStart"
-  | "ascendancyStart"
-  | "keystone"
-  | "notable"
-  | "jewelSocket"
-  | "mastery"
-  | "small";
+  "classStart" | "ascendancyStart" | "keystone" | "notable" | "jewelSocket" | "mastery" | "small";
 
 export interface TreeVizNode {
   readonly nodeId: number;

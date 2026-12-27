@@ -56,10 +56,7 @@ export type ChoiceOptionRule =
     };
 
 export type ChoiceNodeEvaluationMode =
-  | "currency_conversion"
-  | "scale_invariant_price"
-  | "opportunity_cost"
-  | "structural";
+  "currency_conversion" | "scale_invariant_price" | "opportunity_cost" | "structural";
 
 export interface ChoiceNodeSpec {
   readonly nodeId: number;

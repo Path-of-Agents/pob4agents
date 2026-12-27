@@ -260,10 +260,7 @@ export function isExplicitStatFilterSpec(rawSpec: string): boolean {
 }
 
 export type StatFilterResolutionKind =
-  | "explicit_id"
-  | "exact_text"
-  | "synonym"
-  | "inverted_polarity";
+  "explicit_id" | "exact_text" | "synonym" | "inverted_polarity";
 
 export interface ResolvedStatFilterSpec {
   readonly input: string;

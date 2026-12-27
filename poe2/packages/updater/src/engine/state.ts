@@ -69,11 +69,7 @@ export interface LocalEngineVersions {
 }
 
 export type PobToolsUpdateStatus =
-  | "updated"
-  | "up_to_date"
-  | "update_available"
-  | "skipped"
-  | "failed";
+  "updated" | "up_to_date" | "update_available" | "skipped" | "failed";
 
 export interface UpdateStateSnapshot {
   readonly game: "poe2";

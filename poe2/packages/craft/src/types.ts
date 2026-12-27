@@ -62,22 +62,12 @@ export type ModDomain =
   | "mutated";
 
 export type WeightConfidence =
-  | "exact_deterministic"
-  | "verified_community"
-  | "empirical_estimate"
-  | "unmeasured";
+  "exact_deterministic" | "verified_community" | "empirical_estimate" | "unmeasured";
 
 export type CraftRealm = Trade2Realm;
 
 export type ItemCategory =
-  | "equipment"
-  | "jewel"
-  | "flask"
-  | "charm"
-  | "waystone"
-  | "tablet"
-  | "relic"
-  | "unknown";
+  "equipment" | "jewel" | "flask" | "charm" | "waystone" | "tablet" | "relic" | "unknown";
 
 export type ModValueRange = readonly [number, number] | readonly (readonly [number, number])[];
 

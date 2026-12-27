@@ -48,9 +48,7 @@ export interface ValidateCookbookSubmissionOptions {
 }
 
 export type CookbookSubmissionErrorCode =
-  | "INVALID_FIELDS"
-  | "INJECTION_REJECTED"
-  | "DENYLISTED_URL";
+  "INVALID_FIELDS" | "INJECTION_REJECTED" | "DENYLISTED_URL";
 
 export type CookbookSubmissionValidationResult =
   | {

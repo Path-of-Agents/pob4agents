@@ -74,11 +74,7 @@ export interface CompareSpiritPrereqDiff {
 }
 
 export type UtilityGroupCategory =
-  | "aura_buff"
-  | "curse_mark"
-  | "exposure_debuff"
-  | "trigger_meta"
-  | "utility";
+  "aura_buff" | "curse_mark" | "exposure_debuff" | "trigger_meta" | "utility";
 
 export interface MissingUtilitySkillGroup {
   readonly name: string;
