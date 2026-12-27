@@ -5,6 +5,7 @@ import {
   isRecord,
   isUnknownArray,
   ownValue,
+  POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
@@ -26,7 +27,7 @@ const JEWEL_RADIUS_BY_OUTER_1_0: ReadonlyMap<number, string> = new Map([
   [840, "Small"],
   [966, "Medium"],
   [1092, "Large"],
-  [1260, "Very Large"],
+  [POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE, "Very Large"],
 ]);
 
 const EN_UPGRADE_RADIUS_RE = /\bupgrades\s+radius\s+to\s+(very\s+large|large|medium)\b/i;

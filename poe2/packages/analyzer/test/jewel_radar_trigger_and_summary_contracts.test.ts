@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { AppError, isRecord, ok } from "@pob4agents/core";
-import { computeWeaponSetSparePoints, parseRuneInstillCatalog } from "@pob4agents/solvers";
+import { AppError, isRecord, ok, POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE } from "@pob4agents/core";
+import { ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS } from "@pob4agents/game-data";
+import {
+  computeWeaponSetSparePoints,
+  evaluateTriggerModel,
+  parseRuneInstillCatalog,
+} from "@pob4agents/solvers";
 import { diagnoseBuild } from "../src/audit/deep_audit.js";
 import {
   appendTriggerSpeedCapFinding,
@@ -12,6 +17,7 @@ import { buildCompactIntakePayload } from "../src/audit/intake_triage.js";
 import { evaluateRunesLive } from "../src/eval/live_eval.js";
 import { buildSummary } from "../src/inspect.js";
 import {
+  JEWEL_RADIUS_SIZES,
   type RuntimeTreeTopology,
   scanSpecialJewelRadar,
   type TopologyNode,
@@ -226,6 +232,40 @@ describe("jewel-radar occupancy/noRadius, node-power strip, uncapped rune rank, 
     );
   });
 
+  it("emits [jewel-radar-degraded] warning when list_items RPC fails instead of silently assuming empty sockets", async () => {
+    const topology = buildRadarOccupancyTopology();
+    const base = createStatefulMockBridge({
+      treeVersion: "1_0",
+      allocatedNodes: [100, 200, 201, 300, 301],
+    });
+    const transport = {
+      ...base.transport,
+      async request(req: Parameters<typeof base.transport.request>[0]) {
+        if (req.method === "list_items") {
+          throw new Error("bridge timeout while listing items\nline2");
+        }
+        return base.transport.request(req);
+      },
+    };
+
+    const report = await scanSpecialJewelRadar(transport, {
+      topologyOverride: topology,
+      families: ["Time-Lost", "Split Personality"],
+    });
+    assert.equal(report.ok, true);
+    const degraded = report.warnings.find((w) => w.includes("[jewel-radar-degraded]"));
+    assert.ok(
+      degraded !== undefined,
+      `expected [jewel-radar-degraded] warning, got: ${JSON.stringify(report.warnings)}`,
+    );
+    assert.equal(degraded.includes("\n"), false, "degraded warning must fold line breaks");
+    assert.equal(JEWEL_RADIUS_SIZES.very_large?.outer, POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE);
+    assert.equal(
+      ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
+      POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE,
+    );
+  });
+
   it("strips PoB2 color escape codes from node_power rows", () => {
     const clean = sanitizeNodePowerRows([
       {
@@ -351,6 +391,23 @@ describe("jewel-radar occupancy/noRadius, node-power strip, uncapped rune rank, 
     assert.equal(findings[0]?.severity, "warning");
     assert.equal(findings[0]?.code, "trigger_min_use_time_capped");
     assert.ok(findings[0]?.message.includes("0.65s"));
+    assert.ok(findings[0]?.message.includes("not a fixed cooldown"));
+
+    const leapModel = evaluateTriggerModel({
+      skillName: "Thundergod's Wrath",
+      triggerSkillName: "Leap Slam",
+      avgHit: 12000,
+      rawPanelDps: 25800,
+      triggerAps: 2.15,
+    });
+    assert.equal(leapModel.minUseTimeSec, 0.65);
+    assert.equal(leapModel.cappedByMinUseTime, true);
+    assert.ok(
+      leapModel.notes.some(
+        (n) => n.includes("+0.65s added attack-time floor") && n.includes("not a fixed cooldown"),
+      ),
+      `expected Leap Slam note to distinguish fixed +0.65s attack-time floor from fixed cooldown: ${JSON.stringify(leapModel.notes)}`,
+    );
   });
 
   it("computes accurate WS2 paired spare points when removing WS1 nodes in both WS1>WS2 and WS2>WS1 cases", async () => {

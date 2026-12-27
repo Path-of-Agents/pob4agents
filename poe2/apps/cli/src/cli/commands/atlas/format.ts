@@ -43,10 +43,23 @@ export interface InspectNodeEnrichment {
     | undefined;
 }
 
+function appendWarningsSection(
+  lines: string[],
+  warnings: readonly string[] | undefined,
+  lang: SupportedLang,
+): void {
+  if (warnings === undefined || warnings.length === 0) return;
+  lines.push("", lang === "en" ? "### Warnings" : "### 提示与告警");
+  for (const w of warnings) {
+    lines.push(`- ${w}`);
+  }
+}
+
 export function formatAtlasInspectNodeText(
   match: AtlasQueryMatch,
   enrichment: InspectNodeEnrichment,
   lang: SupportedLang,
+  warnings?: readonly string[],
 ): string {
   const lines: string[] = [];
   const label = pickName(match.nameEn, match.nameCn, lang);
@@ -94,6 +107,7 @@ export function formatAtlasInspectNodeText(
       .join(", ");
     lines.push("", `${lang === "en" ? "Neighbors" : "邻接节点"}: ${nbText}`);
   }
+  appendWarningsSection(lines, warnings, lang);
   return lines.join("\n");
 }
 
@@ -101,11 +115,16 @@ export function formatAtlasInspectSearchText(
   query: string,
   matches: readonly AtlasQueryMatch[],
   lang: SupportedLang,
+  warnings?: readonly string[],
 ): string {
   if (matches.length === 0) {
-    return lang === "en"
-      ? `No Atlas/Genesis/Masters nodes matched '${query}'.`
-      : `未在 565 个终局天赋节点中匹配到「${query}」。`;
+    const lines = [
+      lang === "en"
+        ? `No Atlas/Genesis/Masters nodes matched '${query}'.`
+        : `未在 565 个终局天赋节点中匹配到「${query}」。`,
+    ];
+    appendWarningsSection(lines, warnings, lang);
+    return lines.join("\n");
   }
   const lines: string[] = [
     lang === "en"
@@ -120,6 +139,7 @@ export function formatAtlasInspectSearchText(
       `- [${m.id}] ${label} (${m.tree}/${m.subtreeOrBranch}, ${m.kind}${varTag})${firstStat ? ` — ${firstStat}` : ""}`,
     );
   }
+  appendWarningsSection(lines, warnings, lang);
   return lines.join("\n");
 }
 
@@ -130,25 +150,21 @@ export function formatAtlasInspectUrlText(params: {
   readonly caps: PointCapValidationResult;
   readonly store: AtlasStore;
   readonly lang: SupportedLang;
+  readonly warnings?: readonly string[] | undefined;
 }): string {
-  const { treeType, nodeIds, variantSelections, caps, store, lang } = params;
+  const { treeType, nodeIds, variantSelections, caps, store, lang, warnings } = params;
   const lines: string[] = [
     lang === "en"
       ? `## Decoded poe2db ${treeType} URL (${caps.totalSpent}/${caps.totalMax} pts, ok=${String(caps.ok)})`
       : `## 已解码 poe2db ${treeType === "atlas" ? "异界树" : "创生之树"} 分享链接（已投 ${caps.totalSpent}/${caps.totalMax} 点，校验=${caps.ok ? "通过" : "超限"}）`,
   ];
   for (const entry of caps.entries) {
-    if (entry.spent === 0 && !entry.exceeded) continue;
-    const bonus = entry.bonusBreakdown !== undefined ? ` [${entry.bonusBreakdown.join(", ")}]` : "";
+    const hasBonus = entry.bonusBreakdown !== undefined && entry.bonusBreakdown.length > 0;
+    if (entry.spent === 0 && !entry.exceeded && !hasBonus) continue;
+    const bonus = hasBonus ? ` [${entry.bonusBreakdown?.join(", ") ?? ""}]` : "";
     lines.push(
       `- ${entry.id}: ${entry.spent}/${entry.maxPoints}${entry.exceeded ? " [EXCEEDED]" : ""}${bonus}`,
     );
-  }
-  const bonusEntries = caps.entries.filter(
-    (e) => e.bonusBreakdown !== undefined && e.bonusBreakdown.length > 0,
-  );
-  for (const e of bonusEntries) {
-    lines.push(`- ${e.id}: ${e.spent}/${e.maxPoints} [${e.bonusBreakdown?.join(", ") ?? ""}]`);
   }
   if (caps.violations.length > 0) {
     lines.push("", lang === "en" ? "### Cap Violations" : "### 点数上限告警");
@@ -183,6 +199,7 @@ export function formatAtlasInspectUrlText(params: {
       `${lang === "en" ? "Allocated Notables/Keystones" : "已点核心/关键节点"} (${notableLines.length}): ${notableLines.join(", ")}`,
     );
   }
+  appendWarningsSection(lines, warnings, lang);
   return lines.join("\n");
 }
 
@@ -248,8 +265,9 @@ export function formatAtlasRouteText(params: {
   readonly shareUrl: string | null;
   readonly store: AtlasStore;
   readonly lang: SupportedLang;
+  readonly warnings?: readonly string[] | undefined;
 }): string {
-  const { route, caps, shareUrl, store, lang } = params;
+  const { route, caps, shareUrl, store, lang, warnings } = params;
   const budgetSummary =
     route.budget !== undefined
       ? lang === "en"
@@ -293,5 +311,6 @@ export function formatAtlasRouteText(params: {
   if (shareUrl !== null) {
     lines.push("", `${lang === "en" ? "PoE2DB Preview URL" : "PoE2DB 预览链接"}: ${shareUrl}`);
   }
+  appendWarningsSection(lines, warnings, lang);
   return lines.join("\n");
 }

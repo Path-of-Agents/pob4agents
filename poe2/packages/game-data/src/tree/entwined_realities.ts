@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE } from "@pob4agents/core";
 
 /**
  * Oracle ascendancy notable "Entwined Realities" (`AscendancyDruid1Notable1`, `#32905`).
@@ -18,7 +19,8 @@ export const ENTWINED_REALITIES_MEDIUM_RADIUS_INDEX = 2 as const;
 export const ENTWINED_REALITIES_MEDIUM_EFFECTIVE_RADIUS = 966 as const;
 export const ENTWINED_REALITIES_LARGE_EFFECTIVE_RADIUS = 1092 as const;
 export const ENTWINED_REALITIES_VERY_LARGE_RADIUS_INDEX = 4 as const;
-export const ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS = 1260 as const;
+export const ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS =
+  POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE;
 export const ENTWINED_REALITIES_RADIUS_TIER = "very_large" as const;
 export const ENTWINED_REALITIES_NATIVE_RADIUS_TIER = "medium" as const;
 export const ENTWINED_REALITIES_VIZ_LABEL = "Entwined Realities (1.0.1 Very Large)" as const;
@@ -480,10 +482,10 @@ export function collectEntwinedRealitiesJumpableIds(
 export function formatEntwinedRealitiesOverrideNotice(lang?: string | undefined): string {
   const low = (lang ?? "").trim().toLowerCase().replace(/_/g, "-");
   if (low === "zh-tw" || low === "zh-hk" || low === "zh-hant" || low.startsWith("zh-hant-")) {
-    return "已依 PoE2 1.0.1 預覽口徑以 Very Large 半徑（1260）模擬先知「虛實交織」(Entwined Realities #32905) 跳點範圍，待上游 PoB2 同步後自動退役。";
+    return `已依 PoE2 1.0.1 預覽口徑以 Very Large 半徑（${ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS}）模擬先知「虛實交織」(Entwined Realities #32905) 跳點範圍，待上游 PoB2 同步後自動退役。`;
   }
   if (low.startsWith("zh")) {
-    return "已按 PoE2 1.0.1 预览口径以 Very Large 半径（1260）模拟神谕者「纠缠实相」(Entwined Realities #32905) 跳点范围，待上游 PoB2 同步后自动退役。";
+    return `已按 PoE2 1.0.1 预览口径以 Very Large 半径（${ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS}）模拟神谕者「纠缠实相」(Entwined Realities #32905) 跳点范围，待上游 PoB2 同步后自动退役。`;
   }
-  return "Oracle 'Entwined Realities' (#32905) keystone jump radius is simulated at PoE2 1.0.1 preview Very Large (1260); auto-retires once upstream PoB2 updates.";
+  return `Oracle 'Entwined Realities' (#32905) keystone jump radius is simulated at PoE2 1.0.1 preview Very Large (${ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS}); auto-retires once upstream PoB2 updates.`;
 }

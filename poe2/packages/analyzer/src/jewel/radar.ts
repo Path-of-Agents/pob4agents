@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, readStringOr } from "@pob4agents/core";
+import { type BridgeTransport, boundedErrorMessage, GAME_ID, readStringOr } from "@pob4agents/core";
 import { buildUnlockContextFromInfo } from "@pob4agents/game-data";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
@@ -514,8 +514,15 @@ export async function scanSpecialJewelRadar(
       topology,
       [...allocatedIds],
     );
-  } catch {
+  } catch (err) {
     occupancy = null;
+    const reason = boundedErrorMessage(err)
+      .replace(/[\r\n\u2028\u2029]+/g, " ")
+      .trim()
+      .slice(0, 160);
+    warnings.push(
+      `[jewel-radar-degraded] Failed to query equipped jewels via list_items (${reason}); socket occupancy, duplicate-unique suppression, and overwrite warnings are unavailable.`,
+    );
   }
 
   const radiusEligibleSockets = topology.jewelSockets.filter((s) => s.noRadius !== true);

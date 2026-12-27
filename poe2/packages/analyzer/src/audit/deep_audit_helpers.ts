@@ -368,7 +368,7 @@ export function appendTriggerSpeedCapFinding(
   });
   const capRateText =
     known.minUseTimeSec !== undefined
-      ? `minUseTime=${known.minUseTimeSec}s (max ~${(1 / known.minUseTimeSec).toFixed(2)} triggers/s)`
+      ? `fixed +${known.minUseTimeSec}s attack-time floor (minUseTime=${known.minUseTimeSec}s, asymptotic max ~${(1 / known.minUseTimeSec).toFixed(2)} triggers/s; not a fixed cooldown)`
       : "trigger cooldown / minUseTime ceiling";
   const speedPart = speed > 0 ? ` (current Speed=${speed.toFixed(2)}/s)` : "";
   findings.push({

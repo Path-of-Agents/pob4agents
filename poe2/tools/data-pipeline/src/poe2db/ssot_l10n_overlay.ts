@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
+import { POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE } from "@pob4agents/core";
 import { sortRecordEntries } from "../assets/zh_pack_merge.js";
 import { buildHanScriptSets, hasStrictTraditionalHan } from "../common/han_script.js";
 import {
@@ -351,15 +352,16 @@ function parseTreeSpecialNodes(treeLuaText: string): TreeSpecialNode[] {
 }
 
 const ENTWINED_REALITIES_SLUG = "asc_entwined_realities";
+const VERY_LARGE_RADIUS_TAG = `(${POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE})`;
 
 function normalizeTreeReferenceSummary(node: TreeSpecialNode, summary: string): string {
   if (
     node.kind === "ascendancy" &&
     node.name.toLowerCase() === "entwined realities" &&
     summary.includes("Very Large Radius") &&
-    !summary.includes("(1260)")
+    !summary.includes(VERY_LARGE_RADIUS_TAG)
   ) {
-    return summary.replace("Very Large Radius", "Very Large Radius (1260)");
+    return summary.replace("Very Large Radius", `Very Large Radius ${VERY_LARGE_RADIUS_TAG}`);
   }
   return summary;
 }

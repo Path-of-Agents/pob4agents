@@ -54,6 +54,15 @@ function loadStoreForCtx(ctx: CliCommandContext) {
   });
 }
 
+function formatIgnoredAtlasAllocatedWarning(
+  lang: ReturnType<typeof resolveAtlasLang>,
+  targetLabel: string,
+): string {
+  return lang === "en"
+    ? `--atlas-allocated only affects Genesis tree point caps and was ignored for ${targetLabel}.`
+    : `--atlas-allocated 仅用于创生之树（genesis）动态点数上限计算，当前 ${targetLabel} 已忽略该参数。`;
+}
+
 function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]): number {
   const parsed = parseSubFlags(
     subArgs,
@@ -87,6 +96,10 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
       decoded.treeType === "atlas"
         ? validateAtlasPointCaps(store.atlas, decoded.nodeIds)
         : validateGenesisPointCaps(store.genesis, decoded.nodeIds, atlasAllocatedIds);
+    const warnings: string[] = [];
+    if (decoded.treeType !== "genesis" && atlasAllocatedIds.length > 0) {
+      warnings.push(formatIgnoredAtlasAllocatedWarning(lang, `tree '${decoded.treeType}' URL`));
+    }
     const variantsObj: Record<string, number> = {};
     for (const [k, v] of decoded.variantSelections.entries()) {
       variantsObj[String(k)] = v;
@@ -101,6 +114,7 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
       ...(decoded.treeType === "genesis" && atlasAllocatedIds.length > 0
         ? { atlasAllocatedNodeIds: atlasAllocatedIds }
         : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
       caps,
     };
     const md = formatAtlasInspectUrlText({
@@ -110,6 +124,7 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
       caps,
       store,
       lang,
+      ...(warnings.length > 0 ? { warnings } : {}),
     });
     return emitCommandOutput(ctx, payload, md);
   }
@@ -126,12 +141,25 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
           : lowQuery === "masters"
             ? "masters"
             : "all";
-  const effectiveQuery =
-    lowQuery === "atlas" || lowQuery === "genesis" || lowQuery === "masters" ? "" : rawQuery;
+  const isTreeOverview =
+    lowQuery === effectiveTree &&
+    (lowQuery === "atlas" || lowQuery === "genesis" || lowQuery === "masters");
+  const effectiveQuery = isTreeOverview ? "" : rawQuery;
   const matches = queryAtlasNodes(store, effectiveQuery, {
     tree: effectiveTree,
     limit,
   });
+  const inspectWarnings: string[] =
+    atlasAllocatedIds.length > 0
+      ? [
+          formatIgnoredAtlasAllocatedWarning(
+            lang,
+            effectiveTree === "genesis"
+              ? "non-URL genesis node/search inspect"
+              : `non-genesis inspect (tree='${effectiveTree}')`,
+          ),
+        ]
+      : [];
 
   // 3. Detailed single-node view when exact ID/name or single hit
   const exactSingle =
@@ -152,12 +180,13 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
       query: rawQuery,
       node: exactSingle,
       ...enrichment,
+      ...(inspectWarnings.length > 0 ? { warnings: inspectWarnings } : {}),
       matchCount: matches.length,
     };
     return emitCommandOutput(
       ctx,
       payload,
-      formatAtlasInspectNodeText(exactSingle, enrichment, lang),
+      formatAtlasInspectNodeText(exactSingle, enrichment, lang, inspectWarnings),
     );
   }
 
@@ -167,9 +196,14 @@ function handleAtlasInspect(ctx: CliCommandContext, subArgs: readonly string[]):
     query: rawQuery,
     tree: effectiveTree,
     count: matches.length,
+    ...(inspectWarnings.length > 0 ? { warnings: inspectWarnings } : {}),
     matches,
   };
-  return emitCommandOutput(ctx, payload, formatAtlasInspectSearchText(rawQuery, matches, lang));
+  return emitCommandOutput(
+    ctx,
+    payload,
+    formatAtlasInspectSearchText(rawQuery, matches, lang, inspectWarnings),
+  );
 }
 
 function buildInspectEnrichment(
@@ -225,7 +259,7 @@ async function handleAtlasChoices(
   const lang = resolveAtlasLang(parsed.strings.get("--lang"), ctx);
   const offline =
     ctx.flags.offline || parsed.booleans.get("--offline") === true || isOfflineEnv(ctx.env);
-  const proxy = requireNonBlankFlag(parsed.strings.get("--proxy"), "--proxy");
+  const proxy = offline ? undefined : requireNonBlankFlag(parsed.strings.get("--proxy"), "--proxy");
   if (!offline) {
     const effectiveProxy = resolveProxy(proxy, ctx.env);
     if (effectiveProxy !== null) {
@@ -389,6 +423,11 @@ function handleAtlasRoute(ctx: CliCommandContext, subArgs: readonly string[]): n
     };
   });
 
+  const routeWarnings: string[] =
+    tree !== "genesis" && atlasAllocatedIds.length > 0
+      ? [formatIgnoredAtlasAllocatedWarning(lang, `tree '${tree}' route`)]
+      : [];
+
   const payload = {
     subcommand: "route",
     tree,
@@ -405,13 +444,21 @@ function handleAtlasRoute(ctx: CliCommandContext, subArgs: readonly string[]): n
     ...(tree === "genesis" && atlasAllocatedIds.length > 0
       ? { atlasAllocatedNodeIds: atlasAllocatedIds }
       : {}),
+    ...(routeWarnings.length > 0 ? { warnings: routeWarnings } : {}),
     caps,
     shareUrl,
   };
   return emitCommandOutput(
     ctx,
     payload,
-    formatAtlasRouteText({ route, caps, shareUrl, store, lang }),
+    formatAtlasRouteText({
+      route,
+      caps,
+      shareUrl,
+      store,
+      lang,
+      ...(routeWarnings.length > 0 ? { warnings: routeWarnings } : {}),
+    }),
   );
 }
 

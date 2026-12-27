@@ -10,6 +10,7 @@ import {
   releaseFileLock,
   tryAcquireFileLock,
 } from "@pob4agents/platform";
+import { isFdMatchingPath } from "../src/file_lock.js";
 
 function withLockPath(fn: (lockPath: string) => void): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-file-lock-"));
@@ -106,6 +107,68 @@ describe("@pob4agents/platform file locks", () => {
       fs.mkdirSync(lockPath);
       assert.equal(refreshFileLock(lockPath, token), "failed");
       assert.equal(fs.statSync(lockPath).isDirectory(), true);
+    });
+  });
+
+  it("protects live-PID locks past staleSec up to livePidStaleSec while reclaiming dead-PID and corrupt locks", () => {
+    withLockPath((lockPath) => {
+      // Live PID aged 45s (> 30s staleSec, < 300s livePidStaleSec) must NOT be preempted.
+      writeLock(lockPath, { pid: process.pid, ts: Date.now() / 1000 - 45, token: "live-45s" });
+      const age45 = new Date(Date.now() - 45_000);
+      fs.utimesSync(lockPath, age45, age45);
+      assert.equal(tryAcquireFileLock(lockPath, 30, { livePidStaleSec: 300 }), null);
+
+      // Live PID aged 305s (> 300s hard ceiling) IS reclaimed to avoid permanent deadlock.
+      writeLock(lockPath, { pid: process.pid, ts: Date.now() / 1000 - 305, token: "live-305s" });
+      const age305 = new Date(Date.now() - 305_000);
+      fs.utimesSync(lockPath, age305, age305);
+      const tokLive = tryAcquireFileLock(lockPath, 30, { livePidStaleSec: 300 });
+      assert.notEqual(tokLive, null);
+      releaseFileLock(lockPath, tokLive ?? "");
+
+      // Dead PID is reclaimed immediately regardless of livePidStaleSec.
+      writeLock(lockPath, { pid: 0x7ffffff0, ts: Date.now() / 1000, token: "dead-fresh" });
+      const tokDead = tryAcquireFileLock(lockPath, 30, { livePidStaleSec: 300 });
+      assert.notEqual(tokDead, null);
+      releaseFileLock(lockPath, tokDead ?? "");
+
+      // Empty/corrupt lock aged 35s (> 30s staleSec) is reclaimed without waiting 300s.
+      fs.writeFileSync(lockPath, "", "utf8");
+      const age35 = new Date(Date.now() - 35_000);
+      fs.utimesSync(lockPath, age35, age35);
+      const tokCorrupt = tryAcquireFileLock(lockPath, 30, { livePidStaleSec: 300 });
+      assert.notEqual(tokCorrupt, null);
+      releaseFileLock(lockPath, tokCorrupt ?? "");
+    });
+  });
+
+  it("detects concurrent rename or inode replacement fail-closed so refreshFileLock never writes into a renamed trash fd", () => {
+    withLockPath((lockPath) => {
+      const token = tryAcquireFileLock(lockPath, 60);
+      assert.ok(token !== null);
+      const trashPath = `${lockPath}.stale.sim`;
+      const fd = fs.openSync(lockPath, "r+");
+      try {
+        assert.equal(isFdMatchingPath(fd, lockPath, token), "same");
+        // Simulate concurrent breakStaleLock renaming lockPath away while holder still has fd open.
+        fs.renameSync(lockPath, trashPath);
+        assert.equal(
+          isFdMatchingPath(fd, lockPath, token),
+          "lost",
+          "renamed-away lockPath (ENOENT) must report lost",
+        );
+        // Even if another file is recreated at lockPath (different inode), old fd must still report lost.
+        writeLock(lockPath, { pid: process.pid, ts: Date.now() / 1000, token });
+        assert.equal(
+          isFdMatchingPath(fd, lockPath, token),
+          "lost",
+          "replaced inode at lockPath must report lost",
+        );
+      } finally {
+        fs.closeSync(fd);
+        fs.rmSync(trashPath, { force: true });
+      }
+      releaseFileLock(lockPath, token);
     });
   });
 });

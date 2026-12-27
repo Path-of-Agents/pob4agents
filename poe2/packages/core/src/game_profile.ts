@@ -91,6 +91,12 @@ export const POE2BRAIN_ATTRIBUTION =
   "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)" as const;
 
 /**
+ * PoE2 1.0+ effective tree-space `Very Large` jewel radius (`1050 * 1.2 = 1260`,
+ * post-1.0 `-30%` radius adjustment; also used by Oracle Entwined Realities 1.0.1+).
+ */
+export const POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE = 1260 as const;
+
+/**
  * True iff a PoB2 `TreeData/1_0/tree.lua` `isQuestReward` node `stringId` (or audit key)
  * belongs to the endgame Expedition Logbook boons (`LogbookQuestRune*` — 10-Rune Verisium
  * Remnant drops, not regular campaign quest rewards).

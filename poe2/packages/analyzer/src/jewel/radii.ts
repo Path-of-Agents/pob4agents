@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ownValue, readOptionalNumber } from "@pob4agents/core";
+import {
+  ownValue,
+  POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE,
+  readOptionalNumber,
+} from "@pob4agents/core";
 import { extractLuaTableBody, forEachLuaIdBlock, unescapeLuaString } from "@pob4agents/game-data";
 import { type JewelRadiusTier, JewelRadiusTierSchema } from "@pob4agents/schema";
 
@@ -25,7 +29,7 @@ export const JEWEL_RADIUS_SIZES: Readonly<Record<string, ResolvedJewelRadius>> =
   small: { outer: 840, inner: 0 },
   medium: { outer: 966, inner: 0 },
   large: { outer: 1092, inner: 0 },
-  very_large: { outer: 1260, inner: 0 },
+  very_large: { outer: POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE, inner: 0 },
   massive: { outer: 1764, inner: 0 },
   ring_very_small: { outer: 798, inner: 546 },
   ring_small: { outer: 924, inner: 672 },

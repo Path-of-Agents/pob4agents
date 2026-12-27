@@ -376,7 +376,13 @@ export function parseGemsLua(source: string): Pob2Gem[] {
     out.push(parsed);
   }
 
-  out.sort((a, b) => a.name.localeCompare(b.name));
+  const compareCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  out.sort(
+    (a, b) =>
+      a.name.localeCompare(b.name) ||
+      compareCodePoint(a.grantedEffectId, b.grantedEffectId) ||
+      compareCodePoint(a.id, b.id),
+  );
   return out;
 }
 

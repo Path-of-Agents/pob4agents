@@ -155,7 +155,6 @@ function attachFittingMissedQueries(
     if (shrunk !== undefined) {
       fitted.push(shrunk);
     }
-    break;
   }
   if (fitted.length > 0) {
     base.missedQueries = fitted;

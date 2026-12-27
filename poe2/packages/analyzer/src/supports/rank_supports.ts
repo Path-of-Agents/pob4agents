@@ -107,7 +107,7 @@ function buildTriggerSupportCeilingWarning(
     (detectedTrigger ? resolveKnownMinUseTime(detectedTrigger).minUseTimeSec : undefined);
   const capText =
     minUse !== undefined
-      ? `minUseTime=${minUse}s (max ~${(1 / minUse).toFixed(2)} triggers/s)`
+      ? `fixed +${minUse}s attack-time floor (minUseTime=${minUse}s, asymptotic max ~${(1 / minUse).toFixed(2)} triggers/s; not a fixed cooldown)`
       : "trigger cooldown ceiling";
   return `Trigger speed ceiling (${skillName}): bounded by ${capText}; attack-speed supports that push APS past the trigger ceiling do not increase real trigger DPS.`;
 }

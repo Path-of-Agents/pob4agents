@@ -6,12 +6,26 @@ import path from "node:path";
 import { isRecord } from "@pob4agents/core";
 import { isPidAlive } from "./pid.js";
 
+export interface FileLockOptions {
+  /**
+   * Stale age threshold (in seconds) when the lock file records a PID that is still alive.
+   * Defaults to `staleSec`. Setting this higher than `staleSec` prevents prematurely breaking
+   * a live holder's lock while still reclaiming dead-PID locks immediately and empty/corrupt
+   * lock files after `staleSec`.
+   */
+  readonly livePidStaleSec?: number | undefined;
+}
+
 /**
  * Cross-process lock files (`{pid, ts, token}`, `ts` in seconds), created with
  * `O_EXCL`. Only the holder's token releases one, so a holder that outlived
  * its stale age never deletes the lock that replaced it.
  */
-export function isFileLockStale(lockPath: string, staleSec: number): boolean {
+export function isFileLockStale(
+  lockPath: string,
+  staleSec: number,
+  options?: FileLockOptions,
+): boolean {
   let stat: fs.Stats;
   try {
     stat = fs.statSync(lockPath);
@@ -19,27 +33,33 @@ export function isFileLockStale(lockPath: string, staleSec: number): boolean {
     return false;
   }
   const nowSec = Date.now() / 1000;
-  if (nowSec - stat.mtimeMs / 1000 > staleSec) {
-    return true;
-  }
+  const mtimeAgeSec = nowSec - stat.mtimeMs / 1000;
   try {
     const raw: unknown = JSON.parse(fs.readFileSync(lockPath, "utf8"));
     if (!isRecord(raw)) {
-      return false;
-    }
-    const ts = typeof raw.ts === "number" ? raw.ts : undefined;
-    if (ts !== undefined && nowSec - ts > staleSec) {
-      return true;
+      return mtimeAgeSec > staleSec;
     }
     const pid = typeof raw.pid === "number" ? raw.pid : undefined;
-    return pid !== undefined && pid > 0 && pid !== process.pid && !isPidAlive(pid);
+    if (pid !== undefined && pid > 0 && pid !== process.pid && !isPidAlive(pid)) {
+      return true;
+    }
+    const livePidHolder = pid !== undefined && pid > 0 && (pid === process.pid || isPidAlive(pid));
+    const ageLimitSec =
+      livePidHolder && options?.livePidStaleSec !== undefined
+        ? Math.max(staleSec, options.livePidStaleSec)
+        : staleSec;
+    if (mtimeAgeSec > ageLimitSec) {
+      return true;
+    }
+    const ts = typeof raw.ts === "number" ? raw.ts : undefined;
+    return ts !== undefined && nowSec - ts > ageLimitSec;
   } catch {
-    // A holder may be mid-write; only its age above decides then.
-    return false;
+    // A holder may be mid-write or the file may be corrupt; only its mtime age decides then.
+    return mtimeAgeSec > staleSec;
   }
 }
 
-function breakStaleLock(lockPath: string, staleSec: number): boolean {
+function breakStaleLock(lockPath: string, staleSec: number, options?: FileLockOptions): boolean {
   const nonce = crypto.randomBytes(4).toString("hex");
   const trash = path.join(
     path.dirname(lockPath),
@@ -52,7 +72,7 @@ function breakStaleLock(lockPath: string, staleSec: number): boolean {
   }
   // Another process may have replaced the stale lock between our check and
   // the rename: put a fresh one back unless a newer lock already exists.
-  const stale = isFileLockStale(trash, staleSec);
+  const stale = isFileLockStale(trash, staleSec, options);
   if (!stale) {
     try {
       fs.linkSync(trash, lockPath);
@@ -77,7 +97,11 @@ function lockPayload(token: string): string {
  * release token, or `null` while another live holder has it. Errors other
  * than `EEXIST` propagate.
  */
-export function tryAcquireFileLock(lockPath: string, staleSec: number): string | null {
+export function tryAcquireFileLock(
+  lockPath: string,
+  staleSec: number,
+  options?: FileLockOptions,
+): string | null {
   const token = crypto.randomBytes(8).toString("hex");
   const payload = lockPayload(token);
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -106,10 +130,10 @@ export function tryAcquireFileLock(lockPath: string, staleSec: number): string |
       if (!isRecord(err) || err.code !== "EEXIST") {
         throw err;
       }
-      if (attempt > 0 || !isFileLockStale(lockPath, staleSec)) {
+      if (attempt > 0 || !isFileLockStale(lockPath, staleSec, options)) {
         return null;
       }
-      breakStaleLock(lockPath, staleSec);
+      breakStaleLock(lockPath, staleSec, options);
     }
   }
   return null;
@@ -125,11 +149,51 @@ export function tryAcquireFileLock(lockPath: string, staleSec: number): string |
 export type FileLockRenewal = "renewed" | "lost" | "failed";
 
 /**
+ * Verify that an open file descriptor `fd` still refers to the exact file currently at `lockPath`
+ * (same device + inode, with path-token fallback only if the filesystem reports `ino === 0n`).
+ * Returns `"lost"` if `lockPath` was unlinked or replaced by a different inode (e.g. a concurrent
+ * `breakStaleLock` renamed the old lock away), preventing writes to a stale renamed trash file.
+ */
+export function isFdMatchingPath(
+  fd: number,
+  lockPath: string,
+  expectedToken?: string,
+): "same" | "lost" | "failed" {
+  let fdStat: fs.BigIntStats;
+  try {
+    fdStat = fs.fstatSync(fd, { bigint: true });
+  } catch {
+    return "failed";
+  }
+  let pathStat: fs.BigIntStats;
+  try {
+    pathStat = fs.statSync(lockPath, { bigint: true });
+  } catch (err) {
+    return isRecord(err) && err.code === "ENOENT" ? "lost" : "failed";
+  }
+  if (fdStat.ino !== 0n && pathStat.ino !== 0n) {
+    return fdStat.dev === pathStat.dev && fdStat.ino === pathStat.ino ? "same" : "lost";
+  }
+  if (expectedToken === undefined) {
+    return "same";
+  }
+  try {
+    const raw: unknown = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+    if (!isRecord(raw) || typeof raw.token !== "string") {
+      return "failed";
+    }
+    return raw.token === expectedToken ? "same" : "lost";
+  } catch (err) {
+    return isRecord(err) && err.code === "ENOENT" ? "lost" : "failed";
+  }
+}
+
+/**
  * Renew `ts` (and the mtime) of `lockPath` while it still holds `token`, so a
  * holder that is alive but waiting longer than the stale age never looks
- * stale. One open file is read and written, so if a breaker renamed the lock
- * away meanwhile, the renewal lands on the renamed file, whose second look
- * puts it back.
+ * stale. Verifies before and after writing that `fd` still refers to the live
+ * `lockPath` inode so a concurrent `breakStaleLock` rename fails closed as
+ * `"lost"` instead of writing a fresh timestamp into a renamed trash file.
  */
 export function refreshFileLock(lockPath: string, token: string): FileLockRenewal {
   let fd: number;
@@ -152,9 +216,14 @@ export function refreshFileLock(lockPath: string, token: string): FileLockRenewa
     if (raw.token !== token) {
       return "lost";
     }
+    const preCheck = isFdMatchingPath(fd, lockPath, token);
+    if (preCheck !== "same") {
+      return preCheck;
+    }
     fs.ftruncateSync(fd, 0);
     fs.writeSync(fd, lockPayload(token), 0, "utf8");
-    return "renewed";
+    const postCheck = isFdMatchingPath(fd, lockPath, token);
+    return postCheck === "same" ? "renewed" : postCheck;
   } catch {
     // Unwritable: the stale check still judges it by age.
     return "failed";

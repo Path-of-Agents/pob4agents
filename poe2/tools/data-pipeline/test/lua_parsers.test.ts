@@ -820,4 +820,68 @@ Implicits: 3
     assert.equal(slugs.get("Legacy Targe"), "Shields_str_dex");
     assert.equal(slugs.get("Legacy Crest Shield"), "Shields_str_int");
   });
+
+  it("sorts parseGemsLua deterministically by code-point grantedEffectId and id when gem names collide", () => {
+    // Code-point order puts 'B' (66) < '_' (95) < 'a' (97), unlike ICU localeCompare ('_' < 'a' < 'B').
+    const entryUpper = `
+  ["Metadata/Items/Gems/SkillGemSparkB"] = {
+    name = "Spark",
+    gameId = "Metadata/Items/Gems/SkillGemSparkB",
+    variantId = "SparkB",
+    grantedEffectId = "SparkBPlayer",
+    tags = { spell = true, lightning = true },
+    naturalMaxLevel = 20,
+    reqInt = 50,
+  },`;
+    const entryUnderscore = `
+  ["Metadata/Items/Gems/SkillGemSpark_A"] = {
+    name = "Spark",
+    gameId = "Metadata/Items/Gems/SkillGemSpark_A",
+    variantId = "Spark_A",
+    grantedEffectId = "Spark_APlayer",
+    tags = { spell = true, lightning = true },
+    naturalMaxLevel = 20,
+    reqInt = 50,
+  },`;
+    const entryLower = `
+  ["Metadata/Items/Gems/SkillGemSparkLower"] = {
+    name = "Spark",
+    gameId = "Metadata/Items/Gems/SkillGemSparkLower",
+    variantId = "Sparka",
+    grantedEffectId = "SparkaPlayer",
+    tags = { spell = true, lightning = true },
+    naturalMaxLevel = 20,
+    reqInt = 50,
+  },`;
+    const entrySameEffectAltId = `
+  ["Metadata/Items/Gems/SkillGemSpark_Alt"] = {
+    name = "Spark",
+    gameId = "Metadata/Items/Gems/SkillGemSpark_Alt",
+    variantId = "SparkB",
+    grantedEffectId = "SparkBPlayer",
+    tags = { spell = true, lightning = true },
+    naturalMaxLevel = 20,
+    reqInt = 50,
+  },`;
+
+    const forward = parseGemsLua(
+      `return {\n${entryLower}\n${entryUnderscore}\n${entrySameEffectAltId}\n${entryUpper}\n}`,
+    );
+    const reversed = parseGemsLua(
+      `return {\n${entryUpper}\n${entrySameEffectAltId}\n${entryUnderscore}\n${entryLower}\n}`,
+    );
+
+    const orderKey = (g: (typeof forward)[number]) => `${g.name}|${g.grantedEffectId}|${g.id}`;
+    assert.deepEqual(
+      forward.map(orderKey),
+      [
+        "Spark|SparkBPlayer|Metadata/Items/Gems/SkillGemSparkB",
+        "Spark|SparkBPlayer|Metadata/Items/Gems/SkillGemSpark_Alt",
+        "Spark|Spark_APlayer|Metadata/Items/Gems/SkillGemSpark_A",
+        "Spark|SparkaPlayer|Metadata/Items/Gems/SkillGemSparkLower",
+      ],
+      "expected deterministic code-point ordering for grantedEffectId and id tie-breaks",
+    );
+    assert.deepEqual(reversed.map(orderKey), forward.map(orderKey));
+  });
 });

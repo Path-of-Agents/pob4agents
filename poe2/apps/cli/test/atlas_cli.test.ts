@@ -66,6 +66,42 @@ describe("pob2 atlas CLI (inspect, choices, route)", () => {
       isUnknownArray(atlasAllJson.matches) &&
         atlasAllJson.matches.every((m) => isRecord(m) && m.tree === "atlas"),
     );
+
+    // 6. `atlas inspect atlas --tree genesis` searches for "atlas" inside Genesis instead of dumping all 248 Genesis nodes
+    const crossTree = await captureCli([
+      "atlas",
+      "inspect",
+      "atlas",
+      "--tree",
+      "genesis",
+      "--limit",
+      "565",
+      "--json",
+    ]);
+    assert.equal(crossTree.code, 0, crossTree.stderr);
+    const crossTreeJson = parseJson(crossTree.stdout);
+    assert.equal(crossTreeJson.tree, "genesis");
+    assert.equal(crossTreeJson.query, "atlas");
+    assert.ok(
+      typeof crossTreeJson.count === "number" && crossTreeJson.count < 248,
+      `expected 'atlas inspect atlas --tree genesis' to filter by query 'atlas' rather than dumping all 248 genesis nodes, got count=${String(crossTreeJson.count)}`,
+    );
+
+    // 7. Matching tree overview (`atlas inspect genesis --tree genesis`) still lists all 248 Genesis nodes
+    const genesisAll = await captureCli([
+      "atlas",
+      "inspect",
+      "genesis",
+      "--tree",
+      "genesis",
+      "--limit",
+      "565",
+      "--json",
+    ]);
+    assert.equal(genesisAll.code, 0, genesisAll.stderr);
+    const genesisAllJson = parseJson(genesisAll.stdout);
+    assert.equal(genesisAllJson.tree, "genesis");
+    assert.equal(genesisAllJson.count, 248);
   });
 
   it("applies --atlas-allocated dynamic Genesis point caps on both inspect URL and route --tree genesis", async () => {
@@ -179,6 +215,81 @@ describe("pob2 atlas CLI (inspect, choices, route)", () => {
     const rWithJson = parseJson(routeWithBonus.stdout);
     assert.ok(isRecord(rWithJson.caps) && rWithJson.caps.ok === true);
     assert.equal(findEntry(rWithJson.caps, "currency").maxPoints, 15);
+
+    // 6. Genesis URL Markdown renders each bonus branch ONCE (no duplicate currency line; keeps 0-spent amulet bonus)
+    const gwMd = await captureCli([
+      "atlas",
+      "inspect",
+      genesisUrl,
+      "--atlas-allocated",
+      "29245,53248",
+      "--lang",
+      "en",
+    ]);
+    assert.equal(gwMd.code, 0, gwMd.stderr);
+    const currencyLines = gwMd.stdout.split(/\r?\n/).filter((l) => l.startsWith("- currency: "));
+    const amuletLines = gwMd.stdout.split(/\r?\n/).filter((l) => l.startsWith("- amulet: "));
+    assert.equal(
+      currencyLines.length,
+      1,
+      `expected exactly one currency cap line, got: ${JSON.stringify(currencyLines)}`,
+    );
+    assert.ok(currencyLines[0]?.includes("13/15"));
+    assert.ok(currencyLines[0]?.includes("["));
+    assert.equal(
+      amuletLines.length,
+      1,
+      `expected zero-spent amulet bonus line once, got: ${JSON.stringify(amuletLines)}`,
+    );
+    assert.ok(amuletLines[0]?.includes("0/15"));
+
+    // 7. --atlas-allocated on non-genesis trees emits explicit warning in both JSON and Markdown
+    const atlasUrl = buildPoe2dbAtlasUrl("atlas", { nodeIds: [49430] });
+    const atlasUrlWarn = await captureCli([
+      "atlas",
+      "inspect",
+      atlasUrl,
+      "--atlas-allocated",
+      "29245",
+      "--lang",
+      "en",
+      "--json",
+    ]);
+    assert.equal(atlasUrlWarn.code, 0, atlasUrlWarn.stderr);
+    const atlasUrlWarnJson = parseJson(atlasUrlWarn.stdout);
+    assert.ok(
+      isUnknownArray(atlasUrlWarnJson.warnings) &&
+        atlasUrlWarnJson.warnings.some((w) => String(w).includes("--atlas-allocated")),
+    );
+
+    const atlasRouteWarn = await captureCli([
+      "atlas",
+      "route",
+      "49430",
+      "--tree",
+      "atlas",
+      "--atlas-allocated",
+      "29245",
+      "--lang",
+      "en",
+    ]);
+    assert.equal(atlasRouteWarn.code, 0, atlasRouteWarn.stderr);
+    assert.ok(atlasRouteWarn.stdout.includes("--atlas-allocated"));
+
+    const nodeInspectWarn = await captureCli([
+      "atlas",
+      "inspect",
+      "49430",
+      "--atlas-allocated",
+      "29245",
+      "--json",
+    ]);
+    assert.equal(nodeInspectWarn.code, 0, nodeInspectWarn.stderr);
+    const nodeInspectWarnJson = parseJson(nodeInspectWarn.stdout);
+    assert.ok(
+      isUnknownArray(nodeInspectWarnJson.warnings) &&
+        nodeInspectWarnJson.warnings.some((w) => String(w).includes("--atlas-allocated")),
+    );
   });
 
   it("runs atlas route with targets, --from, --budget, caps check, and poe2db URL round-trip into inspect", async () => {
@@ -351,7 +462,14 @@ describe("pob2 atlas CLI (inspect, choices, route)", () => {
       },
     );
     assert.equal(cnOcrMd.code, 0, cnOcrMd.stderr);
-    assert.ok(cnOcrMd.stdout.includes(CN_OCR_LOW_CONFIDENCE_TAG));
+    const ocrOptionLines = cnOcrMd.stdout
+      .split(/\r?\n/)
+      .filter((line) => /^\d+\.\s+\[effect:\d+\]/.test(line));
+    assert.ok(ocrOptionLines.length > 0, "expected rendered atlas choice option lines");
+    assert.ok(
+      ocrOptionLines.some((line) => line.includes(CN_OCR_LOW_CONFIDENCE_TAG)),
+      `expected CN OCR low-confidence tag on a choice option line, got:\n${ocrOptionLines.join("\n")}`,
+    );
   });
 
   it("enforces consistent pre-flight --proxy validation on both global and cn online while ignoring proxy offline", async () => {
@@ -386,27 +504,44 @@ describe("pob2 atlas CLI (inspect, choices, route)", () => {
         assert.equal(json.code, "POE2-INVALID-ARGS");
       }
 
-      // Offline mode ignores socks5 proxy and makes zero network requests
-      const offRes = await captureCli(
-        [
-          "atlas",
-          "choices",
-          "--subtree",
-          "breach",
-          "--realm",
-          realm,
-          "--offline",
-          "--proxy",
-          "socks5://127.0.0.1:1080",
-          "--json",
-        ],
+      // Offline mode consistently ignores proxy values (including socks5 and empty/blank "") with zero network calls
+      for (const offProxy of ["socks5://127.0.0.1:1080", "", "   "] as const) {
+        const offRes = await captureCli(
+          [
+            "atlas",
+            "choices",
+            "--subtree",
+            "breach",
+            "--realm",
+            realm,
+            "--offline",
+            "--proxy",
+            offProxy,
+            "--json",
+          ],
+          {
+            httpTransport: spyTransport,
+          },
+        );
+        assert.equal(
+          offRes.code,
+          0,
+          `Expected offline exit 0 for realm=${realm} proxy='${offProxy}': ${offRes.stderr}`,
+        );
+        const offJson = parseJson(offRes.stdout);
+        assert.equal(offJson.ok, true);
+      }
+
+      // POB2_OFFLINE=1 env + `--proxy ""` matches explicit `--offline --proxy ""`
+      const envOffRes = await captureCli(
+        ["atlas", "choices", "--subtree", "breach", "--realm", realm, "--proxy", "", "--json"],
         {
+          env: { POB2_OFFLINE: "1" },
           httpTransport: spyTransport,
         },
       );
-      assert.equal(offRes.code, 0, offRes.stderr);
-      const offJson = parseJson(offRes.stdout);
-      assert.equal(offJson.ok, true);
+      assert.equal(envOffRes.code, 0, envOffRes.stderr);
+      assert.equal(parseJson(envOffRes.stdout).ok, true);
     }
     assert.equal(calls, 0);
   });

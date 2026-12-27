@@ -8,16 +8,24 @@ export interface TriggerModelInput {
   readonly avgHit: number;
   readonly rawPanelDps: number;
   readonly triggerAps?: number | undefined;
+  /**
+   * Fixed flat added attack-time floor in seconds (e.g. Leap Slam's `+0.65s` travel/attack
+   * time, where `totalUseTime = weaponAttackTime / IAS + 0.65s`), giving an asymptotic ceiling
+   * of `1 / minUseTimeSec` uses/sec. Distinct from a fixed skill cooldown (`isFixedCooldownSkill`)
+   * and from a fixed internal spawn/attack interval (`spawnIntervalSec`).
+   */
   readonly minUseTimeSec?: number | undefined;
   readonly hitsPerTrigger?: number | undefined;
   readonly effectiveSkillLevel?: number | undefined;
   readonly skillLevelCap?: number | undefined;
   readonly skillLevelBreakdown?: readonly ExtremeSkillLevelSource[] | undefined;
   readonly durationSec?: number | undefined;
+  /** Fixed internal attack/spawn interval in seconds (not scaled by CDR or IAS). */
   readonly spawnIntervalSec?: number | undefined;
   readonly activeLimit?: number | undefined;
   readonly cdrPct?: number | undefined;
   readonly hasTemporalis?: boolean | undefined;
+  /** True only for true skill cooldowns (e.g. eligible for Temporalis flat CDR), not attack-time floors or fixed spawn intervals. */
   readonly isFixedCooldownSkill?: boolean | undefined;
 }
 
@@ -31,7 +39,7 @@ const KNOWN_TRIGGER_MIN_USE_TIME: ReadonlyArray<{
     name: "Leap Slam",
     pattern: /\bleap\s+slam\b/i,
     minUseTimeSec: 0.65,
-    note: "Leap Slam has a hard 0.65s minimum travel/use time floor (max ~1.538 triggers/sec); extra attack speed above this ceiling yields 0 trigger DPS.",
+    note: "Leap Slam has a fixed +0.65s added attack-time floor (totalUseTime = weaponAttackTime / IAS + 0.65s; asymptotic ceiling ~1.538 triggers/sec, not a fixed cooldown or fixed tick interval); IAS only shrinks the weapon-swing portion with diminishing returns, and trigger APS above 1/0.65s yields 0 additional trigger DPS.",
   },
 ];
 
@@ -218,7 +226,7 @@ export function evaluateTriggerModel(input: TriggerModelInput): ExtremeTriggerMo
   const effectiveSkillLevel = finiteNonNegOrUndefined(input.effectiveSkillLevel);
   const skillLevelCap = finitePositiveOrUndefined(input.skillLevelCap);
 
-  // 1. Trigger-driven build model (e.g. Leap Slam 0.65s floor, Mjölner + Thunderstep)
+  // 1. Trigger-driven build model (e.g. Leap Slam fixed +0.65s added attack-time floor, Mjölner + Thunderstep; not a fixed cooldown/tick interval)
   const triggerSkill = input.triggerSkillName?.trim() ?? "";
   const knownTrigger = resolveKnownMinUseTime(triggerSkill || input.skillName);
   const minUseTimeSec =
