@@ -667,9 +667,9 @@ describe("ElasticReadonlyPool policy gates and lifecycle", () => {
   });
 
   it("refcounts acquireProcessGameDir idempotently and restores original CWD after final release", () => {
-    const origCwd = process.cwd();
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cwd-guard-"));
-    const tmpDir2 = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cwd-guard2-"));
+    const origCwd = fs.realpathSync(process.cwd());
+    const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cwd-guard-")));
+    const tmpDir2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cwd-guard2-")));
     try {
       const lease1 = acquireProcessGameDir(tmpDir);
       const lease2 = acquireProcessGameDir(tmpDir);
@@ -711,9 +711,11 @@ describe("ElasticReadonlyPool policy gates and lifecycle", () => {
   });
 
   it("serializes concurrent timeout close() and closeAll() behind one closingPromise without early CWD restore", async () => {
-    const origCwd = process.cwd();
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-wt-close-race-"));
-    const otherGameDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-wt-other-dir-"));
+    const origCwd = fs.realpathSync(process.cwd());
+    const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pob2-wt-close-race-")));
+    const otherGameDir = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "pob2-wt-other-dir-")),
+    );
     const engineDir = path.join(tmpRoot, "engine");
     const gameDir = path.join(engineDir, "PoE2");
     const runtimeDir = path.join(tmpRoot, "runtime");
@@ -728,7 +730,12 @@ describe("ElasticReadonlyPool policy gates and lifecycle", () => {
 
     let terminateCalls = 0;
     let shutdownPosts = 0;
+    let autoResolveTerminate = false;
     const terminateGate: { release: (() => void) | null } = { release: null };
+    const terminateEntered: { resolve: (() => void) | null } = { resolve: null };
+    const terminateEnteredPromise = new Promise<void>((resolve) => {
+      terminateEntered.resolve = resolve;
+    });
 
     class DelayedExitMockWorker extends EventEmitter implements WorkerThreadLike {
       postMessage(value: unknown): void {
@@ -764,6 +771,11 @@ describe("ElasticReadonlyPool policy gates and lifecycle", () => {
 
       terminate(): Promise<number> {
         terminateCalls += 1;
+        terminateEntered.resolve?.();
+        if (autoResolveTerminate) {
+          this.emit("exit", 0);
+          return Promise.resolve(0);
+        }
         return new Promise<number>((resolve) => {
           terminateGate.release = () => {
             this.emit("exit", 0);
@@ -823,8 +835,8 @@ describe("ElasticReadonlyPool policy gates and lifecycle", () => {
       });
       const poolClose = pool.closeAll();
 
-      // Wait past shutdownWaitMs (30ms) so performClose reaches worker.terminate() and blocks there.
-      await new Promise((r) => setTimeout(r, 70));
+      // Wait deterministically until performClose enters worker.terminate() (zero wall-clock race).
+      await terminateEnteredPromise;
       assert.equal(close2Settled, false, "concurrent close() must NOT resolve before worker exits");
       assert.equal(
         getProcessGameDirGuardState().activeRefCount,
@@ -854,6 +866,7 @@ describe("ElasticReadonlyPool policy gates and lifecycle", () => {
       assert.equal(normalizeDirKey(process.cwd()), normalizeDirKey(origCwd));
       assert.equal(terminateCalls, 1);
     } finally {
+      autoResolveTerminate = true;
       terminateGate.release?.();
       await pool.closeAll();
       await client.close();
