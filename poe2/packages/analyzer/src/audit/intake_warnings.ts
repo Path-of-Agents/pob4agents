@@ -5,7 +5,7 @@ import { truncateUtf8Text } from "./intake_sections.js";
 import { RED_TEXT_PROBE_DEGRADED_PREFIX } from "./red_text_gate.js";
 
 export const SQUIRE_GEAR_MISSING_PREFIX = "[squire-6slot-missing]" as const;
-export const SQUIRE_GUARDRAIL_PREFIX = "[squire-guardrail]" as const;
+const SQUIRE_GUARDRAIL_PREFIX = "[squire-guardrail]" as const;
 
 const PINNED_INTAKE_WARNING_PREFIXES = [
   "[intake-degraded]",
