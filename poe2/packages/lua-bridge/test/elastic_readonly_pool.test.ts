@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { isRecord } from "@pob4agents/core";
+import type { WorkerThreadLike } from "../src/bridge/inprocess_worker_client.js";
 import {
   acquireProcessGameDir,
   computeElasticLaneCount,
@@ -13,8 +16,10 @@ import {
   ElasticReadonlyPool,
   getProcessGameDirGuardState,
   HARD_MAX_TOTAL_LANES,
+  InProcessLuaWorkerClient,
   type ReadonlyReplicaClient,
 } from "../src/index.js";
+import { normalizeDirKey } from "../src/win/process_dir_guard.js";
 
 const GIB = 1024 * 1024 * 1024;
 
@@ -687,6 +692,279 @@ describe("ElasticReadonlyPool policy gates and lifecycle", () => {
       }
       fs.rmdirSync(tmpDir);
       fs.rmdirSync(tmpDir2);
+    }
+  });
+
+  it("normalizes Windows drive roots, UNC paths, POSIX roots, and repeated trailing slashes in O(n) without regex backtracking", () => {
+    const drive = "X";
+    const expectedRoot = `${drive.toLowerCase()}:/`;
+    assert.equal(normalizeDirKey(`${drive}:\\`, "win32"), expectedRoot);
+    assert.equal(normalizeDirKey(`${drive}:///`, "win32"), expectedRoot);
+    assert.equal(normalizeDirKey(`${drive}:\\PoB2\\\\\\`, "win32"), `${expectedRoot}pob2`);
+    assert.equal(normalizeDirKey("\\\\Server\\Share\\", "win32"), "//server/share");
+    assert.equal(normalizeDirKey("\\\\Server\\Share\\Sub///", "win32"), "//server/share/sub");
+    assert.equal(normalizeDirKey("//SERVER/SHARE///", "win32"), "//server/share");
+    assert.equal(normalizeDirKey("/", "linux"), "/");
+    assert.equal(normalizeDirKey("///", "linux"), "/");
+    assert.equal(normalizeDirKey("/var/data/////", "linux"), "/var/data");
+    assert.equal(normalizeDirKey(`/opt/poe2${"/".repeat(50_000)}`, "linux"), "/opt/poe2");
+  });
+
+  it("serializes concurrent timeout close() and closeAll() behind one closingPromise without early CWD restore", async () => {
+    const origCwd = process.cwd();
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-wt-close-race-"));
+    const otherGameDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-wt-other-dir-"));
+    const engineDir = path.join(tmpRoot, "engine");
+    const gameDir = path.join(engineDir, "PoE2");
+    const runtimeDir = path.join(tmpRoot, "runtime");
+    const luaDir = path.join(tmpRoot, "lua");
+    const dataBridgeDir = path.join(engineDir, "Data", "bridge");
+    fs.mkdirSync(gameDir, { recursive: true });
+    fs.mkdirSync(dataBridgeDir, { recursive: true });
+    fs.mkdirSync(luaDir, { recursive: true });
+    fs.writeFileSync(path.join(gameDir, "Launch.lua"), "-- mock\n", "utf8");
+    fs.writeFileSync(path.join(dataBridgeDir, "bridge.lua"), "-- mock\n", "utf8");
+    fs.writeFileSync(path.join(luaDir, "headless_runner.lua"), "-- mock\n", "utf8");
+
+    let terminateCalls = 0;
+    let shutdownPosts = 0;
+    const terminateGate: { release: (() => void) | null } = { release: null };
+
+    class DelayedExitMockWorker extends EventEmitter implements WorkerThreadLike {
+      postMessage(value: unknown): void {
+        if (!isRecord(value) || typeof value.kind !== "string") return;
+        if (
+          value.kind === "rpc" &&
+          typeof value.reqId === "number" &&
+          typeof value.line === "string"
+        ) {
+          const parsed: unknown = JSON.parse(value.line);
+          const method = isRecord(parsed) && typeof parsed.method === "string" ? parsed.method : "";
+          if (method === "version") {
+            const reqId = value.reqId;
+            queueMicrotask(() => {
+              this.emit("message", {
+                kind: "rpc_result",
+                reqId,
+                rawJson: JSON.stringify({
+                  id: reqId,
+                  ok: true,
+                  result: { game: "poe2", caps: {} },
+                }),
+              });
+            });
+          }
+          // Intentionally hang on 'eval_node_paths' to trigger RPC timeout -> void this.close()
+          return;
+        }
+        if (value.kind === "shutdown") {
+          shutdownPosts += 1;
+        }
+      }
+
+      terminate(): Promise<number> {
+        terminateCalls += 1;
+        return new Promise<number>((resolve) => {
+          terminateGate.release = () => {
+            this.emit("exit", 0);
+            resolve(0);
+          };
+        });
+      }
+    }
+
+    let mockWorker: DelayedExitMockWorker | null = null;
+    const client = new InProcessLuaWorkerClient("race-replica", {
+      engineDir,
+      runtimeDir,
+      luaDir,
+      env: { ...process.env, POB2_ENGINE_CMD: "mock-luajit {runner_lua}" },
+      shutdownWaitMs: 30,
+      workerFactory: () => {
+        const w = new DelayedExitMockWorker();
+        mockWorker = w;
+        queueMicrotask(() => {
+          w.emit("message", {
+            kind: "ready",
+            bootEvents: [
+              JSON.stringify({ event: "gate_result", data: { ok: true } }),
+              JSON.stringify({ event: "hello", data: { ok: true } }),
+            ],
+            stderrTail: [],
+          });
+        });
+        return w;
+      },
+    });
+
+    const pool = new ElasticReadonlyPool({
+      replicaFactory: () => client,
+      getFreeMemoryBytes: () => 8 * GIB,
+      getAvailableParallelism: () => 16,
+      idleTtlMs: 60_000,
+    });
+
+    try {
+      await client.start();
+      assert.equal(getProcessGameDirGuardState().activeRefCount, 1);
+      assert.equal(
+        normalizeDirKey(process.cwd()),
+        normalizeDirKey(gameDir),
+        "CWD must be mounted to gameDir while worker is alive",
+      );
+
+      // Trigger RPC timeout -> internally fires `void this.close()`
+      await assert.rejects(client.callRaw("eval_node_paths", { candidates: [] }, 40), /timed out/i);
+
+      // Immediately race a second concurrent close() (as ElasticReadonlyPool.closeAll() does)
+      let close2Settled = false;
+      const close2 = client.close().then(() => {
+        close2Settled = true;
+      });
+      const poolClose = pool.closeAll();
+
+      // Wait past shutdownWaitMs (30ms) so performClose reaches worker.terminate() and blocks there.
+      await new Promise((r) => setTimeout(r, 70));
+      assert.equal(close2Settled, false, "concurrent close() must NOT resolve before worker exits");
+      assert.equal(
+        getProcessGameDirGuardState().activeRefCount,
+        1,
+        "dirLease must NOT be released before worker exit/terminate completes",
+      );
+      assert.equal(
+        normalizeDirKey(process.cwd()),
+        normalizeDirKey(gameDir),
+        "CWD must NOT be restored before worker exits",
+      );
+      assert.throws(
+        () => acquireProcessGameDir(otherGameDir),
+        /Cannot concurrently mount two different/,
+        "different gameDir must still fail while worker close is in flight",
+      );
+      assert.equal(shutdownPosts, 1, "shutdown message must only be posted once");
+      assert.equal(terminateCalls, 1, "terminate() must only be called once");
+      assert.ok(mockWorker !== null && terminateGate.release !== null);
+
+      // Complete worker exit -> both concurrent close() calls resolve and dirLease releases ONCE.
+      terminateGate.release();
+      await Promise.all([close2, poolClose]);
+
+      assert.equal(close2Settled, true);
+      assert.equal(getProcessGameDirGuardState().activeRefCount, 0);
+      assert.equal(normalizeDirKey(process.cwd()), normalizeDirKey(origCwd));
+      assert.equal(terminateCalls, 1);
+    } finally {
+      terminateGate.release?.();
+      await pool.closeAll();
+      await client.close();
+      if (normalizeDirKey(process.cwd()) !== normalizeDirKey(origCwd)) {
+        process.chdir(origCwd);
+      }
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+      fs.rmdirSync(otherGameDir);
+    }
+  });
+
+  it("holds replicas through plan.merge() so a merge failure never retires a replica leased by another batch", async () => {
+    const fullHandler = makeEvalNodePathsHandler(() => "A");
+    const trackers: FakeReplicaStats[] = [];
+
+    const primaryGate: { release: (() => void) | null } = { release: null };
+    let batchAReplicaDone: (() => void) | null = null;
+    const batchAReplicaDonePromise = new Promise<void>((r) => {
+      batchAReplicaDone = r;
+    });
+
+    const pool = new ElasticReadonlyPool({
+      maxTotalLanes: 3,
+      replicaFactory: (id) => {
+        const isFirstReplica = trackers.length === 0;
+        const fake = makeFakeReplica(id, {
+          handler: (method, params) => {
+            const full = fullHandler(method, params);
+            if (isFirstReplica && method === "eval_node_paths" && Array.isArray(full.results)) {
+              batchAReplicaDone?.();
+              // Under-return on Batch A's replica so Batch A's plan.merge() throws!
+              return { ...full, results: full.results.slice(0, 1) };
+            }
+            return full;
+          },
+        });
+        trackers.push(fake.tracker);
+        return fake.client;
+      },
+      getFreeMemoryBytes: () => 8 * GIB,
+      getAvailableParallelism: () => 16,
+      idleTtlMs: 60_000,
+    });
+
+    const primaryA = {
+      callRaw: async (m: string, p: Readonly<Record<string, unknown>> = {}) => {
+        const cands = Array.isArray(p.candidates) ? p.candidates : [];
+        if (m === "eval_node_paths" && cands.length < 24) {
+          // Hold Batch A's primary shard open until Batch B has started and leased its own replica!
+          await new Promise<void>((resolve) => {
+            primaryGate.release = resolve;
+          });
+        }
+        return fullHandler(m, p);
+      },
+    };
+    const primaryB = {
+      callRaw: async (m: string, p: Readonly<Record<string, unknown>> = {}) => fullHandler(m, p),
+    };
+    const snap = async (): Promise<ElasticBuildSnapshot> => ({
+      slotName: "main",
+      buildRevision: 1,
+      code: "CODE_A",
+    });
+
+    try {
+      const candsA = Array.from({ length: 24 }, (_, i) => ({
+        key: `a_${i}`,
+        mode: "add",
+        nodeIds: [i + 1],
+      }));
+      const candsB = Array.from({ length: 24 }, (_, i) => ({
+        key: `b_${i}`,
+        mode: "add",
+        nodeIds: [i + 100],
+      }));
+
+      // Start Batch A (2 lanes: primaryA + replica-1). Wait until replica-1 finishes its shard.
+      const batchAPromise = pool.executeBatchCall(primaryA, snap, "eval_node_paths", {
+        candidates: candsA,
+      });
+      await batchAReplicaDonePromise;
+
+      // Batch A's replica-1 finished its RPC, but Batch A is still awaiting primaryA + plan.merge().
+      // Start Batch B concurrently: it MUST lease replica-2 (NOT replica-1!).
+      const batchBPromise = pool.executeBatchCall(primaryB, snap, "eval_node_paths", {
+        candidates: candsB,
+      });
+      const resB = await batchBPromise;
+      assert.equal(
+        trackers.length,
+        2,
+        "Batch B must lease a separate replica while Batch A owns replica-1",
+      );
+      assert.equal(Array.isArray(resB.results) ? resB.results.length : 0, 24);
+
+      // Now unblock Batch A's primary -> plan.merge() throws -> Batch A retires ONLY replica-1.
+      assert.ok(primaryGate.release !== null);
+      primaryGate.release();
+      const resA = await batchAPromise;
+      assert.equal(Array.isArray(resA.results) ? resA.results.length : 0, 24);
+
+      assert.equal(trackers[0]?.closed, true, "Batch A's corrupt replica-1 must be retired");
+      assert.equal(
+        trackers[1]?.closed,
+        false,
+        "Batch B's healthy replica-2 must NOT be retired by Batch A's merge catch",
+      );
+      assert.equal(pool.getStats().liveReplicas, 1);
+    } finally {
+      await pool.closeAll();
     }
   });
 });

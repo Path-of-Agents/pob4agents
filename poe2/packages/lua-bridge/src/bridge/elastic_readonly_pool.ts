@@ -413,6 +413,18 @@ export class ElasticReadonlyPool {
           })
         : Promise.resolve();
 
+    const heldHealthy = new Set<ReplicaEntry>();
+    const releaseHeldHealthy = (retire: boolean): void => {
+      for (const entry of heldHealthy) {
+        if (retire) {
+          this.retireEntry(entry);
+        } else {
+          this.releaseReplica(entry, true);
+        }
+      }
+      heldHealthy.clear();
+    };
+
     const replicaTasks = leased.map(async (entry, idx) => {
       const shardIdx = idx + 1;
       const shardParams = plan.shards[shardIdx];
@@ -420,50 +432,54 @@ export class ElasticReadonlyPool {
         this.releaseReplica(entry, true);
         return;
       }
-      let healthy = false;
       try {
         await this.syncReplicaToSnapshot(entry, snapshot, snapshotKey, shardTimeout);
         const res = await entry.client.callRaw(method, shardParams, timeoutMs);
         shardResults[shardIdx] = res;
-        healthy = true;
+        // Keep healthy replicas owned by this batch until plan.merge() succeeds so a merge
+        // fallback never retires a replica already returned to and re-leased by another batch.
+        heldHealthy.add(entry);
       } catch {
         failedShardIndices.push(shardIdx);
-        healthy = false;
-      } finally {
-        this.releaseReplica(entry, healthy);
+        this.retireEntry(entry);
       }
     });
 
     // Wait for primary AND all replica attempts before touching primary for fallback shards.
     const [primaryOutcome] = await Promise.allSettled([primaryTask, ...replicaTasks]);
-    if (primaryOutcome.status === "rejected") {
-      throw primaryOutcome.reason;
-    }
-
-    // Graceful degradation: re-run any failed replica shard serially on primary.
-    failedShardIndices.sort((a, b) => a - b);
-    for (const shardIdx of failedShardIndices) {
-      const shardParams = plan.shards[shardIdx];
-      if (shardParams === undefined) continue;
-      this.fallbackShardTotal += 1;
-      shardResults[shardIdx] = await primary.callRaw(method, shardParams, timeoutMs);
-    }
-
-    const completed: Record<string, unknown>[] = [];
-    for (let i = 0; i < shardResults.length; i += 1) {
-      const row = shardResults[i];
-      if (row !== null && row !== undefined) {
-        completed.push(row);
-      }
-    }
     try {
-      return plan.merge(completed);
-    } catch {
-      this.fallbackShardTotal += 1;
-      for (const entry of leased) {
-        this.retireEntry(entry);
+      if (primaryOutcome.status === "rejected") {
+        throw primaryOutcome.reason;
       }
-      return primary.callRaw(method, params, timeoutMs);
+
+      // Graceful degradation: re-run any failed replica shard serially on primary.
+      failedShardIndices.sort((a, b) => a - b);
+      for (const shardIdx of failedShardIndices) {
+        const shardParams = plan.shards[shardIdx];
+        if (shardParams === undefined) continue;
+        this.fallbackShardTotal += 1;
+        shardResults[shardIdx] = await primary.callRaw(method, shardParams, timeoutMs);
+      }
+
+      const completed: Record<string, unknown>[] = [];
+      for (let i = 0; i < shardResults.length; i += 1) {
+        const row = shardResults[i];
+        if (row !== null && row !== undefined) {
+          completed.push(row);
+        }
+      }
+      let merged: Record<string, unknown>;
+      try {
+        merged = plan.merge(completed);
+      } catch {
+        this.fallbackShardTotal += 1;
+        releaseHeldHealthy(true);
+        return await primary.callRaw(method, params, timeoutMs);
+      }
+      releaseHeldHealthy(false);
+      return merged;
+    } finally {
+      releaseHeldHealthy(false);
     }
   }
 

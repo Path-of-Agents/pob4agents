@@ -80,7 +80,21 @@ function extractWorkerEnv(env: Readonly<NodeJS.ProcessEnv>): Record<string, stri
   return out;
 }
 
-function spawnLuaWorkerThread(initData: LuaWorkerInitData): Worker {
+export interface WorkerThreadLike {
+  on(event: "message", listener: (raw: unknown) => void): unknown;
+  on(event: "error", listener: (err: Error) => void): unknown;
+  on(event: "exit", listener: (code: number) => void): unknown;
+  once(event: "exit", listener: (code: number) => void): unknown;
+  postMessage(value: unknown): void;
+  terminate(): Promise<number>;
+}
+
+export interface InProcessLuaWorkerClientOptions extends BridgeClientOptions {
+  readonly workerFactory?: ((initData: LuaWorkerInitData) => WorkerThreadLike) | undefined;
+  readonly shutdownWaitMs?: number | undefined;
+}
+
+function spawnLuaWorkerThread(initData: LuaWorkerInitData): WorkerThreadLike {
   if (isRunningAsSea()) {
     const rawCode = getAsset(SEA_LUA_WORKER_ASSET_KEY, "utf8");
     if (typeof rawCode !== "string" || rawCode.length === 0) {
@@ -113,10 +127,12 @@ function spawnLuaWorkerThread(initData: LuaWorkerInitData): Worker {
  */
 export class InProcessLuaWorkerClient implements ReadonlyReplicaClient {
   readonly replicaId: string;
-  private readonly options: BridgeClientOptions;
+  private readonly options: InProcessLuaWorkerClientOptions;
   private readonly startupTimeoutMs: number;
   private readonly defaultTimeoutMs: number;
-  private worker: Worker | null = null;
+  private readonly shutdownWaitMs: number;
+  private readonly workerFactory: (initData: LuaWorkerInitData) => WorkerThreadLike;
+  private worker: WorkerThreadLike | null = null;
   private dirLease: ProcessGameDirLease | null = null;
   private closing = false;
   private ready = false;
@@ -127,13 +143,16 @@ export class InProcessLuaWorkerClient implements ReadonlyReplicaClient {
   private cnOverrideInjected = false;
   private stderrTail: string[] = [];
   private startupPromise: Promise<void> | null = null;
+  private closingPromise: Promise<void> | null = null;
   private closedResolve: (() => void) | null = null;
 
-  constructor(replicaId: string, options: BridgeClientOptions) {
+  constructor(replicaId: string, options: InProcessLuaWorkerClientOptions) {
     this.replicaId = replicaId;
     this.options = options;
     this.startupTimeoutMs = options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.shutdownWaitMs = options.shutdownWaitMs ?? WORKER_SHUTDOWN_WAIT_MS;
+    this.workerFactory = options.workerFactory ?? spawnLuaWorkerThread;
     this.locale = options.lang;
   }
 
@@ -199,9 +218,9 @@ export class InProcessLuaWorkerClient implements ReadonlyReplicaClient {
     const lease = acquireProcessGameDir(spec.gameDir, dllPath);
     this.dirLease = lease;
 
-    let worker: Worker;
+    let worker: WorkerThreadLike;
     try {
-      worker = spawnLuaWorkerThread({
+      worker = this.workerFactory({
         runnerLua: spec.runnerLua,
         gameDir: spec.gameDir,
         bridgeLua: spec.bridgeLua,
@@ -222,7 +241,7 @@ export class InProcessLuaWorkerClient implements ReadonlyReplicaClient {
     await this.probeVersionAndLocale();
   }
 
-  private awaitWorkerBoot(worker: Worker): Promise<void> {
+  private awaitWorkerBoot(worker: WorkerThreadLike): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       let settled = false;
       const finish = (err?: AppError): void => {
@@ -302,7 +321,8 @@ export class InProcessLuaWorkerClient implements ReadonlyReplicaClient {
         if (!settled) {
           finish(appErr);
         } else {
-          this.handleWorkerGone(worker, appErr);
+          this.failAllPending(appErr);
+          void this.close().catch(() => {});
         }
       });
 
@@ -447,15 +467,19 @@ export class InProcessLuaWorkerClient implements ReadonlyReplicaClient {
     }
   }
 
-  private handleWorkerGone(worker: Worker, error: AppError): void {
+  private handleWorkerGone(worker: WorkerThreadLike, error: AppError): void {
     if (this.worker !== worker) {
       return;
     }
-    this.worker = null;
     this.ready = false;
     this.closedResolve?.();
     this.closedResolve = null;
     this.failAllPending(error);
+    if (this.closingPromise !== null) {
+      // Let the in-flight close() release dirLease once terminate() completes.
+      return;
+    }
+    this.worker = null;
     this.releaseDirLease();
   }
 
@@ -560,11 +584,23 @@ export class InProcessLuaWorkerClient implements ReadonlyReplicaClient {
     return res;
   }
 
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    if (this.closingPromise !== null) {
+      return this.closingPromise;
+    }
+    const run = this.performClose().finally(() => {
+      if (this.closingPromise === run) {
+        this.closingPromise = null;
+      }
+    });
+    this.closingPromise = run;
+    return run;
+  }
+
+  private async performClose(): Promise<void> {
     this.closing = true;
     this.ready = false;
     const worker = this.worker;
-    this.worker = null;
     this.failAllPending(makeBridgeUnavailableError("In-process Lua replica closed."));
     if (worker === null) {
       this.releaseDirLease();
@@ -580,7 +616,7 @@ export class InProcessLuaWorkerClient implements ReadonlyReplicaClient {
           this.closedResolve = null;
           resolve();
         };
-        const timer = setTimeout(finish, WORKER_SHUTDOWN_WAIT_MS);
+        const timer = setTimeout(finish, this.shutdownWaitMs);
         timer.unref();
         this.closedResolve = finish;
         worker.once("exit", finish);
@@ -594,6 +630,9 @@ export class InProcessLuaWorkerClient implements ReadonlyReplicaClient {
       await exitPromise;
       await worker.terminate().catch(() => {});
     } finally {
+      if (this.worker === worker) {
+        this.worker = null;
+      }
       this.releaseDirLease();
     }
   }

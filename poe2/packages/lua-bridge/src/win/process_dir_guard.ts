@@ -11,9 +11,41 @@ const PRELOAD_SIBLING_DLLS: readonly string[] = [
   "zlib1.dll",
 ];
 
-function normalizeDirKey(dirPath: string): string {
-  const resolved = path.resolve(dirPath).replace(/\\/g, "/").replace(/\/+$/, "");
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+function isAsciiLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+/**
+ * Normalize a directory path for case-aware equality checks using an O(n) trailing-slash scan
+ * (zero trailing-quantifier regexes) while preserving POSIX root `/`, Windows drive roots `c:/`,
+ * and UNC share prefixes `//server/share`.
+ */
+export function normalizeDirKey(
+  dirPath: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const base = platform === process.platform ? path.resolve(dirPath) : dirPath;
+  const slashed = base.replaceAll("\\", "/");
+  let minLen = 0;
+  if (
+    platform === "win32" &&
+    slashed.length >= 3 &&
+    isAsciiLetter(slashed.charCodeAt(0)) &&
+    slashed.charCodeAt(1) === 58 &&
+    slashed.charCodeAt(2) === 47
+  ) {
+    minLen = 3;
+  } else if (platform === "win32" && slashed.startsWith("//")) {
+    minLen = 2;
+  } else if (slashed.startsWith("/")) {
+    minLen = 1;
+  }
+  let end = slashed.length;
+  while (end > minLen && slashed.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  const trimmed = end === slashed.length ? slashed : slashed.slice(0, end);
+  return platform === "win32" ? trimmed.toLowerCase() : trimmed;
 }
 
 let activeGameDirKey: string | null = null;
