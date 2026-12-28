@@ -59,6 +59,18 @@ Exit codes: `0` success; `1` usage / validation / field / cross-game / token-gua
 
 For `ground` and `instill lookup`, an optional local `Data/poe2/zh-rTW` dictionary augments lookup in every display language without changing bundled Simplified Chinese assets. A grounded English fallback retains its guardrail warnings, deduplicated by rule ID and warning text, and preserves the original query and limits. Long-lived lookup stores observe installed or removed dictionaries; clearing the store cache clears the dictionary path cache. `instill lookup --json` only includes the optional `zhTw` field when the effective display language is `zh-TW`; other display languages retain the existing JSON shape. Localized Markdown recipe rows are paired with successfully priced recipes, and both exact and folded Liquid Emotion aliases resolve to their canonical keys (exact keys take precedence).
 
+Optional versioned grounding reference pack: if the operator has installed
+`ground-reference-pack.json.gz` under the configured runtime directory,
+single and batch `ground` and `poe2_ground` may add exact name/ID alias matches
+to `referenceEntries` after core lookup and any `zh-rTW` runtime fallback
+complete (so pack entries never suppress core fact cards, cookbook matches, or
+guardrail warnings, and `zh-rTW`-resolved English candidates can also match the
+pack). Core exact matches remain first; the existing budgets, guardrails,
+per-query accounting and output when absent are unchanged.
+Entries declare `coverage` (identity, engine_data, or reference) and `sourcePatch`;
+these are not engine verification or DPS evidence. Invalid, duplicate, oversized
+or different-patch-family packs are ignored; no network access or runtime writes occur.
+
 
 ## 3. Gate 1 — Windows `lua51.dll` Host & Hidden Persistent Daemon
 

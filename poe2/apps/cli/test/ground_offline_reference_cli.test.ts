@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
+import { gzipSync } from "node:zlib";
 import { z } from "zod";
 import { captureCli } from "./support/cli.js";
 
@@ -93,5 +94,49 @@ describe("@pob4agents/pob2-cli PoE2 1.0 offline reference grounding output", () 
     assert.ok(batchMd.stdout.includes("unq_reverie"));
     assert.ok(batchMd.stdout.includes("kw_decay"));
     assert.ok(batchMd.stdout.includes("qzxv_missing_1_0"));
+  });
+  it("renders an installed optional reference pack with source and coverage without altering the core bundle", async () => {
+    const file = path.join(runtimeDir, "ground-reference-pack.json.gz");
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    fs.writeFileSync(
+      file,
+      gzipSync(
+        JSON.stringify({
+          schemaVersion: 1,
+          patch: "1.0.0",
+          engineRef: "a".repeat(40),
+          entries: [
+            {
+              kind: "skill",
+              slug: "pack_fixture",
+              name: "Kalguuran Standard",
+              nameZh: "卡爾葛之律",
+              entityId: "CulturalBannerKalguurPlayer",
+              coverage: "reference",
+              source: "poe2db_1_0",
+              sourcePatch: "1.0.0",
+              sourceUrl: "https://poe2db.tw/tw/Kalguuran_Standard",
+              summary: "Reference example; not simulated.",
+            },
+          ],
+        }),
+      ),
+    );
+    try {
+      const json = await captureCli(["ground", "-q", "卡爾葛之律", "--json"], { env, runtimeDir });
+      assert.equal(json.code, 0, json.stderr);
+      assert.ok(json.stdout.includes("CulturalBannerKalguurPlayer"), json.stdout);
+      assert.ok(
+        json.stdout.includes('"coverage":"reference"') ||
+          json.stdout.includes('"coverage": "reference"'),
+      );
+      const md = await captureCli(["ground", "卡爾葛之律"], { env, runtimeDir });
+      assert.equal(md.code, 0, md.stderr);
+      assert.ok(md.stdout.includes("Kalguuran Standard"), md.stdout);
+      assert.ok(md.stdout.includes("https://poe2db.tw/tw/Kalguuran_Standard"), md.stdout);
+      assert.ok(md.stdout.includes("Data coverage: reference"), md.stdout);
+    } finally {
+      fs.unlinkSync(file);
+    }
   });
 });

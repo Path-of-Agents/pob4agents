@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { gzipSync } from "node:zlib";
 import { isRecord } from "@pob4agents/core";
 import { loadMcpServerConfig, startMcpHttpServer } from "../src/index.js";
 import {
@@ -266,6 +267,70 @@ describe("@pob4agents/pob2-mcp poe2_ground offline 1.0 reference cards & budget 
     } finally {
       await tightServer.close();
       fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+  it("reads the operator-installed exact-name pack in single and batch MCP calls", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-ground-pack-"));
+    const runtimeDir = path.join(root, "runtime");
+    fs.mkdirSync(runtimeDir);
+    fs.writeFileSync(
+      path.join(runtimeDir, "ground-reference-pack.json.gz"),
+      gzipSync(
+        JSON.stringify({
+          schemaVersion: 1,
+          patch: "1.0.0",
+          engineRef: "a".repeat(40),
+          entries: [
+            {
+              kind: "skill",
+              slug: "pack_fixture",
+              name: "Kalguuran Standard",
+              nameZh: "卡爾葛之律",
+              entityId: "CulturalBannerKalguurPlayer",
+              coverage: "reference",
+              source: "poe2db_1_0",
+              sourcePatch: "1.0",
+              sourceUrl: "https://poe2db.tw/tw/Kalguuran_Standard",
+              summary: "Reference fixture; no simulation claim.",
+            },
+          ],
+        }),
+      ),
+    );
+    const server = await startMcpHttpServer({
+      config: loadMcpServerConfig(
+        {
+          host: "127.0.0.1",
+          port: 0,
+          runtimeDir,
+          dataDir: path.join(root, "mcp"),
+          engineDir: path.join(root, "engine"),
+        },
+        {},
+      ),
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id),
+    });
+    try {
+      const single = await callModernTool(server, "token-alice", "poe2_ground", {
+        query: "卡爾葛之律",
+      });
+      assert.equal(single.isError, false);
+      assert.ok(Array.isArray(single.payload.referenceEntries));
+      const row = single.payload.referenceEntries.find(
+        (e) => isRecord(e) && e.entityId === "CulturalBannerKalguurPlayer",
+      );
+      assert.ok(isRecord(row));
+      assert.equal(row.coverage, "reference");
+      const batch = await callModernTool(server, "token-alice", "poe2_ground", {
+        queries: ["卡爾葛之律", "Kalguuran Standard"],
+      });
+      assert.equal(batch.isError, false);
+      assert.equal(batch.payload.hitQueryCount, 2);
+      assertFullBatchIntegrity(batch.payload, "optional pack");
+    } finally {
+      await server.close();
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

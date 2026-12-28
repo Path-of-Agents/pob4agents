@@ -131,6 +131,34 @@ pob2 changelog [--since <ver>] [--lang zh-CN|zh-TW|en] [--source github|gitcode]
 pob2 setup [--workspace <dir>] [--workspace-only | --global | --global-only | --all | --refresh-existing]   # Deploy the bundled skill to .claude/, .agents/ and .dsh/skills/pob2 (workspace by default; a file you changed is first kept under <runtime>/backups/skills/, and files pob2 no longer ships or old .bak copies are taken out); `--refresh-existing` refreshes only already-deployed copies across ~/.agents, ~/.claude, ~/.dsh, ~/.pi/agent, ~/.codex, ~/.gemini/antigravity while skipping symlinks/source repos
 ```
 
+### Optional exact-name grounding reference pack
+
+The core `pob2 ground` corpus is unchanged. An operator may install a separately built
+`ground-reference-pack.json.gz` in the configured runtime directory (CLI or MCP).
+It searches exact English, Chinese and canonical ID aliases, not arbitrary partial
+terms. It is read-only, works offline, and is ignored if missing, invalid, oversized
+or from another game patch family. Core exact answers remain first.
+
+Pack records declare `coverage` and `sourcePatch`: `identity` is name/ID data only,
+`engine_data` is structured PoB data (not a simulation result), and `reference` is
+a source-linked externally reviewed reference fact (not verified DPS).
+The optional pack is installed explicitly, never included in the shipped assets budget.
+
+Maintain it using the existing data-pipeline workspace, with the actual pinned PoB
+`Data` directory and optional local PobTools language pack. The curated facts JSON
+has `schemaVersion: 1` and entries with `entityId`, `summary`, `sourcePatch` and
+`sourceUrl` (PoE2DB source link); use factual summaries and comply with source licensing.
+Build initially outside the core data directory, review the report (including the
+added/updated/removed/unchanged counts), then install the resulting gzip into the
+runtime directory. An unchanged input produces identical bytes.
+
+```bash
+pnpm -C poe2 --filter @pob4agents/data-pipeline run build
+pnpm -C poe2 --filter @pob4agents/data-pipeline run build-ground-pack --engine-data <Data-dir> --engine-ref <actual-40-char-commit> --zh-dir <PobTools-Data/poe2> --zh-ref <dictionary-commit> --facts <curated.json> --out <runtime>/ground-reference-pack.json.gz --dry-run
+# Omit --dry-run only when the target and source provenance have been reviewed.
+pob2 ground -q "卡爾葛之律" --json
+```
+
 ## Passive Tree Visualization Harness (`pob2 tree view` & `--viz`)
 
 `pob2 tree plan|prune|jewel-radar|route|steiner` persist `<runtime>/last_tree_scene.json`, append compact Layer 0 text anchors (`clock/sector/ring/nearest notable`) in Markdown without breaking `--json`, and accept `--viz` to render local HTML immediately.

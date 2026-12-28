@@ -113,6 +113,7 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
           const batchLookup = groundBatchQuery(queries, {
             assetsDir: config.assetsDir,
             engineDir: config.engineDir,
+            runtimeDir: config.runtimeDir,
             category,
             limit: limit ?? 5,
             maxTotalCards: MCP_BATCH_MAX_CARDS,
@@ -133,6 +134,7 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
         const lookup = groundQuery(query, {
           assetsDir: config.assetsDir,
           engineDir: config.engineDir,
+          runtimeDir: config.runtimeDir,
           category,
           limit: limit ?? 8,
           referenceLimit: Math.min(limit ?? MCP_SINGLE_DEFAULT_MAX_REFERENCE, 20),

@@ -14,6 +14,8 @@ const KIND_PRIORITY: Readonly<Record<Poe2ReferenceKind, number>> = {
   unique: 1,
   keystone: 2,
   ascendancy: 3,
+  skill: 4,
+  support: 5,
 };
 
 interface IndexedPoe2ReferenceEntry {

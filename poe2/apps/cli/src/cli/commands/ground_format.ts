@@ -77,7 +77,8 @@ function appendCompactBatchSections(lines: string[], res: GroundBatchLookupResul
   const refLines = res.referenceEntries.map((entry) => {
     const zhSuffix = entry.nameZh !== undefined ? ` / ${entry.nameZh}` : "";
     const summary = compactSummaryLine(entry.summary, 140);
-    return `- [${entry.kind.toUpperCase()}] \`${entry.slug}\` **${entry.name}**${zhSuffix}: ${summary}`;
+    const coverage = entry.coverage !== undefined ? ` [${entry.coverage}]` : "";
+    return `- [${entry.kind.toUpperCase()}]${coverage} \`${entry.slug}\` **${entry.name}**${zhSuffix}: ${summary}`;
   });
   tryPushBlock("\n#### PoE2 1.0 Offline Reference Matches (Compact)", refLines);
 
@@ -157,6 +158,11 @@ function appendReferenceEntriesMarkdown(
       `- [${entry.kind.toUpperCase()}] **${entry.name}**${zhSuffix} (\`${entry.slug}\`${groupSuffix} · \`${entry.source}\`)`,
     );
     lines.push(`  - ${entry.summary}`);
+    if (entry.coverage !== undefined) {
+      lines.push(
+        `  - Data coverage: ${entry.coverage}; source patch: ${entry.sourcePatch ?? "unknown"}${entry.sourceUrl !== undefined ? ` · ${entry.sourceUrl}` : ""}`,
+      );
+    }
   }
 }
 

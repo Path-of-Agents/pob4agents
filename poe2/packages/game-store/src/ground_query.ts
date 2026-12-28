@@ -20,6 +20,7 @@ import {
   mergeGroundReferenceEntries,
   mergeGroundWarnings,
 } from "./ground_match_helpers.js";
+import { mergeGroundPackMatches } from "./ground_reference_pack.js";
 import {
   detectInstalledEnginePatch,
   detectNativeEngineDataPatch,
@@ -27,6 +28,7 @@ import {
 } from "./ground_verify.js";
 import { runGroundZhTwFallback } from "./ground_zh_tw_fallback.js";
 import { type GameDataStore, type GameDataStoreOptions, getGameDataStore } from "./store.js";
+import { getStoreRuntimeZhTwLookup, resolveRuntimeZhTwToEn } from "./zh_tw_runtime.js";
 
 export {
   createEngineDirFactProbeRunner,
@@ -392,9 +394,19 @@ function runGroundQueryWithPatchContext(
       : null;
   const finalCards = fallback?.cards ?? direct.cards;
   const finalCookbook = fallback?.cookbookEntries ?? direct.cookbookEntries;
-  const finalRefs = fallback?.referenceEntries ?? direct.referenceEntries;
+  const coreRefs = fallback?.referenceEntries ?? direct.referenceEntries;
+  const finalRefs = mergeGroundPackMatches(
+    options.runtimeDir ?? store.runtimeDir,
+    query,
+    {
+      patch: options.patch ?? referenceIndex.patch,
+      category: options.category,
+      limit: refLimit,
+      fallbackQueries: () => resolveRuntimeZhTwToEn(getStoreRuntimeZhTwLookup(store), query),
+    },
+    coreRefs,
+  );
   const finalRelated = fallback?.relatedCandidates ?? direct.relatedCandidates;
-
   const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
   return {
     ok: true,
