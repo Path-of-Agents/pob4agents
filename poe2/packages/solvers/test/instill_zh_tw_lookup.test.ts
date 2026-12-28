@@ -39,7 +39,7 @@ const FIXTURE_RAW = {
       metadata_id: "Metadata/Items/Currency/DistilledEmotion10",
       tier_level: 10,
       zh_cn: "浓缩的液化孤立",
-      zh_tw: "濃縮的液態孤立",
+      zh_tw: "濃縮液態孤立",
     },
   ],
   excluded_jewel_emotions: [],
@@ -116,10 +116,33 @@ describe("solvers/rune zh-TW instill lookup and recipe formatting", () => {
     assert.equal(formatted.ok, true);
     assert.ok(formatted.value.includes("液態忌妒 (Liquid Envy)"));
     assert.ok(formatted.value.includes("稀釋的液態罪惡 (Diluted Liquid Guilt)"));
-    assert.ok(formatted.value.includes("濃縮的液態孤立 (Concentrated Liquid Isolation)"));
+    assert.ok(formatted.value.includes("濃縮液態孤立 (Concentrated Liquid Isolation)"));
 
     const norm = normalizeEmotionName("稀釋的液態罪惡", catalog);
     assert.equal(norm.ok, true);
     assert.equal(norm.value.short, "Guilt");
+  });
+  it("indexes folded Taiwan emotion aliases while preserving exact aliases", () => {
+    const parsed = parseRuneInstillCatalog(FIXTURE_RAW);
+    assert.equal(parsed.ok, true);
+    const catalog = parsed.value;
+    for (const [query, expected] of [
+      ["稀釋的液態罪惡", "Guilt"],
+      ["稀释的液态罪恶", "Guilt"],
+      ["濃縮液態孤立", "Isolation"],
+      ["浓缩液态孤立", "Isolation"],
+    ] as const) {
+      assert.equal(catalog.emotionsByKey.get(query)?.short, expected);
+      const result = normalizeEmotionName(query, catalog);
+      assert.equal(result.ok, true);
+      assert.equal(result.value.short, expected);
+    }
+    const collision = parseRuneInstillCatalog({
+      ...FIXTURE_RAW,
+      emotions: [...FIXTURE_RAW.emotions, { short: "Exact", zh_tw: "稀释的液态罪恶" }],
+    });
+    assert.equal(collision.ok, true);
+    assert.equal(collision.value.emotionsByKey.get("稀释的液态罪恶")?.short, "Exact");
+    assert.equal(collision.value.emotionsByKey.get("稀釋的液態罪惡")?.short, "Guilt");
   });
 });

@@ -16,6 +16,11 @@ import {
 import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schema";
 import { loadAffinityCatalogFromDir } from "./affinity_catalog.js";
 import {
+  clampReferenceLimit,
+  mergeGroundReferenceEntries,
+  mergeGroundWarnings,
+} from "./ground_match_helpers.js";
+import {
   detectInstalledEnginePatch,
   detectNativeEngineDataPatch,
   resolveCardRiskPatch,
@@ -34,14 +39,6 @@ export const MAX_GROUND_BATCH_QUERIES = 10 as const;
 const DEFAULT_GROUND_BATCH_MAX_CARDS = 30 as const;
 const DEFAULT_GROUND_BATCH_MAX_COOKBOOK = 20 as const;
 const DEFAULT_GROUND_BATCH_MAX_REFERENCE = 20 as const;
-const MAX_GROUND_REFERENCE_LIMIT = 20 as const;
-
-function clampReferenceLimit(raw: number | undefined): number {
-  if (raw === undefined || !Number.isFinite(raw)) {
-    return 5;
-  }
-  return Math.min(Math.max(1, Math.trunc(raw)), MAX_GROUND_REFERENCE_LIMIT);
-}
 
 export interface EnrichedFactCard extends FactCard {
   readonly risk10: Ground10RiskMeta | null;
@@ -371,20 +368,12 @@ function runGroundQueryWithPatchContext(
     } catch {
       affRefs = [];
     }
-    const rawRefs: Poe2ReferenceEntry[] = [];
-    const seen = new Set<string>();
-    for (const entry of [...baseRefs, ...affRefs]) {
-      const slugKey = entry.slug.toLowerCase();
-      if (!seen.has(slugKey) && rawRefs.length < refLimit) {
-        seen.add(slugKey);
-        rawRefs.push(entry);
-      }
-    }
     return {
       base: rawBase,
       cards: rawCards,
       cookbookEntries: rawCookbook,
-      referenceEntries: rawRefs,
+      referenceEntries: mergeGroundReferenceEntries(baseRefs, affRefs, refLimit),
+      warnings: rawBase.warnings,
       relatedCandidates: rawBase.relatedCandidates,
     };
   };
@@ -424,7 +413,8 @@ function runGroundQueryWithPatchContext(
     cookbookEntries: finalCookbook,
     referenceCount: finalRefs.length,
     referenceEntries: finalRefs,
-    warnings: direct.base.warnings,
+    warnings:
+      fallback === null ? direct.warnings : mergeGroundWarnings(direct.warnings, fallback.warnings),
   };
 }
 

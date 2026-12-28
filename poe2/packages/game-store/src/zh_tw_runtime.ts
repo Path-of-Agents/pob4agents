@@ -34,7 +34,6 @@ const EMPTY_LOOKUP: RuntimeZhTwLookup = {
   foldedTwToEn: new Map(),
 };
 
-const STORE_ZH_TW_CACHE = new WeakMap<GameDataStore, RuntimeZhTwLookup>();
 const PATH_ZH_TW_CACHE = new Map<
   string,
   { readonly stamp: string; readonly lookup: RuntimeZhTwLookup }
@@ -162,17 +161,16 @@ export function loadRuntimeZhTwDict(options: LoadRuntimeZhTwDictOptions): Runtim
 }
 
 export function getStoreRuntimeZhTwLookup(store: GameDataStore): RuntimeZhTwLookup {
-  const cached = STORE_ZH_TW_CACHE.get(store);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const lookup = loadRuntimeZhTwDict({
+  return loadRuntimeZhTwDict({
     engineDir: store.engineDir,
     l10nDir: store.l10nDir,
     kinds: DEFAULT_ZH_TW_DICT_KINDS,
   });
-  STORE_ZH_TW_CACHE.set(store, lookup);
-  return lookup;
+}
+
+/** Clear the runtime dictionary cache along with the store's other caches. */
+export function clearRuntimeZhTwCache(): void {
+  PATH_ZH_TW_CACHE.clear();
 }
 
 /**

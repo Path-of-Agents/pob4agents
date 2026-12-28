@@ -57,6 +57,9 @@ Exit codes: `0` success; `1` usage / validation / field / cross-game / token-gua
 
 ---
 
+For `ground` and `instill lookup`, an optional local `Data/poe2/zh-rTW` dictionary augments lookup in every display language without changing bundled Simplified Chinese assets. A grounded English fallback retains its guardrail warnings, deduplicated by rule ID and warning text, and preserves the original query and limits. Long-lived lookup stores observe installed or removed dictionaries; clearing the store cache clears the dictionary path cache. `instill lookup --json` only includes the optional `zhTw` field when the effective display language is `zh-TW`; other display languages retain the existing JSON shape. Localized Markdown recipe rows are paired with successfully priced recipes, and both exact and folded Liquid Emotion aliases resolve to their canonical keys (exact keys take precedence).
+
+
 ## 3. Gate 1 — Windows `lua51.dll` Host & Hidden Persistent Daemon
 
 ### 3.1 `_lua-host [--dll <path>] <runner_lua> <game_dir> <bridge_lua>`

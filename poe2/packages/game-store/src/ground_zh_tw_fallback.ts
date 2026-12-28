@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { GroundCookbookMatch, RelatedFactCandidate } from "@pob4agents/game-data";
-import type { Poe2ReferenceEntry } from "@pob4agents/schema";
+import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schema";
+import { mergeGroundWarnings } from "./ground_match_helpers.js";
 import type { EnrichedFactCard } from "./ground_query.js";
 import type { GameDataStore } from "./store.js";
 import { getStoreRuntimeZhTwLookup, resolveRuntimeZhTwToEn } from "./zh_tw_runtime.js";
@@ -12,6 +13,7 @@ export interface GroundRawMatchSet {
   readonly cookbookEntries: readonly GroundCookbookMatch[];
   readonly referenceEntries: readonly Poe2ReferenceEntry[];
   readonly relatedCandidates?: readonly RelatedFactCandidate[] | undefined;
+  readonly warnings: readonly HallucinationWarning[];
 }
 
 /**
@@ -38,10 +40,12 @@ export function runGroundZhTwFallback(
   const seenCookbook = new Set<string>();
   const referenceEntries: Poe2ReferenceEntry[] = [];
   const seenRefs = new Set<string>();
+  const warnings: HallucinationWarning[] = [];
   let relatedCandidates: readonly RelatedFactCandidate[] | undefined;
 
   for (const enQuery of enCandidates) {
     const sub = runSingle(enQuery);
+    warnings.push(...sub.warnings);
     for (const card of sub.cards) {
       const k = card.slug.toLowerCase();
       if (!seenCards.has(k) && cards.length < limits.cardLimit) {
@@ -75,5 +79,11 @@ export function runGroundZhTwFallback(
   if (cards.length === 0 && cookbookEntries.length === 0 && referenceEntries.length === 0) {
     return null;
   }
-  return { cards, cookbookEntries, referenceEntries, relatedCandidates };
+  return {
+    cards,
+    cookbookEntries,
+    referenceEntries,
+    relatedCandidates,
+    warnings: mergeGroundWarnings(warnings),
+  };
 }

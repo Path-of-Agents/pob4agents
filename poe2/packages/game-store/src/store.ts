@@ -68,6 +68,7 @@ import {
   parseFactCardsFast,
   parsePoe2ReferenceBundleFast,
 } from "./ssot_fast_load.js";
+import { clearRuntimeZhTwCache } from "./zh_tw_runtime.js";
 
 export { SKIPPED_SKILLS_LUA_FILES };
 
@@ -639,4 +640,5 @@ export function getGameDataStore(options: GameDataStoreOptions = {}): GameDataSt
 export function clearGameDataStoreCache(): void {
   STORE_CACHE.clear();
   clearGzJsonCache();
+  clearRuntimeZhTwCache();
 }

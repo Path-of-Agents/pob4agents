@@ -352,16 +352,29 @@ function handleInstillLookup(ctx: CliCommandContext, args: readonly string[]): n
 
   const displayLang = resolveDisplayLang(ctx);
   const instills: Record<string, unknown>[] = [];
+  const lines: string[] = [];
   for (const inst of matches) {
     const priced = priceInstillRecipe(inst, catalog);
-    if (priced.ok) {
-      const resolvedZhTw = inst.zhTw ?? runtimeTwByEn?.get(inst.name.toLowerCase()) ?? "";
-      instills.push({
-        ...priced.value,
-        ...(resolvedZhTw.length > 0 ? { zhTw: resolvedZhTw } : {}),
-        stats: [...inst.stats],
-      });
+    if (!priced.ok) {
+      continue;
     }
+    const { zhTw, ...base } = priced.value;
+    const resolvedZhTw = zhTw ?? runtimeTwByEn?.get(inst.name.toLowerCase()) ?? "";
+    instills.push({
+      ...base,
+      ...(displayLang === "zh-TW" && resolvedZhTw.length > 0 ? { zhTw: resolvedZhTw } : {}),
+      stats: [...inst.stats],
+    });
+    const zhLabel = displayLang === "zh-TW" && resolvedZhTw.length > 0 ? resolvedZhTw : base.zhCn;
+    const formattedRecipe = formatOrderedRecipe(
+      inst.recipe,
+      catalog,
+      displayLang === "zh-TW" ? "zh-TW" : displayLang === "zh-CN" ? "zh-CN" : "en",
+    );
+    const recipeDisplay = formattedRecipe.ok ? formattedRecipe.value : "";
+    lines.push(
+      `- ${base.name} (${zhLabel}) [node=${base.nodeId}] | ~${base.totalCostEx.toFixed(1)} Ex | ${recipeDisplay}`,
+    );
   }
 
   const payload: Record<string, unknown> = {
@@ -373,29 +386,11 @@ function handleInstillLookup(ctx: CliCommandContext, args: readonly string[]): n
     warnings,
     ...(reason !== undefined ? { reason } : {}),
   };
-  const lines =
-    instills.length === 0
-      ? [reason ?? "No matching PoE2 amulet instillation found."]
-      : instills.map((item, idx) => {
-          const inst = matches[idx];
-          const zhLabel =
-            displayLang === "zh-TW" && readStringOr(item, "zhTw").length > 0
-              ? readStringOr(item, "zhTw")
-              : readStringOr(item, "zhCn");
-          const formattedRecipe =
-            inst !== undefined
-              ? formatOrderedRecipe(
-                  inst.recipe,
-                  catalog,
-                  displayLang === "zh-TW" ? "zh-TW" : displayLang === "zh-CN" ? "zh-CN" : "en",
-                )
-              : null;
-          const recipeDisplay = formattedRecipe?.ok
-            ? formattedRecipe.value
-            : readStringOr(item, "orderedDisplayEn");
-          return `- ${readStringOr(item, "name")} (${zhLabel}) [node=${readNumberOr(item, "nodeId")}] | ~${readNumberOr(item, "totalCostEx").toFixed(1)} Ex | ${recipeDisplay}`;
-        });
-  return emitCommandOutput(ctx, payload, lines.join("\n"));
+  return emitCommandOutput(
+    ctx,
+    payload,
+    lines.length > 0 ? lines.join("\n") : (reason ?? "No matching PoE2 amulet instillation found."),
+  );
 }
 
 function handleInstillBridge(ctx: CliCommandContext, args: readonly string[]): number {

@@ -208,6 +208,50 @@ function registerRuneRenameAliases(
   }
 }
 
+function parseEmotions(rawEmotions: unknown): {
+  readonly emotions: readonly EmotionEntry[];
+  readonly emotionsByKey: ReadonlyMap<string, EmotionEntry>;
+} {
+  const emotions: EmotionEntry[] = [];
+  const emotionsByKey = new Map<string, EmotionEntry>();
+  if (Array.isArray(rawEmotions)) {
+    for (const e of rawEmotions) {
+      if (!isRecord(e)) {
+        continue;
+      }
+      const shortName = readStringOr(e, "short").trim();
+      if (shortName.length === 0) {
+        continue;
+      }
+      const em: EmotionEntry = {
+        short: shortName,
+        legacyName: readStringOr(e, "legacy_name"),
+        liveName: readStringOr(e, "live_name"),
+        metadataId: readStringOr(e, "metadata_id"),
+        tierLevel: Math.floor(readNumberOr(e, "tier_level", 1)),
+        zhCn: readStringOr(e, "zh_cn"),
+        zhTw: readStringOr(e, "zh_tw"),
+      };
+      emotions.push(em);
+      for (const alias of [em.short, em.legacyName, em.liveName, em.zhCn, em.zhTw]) {
+        if (alias.length > 0) {
+          emotionsByKey.set(normalizeLookupKey(alias), em);
+        }
+      }
+    }
+  }
+
+  // Register all exact aliases first so a folded spelling cannot shadow an exact key.
+  for (const [key, emotion] of [...emotionsByKey]) {
+    const folded = foldHan(key);
+    if (folded !== key && !emotionsByKey.has(folded)) {
+      emotionsByKey.set(folded, emotion);
+    }
+  }
+
+  return { emotions, emotionsByKey };
+}
+
 export function parseRuneInstillCatalog(raw: unknown): Result<RuneInstillCatalog> {
   if (!isRecord(raw)) {
     return err(
@@ -279,34 +323,7 @@ export function parseRuneInstillCatalog(raw: unknown): Result<RuneInstillCatalog
 
   registerRuneRenameAliases(runesByKey, boundNames);
 
-  const emotions: EmotionEntry[] = [];
-  const emotionsByKey = new Map<string, EmotionEntry>();
-  if (Array.isArray(raw.emotions)) {
-    for (const e of raw.emotions) {
-      if (!isRecord(e)) {
-        continue;
-      }
-      const shortName = readStringOr(e, "short").trim();
-      if (shortName.length === 0) {
-        continue;
-      }
-      const em: EmotionEntry = {
-        short: shortName,
-        legacyName: readStringOr(e, "legacy_name"),
-        liveName: readStringOr(e, "live_name"),
-        metadataId: readStringOr(e, "metadata_id"),
-        tierLevel: Math.floor(readNumberOr(e, "tier_level", 1)),
-        zhCn: readStringOr(e, "zh_cn"),
-        zhTw: readStringOr(e, "zh_tw"),
-      };
-      emotions.push(em);
-      for (const alias of [em.short, em.legacyName, em.liveName, em.zhCn, em.zhTw]) {
-        if (alias.length > 0) {
-          emotionsByKey.set(normalizeLookupKey(alias), em);
-        }
-      }
-    }
-  }
+  const { emotions, emotionsByKey } = parseEmotions(raw.emotions);
 
   const excludedJewelEmotions = new Set<string>(readStringArray(raw, "excluded_jewel_emotions"));
 
