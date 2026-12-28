@@ -288,10 +288,12 @@ export {
   classifySquireDefensiveOffhandItem,
   detectSquireDefensiveOffhandRisk,
   formatSquireItemSetTitle,
+  hasSquireSignalInPayloads,
   isSquireEquipmentSlotName,
   isSquireItemSetTitle,
   isSquireSkillGemIdentity,
   normalizeSquireEquipmentSlot,
+  SQUIRE_ANTI_PRUNING_ADVISORY,
   SQUIRE_ASCENDANCY_NODE_ID,
   SQUIRE_EQUIPMENT_SLOTS,
   SQUIRE_GEM_GAME_ID,
@@ -302,7 +304,7 @@ export {
   SQUIRE_SKILL_NAME_ZH_TW,
   selectSquireItemSetForActiveSet,
 } from "./mechanics/squire.js";
-export { parseSquireSignalsFromXml } from "./mechanics/squire_xml.js";
+export { hasSquireBuildSignal, parseSquireSignalsFromXml } from "./mechanics/squire_xml.js";
 export {
   type ActivePartWithSupportsState,
   canGrantedEffectSupportActiveSkill,

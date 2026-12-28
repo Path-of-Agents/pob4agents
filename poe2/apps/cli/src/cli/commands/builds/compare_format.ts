@@ -242,6 +242,12 @@ export function formatCompareMarkdown(res: Readonly<Record<string, unknown>>, la
       `\n- Tree diff: +${readNumberOr(treeDiff, "addedCount", 0)} / -${readNumberOr(treeDiff, "removedCount", 0)} nodes | Gold respec: ${readNumberOr(treeDiff, "goldRespecTotal", 0)}`,
     );
   }
+  const warnings = Array.isArray(res.warnings) ? res.warnings : [];
+  for (const w of warnings) {
+    if (typeof w === "string" && w.length > 0) {
+      lines.push(`- [advisory] ${w}`);
+    }
+  }
   return lines.join("\n");
 }
 

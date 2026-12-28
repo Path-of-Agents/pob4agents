@@ -180,8 +180,9 @@ describe("analyzer/squire inspection, set guards, and audit", () => {
     assert.equal(bucklerSummary?.defensiveOffhandRisk?.slot, "Weapon 2");
 
     const findings = buildSquireAuditFindings(summary);
-    assert.equal(findings.length, 1);
+    assert.equal(findings.length, 2);
     assert.equal(findings[0]?.category, "squire_defensive_offhand_ai_loop");
+    assert.equal(findings[1]?.category, "squire_player_dps_guardrail");
 
     // Cross-variant guard: active "Endgame" must not fall back to "[Squire] Leveling".
     const mismatchedVariant = inspectSquireSummary({

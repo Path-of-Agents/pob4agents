@@ -8,6 +8,7 @@ import {
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
+import { SQUIRE_ANTI_PRUNING_ADVISORY } from "@pob4agents/game-data";
 import {
   fetchPoeNinjaUniquePrices,
   inferUniqueOverviewCategoryForSlot,
@@ -44,6 +45,7 @@ import {
   parseLoadBearingEntry,
   parseOfflineBuildContextDoc,
 } from "./shopping_context.js";
+import { hasSquireInDaemonTradeResponses } from "./squire_guard.js";
 
 function parseFocusMode(raw: string | undefined): TradeFocusMode {
   const low = (raw ?? "balanced").trim().toLowerCase();
@@ -277,7 +279,7 @@ async function resolveShoppingListInput(
   ctx: CliCommandContext,
   parsed: ReturnType<typeof parseSubFlags>,
   options: { readonly enrichUniquePrices?: boolean | undefined } = {},
-): Promise<ShoppingListInput> {
+): Promise<{ readonly input: ShoppingListInput; readonly squireActive: boolean }> {
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const league = resolveDefaultLeagueForRealm(
     ctx,
@@ -342,20 +344,23 @@ async function resolveShoppingListInput(
     const gems = parseOfflineGems(doc.gems);
     const gradients = parseGradientsMap(doc.gradients);
     return {
-      realm,
-      league,
-      items,
-      gems,
-      gradients,
-      buildContext: parseOfflineBuildContextDoc(doc.buildContext),
-      priceBook,
-      socketBoundNames,
-      instillRecipes,
-      maxLevel,
-      currency,
-      budget,
-      focus,
-      overcapBufferPct,
+      squireActive: false,
+      input: {
+        realm,
+        league,
+        items,
+        gems,
+        gradients,
+        buildContext: parseOfflineBuildContextDoc(doc.buildContext),
+        priceBook,
+        socketBoundNames,
+        instillRecipes,
+        maxLevel,
+        currency,
+        budget,
+        focus,
+        overcapBufferPct,
+      },
     };
   }
 
@@ -399,21 +404,25 @@ async function resolveShoppingListInput(
     ? await enrichItemsWithL0UniquePrices(ctx, realm, league, items, priceBook)
     : items;
 
+  const squireActive = hasSquireInDaemonTradeResponses({ itemsRes, skillsRes, auditRes });
   return {
-    realm,
-    league,
-    items: finalItems,
-    gems,
-    gradients,
-    buildContext,
-    priceBook,
-    socketBoundNames,
-    instillRecipes,
-    maxLevel,
-    currency,
-    budget,
-    focus,
-    overcapBufferPct,
+    squireActive,
+    input: {
+      realm,
+      league,
+      items: finalItems,
+      gems,
+      gradients,
+      buildContext,
+      priceBook,
+      socketBoundNames,
+      instillRecipes,
+      maxLevel,
+      currency,
+      budget,
+      focus,
+      overcapBufferPct,
+    },
   };
 }
 
@@ -471,8 +480,12 @@ export async function handleTradeShoppingList(
     },
     "trade shopping-list",
   );
-  const input = await resolveShoppingListInput(ctx, parsed);
-  const report = buildShoppingList(input);
+  const { input, squireActive } = await resolveShoppingListInput(ctx, parsed);
+  const rawReport = buildShoppingList(input);
+  const report: ShoppingListResult =
+    squireActive && !rawReport.warnings.includes(SQUIRE_ANTI_PRUNING_ADVISORY)
+      ? { ...rawReport, warnings: [...rawReport.warnings, SQUIRE_ANTI_PRUNING_ADVISORY] }
+      : rawReport;
   return emitCommandOutput(ctx, { ...report }, formatShoppingListMarkdown(report));
 }
 
@@ -498,7 +511,7 @@ export async function handleTradeAppraise(
     },
     "trade appraise",
   );
-  const input = await resolveShoppingListInput(ctx, parsed, { enrichUniquePrices: true });
+  const { input } = await resolveShoppingListInput(ctx, parsed, { enrichUniquePrices: true });
   const report = buildAppraiseReport(input);
   return emitCommandOutput(ctx, { ...report }, formatAppraiseMarkdown(report));
 }

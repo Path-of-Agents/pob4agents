@@ -8,6 +8,7 @@ import {
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
   formatUniqueOnlyBaseMessage,
+  SQUIRE_ANTI_PRUNING_ADVISORY,
 } from "@pob4agents/game-data";
 import { getGameDataStore, resolvePassiveNodesByIds } from "@pob4agents/game-store";
 import { type LoadedTrade2MetaBundle, validateTrade2QueryStatIds } from "@pob4agents/market";
@@ -35,6 +36,7 @@ import {
   sanitizeTradeErrorDetail,
 } from "./helpers.js";
 import { buildCategoryAsTypeWarning, resolveTrade2CategoryFlag } from "./search_format.js";
+import { hasSquireInDaemonTradeResponses } from "./squire_guard.js";
 import {
   applyCliStatFilters,
   loadCliTrade2MetaBundle,
@@ -44,19 +46,21 @@ import {
 export interface LiveDarknessTradeContext {
   readonly active: boolean;
   readonly currentStr: number | null;
+  readonly squireActive?: boolean | undefined;
 }
 
 /**
- * Lightweight read-only probe of whether the loaded daemon build actively uses 1.0 Darkness.
+ * Lightweight read-only probe of whether the loaded daemon build actively uses 1.0 Darkness
+ * or Knight `Esteemed Mentor` (`Summon Squire`).
  * Checks skills -> tree (IDs + cached tree stats) -> active equipped items.
- * Returns `{ active: false, currentStr: null }` silently when offline or no build is loaded.
+ * Returns `{ active: false, currentStr: null, squireActive: false }` silently when offline or no build is loaded.
  */
 export async function detectLiveDarknessTradeContext(
   ctx: CliCommandContext,
   target: string,
 ): Promise<LiveDarknessTradeContext> {
   if (readDaemonState(ctx.runtimeDir) === null) {
-    return { active: false, currentStr: null };
+    return { active: false, currentStr: null, squireActive: false };
   }
   const daemonOpts = {
     runtimeDir: ctx.runtimeDir,
@@ -66,20 +70,27 @@ export async function detectLiveDarknessTradeContext(
     timeoutMs: 15_000,
   };
   let active = false;
+  let squireActive = false;
   try {
     const skillsRes = await callDaemon("skills", { target }, daemonOpts);
+    if (hasSquireInDaemonTradeResponses({ skillsRes })) {
+      squireActive = true;
+    }
     const groups = isUnknownArray(skillsRes.groups)
       ? skillsRes.groups.filter((g): g is Record<string, unknown> => isRecord(g))
       : [];
     const enabledSkills = extractDarknessSkillsFromGroups(groups);
     active = detectDarknessBuildState({ enabledSkills }).active;
   } catch {
-    return { active: false, currentStr: null };
+    return { active: false, currentStr: null, squireActive: false };
   }
 
   if (!active) {
     try {
       const treeRes = await callDaemon("tree", { target, full: true }, daemonOpts);
+      if (!squireActive && hasSquireInDaemonTradeResponses({ treeRes })) {
+        squireActive = true;
+      }
       const allocatedNodeIds = extractAllocatedNodeIdsFromTree(treeRes);
       const inlineTexts = extractAllocatedPassiveTextsFromTree(treeRes);
       let allocatedNodeTexts = inlineTexts;
@@ -107,6 +118,9 @@ export async function detectLiveDarknessTradeContext(
   if (!active) {
     try {
       const itemsRes = await callDaemon("items", { target, include_raw: true }, daemonOpts);
+      if (!squireActive && hasSquireInDaemonTradeResponses({ itemsRes })) {
+        squireActive = true;
+      }
       const equippedItems = extractActiveDarknessItemsFromListing(itemsRes);
       if (equippedItems.length > 0) {
         active = detectDarknessBuildState({ equippedItems }).active;
@@ -117,7 +131,7 @@ export async function detectLiveDarknessTradeContext(
   }
 
   if (!active) {
-    return { active: false, currentStr: null };
+    return { active: false, currentStr: null, squireActive };
   }
 
   let currentStr: number | null = null;
@@ -131,7 +145,7 @@ export async function detectLiveDarknessTradeContext(
   } catch {
     currentStr = null;
   }
-  return { active: true, currentStr };
+  return { active: true, currentStr, squireActive };
 }
 
 export interface ResolveSlotQueryOptions {
@@ -458,8 +472,11 @@ export async function resolveTradeQueryWithDarknessGuard(
   let equippedItem: string | null = null;
   const resolvedCategory = resolveTrade2CategoryFlag(options.categoryRaw);
   const darknessCtx: LiveDarknessTradeContext = options.includeRage
-    ? { active: false, currentStr: null }
+    ? { active: false, currentStr: null, squireActive: false }
     : await detectLiveDarknessTradeContext(ctx, options.target);
+  if (darknessCtx.squireActive === true) {
+    warnings.push(SQUIRE_ANTI_PRUNING_ADVISORY);
+  }
 
   let cachedBundle: LoadedTrade2MetaBundle | null | undefined;
   const loadBundleSafe = async (): Promise<LoadedTrade2MetaBundle | null> => {

@@ -7,6 +7,7 @@ import {
   isSquireItemSetTitle,
   isSquireSkillGemIdentity,
   parseSquireSignalsFromXml,
+  SQUIRE_ANTI_PRUNING_ADVISORY,
   SQUIRE_ASCENDANCY_NODE_ID,
   SQUIRE_EQUIPMENT_SLOTS,
   selectSquireItemSetForActiveSet,
@@ -230,7 +231,7 @@ function inferUnavailableEquipmentHint(notesText: string | undefined): string {
     return "This d2core build variant did not include squireGear 6-slot equipment.";
   }
   if (low.includes("poe.ninja")) {
-    return "poe.ninja PoB2 export does not include Knight Squire's 6-slot equipment.";
+    return "poe.ninja public PoB2 export omits Knight Squire's [Squire] ItemSet (character JSON is internal/Cloudflare-gated); import via PoB2 XML/pobb.in with a [Squire] ItemSet or d2core with squireGear.";
   }
   return "No [Squire] ItemSet was found in this build; the import source may not export Knight Squire's 6-slot equipment (d2core builds with squireGear or PoB2 XML with a [Squire] ItemSet populate all 6 slots).";
 }
@@ -449,6 +450,11 @@ export function buildSquireAuditFindings(squire: SquireSummary): readonly Diagno
       message: w.message,
     });
   }
+  out.push({
+    severity: "advisory",
+    category: "squire_player_dps_guardrail",
+    message: SQUIRE_ANTI_PRUNING_ADVISORY,
+  });
   return out;
 }
 

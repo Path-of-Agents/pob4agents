@@ -329,3 +329,8 @@ export function parseSquireSignalsFromXml(xml: string): ParsedXmlSquireSignals {
     itemSets,
   };
 }
+
+export function hasSquireBuildSignal(xml: string): boolean {
+  const sig = parseSquireSignalsFromXml(xml);
+  return sig.hasAscendancyNode || sig.hasSquireSkill || sig.hasSquireItemSet;
+}

@@ -7,7 +7,7 @@ import {
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
-import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
+import { normalizePoe2EquipmentSlot, SQUIRE_ANTI_PRUNING_ADVISORY } from "@pob4agents/game-data";
 import {
   type EvaluatedCandidateItem,
   type LoadedTrade2MetaBundle,
@@ -484,6 +484,7 @@ export async function handleTradeRecommend(
     ...resolved.warnings,
     ...(resolved.weightedPlan?.keepWarnings ?? []),
     ...guardedQuery.warnings,
+    ...(darknessCtx.squireActive === true ? [SQUIRE_ANTI_PRUNING_ADVISORY] : []),
   ];
 
   const hasStatFilters = (baseQuery.query.stats ?? []).some((g) => g.filters.length > 0);

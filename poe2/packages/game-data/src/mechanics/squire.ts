@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  echoArg,
+  isRecord,
+  isUnknownArray,
+  readOptionalString,
+  readStringOr,
+} from "@pob4agents/core";
 import {
   SQUIRE_EQUIPMENT_SLOT_NAMES,
   type SquireDefensiveOffhandKind,
@@ -24,6 +32,8 @@ export const SQUIRE_HIDDEN_OFFHAND_STAT =
   "does_not_use_item_granted_skills_except_block_parry" as const;
 export const SQUIRE_ITEM_SET_TITLE_PREFIX = "[Squire]" as const;
 export const SQUIRE_DEFAULT_ITEM_SET_TITLE = "[Squire] Equipment" as const;
+export const SQUIRE_ANTI_PRUNING_ADVISORY =
+  "Summon Squire (Esteemed Mentor): DPS is player-only (Squire DPS unsimulated); keep Strength (Sturdy Ally), Life, Presence AoE & main-hand Rally %." as const;
 
 const SQUIRE_PREFIX_LOWER = SQUIRE_ITEM_SET_TITLE_PREFIX.toLowerCase();
 const SQUIRE_NAME_ALIASES: ReadonlySet<string> = new Set([
@@ -322,4 +332,53 @@ export function detectSquireDefensiveOffhandRisk(
     hiddenStat: SQUIRE_HIDDEN_OFFHAND_STAT,
     reason: `Squire two-handed weapon '${mainhand.name}' (Parry) can trigger defensive parry AI loops due to hidden stat '${SQUIRE_HIDDEN_OFFHAND_STAT}'; verify in-game attack cadence if Squire DPS feels stalled.`,
   };
+}
+
+/**
+ * Pure check for whether structured tree/skills/items payloads indicate a Knight
+ * `Esteemed Mentor` (`Summon Squire`) build or carry a `[Squire]` ItemSet.
+ */
+export function hasSquireSignalInPayloads(input: {
+  readonly allocatedNodes?: readonly number[] | undefined;
+  readonly skillGroups?: readonly unknown[] | undefined;
+  readonly itemSets?: readonly unknown[] | undefined;
+  readonly squireItemSets?: readonly unknown[] | undefined;
+}): boolean {
+  if (input.allocatedNodes?.includes(SQUIRE_ASCENDANCY_NODE_ID) === true) {
+    return true;
+  }
+  if (input.squireItemSets !== undefined && input.squireItemSets.length > 0) {
+    return true;
+  }
+  if (input.itemSets !== undefined) {
+    for (const entry of input.itemSets) {
+      if (isRecord(entry) && isSquireItemSetTitle(readStringOr(entry, "title"))) {
+        return true;
+      }
+    }
+  }
+  if (input.skillGroups !== undefined) {
+    for (const grp of input.skillGroups) {
+      if (!isRecord(grp)) continue;
+      const rawGems = isUnknownArray(grp.gems)
+        ? grp.gems
+        : isUnknownArray(grp.gemList)
+          ? grp.gemList
+          : [];
+      for (const g of rawGems) {
+        if (!isRecord(g)) continue;
+        if (
+          isSquireSkillGemIdentity({
+            skillId: readOptionalString(g, "skillId"),
+            gemId: readOptionalString(g, "gemId"),
+            nameSpec: readOptionalString(g, "nameSpec"),
+            name: readOptionalString(g, "name"),
+          })
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }

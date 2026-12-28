@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readStringOr } from "@pob4agents/core";
+import { readStringOr, shareCodeToXml } from "@pob4agents/core";
+import {
+  hasSquireBuildSignal,
+  hasSquireSignalInPayloads,
+  SQUIRE_ANTI_PRUNING_ADVISORY,
+} from "@pob4agents/game-data";
 import type { DiagnoseFinding, SquireEquipmentSlotName, SquireSummary } from "@pob4agents/schema";
 import {
   buildSquireAuditFindings,
   inspectSquireSummary,
   itemsPayloadHasSquireSet,
 } from "./squire.js";
-import { type AnalyzerWorker, readInteger, readRecordArray } from "./worker_adapter.js";
+import {
+  type AnalyzerWorker,
+  readInteger,
+  readNumberArray,
+  readRecordArray,
+} from "./worker_adapter.js";
 
 export async function inspectSquireWithLivePayloads(
   worker: Pick<AnalyzerWorker, "call">,
@@ -187,4 +197,42 @@ export async function buildSquireEquippedItemsPayload(
   const rawText =
     squireSlot !== undefined && includeRaw === true ? (squire?.slots[0]?.raw ?? null) : null;
   return { slots, items, rawText, squire };
+}
+
+/**
+ * Lightweight Squire guardrail detector for `what-if`: checks in-memory `lastGoodCode` XML
+ * with zero RPCs when available, and skips non-Knight builds without extra worker calls.
+ */
+export async function detectWorkerSquireGuardrailWarning(
+  worker: AnalyzerWorker,
+  buildInfo?: Readonly<Record<string, unknown>>,
+): Promise<string | undefined> {
+  const code = worker.lastGoodCode;
+  if (typeof code === "string" && code.trim().length > 0) {
+    try {
+      const xml = shareCodeToXml(code);
+      return hasSquireBuildSignal(xml) ? SQUIRE_ANTI_PRUNING_ADVISORY : undefined;
+    } catch {
+      // Fall through to structured payload probe when lastGoodCode cannot be decoded.
+    }
+  }
+  const asc =
+    buildInfo !== undefined ? readStringOr(buildInfo, "ascendClassName").trim().toLowerCase() : "";
+  if (asc.length > 0 && asc !== "knight") {
+    return undefined;
+  }
+  const [treePayload, skillsPayload, itemsPayload] = await Promise.all([
+    worker.call("get_tree_state", {}).catch(() => undefined),
+    worker.call("list_skills", {}).catch(() => undefined),
+    worker.call("list_items", {}).catch(() => undefined),
+  ]);
+  const detected = hasSquireSignalInPayloads({
+    allocatedNodes:
+      treePayload !== undefined ? readNumberArray(treePayload, "allocatedNodes") : undefined,
+    skillGroups: skillsPayload !== undefined ? readRecordArray(skillsPayload, "groups") : undefined,
+    itemSets: itemsPayload !== undefined ? readRecordArray(itemsPayload, "itemSets") : undefined,
+    squireItemSets:
+      itemsPayload !== undefined ? readRecordArray(itemsPayload, "squireItemSets") : undefined,
+  });
+  return detected ? SQUIRE_ANTI_PRUNING_ADVISORY : undefined;
 }

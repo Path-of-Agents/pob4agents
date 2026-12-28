@@ -23,6 +23,7 @@ import {
   slimWhatIfDiff,
   WHAT_IF_SUGGESTED_FIELDS,
 } from "../output_slim.js";
+import { detectWorkerSquireGuardrailWarning } from "../squire_worker.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -449,6 +450,8 @@ export async function runWhatIf(
   if (equipOrderCheck?.warning !== undefined) {
     warnings.push(equipOrderCheck.warning);
   }
+  const squireGuardrail = await detectWorkerSquireGuardrailWarning(worker, info);
+  if (squireGuardrail !== undefined) warnings.push(squireGuardrail);
 
   const isHypothetical = specUsesCustomMods(spec);
   const full = options.full !== false;

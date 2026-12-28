@@ -495,7 +495,7 @@ export async function resolvePoeNinjaCharacterBuild(
       (squireSignals.hasAscendancyNode || squireSignals.hasSquireSkill) &&
       !squireSignals.hasSquireItemSet
         ? [
-            "poe.ninja PoB2 export does not include Knight Squire's 6-slot equipment; inspect Squire gear on the character page or import from d2core/PoB2 XML with a [Squire] ItemSet.",
+            "poe.ninja PoB2 export does not include Knight Squire's 6-slot equipment (character JSON is internal/Cloudflare-gated); import via PoB2 XML/pobb.in with a [Squire] ItemSet or d2core with squireGear.",
           ]
         : [];
     return {

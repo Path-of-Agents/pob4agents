@@ -19,7 +19,7 @@ const WEGAME_SQUIRE_WARNING =
   "WeGame API 不导出骑士侍从 6 槽装备，仅还原「召唤侍从」技能组 (CN WeGame API does not export Knight Squire's 6-slot equipment; only the Summon Squire skill group was imported).";
 
 const POE_NINJA_SQUIRE_WARNING =
-  "poe.ninja PoB2 export does not include Knight Squire's 6-slot equipment; inspect Squire gear on the character page or import from d2core/PoB2 XML with a [Squire] ItemSet.";
+  "poe.ninja PoB2 export does not include Knight Squire's 6-slot equipment (character JSON is internal/Cloudflare-gated); import via PoB2 XML/pobb.in with a [Squire] ItemSet or d2core with squireGear.";
 
 const RED_TEXT_GATE_WARNING =
   "[RED-TEXT-GATE] 3 core red-text lines unconfirmed (gateKey=abcd12345678; see pob2 audit)";
