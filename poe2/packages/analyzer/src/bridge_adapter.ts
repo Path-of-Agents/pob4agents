@@ -23,7 +23,13 @@ import {
   scanXmlTagBlocks,
   validateBuildXml,
 } from "@pob4agents/game-data";
-import type { BridgeClient, EngineCaller } from "@pob4agents/lua-bridge";
+import {
+  type BridgeClient,
+  type ElasticBuildSnapshotProvider,
+  type ElasticReadonlyPool,
+  type EngineCaller,
+  isElasticBatchMethod,
+} from "@pob4agents/lua-bridge";
 import { type BuildInfo, MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import type {
   ResolvedBuildSource as AnalyzerResolvedBuildSource,
@@ -350,6 +356,8 @@ export function extractNotesFromXmlFallback(xml: string): ExtractedBuildNotesFal
 export interface BridgeClientWorkerOptions {
   readonly engineDir?: string | undefined;
   readonly slotHistory?: SlotHistoryAdapter | undefined;
+  readonly elasticPool?: ElasticReadonlyPool | null | undefined;
+  readonly snapshotProvider?: ElasticBuildSnapshotProvider | undefined;
 }
 
 /**
@@ -360,6 +368,8 @@ export function createBridgeClientWorkerAdapter(
   client: BridgeClient,
   options: BridgeClientWorkerOptions = {},
 ): AnalyzerWorker {
+  const elasticPool = options.elasticPool ?? null;
+  const snapshotProvider = options.snapshotProvider;
   return {
     slotName: client.slotName,
     get lastGoodCode() {
@@ -395,6 +405,9 @@ export function createBridgeClientWorkerAdapter(
       return client.getLocale();
     },
     call(method, params, timeoutMs) {
+      if (elasticPool !== null && snapshotProvider !== undefined && isElasticBatchMethod(method)) {
+        return elasticPool.executeBatchCall(client, snapshotProvider, method, params, timeoutMs);
+      }
       return client.call(method, params, timeoutMs);
     },
     callBatch(calls, timeoutMs) {

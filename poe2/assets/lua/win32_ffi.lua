@@ -52,6 +52,13 @@ local FILE_ATTR_REPARSE_POINT = 0x400
 local INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
 local utf8_to_wide, wide_to_utf8, strip_slash = H.utf8_to_wide, H.wide_to_utf8, H.norm_path
 
+local function norm_win_dir(path)
+	if type(path) ~= "string" or path == "" then return "" end
+	local s = strip_slash(path)
+	if s:sub(1, 4) == "//?/" then s = s:sub(5) end
+	return s:lower()
+end
+
 local function filetime_to_unix(ft)
 	local ticks = tonumber(ft.dwHighDateTime) * 4294967296.0 + tonumber(ft.dwLowDateTime)
 	local sec = ticks / 10000000.0 - 11644473600.0
@@ -101,8 +108,15 @@ function M.install(game_dir)
 		return wide_to_utf8(buf, n):gsub("\\", "/")
 	end
 
+	M._chdir_syscalls = 0
 	local function win_chdir(path)
-		if type(path) == "string" and path ~= "" then kernel32.SetCurrentDirectoryW(utf8_to_wide(path)) end
+		if type(path) ~= "string" or path == "" then return end
+		-- Process-wide idempotent guard: skip SetCurrentDirectoryW when cwd already matches,
+		-- and refuse cwd mutation from locked worker_threads so concurrent boots never race PEB cwd.
+		if norm_win_dir(win_getcwd()) == norm_win_dir(path) then return end
+		if _G.__POB2_CWD_LOCKED == true then return end
+		kernel32.SetCurrentDirectoryW(utf8_to_wide(path))
+		M._chdir_syscalls = M._chdir_syscalls + 1
 	end
 
 	local function win_mkdir_p(path)

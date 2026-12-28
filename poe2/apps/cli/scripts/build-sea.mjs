@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveKoffiAddonPath } from "@pob4agents/lua-bridge";
+import { resolveKoffiAddonPath, SEA_LUA_WORKER_ASSET_KEY } from "@pob4agents/lua-bridge";
 import { build } from "esbuild";
 import { inject } from "postject";
 import {
@@ -312,107 +313,139 @@ async function main() {
   const { seaAssetsMap, bundledFiles, ssotSummary } = stageSeaAssets(seaDist);
   const posixRuntimeFiles = stagePosixRuntime(posixRuntimeDir, seaDist);
 
-  const seaConfig = {
-    main: bundlePath,
-    output: seaBlobPath,
-    disableExperimentalSEAWarning: true,
-    useSnapshot: false,
-    useCodeCache: true,
-    assets: seaAssetsMap,
-  };
-  fs.writeFileSync(seaConfigPath, `${JSON.stringify(seaConfig, null, 2)}\n`, "utf8");
+  // Build self-contained in-process Lua worker bundle in OS temp dir and embed it ONLY inside
+  // the SEA blob (zero extra files emitted into dist/sea/, preserving release-poe2 asset count).
+  const workerScratchDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-sea-worker-"));
+  const workerBundlePath = path.join(workerScratchDir, SEA_LUA_WORKER_ASSET_KEY);
+  try {
+    await build({
+      entryPoints: [
+        path.join(REPO_ROOT, "packages", "lua-bridge", "src", "win", "lua_worker_entry.ts"),
+      ],
+      bundle: true,
+      platform: "node",
+      target: "node26",
+      format: "cjs",
+      minify: true,
+      external: ["koffi"],
+      define: { "import.meta.main": "false" },
+      outfile: workerBundlePath,
+    });
+    seaAssetsMap[SEA_LUA_WORKER_ASSET_KEY] = workerBundlePath;
 
-  // V8 keys the code cache to its flags. A V8 flag in NODE_OPTIONS while the blob is made would be
-  // baked into the cache, and every user without that flag would get "Code cache data rejected."
-  // and a slower start on each run. The probe below runs under the same environment, with warnings
-  // shown, so a rejected cache fails the build.
-  const seaToolEnv = Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([key]) => !["NODE_OPTIONS", "NODE_NO_WARNINGS"].includes(key.toUpperCase()),
-    ),
-  );
-  execFileSync(process.execPath, ["--experimental-sea-config", seaConfigPath], {
-    cwd: APP_ROOT,
-    env: seaToolEnv,
-    stdio: "inherit",
-    windowsHide: true,
-  });
+    const seaConfig = {
+      main: bundlePath,
+      output: seaBlobPath,
+      disableExperimentalSEAWarning: true,
+      useSnapshot: false,
+      useCodeCache: true,
+      assets: seaAssetsMap,
+    };
+    fs.writeFileSync(seaConfigPath, `${JSON.stringify(seaConfig, null, 2)}\n`, "utf8");
 
-  const exeName = process.platform === "win32" ? "pob2.exe" : "pob2";
-  const exePath = path.join(seaDist, exeName);
-  fs.copyFileSync(process.execPath, exePath);
+    // V8 keys the code cache to its flags. A V8 flag in NODE_OPTIONS while the blob is made would be
+    // baked into the cache, and every user without that flag would get "Code cache data rejected."
+    // and a slower start on each run. The probe below runs under the same environment, with warnings
+    // shown, so a rejected cache fails the build.
+    const seaToolEnv = Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key]) => !["NODE_OPTIONS", "NODE_NO_WARNINGS"].includes(key.toUpperCase()),
+      ),
+    );
+    execFileSync(process.execPath, ["--experimental-sea-config", seaConfigPath], {
+      cwd: APP_ROOT,
+      env: seaToolEnv,
+      stdio: "inherit",
+      windowsHide: true,
+    });
 
-  // macOS kills a Mach-O whose signature no longer matches its contents, and
-  // Node only looks for the blob in the NODE_SEA segment there, so strip the
-  // copied node signature, inject into that segment, then ad-hoc re-sign.
-  const isMac = process.platform === "darwin";
-  if (isMac) {
-    execFileSync("codesign", ["--remove-signature", exePath], { stdio: "inherit" });
+    const exeName = process.platform === "win32" ? "pob2.exe" : "pob2";
+    const exePath = path.join(seaDist, exeName);
+    fs.copyFileSync(process.execPath, exePath);
+
+    // macOS kills a Mach-O whose signature no longer matches its contents, and
+    // Node only looks for the blob in the NODE_SEA segment there, so strip the
+    // copied node signature, inject into that segment, then ad-hoc re-sign.
+    const isMac = process.platform === "darwin";
+    if (isMac) {
+      execFileSync("codesign", ["--remove-signature", exePath], { stdio: "inherit" });
+    }
+
+    const blobData = fs.readFileSync(seaBlobPath);
+    await inject(exePath, "NODE_SEA_BLOB", blobData, {
+      sentinelFuse: "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2",
+      overwrite: true,
+      ...(isMac ? { machoSegmentName: "NODE_SEA" } : {}),
+    });
+
+    if (isMac) {
+      execFileSync("codesign", ["--sign", "-", exePath], { stdio: "inherit" });
+    } else if (process.platform !== "win32") {
+      fs.chmodSync(exePath, 0o755);
+    }
+
+    // Remove intermediate SEA build files so dist/sea/ contains only shippable artifacts.
+    fs.unlinkSync(seaBlobPath);
+    fs.unlinkSync(seaConfigPath);
+    fs.unlinkSync(bundlePath);
+
+    const probeRun = spawnSync(exePath, ["--version", "--json"], {
+      encoding: "utf8",
+      env: seaToolEnv,
+      windowsHide: true,
+    });
+    const probeStderr = probeRun.stderr ?? "";
+    if (probeRun.status !== 0) {
+      const cause = probeRun.error?.message ?? probeRun.signal ?? `exit ${probeRun.status}`;
+      throw new Error(`SEA --version --json probe failed (${cause}): ${probeStderr.trim()}`);
+    }
+    if (probeStderr.includes("Code cache data rejected")) {
+      throw new Error(`SEA code cache rejected by the built binary: ${probeStderr.trim()}`);
+    }
+    process.stderr.write(probeStderr);
+    const probe = probeRun.stdout.trim();
+    const parsedProbe = JSON.parse(probe);
+    if (parsedProbe?.ok !== true || typeof parsedProbe.version !== "string") {
+      throw new Error(`Unexpected SEA --version --json probe output: ${probe}`);
+    }
+
+    // Last, on what would ship: the intermediate files are gone and the binary has run once.
+    assertSeaDir(seaDist, fileSet);
+
+    const shipped = [exeName, ...(fileSet.windows ? ["koffi.node"] : [])];
+    const files = shipped.map((name) => {
+      const st = fs.statSync(path.join(seaDist, name));
+      return { name, bytes: st.size, mb: Number((st.size / (1024 * 1024)).toFixed(2)) };
+    });
+
+    process.stdout.write(
+      `${JSON.stringify(
+        {
+          ok: true,
+          sea: true,
+          outDir: seaDist,
+          probe,
+          bundledAssets: bundledFiles,
+          ssotAssets: ssotSummary,
+          ...(posixRuntimeFiles !== null ? { posixRuntimeFiles } : {}),
+          files,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  } finally {
+    try {
+      fs.unlinkSync(workerBundlePath);
+    } catch {
+      // Ignore already cleaned scratch file.
+    }
+    try {
+      fs.rmdirSync(workerScratchDir);
+    } catch {
+      // Ignore non-empty or already removed scratch dir.
+    }
   }
-
-  const blobData = fs.readFileSync(seaBlobPath);
-  await inject(exePath, "NODE_SEA_BLOB", blobData, {
-    sentinelFuse: "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2",
-    overwrite: true,
-    ...(isMac ? { machoSegmentName: "NODE_SEA" } : {}),
-  });
-
-  if (isMac) {
-    execFileSync("codesign", ["--sign", "-", exePath], { stdio: "inherit" });
-  } else if (process.platform !== "win32") {
-    fs.chmodSync(exePath, 0o755);
-  }
-
-  // Remove intermediate SEA build files so dist/sea/ contains only shippable artifacts.
-  fs.unlinkSync(seaBlobPath);
-  fs.unlinkSync(seaConfigPath);
-  fs.unlinkSync(bundlePath);
-
-  const probeRun = spawnSync(exePath, ["--version", "--json"], {
-    encoding: "utf8",
-    env: seaToolEnv,
-    windowsHide: true,
-  });
-  const probeStderr = probeRun.stderr ?? "";
-  if (probeRun.status !== 0) {
-    const cause = probeRun.error?.message ?? probeRun.signal ?? `exit ${probeRun.status}`;
-    throw new Error(`SEA --version --json probe failed (${cause}): ${probeStderr.trim()}`);
-  }
-  if (probeStderr.includes("Code cache data rejected")) {
-    throw new Error(`SEA code cache rejected by the built binary: ${probeStderr.trim()}`);
-  }
-  process.stderr.write(probeStderr);
-  const probe = probeRun.stdout.trim();
-  const parsedProbe = JSON.parse(probe);
-  if (parsedProbe?.ok !== true || typeof parsedProbe.version !== "string") {
-    throw new Error(`Unexpected SEA --version --json probe output: ${probe}`);
-  }
-
-  // Last, on what would ship: the intermediate files are gone and the binary has run once.
-  assertSeaDir(seaDist, fileSet);
-
-  const shipped = [exeName, ...(fileSet.windows ? ["koffi.node"] : [])];
-  const files = shipped.map((name) => {
-    const st = fs.statSync(path.join(seaDist, name));
-    return { name, bytes: st.size, mb: Number((st.size / (1024 * 1024)).toFixed(2)) };
-  });
-
-  process.stdout.write(
-    `${JSON.stringify(
-      {
-        ok: true,
-        sea: true,
-        outDir: seaDist,
-        probe,
-        bundledAssets: bundledFiles,
-        ssotAssets: ssotSummary,
-        ...(posixRuntimeFiles !== null ? { posixRuntimeFiles } : {}),
-        files,
-      },
-      null,
-      2,
-    )}\n`,
-  );
 }
 
 main().catch((err) => {

@@ -16,7 +16,7 @@ const PRELOAD_SIBLING_DLLS: readonly string[] = [
   "zlib1.dll",
 ];
 
-interface LuaBindings {
+export interface LuaBindings {
   luaL_newstate: KoffiNativeFn;
   luaL_openlibs: KoffiNativeFn;
   lua_close: KoffiNativeFn;
@@ -26,6 +26,8 @@ interface LuaBindings {
   lua_setfield: KoffiNativeFn;
   lua_createtable: KoffiNativeFn;
   lua_rawseti: KoffiNativeFn;
+  lua_rawgeti: KoffiNativeFn;
+  lua_objlen: KoffiNativeFn;
   lua_pushlstring: KoffiNativeFn;
   lua_pushboolean: KoffiNativeFn;
   lua_type: KoffiNativeFn;
@@ -34,7 +36,7 @@ interface LuaBindings {
   lua_settop: KoffiNativeFn;
 }
 
-function bindLuaDll(koffi: KoffiApi, lib: KoffiLibrary): LuaBindings {
+export function bindLuaDll(koffi: KoffiApi, lib: KoffiLibrary): LuaBindings {
   return {
     luaL_newstate: lib.func("luaL_newstate", "void*", []),
     luaL_openlibs: lib.func("luaL_openlibs", "void", ["void*"]),
@@ -45,6 +47,8 @@ function bindLuaDll(koffi: KoffiApi, lib: KoffiLibrary): LuaBindings {
     lua_setfield: lib.func("lua_setfield", "void", ["void*", "int", "str"]),
     lua_createtable: lib.func("lua_createtable", "void", ["void*", "int", "int"]),
     lua_rawseti: lib.func("lua_rawseti", "void", ["void*", "int", "int"]),
+    lua_rawgeti: lib.func("lua_rawgeti", "void", ["void*", "int", "int"]),
+    lua_objlen: lib.func("lua_objlen", "size_t", ["void*", "int"]),
     lua_pushlstring: lib.func("lua_pushlstring", "void", ["void*", "uint8*", "size_t"]),
     lua_pushboolean: lib.func("lua_pushboolean", "void", ["void*", "int"]),
     lua_type: lib.func("lua_type", "int", ["void*", "int"]),
@@ -58,13 +62,18 @@ function bindLuaDll(koffi: KoffiApi, lib: KoffiLibrary): LuaBindings {
   };
 }
 
-function pushUtf8(lua: LuaBindings, state: unknown, text: string): void {
+export function pushUtf8(lua: LuaBindings, state: unknown, text: string): void {
   const buf = Buffer.from(text, "utf8");
   const safeBuf = buf.length > 0 ? buf : Buffer.alloc(1);
   lua.lua_pushlstring(state, safeBuf, buf.length);
 }
 
-function readLuaString(koffi: KoffiApi, lua: LuaBindings, state: unknown, idx: number): string {
+export function readLuaString(
+  koffi: KoffiApi,
+  lua: LuaBindings,
+  state: unknown,
+  idx: number,
+): string {
   const lenOut: number[] = [0];
   const ptr = lua.lua_tolstring(state, idx, lenOut);
   const len = Number(lenOut[0] ?? 0);
@@ -85,7 +94,7 @@ function readLuaString(koffi: KoffiApi, lua: LuaBindings, state: unknown, idx: n
   return "";
 }
 
-function populateLuaGlobals(
+export function populateLuaGlobals(
   lua: LuaBindings,
   state: unknown,
   runnerLua: string,
@@ -112,7 +121,7 @@ function populateLuaGlobals(
   lua.lua_setfield(state, LUA_GLOBALSINDEX, "__POB_LUA_DIR");
 }
 
-function pushTracebackHandler(lua: LuaBindings, state: unknown): number {
+export function pushTracebackHandler(lua: LuaBindings, state: unknown): number {
   lua.lua_getfield(state, LUA_GLOBALSINDEX, "debug");
   if (toNum(lua.lua_type(state, -1)) !== LUA_TTABLE) {
     lua.lua_settop(state, -2);
@@ -125,10 +134,15 @@ function pushTracebackHandler(lua: LuaBindings, state: unknown): number {
   return toNum(lua.lua_gettop(state));
 }
 
-function loadLua51(
+export interface LoadLua51Options {
+  readonly skipSetDllDir?: boolean | undefined;
+}
+
+export function loadLua51(
   koffi: KoffiApi,
   gameDir: string,
   dllOverride?: string | undefined,
+  options?: LoadLua51Options | undefined,
 ): LuaBindings {
   const resolvedDir = path.resolve(gameDir);
   const targetDll = path.resolve(dllOverride ?? path.join(resolvedDir, "lua51.dll"));
@@ -142,19 +156,21 @@ function loadLua51(
   }
   const dllDir = path.dirname(targetDll);
 
-  if (process.platform === "win32") {
+  if (process.platform === "win32" && options?.skipSetDllDir !== true) {
     const k32 = koffi.load("kernel32.dll");
     const setDllDir = k32.func("SetDllDirectoryW", "int", ["str16"]);
     setDllDir(dllDir);
   }
 
-  for (const name of PRELOAD_SIBLING_DLLS) {
-    const sibling = path.join(dllDir, name);
-    if (fs.existsSync(sibling)) {
-      try {
-        koffi.load(sibling);
-      } catch {
-        // Non-fatal: system CRT/zlib may already be loaded.
+  if (options?.skipSetDllDir !== true) {
+    for (const name of PRELOAD_SIBLING_DLLS) {
+      const sibling = path.join(dllDir, name);
+      if (fs.existsSync(sibling)) {
+        try {
+          koffi.load(sibling);
+        } catch {
+          // Non-fatal: system CRT/zlib may already be loaded.
+        }
       }
     }
   }

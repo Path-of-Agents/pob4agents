@@ -51,12 +51,17 @@ import {
   type OfflineSupportCandidate,
   selectCandidateEvaluationPool,
 } from "./rank_supports_pool.js";
-import { buildRankedSupportRows, buildRankSupportWarnings } from "./rank_supports_rows.js";
+import {
+  buildRankedSupportRows,
+  buildRankSupportWarnings,
+  parseInlineShadowResults,
+} from "./rank_supports_rows.js";
 import type {
   RankBuildSupportsOptions,
   RankBuildSupportsResult,
   RankSupportsBaselineSnapshot,
   RankSupportsFullDpsScope,
+  RankSupportsInlineShadowSpec,
   RankSupportsMetric,
   SkippedSupportConflict,
 } from "./rank_supports_types.js";
@@ -371,6 +376,13 @@ async function runRankSupportsRpc(params: {
   const shadowConfig = validateConfigOverridesRecord(params.options.configOverrides, "--config", {
     allowCustomMods: false,
   });
+  const validatedShadows: RankSupportsInlineShadowSpec[] = [];
+  for (const sh of params.options.shadowConfigs ?? []) {
+    const ov = validateConfigOverridesRecord(sh.configOverrides, sh.name, {
+      allowCustomMods: false,
+    });
+    if (ov !== undefined) validatedShadows.push({ name: sh.name, configOverrides: ov });
+  }
   const shadowRun = await withShadowConfigOverrides(params.worker, shadowConfig, async (w) =>
     w.call(
       "rank_supports",
@@ -388,6 +400,7 @@ async function runRankSupportsRpc(params: {
           gemId: c.gemId,
           grantedEffectId: c.skillId,
         })),
+        ...(validatedShadows.length > 0 ? { shadowConfigs: validatedShadows } : {}),
       },
       params.timeoutMs,
     ),
@@ -399,6 +412,35 @@ async function runRankSupportsRpc(params: {
     ...(shadowRun.shadowRestoreFallback !== undefined ? [shadowRun.shadowRestoreFallback] : []),
   ];
   return { shadowConfig, luaRes, verified, drift };
+}
+
+function queryOfflineSupportCandidates(
+  activeSkillQuery: string,
+  store: ReturnType<typeof getGameDataStore>,
+  engineDir: string | undefined,
+  options: RankBuildSupportsOptions,
+  withSupportQueries: readonly string[],
+): ReturnType<typeof querySupportsForward> {
+  return querySupportsForward(activeSkillQuery, {
+    store,
+    engineDir,
+    assetsDir: options.assetsDir,
+    runtimeDir: options.runtimeDir,
+    env: options.env,
+    part: options.part,
+    onlyPart: options.onlyPart,
+    allParts: options.allParts,
+    excludePart: options.excludePart,
+    requireType: options.requireType,
+    onlyRequire: options.onlyRequire,
+    lineage: options.lineage,
+    tier: options.tier,
+    family: options.family,
+    withSupports: withSupportQueries.length > 0 ? withSupportQueries : undefined,
+    includeUnobtainable: options.includeUnobtainable,
+    realm: options.realm,
+    limit: 500,
+  });
 }
 
 export async function rankBuildSupports(
@@ -460,27 +502,13 @@ export async function rankBuildSupports(
     spiritSupportNamesLow,
   );
 
-  const offlineRes = querySupportsForward(activeSkillQuery, {
+  const offlineRes = queryOfflineSupportCandidates(
+    activeSkillQuery,
     store,
     engineDir,
-    assetsDir: options.assetsDir,
-    runtimeDir: options.runtimeDir,
-    env: options.env,
-    part: options.part,
-    onlyPart: options.onlyPart,
-    allParts: options.allParts,
-    excludePart: options.excludePart,
-    requireType: options.requireType,
-    onlyRequire: options.onlyRequire,
-    lineage: options.lineage,
-    tier: options.tier,
-    family: options.family,
-    withSupports:
-      equipped.targetWithSupportQueries.length > 0 ? equipped.targetWithSupportQueries : undefined,
-    includeUnobtainable: options.includeUnobtainable,
-    realm: options.realm,
-    limit: 500,
-  });
+    options,
+    equipped.targetWithSupportQueries,
+  );
 
   const darknessActive = await detectDarknessForSupportRanking(worker, groups, offlineRes.items);
   const pool = buildEligibleSupportPool(
@@ -555,6 +583,19 @@ export async function rankBuildSupports(
     triggerSpeedCapWarning,
   });
 
+  const shadowResults = parseInlineShadowResults({
+    luaRes,
+    candBySkillId,
+    candByName,
+    defaultGemLevel,
+    defaultGemQuality,
+    rank,
+    evalPoolSize: pool.evalPool.length,
+    darknessActive,
+    effectiveLocale,
+    realm: options.realm,
+  });
+
   return attachVersionStamp(
     {
       ok: true as const,
@@ -595,6 +636,7 @@ export async function rankBuildSupports(
       skippedConflicts: pool.skippedConflicts,
       skippedEval: rankedOut.skippedEval,
       ...(shadowConfig !== undefined ? { shadowConfig } : {}),
+      ...(Object.keys(shadowResults).length > 0 ? { shadowResults } : {}),
       warnings,
       elapsedMs,
     },

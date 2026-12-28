@@ -17,6 +17,11 @@ export interface RankedSupportEmotionConflict {
   readonly note: string;
 }
 
+export interface RankSupportsInlineShadowSpec {
+  readonly name: string;
+  readonly configOverrides: ShadowConfigOverrides;
+}
+
 export interface RankBuildSupportsOptions {
   readonly group?: number | undefined;
   readonly replace?: number | undefined;
@@ -42,6 +47,7 @@ export interface RankBuildSupportsOptions {
   readonly gemQuality?: number | undefined;
   readonly realm?: Trade2Realm | undefined;
   readonly configOverrides?: ShadowConfigOverrides | undefined;
+  readonly shadowConfigs?: readonly RankSupportsInlineShadowSpec[] | undefined;
   readonly engineDir?: string | undefined;
   readonly assetsDir?: string | undefined;
   readonly runtimeDir?: string | undefined;
@@ -144,6 +150,17 @@ export interface RankBuildSupportsResult extends VersionStampMeta {
   readonly skippedConflicts: readonly SkippedSupportConflict[];
   readonly skippedEval: readonly SkippedSupportEval[];
   readonly shadowConfig?: ShadowConfigOverrides | undefined;
+  readonly shadowResults?:
+    | Readonly<
+        Record<
+          string,
+          {
+            readonly baseline: RankSupportsBaselineSnapshot;
+            readonly ranked: readonly RankedSupportCandidateRow[];
+          }
+        >
+      >
+    | undefined;
   readonly warnings: readonly string[];
   readonly elapsedMs: number;
 }

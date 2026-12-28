@@ -22,6 +22,8 @@ export interface EngineCaps {
   readonly nodePowerKernel?: boolean;
   /** `rank_supports` exists for zero-residue batch CoW support-gem evaluation. */
   readonly supportRankKernel?: boolean;
+  /** `rank_supports` supports in-place `shadowConfigs` evaluation per shard. */
+  readonly supportRankShadows?: boolean;
   /** The deep-audit probe handlers are loaded. */
   readonly deepAuditProbe?: boolean;
   /** `set_locale` can switch the engine's language. */
@@ -44,6 +46,7 @@ const CAP_FLAGS = [
   "evalUnallocatedNotables",
   "nodePowerKernel",
   "supportRankKernel",
+  "supportRankShadows",
   "deepAuditProbe",
   "localeSwitch",
   "cnOverride",

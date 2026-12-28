@@ -18,7 +18,12 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import { clearGameDataStoreCache } from "@pob4agents/game-store";
-import { type BridgePool, normalizeSlotName, validateRpcMethod } from "@pob4agents/lua-bridge";
+import {
+  type BridgePool,
+  isElasticBatchMethod,
+  normalizeSlotName,
+  validateRpcMethod,
+} from "@pob4agents/lua-bridge";
 import {
   MAX_BRIDGE_RPC_TIMEOUT_MS,
   MIN_BRIDGE_RPC_TIMEOUT_MS,
@@ -27,6 +32,7 @@ import {
 import { checkAndApplyUpdates } from "@pob4agents/updater";
 import { getActiveLang, setActiveLang } from "../../locale/locale_cfg.js";
 import type { DaemonRpcHost } from "../types.js";
+import { createSlotElasticSnapshotProvider } from "./worker_bridge.js";
 
 // Methods that create or replace a build, or only read the engine, so they
 // need no loaded build in the slot first.
@@ -256,12 +262,23 @@ export async function handleBridgeRpc(
         }
       }
     }
-    const rpcResult = await client.callRaw(method, rpcParams, timeoutMs);
+    const elasticPool = pool.getElasticReadonlyPool();
+    const rpcResult =
+      !exempt && rec !== undefined && elasticPool !== null && isElasticBatchMethod(method)
+        ? await elasticPool.executeBatchCall(
+            client,
+            createSlotElasticSnapshotProvider(client, rec),
+            method,
+            rpcParams,
+            timeoutMs,
+          )
+        : await client.callRaw(method, rpcParams, timeoutMs);
     if (!isReadOnlyBridgeRpcMethod(method)) {
       const slotRec = rec ?? host.getSlotRecord(target);
       slotRec.lastLoadSnapshot = undefined;
       slotRec.rev += 1;
       client.lastGoodCode = null;
+      elasticPool?.invalidateSlot(target);
       if (BRIDGE_RPC_BUILD_REPLACE_METHODS.has(method)) {
         slotRec.committedCode = null;
         slotRec.buildInfo = null;

@@ -110,6 +110,8 @@ export type EvalUnallocatedNotablesRequest = {
   readonly replaceItemRaw?: string | undefined;
   readonly skipEHP?: boolean | undefined;
   readonly skipTranslate?: boolean | undefined;
+  readonly shardIndex?: number | undefined;
+  readonly shardCount?: number | undefined;
 };
 
 export const EvalUnallocatedNotablesRequestSchema = z
@@ -123,6 +125,8 @@ export const EvalUnallocatedNotablesRequestSchema = z
     replaceItemRaw: z.string().min(1).exactOptional(),
     skipEHP: z.boolean().exactOptional(),
     skipTranslate: z.boolean().exactOptional(),
+    shardIndex: z.number().int().nonnegative().exactOptional(),
+    shardCount: z.number().int().positive().exactOptional(),
   })
   .strict();
 

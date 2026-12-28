@@ -193,6 +193,80 @@ async function selectWeakestSupportToReplace(
   return bestChoice;
 }
 
+function buildInlineSupportShadowSpecs(
+  worker: AnalyzerWorker,
+  subzeroSpec: ExtremeShadowConfigSpec | undefined,
+  bossSpec: ExtremeShadowConfigSpec | undefined,
+): Array<{
+  readonly name: string;
+  readonly configOverrides: ExtremeShadowConfigSpec["configOverrides"];
+}> {
+  if (worker.getCaps().supportRankShadows !== true) {
+    return [];
+  }
+  const specs: Array<{
+    readonly name: string;
+    readonly configOverrides: ExtremeShadowConfigSpec["configOverrides"];
+  }> = [];
+  if (subzeroSpec !== undefined) {
+    specs.push({ name: "SHADOW_SUBZERO_RES", configOverrides: subzeroSpec.configOverrides });
+  }
+  if (bossSpec !== undefined) {
+    specs.push({ name: "SHADOW_BOSS", configOverrides: bossSpec.configOverrides });
+  }
+  return specs;
+}
+
+async function resolveSupportShadowDpsMap(params: {
+  readonly worker: AnalyzerWorker;
+  readonly shadowName: string;
+  readonly spec: ExtremeShadowConfigSpec | undefined;
+  readonly inlineResult:
+    | { readonly ranked: readonly { readonly name: string; readonly dpsPct: number }[] }
+    | undefined;
+  readonly inlineVerified: boolean;
+  readonly groupIndex: number;
+  readonly replaceOpt: { readonly replace?: number };
+  readonly options: SupportMiningTimeBudget;
+  readonly appliedShadowNames: Set<string>;
+  readonly warnings: string[];
+}): Promise<{ readonly byName: Map<string, number>; readonly succeeded: boolean }> {
+  const byName = new Map<string, number>();
+  if (params.inlineResult !== undefined && params.inlineVerified) {
+    params.appliedShadowNames.add(params.shadowName);
+    for (const row of params.inlineResult.ranked) {
+      byName.set(row.name.toLowerCase(), row.dpsPct);
+    }
+    return { byName, succeeded: true };
+  }
+  if (params.spec === undefined || !hasRemainingTime(params.options)) {
+    return { byName, succeeded: false };
+  }
+  const res = await rankBuildSupports(params.worker, {
+    engineDir: params.options.engineDir ?? params.worker.engineDir,
+    assetsDir: params.options.assetsDir,
+    group: params.groupIndex,
+    ...params.replaceOpt,
+    rank: "dps",
+    top: SUPPORT_EVAL_POOL_CAP,
+    maxCandidates: SUPPORT_EVAL_POOL_CAP,
+    configOverrides: params.spec.configOverrides,
+    timeoutMs: remainingTimeoutMs(params.options, 90_000),
+  }).catch((err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    params.warnings.push(`${params.shadowName} support pass failed (${msg.slice(0, 120)}).`);
+    return null;
+  });
+  if (res === null) {
+    return { byName, succeeded: false };
+  }
+  params.appliedShadowNames.add(params.shadowName);
+  for (const row of res.ranked) {
+    byName.set(row.name.toLowerCase(), row.dpsPct);
+  }
+  return { byName, succeeded: true };
+}
+
 /**
  * Mine support candidates for `p1.selectedMainSocketGroup`, strictly enforcing PoE2's
  * 5-support cap: when the active group already has 5 supports, switch to in-place
@@ -235,6 +309,7 @@ export async function mineSupportCandidatesWithCap(
   const replaceOpt = replaceTarget !== null ? { replace: replaceTarget.gemIndex } : {};
 
   try {
+    const inlineShadows = buildInlineSupportShadowSpecs(worker, subzeroSpec, bossSpec);
     const rawRank = await rankBuildSupports(worker, {
       engineDir: options.engineDir ?? worker.engineDir,
       assetsDir: options.assetsDir,
@@ -243,60 +318,36 @@ export async function mineSupportCandidatesWithCap(
       rank: "dps",
       top: SUPPORT_TOP_K,
       maxCandidates: SUPPORT_EVAL_POOL_CAP,
+      ...(inlineShadows.length > 0 ? { shadowConfigs: inlineShadows } : {}),
       timeoutMs: remainingTimeoutMs(options, 90_000),
     });
 
-    const subzeroByName = new Map<string, number>();
-    let subzeroSucceeded = false;
-    if (subzeroSpec !== undefined && hasRemainingTime(options)) {
-      const subRes = await rankBuildSupports(worker, {
-        engineDir: options.engineDir ?? worker.engineDir,
-        assetsDir: options.assetsDir,
-        group: groupIndex,
-        ...replaceOpt,
-        rank: "dps",
-        top: SUPPORT_EVAL_POOL_CAP,
-        maxCandidates: SUPPORT_EVAL_POOL_CAP,
-        configOverrides: subzeroSpec.configOverrides,
-        timeoutMs: remainingTimeoutMs(options, 90_000),
-      }).catch((err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        warnings.push(`SHADOW_SUBZERO_RES support pass failed (${msg.slice(0, 120)}).`);
-        return null;
-      });
-      if (subRes !== null) {
-        subzeroSucceeded = true;
-        appliedShadowNames.add("SHADOW_SUBZERO_RES");
-        for (const row of subRes.ranked) {
-          subzeroByName.set(row.name.toLowerCase(), row.dpsPct);
-        }
-      }
-    }
-
-    const bossByName = new Map<string, number>();
-    if (bossSpec !== undefined && hasRemainingTime(options)) {
-      const bossRes = await rankBuildSupports(worker, {
-        engineDir: options.engineDir ?? worker.engineDir,
-        assetsDir: options.assetsDir,
-        group: groupIndex,
-        ...replaceOpt,
-        rank: "dps",
-        top: SUPPORT_EVAL_POOL_CAP,
-        maxCandidates: SUPPORT_EVAL_POOL_CAP,
-        configOverrides: bossSpec.configOverrides,
-        timeoutMs: remainingTimeoutMs(options, 90_000),
-      }).catch((err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        warnings.push(`SHADOW_BOSS support pass failed (${msg.slice(0, 120)}).`);
-        return null;
-      });
-      if (bossRes !== null) {
-        appliedShadowNames.add("SHADOW_BOSS");
-        for (const row of bossRes.ranked) {
-          bossByName.set(row.name.toLowerCase(), row.dpsPct);
-        }
-      }
-    }
+    const { byName: subzeroByName, succeeded: subzeroSucceeded } = await resolveSupportShadowDpsMap(
+      {
+        worker,
+        shadowName: "SHADOW_SUBZERO_RES",
+        spec: subzeroSpec,
+        inlineResult: rawRank.shadowResults?.SHADOW_SUBZERO_RES,
+        inlineVerified: rawRank.verified,
+        groupIndex,
+        replaceOpt,
+        options,
+        appliedShadowNames,
+        warnings,
+      },
+    );
+    const { byName: bossByName } = await resolveSupportShadowDpsMap({
+      worker,
+      shadowName: "SHADOW_BOSS",
+      spec: bossSpec,
+      inlineResult: rawRank.shadowResults?.SHADOW_BOSS,
+      inlineVerified: rawRank.verified,
+      groupIndex,
+      replaceOpt,
+      options,
+      appliedShadowNames,
+      warnings,
+    });
 
     for (const row of rawRank.ranked) {
       if (row.dpsPct <= 0 && row.ehpPct <= 0) {

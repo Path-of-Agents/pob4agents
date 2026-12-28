@@ -7,7 +7,28 @@ export {
   type BridgeChildSpawner,
   BridgeClient,
 } from "./bridge/client.js";
+export {
+  computeElasticLaneCount,
+  DEFAULT_MIN_FREE_MEM_BYTES,
+  DEFAULT_MIN_PARALLEL_CANDIDATES,
+  HARD_MAX_TOTAL_LANES,
+  isElasticBatchMethod,
+} from "./bridge/elastic_batch_sharding.js";
+export {
+  DEFAULT_ELASTIC_IDLE_TTL_MS,
+  type ElasticBuildSnapshot,
+  type ElasticBuildSnapshotProvider,
+  ElasticReadonlyPool,
+  type ElasticReadonlyPoolOptions,
+  type ElasticReadonlyPoolStats,
+  type ElasticReplicaFactory,
+} from "./bridge/elastic_readonly_pool.js";
 export { callEvalNodePaths, callEvalUnallocatedNotables } from "./bridge/eval_node_paths.js";
+export {
+  InProcessLuaWorkerClient,
+  type ReadonlyReplicaClient,
+  SEA_LUA_WORKER_ASSET_KEY,
+} from "./bridge/inprocess_worker_client.js";
 export type {
   EngineCall,
   EngineCaller,
@@ -123,6 +144,7 @@ export {
 } from "./tree/tree_graph_cache.js";
 export { resolveKoffiAddonPath } from "./win/koffi_loader.js";
 export { runLuaHostCli } from "./win/lua_host.js";
+export { acquireProcessGameDir, getProcessGameDirGuardState } from "./win/process_dir_guard.js";
 export {
   buildWinCommandLine,
   CREATE_BREAKAWAY_FROM_JOB,

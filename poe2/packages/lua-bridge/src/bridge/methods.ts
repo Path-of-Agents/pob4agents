@@ -89,6 +89,12 @@ export type EngineMethodParams = {
       readonly level?: number | undefined;
       readonly quality?: number | undefined;
     }[];
+    readonly shadowConfigs?:
+      | readonly {
+          readonly name: string;
+          readonly configOverrides: Readonly<Record<string, boolean | number | string>>;
+        }[]
+      | undefined;
   };
   list_config: NoParams;
   set_config_set: { readonly id: number | string };
@@ -158,6 +164,8 @@ export type EngineMethodParams = {
     readonly stat?: string;
     readonly nodeIds?: readonly number[];
     readonly includePathPower?: boolean;
+    readonly shardIndex?: number;
+    readonly shardCount?: number;
   };
   eval_node_paths: EvalNodePathsRequest;
   eval_unallocated_notables: EvalUnallocatedNotablesRequest;

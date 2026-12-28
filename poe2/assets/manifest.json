@@ -85,18 +85,18 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 22260,
-      "sha256": "5cc73f3c7e5fade0929a0a3c38411f89ac5bac337f22167f34130760a790602d"
+      "bytes": 23195,
+      "sha256": "088df27a4b4b13a23ec6f1bc06fd0e3967b70d22942e8ae580c1adeaef110cdd"
     },
     {
       "file": "lua/node_power_kernel.lua",
-      "bytes": 19092,
-      "sha256": "4b54f8426eb00667eaadbecff0b25940e758c891c1802043b3ad65150f2c1a22"
+      "bytes": 22992,
+      "sha256": "7971070e3b2effa5ab0e61b44d5db36de043503244330b9bc2855c306b4abd46"
     },
     {
       "file": "lua/notable_batch_eval.lua",
-      "bytes": 15535,
-      "sha256": "fcc24ff153b2bf50aedd6932ccda45630b5c8459dde8ebd80199f7aa0762ad60"
+      "bytes": 15931,
+      "sha256": "1cf63d1cef8e3efac6553d47e0b3d85aa1d96b05200b955ff454b60414e53692"
     },
     {
       "file": "lua/pob_host.lua",
@@ -180,8 +180,8 @@
     },
     {
       "file": "lua/support_rank_kernel.lua",
-      "bytes": 23119,
-      "sha256": "741afcff364eca2b875d9f83576f23b40b3d09c1b6f23658726e0b906a6bf541"
+      "bytes": 22863,
+      "sha256": "d7a6f4de53c1472db1406b48f87b93e3100adbb4dd9a38d92f018bc04a3e9dc3"
     },
     {
       "file": "lua/trade_kernel.lua",
@@ -225,8 +225,8 @@
     },
     {
       "file": "lua/win32_ffi.lua",
-      "bytes": 8774,
-      "sha256": "9c122f27a6b5c645b1d6ceb8b54e71d9a5611a0cb90ae81c536cb10b5bcae7a6"
+      "bytes": 9347,
+      "sha256": "fd85b08047626182a9bc1d2c6590e0c1b93e2bbedcf15b7eb28b6a96149a8333"
     },
     {
       "file": "lua/zh_json.lua",

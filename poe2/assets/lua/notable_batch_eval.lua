@@ -364,6 +364,18 @@ local function handle_eval_unallocated_notables(params)
 		has_replace_item = rep_item ~= nil,
 	})
 
+	local shard_count = math.floor(tonumber(params.shardCount) or 1)
+	local shard_index = math.floor(tonumber(params.shardIndex) or 0)
+	if shard_count > 1 and shard_index >= 0 and shard_index < shard_count then
+		local sliced = {}
+		for i = 1, #candidate_ids do
+			if ((i - 1) % shard_count) == shard_index then
+				sliced[#sliced + 1] = candidate_ids[i]
+			end
+		end
+		candidate_ids = sliced
+	end
+
 	local use_fast_channel = skip_ehp or (#candidate_ids > FAST_ENV_MIN_BATCH)
 	local batch_fn, has_isolated_fast = resolve_batch_calculator(build, calcs_tab, calc_func, use_fast_channel)
 	local fast_opts = nil

@@ -2,6 +2,7 @@
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import type { WorkerRssReader } from "@pob4agents/platform";
 import { BridgeClient, type BridgeClientOptions } from "./client.js";
+import { ElasticReadonlyPool, type ElasticReadonlyPoolOptions } from "./elastic_readonly_pool.js";
 import { IdleWorkerRssGuard } from "./idle_rss_guard.js";
 import { BEFORE_START_HOOK } from "./protocol.js";
 import { AsyncMutex, normalizeSlotName } from "./slot_mutex.js";
@@ -26,6 +27,7 @@ export interface BridgePoolOptions {
   readonly initialSlots?: readonly string[] | undefined;
   readonly maxIdleWorkerRssBytes?: number | undefined;
   readonly readWorkerRssBytes?: WorkerRssReader | undefined;
+  readonly elasticReadonlyPool?: ElasticReadonlyPoolOptions | false | undefined;
 }
 
 export interface PooledWorkerLease {
@@ -50,6 +52,15 @@ interface ExclusiveBarrierWaiter {
   readonly reject: (err: unknown) => void;
 }
 
+function assertPositiveInt(value: number, name: string): number {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", `${name} must be an integer >= 1.`, {
+      exitCode: EXIT_CODES.INVALID_ARGS,
+    });
+  }
+  return value;
+}
+
 export class BridgePool {
   private readonly factory: BridgeClientFactory;
   private readonly maxWorkers: number;
@@ -65,6 +76,7 @@ export class BridgePool {
   private readonly poolDrainWaiters: Array<() => void> = [];
   private readonly exclusiveWaiters: ExclusiveBarrierWaiter[] = [];
   private readonly idleRssGuard: IdleWorkerRssGuard<PoolWorkerEntry> | null;
+  private readonly elasticPool: ElasticReadonlyPool | null;
   private slotUseSeq = 0;
   private workerSeq = 0;
   private closed = false;
@@ -85,30 +97,11 @@ export class BridgePool {
       );
     }
 
-    const maxW = options.maxWorkers ?? 2;
-    if (!Number.isInteger(maxW) || maxW < 1) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        "maxWorkers must be an integer >= 1.",
-        {
-          exitCode: EXIT_CODES.INVALID_ARGS,
-        },
-      );
-    }
-    this.maxWorkers = maxW;
-
-    const maxLive = options.maxLiveSlots ?? DEFAULT_MAX_LIVE_SLOTS;
-    if (!Number.isInteger(maxLive) || maxLive < 1) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        "maxLiveSlots must be an integer >= 1.",
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    this.maxLiveSlots = maxLive;
-
+    this.maxWorkers = assertPositiveInt(options.maxWorkers ?? 2, "maxWorkers");
+    this.maxLiveSlots = assertPositiveInt(
+      options.maxLiveSlots ?? DEFAULT_MAX_LIVE_SLOTS,
+      "maxLiveSlots",
+    );
     const maxIdleRss = options.maxIdleWorkerRssBytes ?? 0;
     if (!Number.isFinite(maxIdleRss) || maxIdleRss < 0) {
       throw new AppError(
@@ -139,11 +132,26 @@ export class BridgePool {
           })
         : null;
 
-    const initial = options.initialSlots ?? ["main"];
-    for (const rawSlot of initial) {
-      const slot = normalizeSlotName(rawSlot);
-      this.getSlot(slot);
+    for (const rawSlot of options.initialSlots ?? ["main"]) {
+      this.getSlot(normalizeSlotName(rawSlot));
     }
+    this.elasticPool =
+      options.elasticReadonlyPool === false
+        ? null
+        : options.elasticReadonlyPool !== undefined
+          ? new ElasticReadonlyPool({
+              ...(options.clientOptions !== undefined
+                ? { clientOptions: options.clientOptions }
+                : {}),
+              ...options.elasticReadonlyPool,
+            })
+          : options.clientOptions !== undefined
+            ? new ElasticReadonlyPool({ clientOptions: options.clientOptions })
+            : null;
+  }
+
+  getElasticReadonlyPool(): ElasticReadonlyPool | null {
+    return this.elasticPool;
   }
 
   private createClosedError(): AppError {
@@ -389,6 +397,9 @@ export class BridgePool {
           this.poolDrainWaiters.push(resolve);
         });
       }
+      if (this.elasticPool !== null) {
+        await this.elasticPool.drainReplicas();
+      }
       this.assertOpen();
       return await fn();
     } finally {
@@ -587,6 +598,7 @@ export class BridgePool {
         if (client !== undefined) {
           await client.close();
         }
+        this.elasticPool?.invalidateSlot(norm);
       } finally {
         if (this.slotMutexes.get(norm) === mutex && mutex.pendingCount() === 0) {
           this.slotMutexes.delete(norm);
@@ -621,6 +633,9 @@ export class BridgePool {
     this.notifyPoolDrainedIfIdle();
     if (this.idleRssGuard !== null) {
       closers.push(this.idleRssGuard.awaitAllChecks());
+    }
+    if (this.elasticPool !== null) {
+      closers.push(this.elasticPool.closeAll());
     }
     await Promise.all(closers);
   }

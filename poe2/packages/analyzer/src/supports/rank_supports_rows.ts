@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readBooleanOr, readStringOr } from "@pob4agents/core";
-import { readFiniteNumber, readInteger, roundTo } from "../worker_adapter.js";
+import {
+  readFiniteNumber,
+  readInteger,
+  readRecord,
+  readRecordArray,
+  roundTo,
+} from "../worker_adapter.js";
 import { buildSupportEmotionConflictInfo } from "./rank_supports_conflicts.js";
 import { resolveSupportRowLocalization } from "./rank_supports_l10n.js";
 import type { OfflineSupportCandidate } from "./rank_supports_pool.js";
@@ -185,4 +191,59 @@ export function buildRankSupportWarnings(input: {
     );
   }
   return warnings;
+}
+
+export function parseInlineShadowResults(params: {
+  readonly luaRes: Readonly<Record<string, unknown>>;
+  readonly candBySkillId: ReadonlyMap<string, OfflineSupportCandidate>;
+  readonly candByName: ReadonlyMap<string, OfflineSupportCandidate>;
+  readonly defaultGemLevel: number;
+  readonly defaultGemQuality: number;
+  readonly rank: RankSupportsMetric;
+  readonly evalPoolSize: number;
+  readonly darknessActive: boolean;
+  readonly effectiveLocale: "cn" | "tw" | null;
+  readonly realm: "cn" | "tw" | "intl" | undefined;
+}): Record<
+  string,
+  {
+    readonly baseline: RankSupportsBaselineSnapshot;
+    readonly ranked: readonly RankedSupportCandidateRow[];
+  }
+> {
+  const out: Record<
+    string,
+    {
+      readonly baseline: RankSupportsBaselineSnapshot;
+      readonly ranked: readonly RankedSupportCandidateRow[];
+    }
+  > = {};
+  for (const [shName, shVal] of Object.entries(readRecord(params.luaRes, "shadowResults"))) {
+    const shObj = readRecord({ v: shVal }, "v");
+    const shRows = readRecordArray(shObj, "results");
+    if (shRows.length === 0) continue;
+    const rawBase = readRecord(shObj, "baseline");
+    const shBase: RankSupportsBaselineSnapshot = {
+      dpsKey: readStringOr(rawBase, "dpsKey", "CombinedDPS"),
+      dps: roundTo(readFiniteNumber(rawBase, "dps", 0), 2),
+      ehp: roundTo(readFiniteNumber(rawBase, "ehp", 0), 2),
+      spiritUnreserved: roundTo(readFiniteNumber(rawBase, "spiritUnreserved", 0), 2),
+      manaCost: roundTo(readFiniteNumber(rawBase, "manaCost", 0), 2),
+    };
+    const shRanked = buildRankedSupportRows(
+      shRows,
+      params.candBySkillId,
+      params.candByName,
+      shBase,
+      params.defaultGemLevel,
+      params.defaultGemQuality,
+      params.rank,
+      params.evalPoolSize,
+      params.darknessActive,
+      params.effectiveLocale,
+      params.realm,
+    );
+    out[shName] = { baseline: shBase, ranked: shRanked.ranked };
+  }
+  return out;
 }

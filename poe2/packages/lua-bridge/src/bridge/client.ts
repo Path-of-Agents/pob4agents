@@ -175,6 +175,10 @@ export class BridgeClient implements BridgeTransport {
     this.build.recordLoaded(shareCode, buildInfo);
   }
 
+  isCleanSinceRecord(): boolean {
+    return this.build.isCleanSinceRecord();
+  }
+
   async start(): Promise<Result<void>> {
     try {
       await this.ensureStarted();

@@ -419,6 +419,95 @@ local function handle_toggle_isolated_node(params)
 	}
 end
 
+local function eval_sharded_power_report(build, ps, max_d, s_idx, s_cnt)
+	local spec, ct = build.spec, build.calcsTab
+	local nodes = (spec and spec.nodes) or {}
+	local menv = ct and ct.mainEnv
+	local granted = (menv and menv.grantedPassives) or {}
+	local use_full = (ps.stat == "FullDPS")
+	local cfn, cbase
+	if ct and type(ct.GetMiscCalculator) == "function" then
+		cfn, cbase = ct:GetMiscCalculator()
+	end
+	if type(cfn) ~= "function" then
+		cfn, cbase = calcs.getMiscCalculator(build)
+	end
+	cbase = cbase or {}
+	local calc = (use_full and cbase.FullDPS)
+		and (function(ov) return cfn(ov, true, { fullDPSOnly = true }) end)
+		or (function(ov) return cfn(ov, use_full, nil, not ps.requiresEHP) end)
+	local ds = find_display_stat_for(build, ps.stat)
+	local sc = (ds and (ds.pc or ds.mod)) and 100 or 1
+	local rj = (type(menv) == "table" and type(menv.radiusJewelList) == "table") and menv.radiusJewelList or {}
+	local ids = {}
+	for nid, nd in pairs(nodes) do
+		if type(nid) == "number" and type(nd) == "table" and build.treeTab:IsPowerReportNode(nd)
+			and (nd.alloc or granted[nid] or U.is_node_unlocked(spec, nd)) then
+			ids[#ids + 1] = nid
+		end
+	end
+	table.sort(ids)
+	local report, cache = {}, {}
+	H.with_batch_gc(function(tick)
+		for i = 1, #ids do
+			if ((i - 1) % s_cnt) == s_idx then
+				local nid = ids[i]; local nd = nodes[nid]
+				local alloc = (nd.alloc or granted[nid]) and true or false
+				local d = nd.pathDist or 1000
+				if not alloc and type(nd.intuitiveLeapLikesAffecting) == "table" then
+					for _, lp in ipairs(nd.intuitiveLeapLikesAffecting) do
+						if lp.alloc then d = math.max(math.min(lp.pathDist or 1000, d), 1) end
+					end
+				end
+				local has_mod = nd.modKey ~= "" and not granted[nid]
+				local pd
+				if alloc then
+					pd = (type(nd.depends) == "table" and #nd.depends > 0) and #nd.depends or 1
+				elseif has_mod then
+					pd = d
+				else
+					pd = (type(nd.path) == "table" and #nd.path > 0) and #nd.path or 1
+				end
+				local ss, rp, pend = 0, 0, false
+				if has_mod and (not max_d or d <= max_d) and not (not alloc and d == 1000 and nd.ascendancyName) then
+					local ck = tostring(nd.modKey or "")
+					if ck ~= "" then
+						for j = 1, #rj do
+							local r = rj[j]
+							if type(r) == "table" and type(r.nodes) == "table" and r.nodes[nid] then ck = ck .. "|" .. j end
+						end
+						if alloc then ck = ck .. "_remove" end
+					end
+					local out = (ck ~= "" and cache[ck]) or nil
+					if out == nil then
+						out = calc(alloc and { removeNodes = { [nd] = true } } or { addNodes = { [nd] = true } }) or {}
+						if ck ~= "" then cache[ck] = out end
+						if tick then tick() end
+					end
+					if not ps.ignoreForNodes then
+						ss = ct:CalculatePowerStat(ps, out, cbase) or 0
+						if alloc and nd.depends then rp = ss; pend = (#nd.depends > 1)
+						elseif (not alloc) and nd.path and not nd.ascendancyName then
+							if d <= 1 then rp = ss elseif ss > 0 then pend = true end
+						end
+					end
+				end
+				local np = ss * sc
+				local pp = (not pend) and ((rp / math.max(pd, 1)) * sc) or 0
+				local nm = strip_color_codes(nd.dn)
+				report[#report + 1] = {
+					id = nid, name = nm, nameZh = tr_zh(nm), type = nd.type, allocated = alloc,
+					allocMode = nd.allocMode or 0, isAttribute = nd.isAttribute and true or false,
+					power = np, powerStr = format_power_val(np, ds),
+					pathPower = pp, pathPowerStr = pend and "..." or format_power_val(pp, ds),
+					pathDist = pd, sd = nd.sd, x = nd.x, y = nd.y,
+				}
+			end
+		end
+	end)
+	return report
+end
+
 local function handle_node_power(params)
 	params = type(params) == "table" and params or {}
 	local build = get_build()
@@ -432,6 +521,9 @@ local function handle_node_power(params)
 	local max_depth = (raw_depth and raw_depth > 0) and math.floor(raw_depth) or nil
 	local raw_node_ids = params.nodeIds or params.node_ids
 	local has_subset = type(raw_node_ids) == "table" and #raw_node_ids > 0
+	local s_cnt = math.floor(tonumber(params.shardCount) or 1)
+	local s_idx = math.floor(tonumber(params.shardIndex) or 0)
+	local is_sharded = (not has_subset) and s_cnt > 1 and s_idx >= 0 and s_idx < s_cnt
 
 	local saved_view = build.viewMode
 	local saved_depth = build.calcsTab.nodePowerMaxDepth
@@ -454,6 +546,11 @@ local function handle_node_power(params)
 		restore_calcs_state()
 		if not ok then error(r1, 0) end
 		report, requested_ids, missing_ids, locked_ids = r1, r2, r3, r4
+	elseif is_sharded then
+		local ok, r1 = pcall(eval_sharded_power_report, build, power_stat, max_depth, s_idx, s_cnt)
+		restore_calcs_state()
+		if not ok then error(r1, 0) end
+		report = r1
 	else
 		local ok, report_or_err = pcall(function()
 			build.calcsTab:PowerBuilder()

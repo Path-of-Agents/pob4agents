@@ -139,8 +139,12 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
 
       return await pool.runOnSlot(target, async (client) => {
         await host.ensureSlotRehydrated(target, client);
-        const worker = wrapBridgeClientAsAnalyzerWorker(client, rec, host.engineDir, () =>
-          host.persistSlotsRecovery(),
+        const worker = wrapBridgeClientAsAnalyzerWorker(
+          client,
+          rec,
+          host.engineDir,
+          () => host.persistSlotsRecovery(),
+          pool.getElasticReadonlyPool(),
         );
         const execute = () =>
           runExtremePipeline(worker, {

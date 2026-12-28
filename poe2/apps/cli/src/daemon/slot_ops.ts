@@ -329,6 +329,7 @@ export async function executeDaemonSlotLoad(
     rec.rev += 1;
     rec.lastLoadSnapshot = undefined;
     clearSlotRedTextGate(rec);
+    host.getBridgePool()?.getElasticReadonlyPool()?.invalidateSlot(target);
     host.persistSlotsRecovery();
   };
 
@@ -485,6 +486,7 @@ export async function executeDaemonSlotUndoRedo(
     rec.rev += 1;
     rec.lastLoadSnapshot = undefined;
     clearSlotRedTextGate(rec);
+    host.getBridgePool()?.getElasticReadonlyPool()?.invalidateSlot(target);
     host.persistSlotsRecovery();
     if (client !== null) {
       await refreshSlotRedTextGate(rec, client).catch(() => markSlotRedTextProbeDegraded(rec));

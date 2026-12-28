@@ -1,9 +1,13 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- Cross-platform (Windows / macOS / Linux) native LuaJIT headless runner for PoB2 + PobTools bridge.lua.
--- Usage:
---   Windows: pob2 _lua-host headless_runner.lua <game_dir> <bridge_lua_path>  (zero pob-zh.exe)
---   POSIX:   <engine>/bin/luajit headless_runner.lua <game_dir> <bridge_lua_path> (pinned 2460b3f)
+-- Cross-platform native LuaJIT headless runner for PoB2 + PobTools bridge.lua.
 local ffi, bit = require("ffi"), require("bit")
+if type(_G.__POB2_WORKER_ENV) == "table" and type(os) == "table" then
+	local orig_getenv, wenv = os.getenv, _G.__POB2_WORKER_ENV
+	os.getenv = function(k)
+		if type(k) == "string" and wenv[k] ~= nil then return wenv[k] end
+		return orig_getenv and orig_getenv(k) or nil
+	end
+end
 
 local RUNNER_DIR = (_G.__POB_LUA_DIR or (((debug.getinfo(1, "S") or {}).source or ""):gsub("\\", "/")
 	:match("^@?(.*)/[^/]+$")) or "."):gsub("\\", "/")
@@ -17,11 +21,32 @@ local BRIDGE_PATH = (arg and arg[2] or ""):gsub("\\", "/")
 local IS_WIN, IS_OSX, IS_X64 = (ffi.os == "Windows"), (ffi.os == "OSX"), (ffi.arch == "x64")
 
 local RAW_STDOUT, RAW_STDERR = io.stdout, io.stderr
-local function log_stderr(msg) RAW_STDERR:write(tostring(msg), "\n"); RAW_STDERR:flush() end
+local INPROCESS_RPC = (_G.__POB2_INPROCESS_RPC == true)
+if INPROCESS_RPC then
+	_G.__POB2_BOOT_EVENTS = {}
+	_G.__POB2_STDERR_TAIL = {}
+end
+local function log_stderr(msg)
+	local text = tostring(msg)
+	if INPROCESS_RPC then
+		local tail = _G.__POB2_STDERR_TAIL
+		tail[#tail + 1] = text
+		if #tail > 100 then table.remove(tail, 1) end
+		return
+	end
+	RAW_STDERR:write(text, "\n")
+	RAW_STDERR:flush()
+end
+local function fatal_boot(msg)
+	if INPROCESS_RPC then
+		error(tostring(msg), 0)
+	end
+	os.exit(1)
+end
 function print(...)
 	local t, n = {}, select("#", ...)
 	for i = 1, n do t[i] = tostring(select(i, ...)) end
-	RAW_STDERR:write(table.concat(t, "\t"), "\n"); RAW_STDERR:flush()
+	log_stderr(table.concat(t, "\t"))
 end
 
 local engine_root = os.getenv("POB2_ENGINE_ROOT")
@@ -114,7 +139,12 @@ else
 	end
 	local function posix_is_dir(p) local d = ffi.C.opendir(p); if d ~= nil then ffi.C.closedir(d); return true end; return false end
 	local function posix_getcwd() local b = ffi.new("char[4096]"); local r = ffi.C.getcwd(b, 4096); return r == nil and GAME_DIR or ffi.string(r) end
-	local function posix_chdir(p) if type(p) == "string" and p ~= "" then ffi.C.chdir(p) end end
+	local function posix_chdir(p)
+		if type(p) ~= "string" or p == "" then return end
+		if norm_path(posix_getcwd()) == norm_path(p) then return end
+		if _G.__POB2_CWD_LOCKED == true then return end
+		ffi.C.chdir(p)
+	end
 	local function posix_mkdir_p(p)
 		if type(p) ~= "string" or p == "" then return nil, "empty path" end
 		local n = p:gsub("\\", "/"); local acc = (n:sub(1, 1) == "/") and "" or "."
@@ -224,10 +254,22 @@ end
 -- JSON serialization (delegated to pob_host.lua)
 local jstr, to_json = H.jstr, H.to_json
 
-local function send_raw(line) RAW_STDOUT:write(line, "\n"); RAW_STDOUT:flush() end
+local function send_raw(line)
+	if INPROCESS_RPC then
+		local evs = _G.__POB2_BOOT_EVENTS
+		evs[#evs + 1] = line
+		return
+	end
+	RAW_STDOUT:write(line, "\n")
+	RAW_STDOUT:flush()
+end
+local function encode_result(id, res)
+	return '{"id":' .. to_json(id, 0) .. ',"result":' .. ((res == nil) and "null" or to_json(res, 0)) .. '}'
+end
+local function encode_error(id, code, msg)
+	return '{"id":' .. to_json(id, 0) .. ',"error":{"code":' .. jstr(tostring(code)) .. ',"message":' .. jstr(tostring(msg)) .. '}}'
+end
 local function send_event(ev, data) send_raw('{"event":' .. jstr(tostring(ev)) .. ',"data":' .. ((data == nil) and "null" or to_json(data, 0)) .. '}') end
-local function send_result(id, res) send_raw('{"id":' .. to_json(id, 0) .. ',"result":' .. ((res == nil) and "null" or to_json(res, 0)) .. '}') end
-local function send_error(id, code, msg) send_raw('{"id":' .. to_json(id, 0) .. ',"error":{"code":' .. jstr(tostring(code)) .. ',"message":' .. jstr(tostring(msg)) .. '}}') end
 
 -- SimpleGraphic headless API stubs
 local SW, SH = 1920, 1080
@@ -258,20 +300,14 @@ Texture = { new = function() return setmetatable({}, texMT) end }
 local function noop() end
 function GetScreenSize() return SW, SH end
 function GetScreenScale() return 1 end
--- #2788 moved GetVirtualScreenSize from Common.lua to Launch.lua; keep a scale-aware
--- fallback both pre- and post-Launch for 78a76495+ and older 868135ae engines.
+-- #2788 moved GetVirtualScreenSize to Launch.lua; keep scale-aware fallback.
 local function default_virtual_screen_size()
 	local w, h = GetScreenSize()
 	local scale = (type(GetScreenScale) == "function" and tonumber(GetScreenScale())) or 1
-	if scale > 0 and scale ~= 1 then
-		w = math.floor(w / scale)
-		h = math.floor(h / scale)
-	end
+	if scale > 0 and scale ~= 1 then w, h = math.floor(w / scale), math.floor(h / scale) end
 	return w, h
 end
-if type(GetVirtualScreenSize) ~= "function" then
-	GetVirtualScreenSize = default_virtual_screen_size
-end
+if type(GetVirtualScreenSize) ~= "function" then GetVirtualScreenSize = default_virtual_screen_size end
 function GetDrawLayer() return 0, 0 end
 function GetDrawColor() return 1, 1, 1, 1 end
 function GetDPIScaleOverridePercent() return 0 end
@@ -359,8 +395,9 @@ if __mainObject__ and __mainObject__.main and READONLY_GAME_DIR then
 end
 runCallback("OnFrame")
 if __mainObject__ and __mainObject__.promptMsg then
-	send_event("gate_result", { ok = false, failed = { "PoB2 Launch promptMsg: " .. tostring(__mainObject__.promptMsg) } })
-	os.exit(1)
+	local prompt_err = "PoB2 Launch promptMsg: " .. tostring(__mainObject__.promptMsg)
+	send_event("gate_result", { ok = false, failed = { prompt_err } })
+	fatal_boot(prompt_err)
 end
 
 -- Install PoE2 zh translation + reverse item-text modules
@@ -379,9 +416,17 @@ end
 -- Load PobTools bridge.lua
 if BRIDGE_PATH == "" then BRIDGE_PATH = data_root .. "/bridge/bridge.lua" end
 local b_chunk, b_err = loadfile(BRIDGE_PATH)
-if not b_chunk then send_event("gate_result", { ok = false, failed = { "bridge.lua load failed (" .. BRIDGE_PATH .. "): " .. tostring(b_err) } }); os.exit(1) end
+if not b_chunk then
+	local load_msg = "bridge.lua load failed (" .. BRIDGE_PATH .. "): " .. tostring(b_err)
+	send_event("gate_result", { ok = false, failed = { load_msg } })
+	fatal_boot(load_msg)
+end
 local ok_b, b_run_err = xpcall(b_chunk, debug.traceback)
-if not ok_b then send_event("gate_result", { ok = false, failed = { "bridge.lua runtime error: " .. tostring(b_run_err) } }); os.exit(1) end
+if not ok_b then
+	local run_msg = "bridge.lua runtime error: " .. tostring(b_run_err)
+	send_event("gate_result", { ok = false, failed = { run_msg } })
+	fatal_boot(run_msg)
+end
 
 -- Install PoE2 #2529 (mainOutput nil) & #2582 (missing base drop) shields + optional M3 kernels
 local shields_mod = nil
@@ -423,7 +468,10 @@ do
 	mount_rpc("deep_audit_probe.lua", "deepAuditProbe")
 	mount_rpc("unique_rank_kernel.lua", "uniqueRankKernel")
 	mount_rpc("trade_kernel.lua", "tradeKernel")
-	mount_rpc("support_rank_kernel.lua", "supportRankKernel", "rank_supports")
+	local srk = mount_rpc("support_rank_kernel.lua", "supportRankKernel", "rank_supports")
+	if srk and srk.supports_shadow_configs == true then
+		CAPS.supportRankShadows = true
+	end
 	mount_rpc("poe2_item_skill_carry_shield.lua", "itemSkillCarryShield", nil, "poe2_item_skill_carry_shield")
 	mount_rpc("compare_slots_kernel.lua", "compareSlotsKernel", "eval_compare_slots")
 	if type(shields_mod) == "table" and type(shields_mod.ensure_hooks) == "function" then
@@ -431,39 +479,46 @@ do
 	end
 end
 
+local function dispatch_rpc_line(line)
+	line = line:gsub("\r$", "")
+	if line == "" then return nil end
+	local req, _, dec_err = dkjson.decode(line, 1, nil)
+	if type(req) ~= "table" then return encode_error(-1, "bad_json", dec_err or "invalid JSON") end
+	local id, method = req.id, req.method
+	if id == nil then id = -1 end
+	if type(method) ~= "string" or method == "" then return encode_error(id, "bad_request", "missing method") end
+	if type(bridge_dispatcher) ~= "function" then return encode_error(id, "no_bridge", "bridge.lua did not register a dispatcher") end
+	if SetWorkDir then SetWorkDir(GAME_DIR) end
+	local params = type(req.params) == "table" and req.params or {}
+	local ok, res = xpcall(function()
+		if shields_mod then shields_mod.ensure_hooks() end
+		local fn = EXTRA_HANDLERS[method]
+		local out = fn and fn(params, bridge_dispatcher) or bridge_dispatcher(method, params)
+		if shields_mod then
+			shields_mod.ensure_hooks()
+			out = shields_mod.attach_diagnostics(method, out)
+		end
+		if method == "version" and type(out) == "table" then
+			if type(out.caps) ~= "table" then out.caps = {} end
+			for k, v in pairs(CAPS) do out.caps[k] = v end
+			local loc = out.lang == nil and type(PobToolsGetLocale) == "function" and PobToolsGetLocale() or nil
+			if type(loc) == "table" and type(loc.lang) == "string" then out.lang = loc.lang end
+		end
+		return out
+	end, debug.traceback)
+	if ok then return encode_result(id, res) end
+	return encode_error(id, "lua_error", tostring(res))
+end
+
+if INPROCESS_RPC then
+	_G.__POB2_HANDLE_RPC_LINE = dispatch_rpc_line
+	return
+end
+
 -- Blocking NDJSON stdin/stdout RPC loop
 while true do
 	local line = io.stdin:read("*l")
 	if not line then break end
-	line = line:gsub("\r$", "")
-	if line ~= "" then
-		local req, _, dec_err = dkjson.decode(line, 1, nil)
-		if type(req) ~= "table" then send_error(-1, "bad_json", dec_err or "invalid JSON")
-		else
-			local id, method = req.id, req.method; if id == nil then id = -1 end
-			if type(method) ~= "string" or method == "" then send_error(id, "bad_request", "missing method")
-			elseif type(bridge_dispatcher) ~= "function" then send_error(id, "no_bridge", "bridge.lua did not register a dispatcher")
-			else
-				if SetWorkDir then SetWorkDir(GAME_DIR) end
-				local params = type(req.params) == "table" and req.params or {}
-				local ok, res = xpcall(function()
-					if shields_mod then shields_mod.ensure_hooks() end
-					local fn = EXTRA_HANDLERS[method]
-					local out = fn and fn(params, bridge_dispatcher) or bridge_dispatcher(method, params)
-					if shields_mod then
-						shields_mod.ensure_hooks()
-						out = shields_mod.attach_diagnostics(method, out)
-					end
-					if method == "version" and type(out) == "table" then
-						if type(out.caps) ~= "table" then out.caps = {} end
-						for k, v in pairs(CAPS) do out.caps[k] = v end
-						local loc = out.lang == nil and type(PobToolsGetLocale) == "function" and PobToolsGetLocale() or nil
-						if type(loc) == "table" and type(loc.lang) == "string" then out.lang = loc.lang end
-					end
-					return out
-				end, debug.traceback)
-				if ok then send_result(id, res) else send_error(id, "lua_error", tostring(res)) end
-			end
-		end
-	end
+	local resp = dispatch_rpc_line(line)
+	if resp ~= nil then send_raw(resp) end
 end

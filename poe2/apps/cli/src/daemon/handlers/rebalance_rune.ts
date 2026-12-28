@@ -58,8 +58,12 @@ async function runOnSlot<T extends object>(
   const pool = requireBridgePool(host);
   return pool.runOnSlot(target, async (client) => {
     await host.ensureSlotRehydrated(target, client);
-    const worker = wrapBridgeClientAsAnalyzerWorker(client, rec, host.engineDir, () =>
-      host.persistSlotsRecovery(),
+    const worker = wrapBridgeClientAsAnalyzerWorker(
+      client,
+      rec,
+      host.engineDir,
+      () => host.persistSlotsRecovery(),
+      pool.getElasticReadonlyPool(),
     );
     const result = await fn(worker);
     return Object.fromEntries(Object.entries(result));
