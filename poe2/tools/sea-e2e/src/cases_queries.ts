@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, fileText, GOLDEN, JSON_SHAPE, TREE_V8_CACHE } from "./case_types.js";
+import {
+  CRAFT_CATALOG_V8_CACHE,
+  type E2eCase,
+  fileText,
+  GOLDEN,
+  JSON_SHAPE,
+  TREE_V8_CACHE,
+} from "./case_types.js";
 import {
   BUILD_SUMMARY_JSON,
   POE2_BUILD_XML,
@@ -412,6 +419,7 @@ export const QUERY_CASES: readonly E2eCase[] = [
     seed: TABLET,
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "tablet-inspect-json",
@@ -427,6 +435,7 @@ export const QUERY_CASES: readonly E2eCase[] = [
       prefixCount: 1,
       suffixCount: 0,
     },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "tablet-inspect-price-offline-json",
@@ -441,6 +450,7 @@ export const QUERY_CASES: readonly E2eCase[] = [
       "price.tier": "L0",
       "price.degradedReason": "offline_blocked",
     },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "tablet-regex-preset-json",

@@ -364,6 +364,9 @@ importers:
       '@pob4agents/market':
         specifier: workspace:*
         version: link:../market
+      '@pob4agents/platform':
+        specifier: workspace:*
+        version: link:../platform
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../schema

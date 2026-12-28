@@ -13,6 +13,7 @@
     { "path": "../game-data" },
     { "path": "../craft" },
     { "path": "../solvers" },
+    { "path": "../platform" },
     { "path": "../lua-bridge" },
     { "path": "../game-store" },
     { "path": "../build-import" },

@@ -27,6 +27,7 @@ import {
 import { CraftCnTermIndex } from "./cn_term_index.js";
 import { expandZhLocalStatVariants } from "./han_fold.js";
 import type { CraftCnPatchRawData, CraftL10nRawData } from "./schemas.js";
+import type { CraftL10nSnapshot, CraftL10nStatTemplateSnapshot } from "./store_snapshot.js";
 
 const NUM_OR_RANGE_RE =
   /[+-]?\(\s*[+-]?\d+(?:\.\d+)?\s*-\s*[+-]?\d+(?:\.\d+)?\s*\)|[+-]?\d+(?:\.\d+)?/g;
@@ -70,12 +71,7 @@ function parseWaystoneTier(folded: string): number | null {
   return null;
 }
 
-interface StatTemplateEntry {
-  readonly enTmpl: string;
-  readonly mode: "indexed" | "hash" | "literal";
-  readonly slotOrder: readonly number[];
-  readonly hashCount: number;
-}
+type StatTemplateEntry = CraftL10nStatTemplateSnapshot;
 
 export interface BaseLookupMatch {
   readonly canonicalName: string;
@@ -152,7 +148,19 @@ export class CraftL10nIndex {
     enBases?: Readonly<Record<string, string>>,
     l10n?: CraftL10nRawData,
     cnPatch?: CraftCnPatchRawData,
+    precompiled?: CraftL10nSnapshot,
   ) {
+    if (precompiled !== undefined) {
+      this.cnTerms = new CraftCnTermIndex(undefined, undefined, precompiled.cnTerms);
+      for (const [k, v] of precompiled.baseToSlug) this.baseToSlug.set(k, v);
+      for (const [k, v] of precompiled.baseLowToCanon) this.baseLowToCanon.set(k, v);
+      for (const [k, v] of precompiled.legacyPrecursorToCanon) {
+        this.legacyPrecursorToCanon.set(k, v);
+      }
+      for (const [k, v] of precompiled.zhToBase) this.zhToBase.set(k, v);
+      for (const [k, v] of precompiled.statPatToEn) this.statPatToEn.set(k, v);
+      return;
+    }
     this.cnTerms = new CraftCnTermIndex(l10n, cnPatch);
     // 1. Register bundled EN bases
     if (enBases !== undefined) {
@@ -599,5 +607,16 @@ export class CraftL10nIndex {
       }
     }
     return { text: rawLine, translated: false };
+  }
+
+  toSnapshot(): CraftL10nSnapshot {
+    return {
+      baseToSlug: new Map(this.baseToSlug),
+      baseLowToCanon: new Map(this.baseLowToCanon),
+      legacyPrecursorToCanon: new Map(this.legacyPrecursorToCanon),
+      zhToBase: new Map(this.zhToBase),
+      statPatToEn: new Map(this.statPatToEn),
+      cnTerms: this.cnTerms.toSnapshot(),
+    };
   }
 }

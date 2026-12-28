@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, EMPTY, GOLDEN } from "./case_types.js";
+import { CRAFT_CATALOG_V8_CACHE, type E2eCase, EMPTY, GOLDEN } from "./case_types.js";
 import { COOKBOOK_DRAFT_JSON, POE2_RARE_HELMET, TRADE_BUILD_FILE_JSON } from "./fixtures.js";
 
 const HELMET = { "cwd/helmet.txt": POE2_RARE_HELMET } as const;
@@ -73,6 +73,7 @@ export const MARKET_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     json: { ok: true },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "item-db-offline-catalog-json",

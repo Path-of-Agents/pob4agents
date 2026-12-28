@@ -59,7 +59,10 @@ export function loadCraftEngine(options: DataLoadOptions = {}): ModPoolEngine {
     startDir: options.cwd,
     env: options.env,
   });
-  return loadCraftEngineFromDir(assets.dataDir);
+  return loadCraftEngineFromDir(
+    assets.dataDir,
+    options.env !== undefined ? { env: options.env } : undefined,
+  );
 }
 
 export function loadCraftJackpotWhitelist(

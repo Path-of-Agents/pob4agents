@@ -103,6 +103,7 @@ export const PACKAGE_DAG_ALLOWLIST: Readonly<Record<string, readonly string[]>> 
     "@pob4agents/game-store",
     "@pob4agents/craft",
     "@pob4agents/solvers",
+    "@pob4agents/platform",
     "@pob4agents/lua-bridge",
     "@pob4agents/build-import",
     "@pob4agents/market",

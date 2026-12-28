@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, EMPTY, GOLDEN } from "./case_types.js";
+import { CRAFT_CATALOG_V8_CACHE, type E2eCase, EMPTY, GOLDEN } from "./case_types.js";
 import {
   OVERSIZED_INLINE,
   OVERSIZED_SENTINEL,
@@ -149,6 +149,7 @@ export const ERROR_CASES: readonly E2eCase[] = [
     exit: 1,
     stdout: GOLDEN,
     json: { ...CROSS_GAME, "details.otherProduct.name": "pob4agents" },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "cross-game-item-text",
@@ -158,6 +159,7 @@ export const ERROR_CASES: readonly E2eCase[] = [
     exit: 1,
     stdout: EMPTY,
     stderr: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "cross-game-craft-item-json",
@@ -167,6 +169,7 @@ export const ERROR_CASES: readonly E2eCase[] = [
     exit: 1,
     stdout: GOLDEN,
     json: CROSS_GAME,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "cross-game-base-json",
@@ -175,6 +178,7 @@ export const ERROR_CASES: readonly E2eCase[] = [
     exit: 1,
     stdout: GOLDEN,
     json: CROSS_GAME,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "cross-game-xml-import-json",
@@ -230,6 +234,7 @@ export const ERROR_CASES: readonly E2eCase[] = [
     stdout: GOLDEN,
     json: { ok: false, code: "POE2-INPUT-TOO-LARGE" },
     forbid: [OVERSIZED_SENTINEL],
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
 
   // Flags that would put a secret or a forbidden trade mode on the command line

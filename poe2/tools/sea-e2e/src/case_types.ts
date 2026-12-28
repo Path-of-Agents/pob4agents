@@ -112,6 +112,9 @@ export const READY_STAMP = "rt/.ready-version";
 /** Version-keyed `v8.serialize` parsed passive tree cache written under `rt/cache/`. */
 export const TREE_V8_CACHE = "rt/cache/tree_1_0.*.v8";
 
+/** Version-keyed `v8.serialize` precompiled crafting catalog cache written under `rt/cache/`. */
+export const CRAFT_CATALOG_V8_CACHE = "rt/cache/craft_catalog.*.v8";
+
 /** Last persisted passive-tree visualization scene written by tree plan/prune/jewel-radar/route/steiner. */
 export const LAST_TREE_SCENE = "rt/last_tree_scene.json";
 

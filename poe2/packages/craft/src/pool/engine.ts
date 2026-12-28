@@ -4,6 +4,13 @@
  * Zero `node:*` imports.
  */
 
+import {
+  buildBlockedFamilyMaskFromNames,
+  type CompiledModPoolIndex,
+  catalystBitForTag,
+  filterCompiledPoolIndices,
+  spellLockMaskFromTags,
+} from "../catalog/bitmask_index.js";
 import { CraftDataStore } from "../catalog/data_store.js";
 import type { CraftingDataCatalog } from "../catalog/schemas.js";
 import type { Xorshift64Star } from "../prng.js";
@@ -30,7 +37,6 @@ import type {
   WhittlingTarget,
 } from "../types.js";
 import { evaluateActionImpl, type PoolActionHost } from "./actions.js";
-import { filterPoolWithFamilyExemption } from "./outcomes.js";
 import { sampleTransitionImpl } from "./sampler.js";
 import {
   resolveLeverEntry,
@@ -87,6 +93,10 @@ export class ModPoolEngine implements PoolActionHost {
     return mods.filter((m) => m.sourcePool === sourcePool);
   }
 
+  getCompiledPoolIndex(baseSlug: string, sourcePool?: string): CompiledModPoolIndex {
+    return this.store.getCompiledPoolIndex(baseSlug, sourcePool);
+  }
+
   resolveTarget(baseSlug: string, target: TargetQueryInput, ilvl = 82): TargetSpec {
     return resolveTargetSpec(this.getModTiers(baseSlug), baseSlug, target, ilvl);
   }
@@ -124,33 +134,44 @@ export class ModPoolEngine implements PoolActionHost {
     if (!openP && !openS) return [];
 
     const blocked = blockedFamiliesOf(state);
-    const effTags = effectiveTagsOf(state);
+    const effSpellLockMask = spellLockMaskFromTags(effectiveTagsOf(state));
     const pools = sourcePool === "desecrated_combined" ? ["normal", "desecrated"] : [sourcePool];
+    const useCat = useCatalyst && state.catalystTag !== null && state.quality > 0;
+    const catBit = useCat ? catalystBitForTag(state.catalystTag) : 0;
     const out: Array<readonly [ModEntry, number]> = [];
 
     for (const pname of pools) {
-      const preFiltered: ModEntry[] = [];
-      for (const mod of this.getModTiers(state.base.poe2dbSlug, pname)) {
-        if (mod.affixSide === "prefix" && !openP) continue;
-        if (mod.affixSide === "suffix" && !openS) continue;
-        if (mod.affixSide !== "prefix" && mod.affixSide !== "suffix") continue;
-        if (bossTag !== null && mod.bossTag !== bossTag) continue;
-        if (mod.families.some((f) => blocked.has(f))) continue;
-        if (!this.isTagEligible(mod, effTags)) continue;
-        const wBase = bossTag !== null && pname === "desecrated" ? 1000 : mod.weight;
-        if (wBase <= 0) continue;
-        preFiltered.push(mod);
-      }
-      for (const mod of filterPoolWithFamilyExemption(preFiltered, state.ilvl, minModLevel)) {
-        let w = bossTag !== null && pname === "desecrated" ? 1000 : mod.weight;
-        if (
-          useCatalyst &&
-          state.catalystTag !== null &&
-          state.quality > 0 &&
-          mod.modTags.includes(state.catalystTag)
-        ) {
-          // Community/CoE-calibrated scalar (see `rules/catalyst_rules.ts`); unpublished by GGG.
-          w = catalysingModWeight(w, state.quality);
+      const idx = this.store.getCompiledPoolIndex(state.base.poe2dbSlug, pname);
+      if (idx.count === 0) continue;
+      const bossTagId = bossTag === null ? -1 : (idx.bossTagToId.get(bossTag) ?? -2);
+      if (bossTagId === -2) continue;
+      const blockedMask =
+        blocked.size > 0 ? buildBlockedFamilyMaskFromNames(idx, blocked) : new Uint32Array(0);
+      const forceBossW = bossTag !== null && pname === "desecrated";
+      const matched = filterCompiledPoolIndices(idx, {
+        openP,
+        openS,
+        ilvl: state.ilvl,
+        minModLevel,
+        blockedFamilyMask: blockedMask,
+        effectiveSpellLockMask: effSpellLockMask,
+        bossTagId,
+        forceBossWeight: forceBossW,
+      });
+      for (let k = 0; k < matched.length; k += 1) {
+        const mi = matched[k] ?? 0;
+        const mod = idx.mods[mi];
+        if (mod === undefined) continue;
+        let w = forceBossW ? 1000 : (idx.modWeight[mi] ?? mod.weight);
+        if (useCat && state.catalystTag !== null) {
+          const hasCatTag =
+            catBit !== 0
+              ? ((idx.modCatalystMask[mi] ?? 0) & catBit) !== 0
+              : mod.modTags.includes(state.catalystTag);
+          if (hasCatTag) {
+            // Community/CoE-calibrated scalar (see `rules/catalyst_rules.ts`); unpublished by GGG.
+            w = catalysingModWeight(w, state.quality);
+          }
         }
         out.push([mod, w]);
       }

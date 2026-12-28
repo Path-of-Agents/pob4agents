@@ -4,6 +4,11 @@
  * and canonical `mergeDistCanonical`. Pure isomorphic module (0 node:* imports).
  */
 
+import {
+  createDynamicBitmask,
+  exactThreeChoiceUnveilProbIndexed,
+  setBitmaskBit,
+} from "../catalog/bitmask_index.js";
 import type { RawModEntry, RawModsViewData, WorkloadCraftCase } from "../catalog/schemas.js";
 
 export const DESECRATED_DEFAULT_WEIGHT = 2500;
@@ -86,80 +91,157 @@ function resolveWorkloadPrice(
   return null;
 }
 
-function filterWorkloadPool(
-  mods: readonly WorkloadCompiledMod[],
-  ilvl: number,
-  floor: number,
-): WorkloadCompiledMod[] {
-  const ok: WorkloadCompiledMod[] = [];
-  for (let i = 0; i < mods.length; i += 1) {
-    const m = mods[i];
-    if (m !== undefined && m.level <= ilvl) ok.push(m);
-  }
-  if (floor <= 1 || ok.length === 0) return ok;
-  const maxReq = new Map<string, number>();
-  for (let i = 0; i < ok.length; i += 1) {
-    const m = ok[i];
-    if (m === undefined) continue;
-    const key = `${m.poolId}:${m.side}:${m.family0}`;
-    const prev = maxReq.get(key);
-    if (prev === undefined || m.level > prev) maxReq.set(key, m.level);
-  }
-  const out: WorkloadCompiledMod[] = [];
-  for (let i = 0; i < ok.length; i += 1) {
-    const m = ok[i];
-    if (m === undefined) continue;
-    const mr = maxReq.get(`${m.poolId}:${m.side}:${m.family0}`) ?? -1;
-    if (mr >= floor) {
-      if (m.level >= floor) out.push(m);
-    } else if (m.level === mr) {
-      out.push(m);
-    }
-  }
-  return out;
+interface CompiledWorkloadPoolIndex {
+  readonly count: number;
+  readonly familyCount: number;
+  readonly ladderCount: number;
+  readonly modSide: Uint8Array;
+  readonly modLevel: Int32Array;
+  readonly modWeight: Float64Array;
+  readonly modLadderId: Int32Array;
+  readonly modTargetMask: Int32Array;
+  readonly modFamilyOffsets: Int32Array;
+  readonly modFamilyIds: Int32Array;
+  readonly targetFamilyIds: Int32Array;
 }
 
-function workloadUnveil3(
-  elig: readonly WorkloadCompiledMod[],
-  targetIds: ReadonlySet<string>,
-): number {
-  let totalW = 0;
-  let hitW = 0;
-  let missCount = 0;
-  const missCounts = new Map<number, number>();
-  for (let i = 0; i < elig.length; i += 1) {
-    const m = elig[i];
-    if (m === undefined || m.weight <= 0) continue;
-    totalW += m.weight;
-    if (targetIds.has(m.modId)) {
-      hitW += m.weight;
-    } else {
-      missCount += 1;
-      missCounts.set(m.weight, (missCounts.get(m.weight) ?? 0) + 1);
-    }
-  }
-  if (totalW <= 0 || hitW <= 0) return 0.0;
-  if (missCount < 3) return 1.0;
-  const missSum = totalW - hitW;
-  const grouped = [...missCounts.entries()].sort((a, b) => a[0] - b[0]);
+function buildWorkloadPoolIndex(
+  mods: readonly WorkloadCompiledMod[],
+  tSets: readonly ReadonlySet<string>[],
+  tFams: readonly string[],
+): CompiledWorkloadPoolIndex {
+  const count = mods.length;
+  const familyToId = new Map<string, number>();
+  const ladderToId = new Map<string, number>();
+  const modSide = new Uint8Array(count);
+  const modLevel = new Int32Array(count);
+  const modWeight = new Float64Array(count);
+  const modLadderId = new Int32Array(count);
+  const modTargetMask = new Int32Array(count);
+  const modFamilyOffsets = new Int32Array(count + 1);
+  const rawFamilyIds: number[] = [];
 
-  let pAllMiss = 0.0;
-  for (const [wi, ci] of grouped) {
-    const rem1 = totalW - wi;
-    if (rem1 <= 0) continue;
-    const p1 = wi / totalW;
-    let inner = 0.0;
-    for (const [wj, cj] of grouped) {
-      const cntJ = wj === wi ? cj - 1 : cj;
-      if (cntJ <= 0) continue;
-      const rem2 = rem1 - wj;
-      if (rem2 <= 0) continue;
-      const remMw = missSum - wi - wj;
-      if (remMw > 0) inner += cntJ * (wj / rem1) * (remMw / rem2);
+  for (let i = 0; i < count; i += 1) {
+    const m = mods[i];
+    if (m === undefined) continue;
+    modSide[i] = m.side;
+    modLevel[i] = m.level;
+    modWeight[i] = m.weight;
+    const ladKey = `${m.poolId}:${m.side}:${m.family0}`;
+    let lid = ladderToId.get(ladKey);
+    if (lid === undefined) {
+      lid = ladderToId.size;
+      ladderToId.set(ladKey, lid);
     }
-    pAllMiss += ci * p1 * inner;
+    modLadderId[i] = lid;
+
+    let tMask = 0;
+    for (let t = 0; t < tSets.length; t += 1) {
+      if (tSets[t]?.has(m.modId)) tMask |= 1 << t;
+    }
+    modTargetMask[i] = tMask;
+
+    modFamilyOffsets[i] = rawFamilyIds.length;
+    for (let f = 0; f < m.families.length; f += 1) {
+      const fam = m.families[f];
+      if (fam === undefined) continue;
+      let fid = familyToId.get(fam);
+      if (fid === undefined) {
+        fid = familyToId.size;
+        familyToId.set(fam, fid);
+      }
+      rawFamilyIds.push(fid);
+    }
   }
-  return Math.max(0.0, Math.min(1.0, 1.0 - pAllMiss));
+  modFamilyOffsets[count] = rawFamilyIds.length;
+
+  const targetFamilyIds = new Int32Array(tFams.length);
+  for (let t = 0; t < tFams.length; t += 1) {
+    const fam = tFams[t];
+    targetFamilyIds[t] = fam !== undefined ? (familyToId.get(fam) ?? -1) : -1;
+  }
+
+  return {
+    count,
+    familyCount: familyToId.size,
+    ladderCount: ladderToId.size,
+    modSide,
+    modLevel,
+    modWeight,
+    modLadderId,
+    modTargetMask,
+    modFamilyOffsets,
+    modFamilyIds: Int32Array.from(rawFamilyIds),
+    targetFamilyIds,
+  };
+}
+
+function filterWorkloadPoolIndexed(
+  idx: CompiledWorkloadPoolIndex,
+  openP: boolean,
+  openS: boolean,
+  ilvl: number,
+  floor: number,
+  hitMask: number,
+): Int32Array {
+  const { count, modSide, modLevel, modLadderId, modFamilyOffsets, modFamilyIds } = idx;
+  if (count === 0 || (!openP && !openS)) return new Int32Array(0);
+
+  let blockedMask: Uint32Array | null = null;
+  if (hitMask !== 0 && idx.familyCount > 0) {
+    blockedMask = createDynamicBitmask(idx.familyCount);
+    for (let t = 0; t < idx.targetFamilyIds.length; t += 1) {
+      if ((hitMask & (1 << t)) !== 0) {
+        const fid = idx.targetFamilyIds[t] ?? -1;
+        if (fid >= 0) setBitmaskBit(blockedMask, fid);
+      }
+    }
+  }
+
+  const sideMask = (openP ? 1 : 0) | (openS ? 2 : 0);
+  const preIdx = new Int32Array(count);
+  let preLen = 0;
+  const maxReqByLadder = floor > 1 ? new Int32Array(idx.ladderCount).fill(-1) : null;
+
+  for (let i = 0; i < count; i += 1) {
+    if (((modSide[i] ?? 0) & sideMask) === 0) continue;
+    const lvl = modLevel[i] ?? 0;
+    if (lvl > ilvl) continue;
+    if (blockedMask !== null) {
+      const fStart = modFamilyOffsets[i] ?? 0;
+      const fEnd = modFamilyOffsets[i + 1] ?? fStart;
+      let isBlocked = false;
+      for (let p = fStart; p < fEnd; p += 1) {
+        const fid = modFamilyIds[p] ?? -1;
+        if (fid >= 0 && ((blockedMask[fid >>> 5] ?? 0) & (1 << (fid & 31))) !== 0) {
+          isBlocked = true;
+          break;
+        }
+      }
+      if (isBlocked) continue;
+    }
+    preIdx[preLen] = i;
+    preLen += 1;
+    if (maxReqByLadder !== null) {
+      const lid = modLadderId[i] ?? 0;
+      if (lvl > (maxReqByLadder[lid] ?? -1)) maxReqByLadder[lid] = lvl;
+    }
+  }
+
+  if (floor <= 1 || preLen === 0 || maxReqByLadder === null) {
+    return preIdx.subarray(0, preLen);
+  }
+  let outLen = 0;
+  for (let k = 0; k < preLen; k += 1) {
+    const i = preIdx[k] ?? 0;
+    const lvl = modLevel[i] ?? 0;
+    const mr = maxReqByLadder[modLadderId[i] ?? 0] ?? -1;
+    if (mr >= floor ? lvl >= floor : lvl === mr) {
+      preIdx[outLen] = i;
+      outLen += 1;
+    }
+  }
+  return preIdx.subarray(0, outLen);
 }
 
 export function mergeDistCanonical(items: readonly WorkloadDistPair[]): WorkloadDistPair[] {
@@ -179,13 +261,6 @@ export function mergeDistCanonical(items: readonly WorkloadDistPair[]): Workload
   }
   const inv = 1.0 / tot;
   return keys.map((k) => ({ stateKey: k, prob: (acc.get(k) ?? 0.0) * inv }));
-}
-
-function hasAnyFamily(families: readonly string[], blocked: ReadonlySet<string>): boolean {
-  for (const f of families) {
-    if (blocked.has(f)) return true;
-  }
-  return false;
 }
 
 function compileWorkloadPool(
@@ -263,6 +338,8 @@ export class CompiledWorkloadContext {
   readonly desecMods: readonly WorkloadCompiledMod[];
   readonly matchEss: readonly (readonly WorkloadLeverPrice[])[];
   readonly matchPerf: readonly (readonly WorkloadLeverPrice[])[];
+  private readonly normIdx: CompiledWorkloadPoolIndex;
+  private readonly desecIdx: CompiledWorkloadPoolIndex;
   private readonly ncache = new Map<number, WorkloadAddProbs>();
   private readonly dcache = new Map<number, WorkloadAddProbs>();
 
@@ -297,6 +374,8 @@ export class CompiledWorkloadContext {
     const pools = weightsData.classes[this.slug]?.pools;
     this.normMods = compileWorkloadPool(pools?.normal ?? [], this.ilvl, 0);
     this.desecMods = compileWorkloadPool(pools?.desecrated ?? [], this.ilvl, 1);
+    this.normIdx = buildWorkloadPoolIndex(this.normMods, this.tSets, this.tFams);
+    this.desecIdx = buildWorkloadPoolIndex(this.desecMods, this.tSets, this.tFams);
     this.matchEss = compileWorkloadEssences(
       pools?.essence ?? [],
       this.tSets,
@@ -317,32 +396,36 @@ export class CompiledWorkloadContext {
     return this.prices[name] ?? 0.0;
   }
 
-  private blockedFamilies(hitMask: number): Set<string> {
-    const blocked = new Set<string>();
-    for (let i = 0; i < this.nTargets; i += 1) {
-      if ((hitMask & (1 << i)) !== 0) {
-        const fam = this.tFams[i];
-        if (fam !== undefined) blocked.add(fam);
-      }
-    }
-    return blocked;
-  }
-
   normalAddProbs(openP: boolean, openS: boolean, floor: number, hitMask: number): WorkloadAddProbs {
     const key = (openP ? 1 : 0) | (openS ? 2 : 0) | (floor << 2) | (hitMask << 10);
     const cached = this.ncache.get(key);
     if (cached !== undefined) return cached;
-    const blocked = this.blockedFamilies(hitMask);
-    const pre = this.normMods.filter(
-      (m) =>
-        ((m.side === 1 && openP) || (m.side === 2 && openS)) && !hasAnyFamily(m.families, blocked),
+
+    const matched = filterWorkloadPoolIndexed(
+      this.normIdx,
+      openP,
+      openS,
+      this.ilvl,
+      floor,
+      hitMask,
     );
-    const mods = filterWorkloadPool(pre, this.ilvl, floor);
+    const { modWeight, modSide, modTargetMask } = this.normIdx;
+    const unhitMask = this.fullMask & ~hitMask;
+    const targetWeights = new Float64Array(this.nTargets);
     let totW = 0;
     let prefW = 0;
-    for (const m of mods) {
-      totW += m.weight;
-      if (m.side === 1) prefW += m.weight;
+    for (let k = 0; k < matched.length; k += 1) {
+      const mi = matched[k] ?? 0;
+      const w = modWeight[mi] ?? 0;
+      totW += w;
+      if ((modSide[mi] ?? 0) === 1) prefW += w;
+      let bits = (modTargetMask[mi] ?? 0) & unhitMask;
+      while (bits !== 0) {
+        const lsb = bits & -bits;
+        const tIdx = 31 - Math.clz32(lsb);
+        targetWeights[tIdx] = (targetWeights[tIdx] ?? 0) + w;
+        bits ^= lsb;
+      }
     }
     if (totW <= 0) {
       const empty: WorkloadAddProbs = { hits: [], missP: 0.0, missS: 0.0 };
@@ -354,13 +437,7 @@ export class CompiledWorkloadContext {
     let hwP = 0;
     let hwS = 0;
     for (let i = 0; i < this.nTargets; i += 1) {
-      if ((hitMask & (1 << i)) !== 0) continue;
-      const ts = this.tSets[i];
-      if (ts === undefined) continue;
-      let wi = 0;
-      for (const m of mods) {
-        if (ts.has(m.modId)) wi += m.weight;
-      }
+      const wi = targetWeights[i] ?? 0;
       if (wi > 0) {
         hits.push({ idx: i, prob: wi / totW });
         if (this.tSides[i] === 1) hwP += wi;
@@ -387,40 +464,70 @@ export class CompiledWorkloadContext {
       (openP ? 1 : 0) | (openS ? 2 : 0) | (echoes ? 4 : 0) | (floor << 3) | (hitMask << 11);
     const cached = this.dcache.get(key);
     if (cached !== undefined) return cached;
-    const blocked = this.blockedFamilies(hitMask);
-    const elig: WorkloadCompiledMod[] = [];
-    for (const poolList of [this.normMods, this.desecMods]) {
-      const pre = poolList.filter(
-        (m) =>
-          ((m.side === 1 && openP) || (m.side === 2 && openS)) &&
-          !hasAnyFamily(m.families, blocked),
-      );
-      for (const fm of filterWorkloadPool(pre, this.ilvl, floor)) elig.push(fm);
-    }
-    if (elig.length === 0) {
+
+    const normMatched = filterWorkloadPoolIndexed(
+      this.normIdx,
+      openP,
+      openS,
+      this.ilvl,
+      floor,
+      hitMask,
+    );
+    const desMatched = filterWorkloadPoolIndexed(
+      this.desecIdx,
+      openP,
+      openS,
+      this.ilvl,
+      floor,
+      hitMask,
+    );
+    const totalElig = normMatched.length + desMatched.length;
+    if (totalElig === 0) {
       const empty: WorkloadAddProbs = { hits: [], missP: 0.0, missS: 0.0 };
       this.dcache.set(key, empty);
       return empty;
     }
+
+    const eligWeights = new Float64Array(totalElig);
+    const eligTargetMasks = new Int32Array(totalElig);
+    let totW = 0;
+    let prefW = 0;
+    let cursor = 0;
+    for (let k = 0; k < normMatched.length; k += 1) {
+      const mi = normMatched[k] ?? 0;
+      const w = this.normIdx.modWeight[mi] ?? 0;
+      eligWeights[cursor] = w;
+      eligTargetMasks[cursor] = this.normIdx.modTargetMask[mi] ?? 0;
+      totW += w;
+      if ((this.normIdx.modSide[mi] ?? 0) === 1) prefW += w;
+      cursor += 1;
+    }
+    for (let k = 0; k < desMatched.length; k += 1) {
+      const mi = desMatched[k] ?? 0;
+      const w = this.desecIdx.modWeight[mi] ?? 0;
+      eligWeights[cursor] = w;
+      eligTargetMasks[cursor] = this.desecIdx.modTargetMask[mi] ?? 0;
+      totW += w;
+      if ((this.desecIdx.modSide[mi] ?? 0) === 1) prefW += w;
+      cursor += 1;
+    }
+
+    const isTarget = new Uint8Array(totalElig);
     const hits: WorkloadHitProb[] = [];
     let rem = 1.0;
     for (let i = 0; i < this.nTargets; i += 1) {
       if ((hitMask & (1 << i)) !== 0) continue;
-      const ts = this.tSets[i];
-      if (ts === undefined) continue;
-      let p3 = workloadUnveil3(elig, ts);
+      const bit = 1 << i;
+      for (let k = 0; k < totalElig; k += 1) {
+        isTarget[k] = ((eligTargetMasks[k] ?? 0) & bit) !== 0 ? 1 : 0;
+      }
+      let p3 = exactThreeChoiceUnveilProbIndexed(eligWeights, isTarget, totalElig);
       if (echoes) p3 = 1.0 - (1.0 - p3) ** 2;
       if (p3 > 0.0) {
         const eff = Math.min(rem, p3);
         hits.push({ idx: i, prob: eff });
         rem = Math.max(0.0, rem - eff);
       }
-    }
-    let totW = 0;
-    let prefW = 0;
-    for (const m of elig) {
-      totW += m.weight;
-      if (m.side === 1) prefW += m.weight;
     }
     const fracP = totW > 0 ? prefW / totW : 0.5;
     const res: WorkloadAddProbs = { hits, missP: rem * fracP, missS: rem * (1.0 - fracP) };

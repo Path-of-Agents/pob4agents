@@ -2,6 +2,7 @@
 import { foldHan, hasStrictTraditionalHan, isPrototypePollutionKey } from "@pob4agents/core";
 import { TRI_REALM_TABLET_AND_RELIC_BASES } from "./base_catalog.js";
 import type { CraftCnPatchRawData, CraftL10nRawData } from "./schemas.js";
+import type { CraftCnTermSnapshot } from "./store_snapshot.js";
 
 /**
  * Pure isomorphic official CN lookup index for crafting bases, currencies, omens,
@@ -15,7 +16,19 @@ export class CraftCnTermIndex {
   private readonly staticEnLowToCn = new Map<string, string>();
   readonly staticCnToEn = new Map<string, string>();
 
-  constructor(l10n?: CraftL10nRawData, cnPatch?: CraftCnPatchRawData) {
+  constructor(
+    l10n?: CraftL10nRawData,
+    cnPatch?: CraftCnPatchRawData,
+    precompiled?: CraftCnTermSnapshot,
+  ) {
+    if (precompiled !== undefined) {
+      for (const [k, v] of precompiled.baseEnToCn) this.baseEnToCn.set(k, v);
+      for (const [k, v] of precompiled.baseEnLowToCn) this.baseEnLowToCn.set(k, v);
+      for (const [k, v] of precompiled.staticEnToCn) this.staticEnToCn.set(k, v);
+      for (const [k, v] of precompiled.staticEnLowToCn) this.staticEnLowToCn.set(k, v);
+      for (const [k, v] of precompiled.staticCnToEn) this.staticCnToEn.set(k, v);
+      return;
+    }
     // 1. Authoritative tri-realm Tablet & Relic CN base names
     for (const entry of TRI_REALM_TABLET_AND_RELIC_BASES) {
       this.registerBaseCn(entry.canonicalEn, entry.cn, true);
@@ -128,5 +141,15 @@ export class CraftCnTermIndex {
       return undefined;
     }
     return this.staticCnToEn.get(clean) ?? this.staticCnToEn.get(foldHan(clean));
+  }
+
+  toSnapshot(): CraftCnTermSnapshot {
+    return {
+      baseEnToCn: new Map(this.baseEnToCn),
+      baseEnLowToCn: new Map(this.baseEnLowToCn),
+      staticEnToCn: new Map(this.staticEnToCn),
+      staticEnLowToCn: new Map(this.staticEnLowToCn),
+      staticCnToEn: new Map(this.staticCnToEn),
+    };
   }
 }

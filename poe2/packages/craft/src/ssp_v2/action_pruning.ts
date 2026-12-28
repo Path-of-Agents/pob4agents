@@ -173,7 +173,38 @@ function actionDominanceBucket(a: HyperedgeAction): string {
 }
 
 function hasEquivalentTransitions(a: HyperedgeAction, b: HyperedgeAction): boolean {
-  if (a.transitions.length !== b.transitions.length) return false;
+  const len = a.transitions.length;
+  if (len !== b.transitions.length) return false;
+  if (len === 0) return true;
+
+  // Fast path: `mergeTransitions` emits strictly increasing unique state codes.
+  let prevCodeA = -1;
+  let prevCodeB = -1;
+  let bothSortedUnique = true;
+  let fastEqual = true;
+  for (let i = 0; i < len; i += 1) {
+    const ta = a.transitions[i];
+    const tb = b.transitions[i];
+    if (ta === undefined || tb === undefined) return false;
+    const ca = encodeV2State(ta[0]);
+    const cb = encodeV2State(tb[0]);
+    if (ca <= prevCodeA || cb <= prevCodeB) {
+      bothSortedUnique = false;
+      break;
+    }
+    prevCodeA = ca;
+    prevCodeB = cb;
+    if (ca !== cb) {
+      fastEqual = false;
+    } else if (fastEqual) {
+      const pA = ta[1];
+      const pB = tb[1];
+      const tol = 1e-12 * Math.max(pA, pB, 1e-15);
+      if (Math.abs(pA - pB) > tol) fastEqual = false;
+    }
+  }
+  if (bothSortedUnique) return fastEqual;
+
   const mapA = new Map<number, number>();
   for (const [ns, p] of a.transitions) {
     const code = encodeV2State(ns);

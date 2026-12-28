@@ -78,6 +78,22 @@ function computeActionOptCost(
   return cost;
 }
 
+interface CompiledActionTopology {
+  readonly actionIdx: number;
+  readonly raw: HyperedgeAction;
+  readonly clickCost: number;
+  readonly transitions: ReadonlyArray<readonly [number, number]>;
+}
+
+interface CachedGraphPolicyTopology {
+  readonly topologyBySid: readonly (readonly CompiledActionTopology[])[];
+  readonly activeIds: readonly number[];
+  readonly nonFreshRev: readonly number[];
+  readonly properInit: Int32Array;
+}
+
+const graphPolicyTopologyCache = new WeakMap<PrunedHypergraph, CachedGraphPolicyTopology>();
+
 /**
  * Construct a guaranteed-proper initial policy via fixed-point dead-state peeling followed
  * by reverse shortest-hop BFS from `goalIds`. Guarantees that every state capable of
@@ -87,7 +103,7 @@ function computeActionOptCost(
 function buildProperInitialPolicy(
   nStates: number,
   goalIds: ReadonlySet<number>,
-  compiledBySid: readonly (readonly CompiledHyperAction[])[],
+  compiledBySid: readonly (readonly CompiledActionTopology[])[],
 ): Int32Array {
   const init = new Int32Array(nStates);
   init.fill(-1);
@@ -158,22 +174,19 @@ function buildProperInitialPolicy(
   return init;
 }
 
-function compileGraphActions(
-  graph: PrunedHypergraph,
-  profile: ProfileWeighting,
-  lambdaRestart: number,
-  lambdaClick: number,
-  effBaseCost: number,
-): { readonly compiledBySid: CompiledHyperAction[][]; readonly activeIds: number[] } {
+function getOrBuildGraphTopology(graph: PrunedHypergraph): CachedGraphPolicyTopology {
+  const cached = graphPolicyTopologyCache.get(graph);
+  if (cached !== undefined) return cached;
+
   const nStates = graph.states.length;
-  const compiledBySid: CompiledHyperAction[][] = Array.from({ length: nStates }, () => []);
+  const topologyBySid: CompiledActionTopology[][] = Array.from({ length: nStates }, () => []);
   const activeIds: number[] = [];
   for (let sid = 0; sid < nStates; sid += 1) {
     if (graph.goalIds.has(sid)) continue;
     const rawActs = graph.actionsBySid[sid] ?? [];
     if (rawActs.length === 0) continue;
     activeIds.push(sid);
-    const list: CompiledHyperAction[] = [];
+    const list: CompiledActionTopology[] = [];
     for (let ai = 0; ai < rawActs.length; ai += 1) {
       const a = rawActs[ai];
       if (a === undefined) continue;
@@ -185,21 +198,65 @@ function compileGraphActions(
         else trans.push([ni, p]);
       }
       if (missingProb > 1e-12) continue;
-      const effMoney = computeActionExpectedMoneyCost(a, effBaseCost);
-      const effAct: HyperedgeAction =
-        Math.abs(effMoney - a.baseCostEx) <= 1e-12 ? a : { ...a, baseCostEx: effMoney };
       list.push({
         actionIdx: ai,
-        raw: effAct,
-        optCost: computeActionOptCost(effAct, effMoney, profile, lambdaRestart, lambdaClick),
-        moneyCost: effMoney,
+        raw: a,
         clickCost: a.kind === "restart" ? 0 : 1.0,
         transitions: trans,
       });
     }
+    topologyBySid[sid] = list;
+  }
+
+  const nonFreshRev: number[] = [];
+  for (let i = activeIds.length - 1; i >= 0; i -= 1) {
+    const sid = activeIds[i];
+    if (sid !== undefined && sid !== graph.freshId) nonFreshRev.push(sid);
+  }
+  const properInit = buildProperInitialPolicy(nStates, graph.goalIds, topologyBySid);
+  const built: CachedGraphPolicyTopology = {
+    topologyBySid,
+    activeIds,
+    nonFreshRev,
+    properInit,
+  };
+  graphPolicyTopologyCache.set(graph, built);
+  return built;
+}
+
+function compileGraphActions(
+  topology: CachedGraphPolicyTopology,
+  nStates: number,
+  profile: ProfileWeighting,
+  lambdaRestart: number,
+  lambdaClick: number,
+  effBaseCost: number,
+): CompiledHyperAction[][] {
+  const compiledBySid: CompiledHyperAction[][] = Array.from({ length: nStates }, () => []);
+  for (let i = 0; i < topology.activeIds.length; i += 1) {
+    const sid = topology.activeIds[i];
+    if (sid === undefined) continue;
+    const topoActs = topology.topologyBySid[sid] ?? [];
+    const list: CompiledHyperAction[] = new Array(topoActs.length);
+    for (let ci = 0; ci < topoActs.length; ci += 1) {
+      const t = topoActs[ci];
+      if (t === undefined) continue;
+      const a = t.raw;
+      const effMoney = computeActionExpectedMoneyCost(a, effBaseCost);
+      const effAct: HyperedgeAction =
+        Math.abs(effMoney - a.baseCostEx) <= 1e-12 ? a : { ...a, baseCostEx: effMoney };
+      list[ci] = {
+        actionIdx: t.actionIdx,
+        raw: effAct,
+        optCost: computeActionOptCost(effAct, effMoney, profile, lambdaRestart, lambdaClick),
+        moneyCost: effMoney,
+        clickCost: t.clickCost,
+        transitions: t.transitions,
+      };
+    }
     compiledBySid[sid] = list;
   }
-  return { compiledBySid, activeIds };
+  return compiledBySid;
 }
 
 export function solveHypergraphPolicy(
@@ -217,32 +274,37 @@ export function solveHypergraphPolicy(
   policyIdx.fill(-1);
   const canWarmStart = warmStartPolicy !== undefined && warmStartPolicy.length === nStates;
   const effBaseCost = Math.max(0.1, baseCostOverrideEx ?? baseCostEx);
-  const { compiledBySid, activeIds } = compileGraphActions(
-    graph,
+  const topology = getOrBuildGraphTopology(graph);
+  const compiledBySid = compileGraphActions(
+    topology,
+    nStates,
     profile,
     lambdaRestart,
     lambdaClick,
     effBaseCost,
   );
+  const { activeIds, nonFreshRev, properInit } = topology;
 
-  const properInit = buildProperInitialPolicy(nStates, graph.goalIds, compiledBySid);
-  for (const sid of activeIds) {
+  for (let i = 0; i < activeIds.length; i += 1) {
+    const sid = activeIds[i];
+    if (sid === undefined) continue;
     const list = compiledBySid[sid] ?? [];
     if (list.length === 0) {
       policyIdx[sid] = -1;
       continue;
     }
     const warmAi = canWarmStart ? (warmStartPolicy[sid] ?? -1) : -1;
-    const warmCompiledIdx =
-      warmAi >= 0 ? list.findIndex((entry) => entry.actionIdx === warmAi) : -1;
+    let warmCompiledIdx = -1;
+    if (warmAi >= 0) {
+      for (let ci = 0; ci < list.length; ci += 1) {
+        if (list[ci]?.actionIdx === warmAi) {
+          warmCompiledIdx = ci;
+          break;
+        }
+      }
+    }
     const fallbackCi = properInit[sid] ?? -1;
     policyIdx[sid] = warmCompiledIdx >= 0 ? warmCompiledIdx : Math.max(fallbackCi, 0);
-  }
-
-  const nonFreshRev: number[] = [];
-  for (let i = activeIds.length - 1; i >= 0; i -= 1) {
-    const sid = activeIds[i];
-    if (sid !== undefined && sid !== graph.freshId) nonFreshRev.push(sid);
   }
 
   const goalBrickProb = 1 - finisher.corruptSuccessProb;
@@ -256,14 +318,12 @@ export function solveHypergraphPolicy(
   let optValues: Float64Array = new Float64Array(nStates);
   let policyConverged = activeIds.length === 0;
   let objectiveSettled = true;
+  const chosen: Array<CompiledHyperAction | undefined> = new Array(nStates);
   for (let iter = 0; iter < MAX_POLICY_ITERS; iter += 1) {
-    const chosen: Array<CompiledHyperAction | undefined> = Array.from(
-      { length: nStates },
-      (_, sid) => {
-        const pi = policyIdx[sid] ?? -1;
-        return pi >= 0 ? compiledBySid[sid]?.[pi] : undefined;
-      },
-    );
+    for (let sid = 0; sid < nStates; sid += 1) {
+      const pi = policyIdx[sid] ?? -1;
+      chosen[sid] = pi >= 0 ? compiledBySid[sid]?.[pi] : undefined;
+    }
     const objectiveFlags = { sccUnconverged: false };
     optValues = evaluateAffineMetric(
       nStates,

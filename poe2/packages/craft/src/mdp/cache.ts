@@ -5,15 +5,14 @@
  */
 
 import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { spellLockMaskFromTags } from "../catalog/bitmask_index.js";
 import type { ModPoolEngine } from "../pool/engine.js";
-import { exactThreeChoiceUnveilProb, filterPoolWithFamilyExemption } from "../pool/outcomes.js";
 import type { PriceBook } from "../price_book.js";
 import {
   boundedMapSet,
   EMPTY_STARTING_TAG_LOCK_CONTEXT,
   extractNonTargetStartingAddsTags,
   guaranteedAddsTagsForTarget,
-  resolveDynamicEffectiveTags,
   type StartingTagLockContext,
 } from "../rules/dynamic_tags.js";
 import {
@@ -21,7 +20,6 @@ import {
   hasAbyssMark,
   hasCraftedMod,
   hasDesecratedMod,
-  lowestConfidence,
 } from "../rules/state_helpers.js";
 import type {
   AffixSide,
@@ -29,10 +27,15 @@ import type {
   CraftingState,
   ItemRarity,
   LeverEntry,
-  ModEntry,
   TargetSpec,
   WeightConfidence,
 } from "../types.js";
+import {
+  evalMdpDesecrateProbs,
+  evalMdpNormalAddProbs,
+  type PreparedMdpSubPool,
+  prepareMdpSubPool,
+} from "./pool_eval_fast.js";
 
 export interface MdpState {
   readonly rarity: ItemRarity;
@@ -285,13 +288,17 @@ export class PoolStatsCache {
   readonly matchingPerfEssences = new Map<number, LeverEntry[]>();
   readonly startingTagLock: StartingTagLockContext;
 
-  private readonly normalCache = new Map<string, AddProbSummary>();
+  private readonly normalNumCache = new Map<number, AddProbSummary>();
+  private readonly normalStrCache = new Map<string, AddProbSummary>();
   private readonly desecrateCache = new Map<string, AddProbSummary>();
   private readonly leverCostCache = new Map<string, number | null>();
-  private readonly normalPool: readonly ModEntry[];
-  private readonly desecratedPool: readonly ModEntry[];
-  private readonly effectiveBaseTags: ReadonlySet<string>;
-  private readonly targetAddsTagsByIdx: readonly (readonly string[])[];
+  private readonly normalSub: PreparedMdpSubPool;
+  private readonly desecSub: PreparedMdpSubPool;
+  private readonly baseSpellLockMask: number;
+  private readonly startingSpellLockMask: number;
+  private readonly targetSpellLockMasks: Uint8Array;
+  private readonly targetIsPrefix: Uint8Array;
+  private readonly allTargetMask: number;
 
   constructor(
     engine: ModPoolEngine,
@@ -306,11 +313,27 @@ export class PoolStatsCache {
     this.ilvl = ilvl;
     this.targets = targets;
     this.priceBook = priceBook;
-    this.normalPool = engine.getModTiers(base.poe2dbSlug, "normal");
-    this.desecratedPool = engine.getModTiers(base.poe2dbSlug, "desecrated");
-    this.effectiveBaseTags = new Set<string>([...base.tags, "default"]);
-    this.targetAddsTagsByIdx = targets.map(guaranteedAddsTagsForTarget);
     this.startingTagLock = startingTagLock;
+    this.normalSub = prepareMdpSubPool(
+      engine.getCompiledPoolIndex(base.poe2dbSlug, "normal"),
+      targets,
+    );
+    this.desecSub = prepareMdpSubPool(
+      engine.getCompiledPoolIndex(base.poe2dbSlug, "desecrated"),
+      targets,
+    );
+    this.baseSpellLockMask = spellLockMaskFromTags(base.tags);
+    this.startingSpellLockMask = spellLockMaskFromTags(startingTagLock.extraTags);
+    this.targetSpellLockMasks = new Uint8Array(targets.length);
+    this.targetIsPrefix = new Uint8Array(targets.length);
+    for (let i = 0; i < targets.length; i += 1) {
+      const t = targets[i];
+      if (t !== undefined) {
+        this.targetSpellLockMasks[i] = spellLockMaskFromTags(guaranteedAddsTagsForTarget(t));
+        this.targetIsPrefix[i] = t.affixSide === "prefix" ? 1 : 0;
+      }
+    }
+    this.allTargetMask = (1 << targets.length) - 1;
 
     const slug = base.poe2dbSlug;
     for (const lv of engine.listLevers(undefined, true)) {
@@ -337,6 +360,17 @@ export class PoolStatsCache {
     }
   }
 
+  private resolveSpellLockMask(hitMask: number, useStartingTagLock: boolean): number {
+    let mask = this.baseSpellLockMask;
+    if (useStartingTagLock) mask |= this.startingSpellLockMask;
+    if (hitMask !== 0) {
+      for (let i = 0; i < this.targetSpellLockMasks.length; i += 1) {
+        if ((hitMask & (1 << i)) !== 0) mask |= this.targetSpellLockMasks[i] ?? 0;
+      }
+    }
+    return mask;
+  }
+
   normalAddProbs(
     openP: boolean,
     openS: boolean,
@@ -344,74 +378,41 @@ export class PoolStatsCache {
     hitMask: number,
     useStartingTagLock = false,
   ): AddProbSummary {
-    const { effectiveTags, dynamicTagKey } = resolveDynamicEffectiveTags(
-      this.effectiveBaseTags,
-      hitMask,
-      this.targetAddsTagsByIdx,
-      useStartingTagLock ? this.startingTagLock.extraTags : undefined,
-    );
-    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${dynamicTagKey}`;
-    const cached = this.normalCache.get(key);
-    if (cached !== undefined) return cached;
+    const effSpellLockMask = this.resolveSpellLockMask(hitMask, useStartingTagLock);
+    const useNumKey =
+      Number.isInteger(floor) &&
+      floor >= 0 &&
+      floor < 256 &&
+      Number.isInteger(hitMask) &&
+      hitMask >= 0 &&
+      hitMask < 65536;
+    let numKey = 0;
+    let strKey = "";
+    if (useNumKey) {
+      const low = (openP ? 1 : 0) | (openS ? 2 : 0) | (effSpellLockMask << 2) | (floor << 7);
+      numKey = hitMask * 32_768 + low;
+      const cached = this.normalNumCache.get(numKey);
+      if (cached !== undefined) return cached;
+    } else {
+      strKey = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${effSpellLockMask}`;
+      const cached = this.normalStrCache.get(strKey);
+      if (cached !== undefined) return cached;
+    }
 
-    const blocked = new Set<string>();
-    for (let i = 0; i < this.targets.length; i += 1) {
-      if ((hitMask & (1 << i)) !== 0) {
-        const fam = this.targets[i]?.familyId;
-        if (fam !== undefined) blocked.add(fam);
-      }
-    }
-    const preMods: ModEntry[] = [];
-    for (const m of this.normalPool) {
-      const sideOk = (m.affixSide === "prefix" && openP) || (m.affixSide === "suffix" && openS);
-      if (!sideOk || m.weight <= 0) continue;
-      if (m.families.some((f) => blocked.has(f))) continue;
-      if (!this.engine.isTagEligible(m, effectiveTags)) continue;
-      preMods.push(m);
-    }
-    const mods = filterPoolWithFamilyExemption(preMods, this.ilvl, floor);
-    let totW = 0;
-    let prefW = 0;
-    for (const m of mods) {
-      totW += m.weight;
-      if (m.affixSide === "prefix") prefW += m.weight;
-    }
-    if (totW <= 0) {
-      const empty: AddProbSummary = {
-        hitProbs: new Map(),
-        missPref: 0.0,
-        missSuff: 0.0,
-        confidence: "unmeasured",
-      };
-      boundedMapSet(this.normalCache, key, empty);
-      return empty;
-    }
-    const conf = lowestConfidence(mods.map((m) => m.weightConfidence));
-    const hitProbs = new Map<number, number>();
-    let hitWP = 0;
-    let hitWS = 0;
-    const suffW = totW - prefW;
-    for (let i = 0; i < this.targets.length; i += 1) {
-      if ((hitMask & (1 << i)) !== 0) continue;
-      const t = this.targets[i];
-      if (t === undefined) continue;
-      let wi = 0;
-      for (const m of mods) {
-        if (t.matchingModIds.has(m.modId)) wi += m.weight;
-      }
-      if (wi > 0) {
-        hitProbs.set(i, wi / totW);
-        if (t.affixSide === "prefix") hitWP += wi;
-        else hitWS += wi;
-      }
-    }
-    const res: AddProbSummary = {
-      hitProbs,
-      missPref: Math.max(0.0, (prefW - hitWP) / totW),
-      missSuff: Math.max(0.0, (suffW - hitWS) / totW),
-      confidence: conf,
-    };
-    boundedMapSet(this.normalCache, key, res);
+    const res = evalMdpNormalAddProbs({
+      sub: this.normalSub,
+      targetCount: this.targets.length,
+      targetIsPrefix: this.targetIsPrefix,
+      allTargetMask: this.allTargetMask,
+      ilvl: this.ilvl,
+      openP,
+      openS,
+      floor,
+      hitMask,
+      effSpellLockMask,
+    });
+    if (useNumKey) boundedMapSet(this.normalNumCache, numKey, res);
+    else boundedMapSet(this.normalStrCache, strKey, res);
     return res;
   }
 
@@ -453,114 +454,24 @@ export class PoolStatsCache {
     echoes: boolean,
     useStartingTagLock = false,
   ): AddProbSummary {
-    const { effectiveTags, dynamicTagKey } = resolveDynamicEffectiveTags(
-      this.effectiveBaseTags,
-      hitMask,
-      this.targetAddsTagsByIdx,
-      useStartingTagLock ? this.startingTagLock.extraTags : undefined,
-    );
-    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${bossTag ?? ""}:${echoes ? 1 : 0}:${dynamicTagKey}`;
+    const effSpellLockMask = this.resolveSpellLockMask(hitMask, useStartingTagLock);
+    const key = `${openP ? 1 : 0}:${openS ? 1 : 0}:${floor}:${hitMask}:${bossTag ?? ""}:${echoes ? 1 : 0}:${effSpellLockMask}`;
     const cached = this.desecrateCache.get(key);
     if (cached !== undefined) return cached;
 
-    const blocked = new Set<string>();
-    for (let i = 0; i < this.targets.length; i += 1) {
-      if ((hitMask & (1 << i)) !== 0) {
-        const fam = this.targets[i]?.familyId;
-        if (fam !== undefined) blocked.add(fam);
-      }
-    }
-    const pools: ReadonlyArray<readonly [string, readonly ModEntry[]]> =
-      bossTag !== null
-        ? [["desecrated", this.desecratedPool]]
-        : [
-            ["normal", this.normalPool],
-            ["desecrated", this.desecratedPool],
-          ];
-    const elig: Array<readonly [ModEntry, number]> = [];
-    for (const [pname, src] of pools) {
-      const preDes: ModEntry[] = [];
-      for (const m of src) {
-        if (bossTag !== null && m.bossTag !== bossTag) continue;
-        const sideOk = (m.affixSide === "prefix" && openP) || (m.affixSide === "suffix" && openS);
-        if (!sideOk) continue;
-        if (m.families.some((f) => blocked.has(f))) continue;
-        if (!this.engine.isTagEligible(m, effectiveTags)) continue;
-        const w = bossTag !== null && pname === "desecrated" ? 1000 : m.weight;
-        if (w <= 0) continue;
-        preDes.push(m);
-      }
-      for (const m of filterPoolWithFamilyExemption(preDes, this.ilvl, floor)) {
-        const w = bossTag !== null && pname === "desecrated" ? 1000 : m.weight;
-        elig.push([m, w]);
-      }
-    }
-    const conf: WeightConfidence = bossTag !== null ? "exact_deterministic" : "empirical_estimate";
-    if (elig.length === 0) {
-      const empty: AddProbSummary = {
-        hitProbs: new Map(),
-        missPref: 0.0,
-        missSuff: 0.0,
-        confidence: conf,
-      };
-      boundedMapSet(this.desecrateCache, key, empty);
-      return empty;
-    }
-    // Exact joint 3-choice unveil allocation under target priority order, matching `pool/actions.ts`
-    // and `ssp_v2/pool_cache.ts`: P(pick target_i) = P(any of target_0..i) - P(any of target_0..i-1).
-    // Under Abyssal Echoes, reroll iff NO target appeared in offer 1 (prob 1 - P_all), multiplying
-    // each target acceptance probability by (1 + (1 - P_all)).
-    const cumIds = new Set<string>();
-    const rawPicks: Array<readonly [number, number]> = [];
-    let prevCumProb = 0.0;
-    for (let i = 0; i < this.targets.length; i += 1) {
-      if ((hitMask & (1 << i)) !== 0) continue;
-      const t = this.targets[i];
-      if (t === undefined) continue;
-      for (const id of t.matchingModIds) cumIds.add(id);
-      const cumProb = exactThreeChoiceUnveilProb(elig, cumIds);
-      const delta = Math.max(0.0, cumProb - prevCumProb);
-      if (delta > 1e-12) {
-        rawPicks.push([i, delta]);
-      }
-      prevCumProb = Math.max(prevCumProb, cumProb);
-    }
-    const singleMissProb = Math.max(0.0, 1.0 - prevCumProb);
-    const echoMult = echoes ? 1.0 + singleMissProb : 1.0;
-    const hitProbs = new Map<number, number>();
-    for (const [i, p] of rawPicks) {
-      hitProbs.set(i, p * echoMult);
-    }
-    const remProb = echoes ? singleMissProb * singleMissProb : singleMissProb;
-
-    let nonTargetTotW = 0;
-    let nonTargetPrefW = 0;
-    let totW = 0;
-    let prefW = 0;
-    for (const [m, w] of elig) {
-      totW += w;
-      if (m.affixSide === "prefix") prefW += w;
-      if (!cumIds.has(m.modId)) {
-        nonTargetTotW += w;
-        if (m.affixSide === "prefix") nonTargetPrefW += w;
-      }
-    }
-    const fracP =
-      nonTargetTotW > 0
-        ? nonTargetPrefW / nonTargetTotW
-        : totW > 0
-          ? prefW / totW
-          : openP && !openS
-            ? 1.0
-            : !openP && openS
-              ? 0.0
-              : 0.5;
-    const res: AddProbSummary = {
-      hitProbs,
-      missPref: remProb * fracP,
-      missSuff: remProb * (1.0 - fracP),
-      confidence: conf,
-    };
+    const res = evalMdpDesecrateProbs({
+      normalSub: this.normalSub,
+      desecSub: this.desecSub,
+      targetCount: this.targets.length,
+      ilvl: this.ilvl,
+      openP,
+      openS,
+      floor,
+      hitMask,
+      bossTag,
+      echoes,
+      effSpellLockMask,
+    });
     boundedMapSet(this.desecrateCache, key, res);
     return res;
   }

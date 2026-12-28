@@ -55,19 +55,91 @@ export function isUnitDistribution(items: ReadonlyArray<readonly [SspV2State, nu
 export function mergeTransitions(
   items: ReadonlyArray<readonly [SspV2State, number]>,
 ): Array<readonly [SspV2State, number]> {
-  const acc = new Map<number, { st: SspV2State; p: number }>();
-  let tot = 0;
-  for (const [st, p] of items) {
-    if (p <= 1e-12) continue;
-    const code = encodeV2State(st);
-    const prev = acc.get(code);
-    if (prev !== undefined) prev.p += p;
-    else acc.set(code, { st, p });
-    tot += p;
+  const n = items.length;
+  if (n === 0) return [];
+  if (n === 1) {
+    const first = items[0];
+    return first !== undefined && first[1] > 1e-12 ? [[first[0], 1.0]] : [];
   }
-  if (tot <= 0) return [];
+  const codes: number[] = [];
+  const states: SspV2State[] = [];
+  const probs: number[] = [];
+  let tot = 0;
+
+  if (n <= 12) {
+    // Small-list linear merge avoids Map allocation overhead for typical 2..8 outcome transitions.
+    for (let i = 0; i < n; i += 1) {
+      const entry = items[i];
+      if (entry === undefined) continue;
+      const p = entry[1];
+      if (p <= 1e-12) continue;
+      const code = encodeV2State(entry[0]);
+      let found = -1;
+      for (let j = 0; j < codes.length; j += 1) {
+        if (codes[j] === code) {
+          found = j;
+          break;
+        }
+      }
+      if (found >= 0) {
+        probs[found] = (probs[found] ?? 0) + p;
+      } else {
+        codes.push(code);
+        states.push(entry[0]);
+        probs.push(p);
+      }
+      tot += p;
+    }
+  } else {
+    const idxByCode = new Map<number, number>();
+    for (let i = 0; i < n; i += 1) {
+      const entry = items[i];
+      if (entry === undefined) continue;
+      const p = entry[1];
+      if (p <= 1e-12) continue;
+      const code = encodeV2State(entry[0]);
+      const found = idxByCode.get(code);
+      if (found !== undefined) {
+        probs[found] = (probs[found] ?? 0) + p;
+      } else {
+        idxByCode.set(code, codes.length);
+        codes.push(code);
+        states.push(entry[0]);
+        probs.push(p);
+      }
+      tot += p;
+    }
+  }
+
+  const m = codes.length;
+  if (m === 0 || tot <= 0) return [];
+  // Insertion sort ascending by `codes` (exact match to numeric sort order)
+  for (let i = 1; i < m; i += 1) {
+    const kc = codes[i] ?? 0;
+    const ks = states[i];
+    const kp = probs[i] ?? 0;
+    let j = i - 1;
+    while (j >= 0 && (codes[j] ?? 0) > kc) {
+      codes[j + 1] = codes[j] ?? 0;
+      const sj = states[j];
+      if (sj !== undefined) states[j + 1] = sj;
+      probs[j + 1] = probs[j] ?? 0;
+      j -= 1;
+    }
+    codes[j + 1] = kc;
+    if (ks !== undefined) states[j + 1] = ks;
+    probs[j + 1] = kp;
+  }
+
   const inv = Math.abs(tot - 1.0) <= 1e-9 ? 1.0 : 1.0 / tot;
-  return [...acc.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => [v.st, v.p * inv]);
+  const out: Array<readonly [SspV2State, number]> = [];
+  for (let i = 0; i < m; i += 1) {
+    const st = states[i];
+    if (st !== undefined) {
+      out.push([st, (probs[i] ?? 0) * inv]);
+    }
+  }
+  return out;
 }
 
 function combineWhittleWithNewJunk(

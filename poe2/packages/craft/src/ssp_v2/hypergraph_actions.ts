@@ -9,7 +9,6 @@ import {
   REGAL_ORB_FLOORS,
   TRANSMUTE_ORB_FLOORS,
 } from "../rules/version_rules.js";
-import type { LeverEntry } from "../types.js";
 import {
   calcProgressProb,
   computeActionExpectedMoneyCost,
@@ -120,22 +119,15 @@ export function synthesizeHyperedgeActions(
   readonly usedFallbackExemption: boolean;
 } {
   const raw: HyperedgeAction[] = [];
-  const { goalSet, priceModel, jackpot } = cache;
+  const { goalSet, jackpot } = cache;
   const freshCode = encodeV2State(freshState);
   const stCode = encodeV2State(st);
 
   const pushLever: PushLeverFn = (leverName, omens, trans, confidence, opts) => {
     if (trans.length === 0) return;
-    const lv = cache.resolveLeverSafe(leverName);
-    if (lv === null) return;
-    const omEntries: LeverEntry[] = [];
-    for (const o of omens) {
-      const oe = cache.resolveLeverSafe(o);
-      if (oe === null) return;
-      omEntries.push(oe);
-    }
-    const price = priceModel.effectiveActionCost(lv, omEntries, 1);
-    if (price === null) return;
+    const resolved = cache.resolveActionPrice(leverName, omens);
+    if (resolved === null) return;
+    const { lever: lv, price } = resolved;
 
     let freshReturnProb = 0;
     for (const [ns, p] of trans) {

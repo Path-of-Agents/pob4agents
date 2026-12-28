@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, GOLDEN, JSON_SHAPE } from "./case_types.js";
+import { CRAFT_CATALOG_V8_CACHE, type E2eCase, GOLDEN, JSON_SHAPE } from "./case_types.js";
 import { CRAFT_PLAYBOOK_JSON, POE2_RARE_BOW, POE2_RARE_HELMET } from "./fixtures.js";
 
 const BASE = ["--base", "Kamasan Tiara", "--ilvl", "82"] as const;
@@ -21,6 +21,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "inspect", "--base", "Attuned Wand", "--ilvl", "82"],
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-inspect-base-json",
@@ -39,6 +40,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     json: { ok: true, mode: "base_pool", baseType: "Attuned Wand", ilvl: 82 },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-inspect-file-text",
@@ -47,6 +49,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     seed: HELMET,
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-odds-text",
@@ -54,6 +57,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "odds", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-odds-json",
@@ -62,6 +66,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: JSON_SHAPE,
     json: { ok: true, base: "Kamasan Tiara", baseSlug: "Helmets_int", ilvl: 82 },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-plan-text",
@@ -69,6 +74,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "plan", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-plan-json",
@@ -77,6 +83,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: JSON_SHAPE,
     json: { ok: true, baseType: "Kamasan Tiara", baseSlug: "Helmets_int", ilvl: 82 },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
 
   // The three inputs of the #TG-TS15 comparison with the frozen oracle's 0.5.5 recording, pinned
@@ -89,6 +96,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     json: { ok: true, patch: "1.0.0", baseType: "Warmonger Bow", ilvl: 82 },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-odds-exalted-json",
@@ -103,6 +111,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
       ilvl: 82,
       "evaluation.lever": "Exalted Orb",
     },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-plan-wand-json",
@@ -111,6 +120,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     json: { ok: true, patch: "1.0.0", baseType: "Attuned Wand", ilvl: 82 },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-plan-v2-text",
@@ -118,6 +128,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "plan-v2", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-plan-v2-json",
@@ -132,6 +143,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
       baseSlug: "Helmets_int",
       ilvl: 82,
     },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-sweetspot-text",
@@ -139,6 +151,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "sweetspot", "--base", "Kamasan Tiara", "--want", "Life"],
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-omens-text",
@@ -146,6 +159,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "omens"],
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-base-price-offline-json",
@@ -162,6 +176,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 1,
     stdout: GOLDEN,
     json: { ok: false },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-unknown-target-json",
@@ -170,6 +185,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 1,
     stdout: GOLDEN,
     json: { ok: false },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
 
   // an item in progress: the next step, and what buying instead would cost
@@ -180,6 +196,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     seed: HELMET,
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-next-json",
@@ -189,6 +206,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: JSON_SHAPE,
     json: { ok: true, baseType: "Kamasan Tiara", baseSlug: "Helmets_int", ilvl: 82 },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-next-v2-text",
@@ -197,6 +215,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     seed: HELMET,
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-buy-vs-craft-offline-text",
@@ -204,6 +223,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "buy-vs-craft", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-buy-vs-craft-offline-json",
@@ -212,6 +232,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: JSON_SHAPE,
     json: { ok: true, securableLocked: true, baseName: "Kamasan Tiara", ilvl: 82 },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-for-slot-offline-text",
@@ -219,6 +240,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "for-slot", "--slot", "Helmet", "--budget", "10", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-for-slot-offline-json",
@@ -227,6 +249,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: JSON_SHAPE,
     json: { ok: true, slot: "Helmet", budgetEx: 10, securableLocked: true },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
 
   // verify-playbook: a seeded Monte Carlo run over a JSON flowchart
@@ -237,6 +260,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: JSON_SHAPE,
     json: { ok: true, valid: true, baseType: "Amethyst Ring", ilvl: 79, nSims: 60, seed: 42 },
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-verify-playbook-file-text",
@@ -245,6 +269,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     seed: PLAYBOOK,
     exit: 0,
     stdout: GOLDEN,
+    writes: [CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-verify-playbook-missing-file-json",
@@ -279,7 +304,7 @@ export const CRAFT_CASES: readonly E2eCase[] = [
       "session.baseName": "Amethyst Ring",
       "session.stepCount": 0,
     },
-    writes: ["cwd/bench.json"],
+    writes: ["cwd/bench.json", CRAFT_CATALOG_V8_CACHE],
   },
   {
     id: "craft-emulate-apply-json",
@@ -333,6 +358,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: JSON_SHAPE,
     json: { ok: true, action: "start", sessionPath: /[\\/]rt[\\/]craft_emulate\.json$/ },
-    writes: ["rt/craft_emulate.json"],
+    writes: ["rt/craft_emulate.json", CRAFT_CATALOG_V8_CACHE],
   },
 ];

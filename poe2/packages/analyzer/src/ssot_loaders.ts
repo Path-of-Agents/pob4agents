@@ -4,12 +4,10 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { AppError, EXIT_CODES, echoPath, isRecord, stripUtf8Bom } from "@pob4agents/core";
 import {
-  CraftDataStore,
   type JackpotWhitelistDoc,
-  ModPoolEngine,
+  type ModPoolEngine,
   type ParseJackpotWhitelistOptions,
   PriceBook,
-  parseCraftingDataCatalog,
   parseJackpotWhitelistDoc,
 } from "@pob4agents/craft";
 import { readTrade2RealmDocs } from "@pob4agents/market";
@@ -26,6 +24,11 @@ import {
   resolveRealmMetaBundle,
   type WaystoneBricksDoc,
 } from "@pob4agents/solvers";
+import {
+  type CraftCatalogCacheOptions,
+  loadCraftCatalogFromDirWithCache,
+  registerCraftCatalogClearListener,
+} from "./craft_catalog_cache.js";
 
 export interface LoadJackpotWhitelistFileOptions extends ParseJackpotWhitelistOptions {
   readonly useCache?: boolean | undefined;
@@ -33,6 +36,7 @@ export interface LoadJackpotWhitelistFileOptions extends ParseJackpotWhitelistOp
 }
 
 const craftEngineCache = new Map<string, ModPoolEngine>();
+registerCraftCatalogClearListener(() => craftEngineCache.clear());
 const runeCatalogCache = new Map<string, RuneInstillCatalog>();
 const jackpotWhitelistCache = new Map<string, JackpotWhitelistDoc>();
 
@@ -49,57 +53,25 @@ function readGzipJsonFile(filePath: string): unknown {
   return parsed;
 }
 
-function readOptionalGzipJson(filePath: string): unknown {
-  if (!fs.existsSync(filePath)) {
-    return undefined;
-  }
-  return readGzipJsonFile(filePath);
-}
-
-function readOptionalJson(filePath: string): unknown {
-  if (!fs.existsSync(filePath)) {
-    return undefined;
-  }
-  return readJsonFile(filePath);
-}
-
 /**
  * Load and cache the PoE2 crafting `ModPoolEngine` from an explicit SSOT `data/` directory.
+ * Uses the version-keyed precompiled `craft_catalog` disk cache on cold process start.
  */
-export function loadCraftEngineFromDir(dataDir: string): ModPoolEngine {
+export function loadCraftEngineFromDir(
+  dataDir: string,
+  options?: CraftCatalogCacheOptions,
+): ModPoolEngine {
   const resolvedDir = path.resolve(dataDir);
-  const cached = craftEngineCache.get(resolvedDir);
-  if (cached !== undefined) {
-    return cached;
+  if (options === undefined) {
+    const cached = craftEngineCache.get(resolvedDir);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const loaded = loadCraftCatalogFromDirWithCache(resolvedDir);
+    craftEngineCache.set(resolvedDir, loaded.engine);
+    return loaded.engine;
   }
-
-  const weightsPath = path.join(resolvedDir, "modsview_weights.json.gz");
-  if (!fs.existsSync(weightsPath)) {
-    throw new AppError(
-      "POE2-ASSET-NOT-FOUND",
-      "AssetMissing",
-      `Required PoE2 crafting weights asset not found: ${echoPath(weightsPath)}`,
-      { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
-    );
-  }
-
-  const modsView = readGzipJsonFile(weightsPath);
-  const overrides = readOptionalJson(path.join(resolvedDir, "weights_overrides.json"));
-  const enBases = readOptionalGzipJson(path.join(resolvedDir, "poe2_en_bases.json.gz"));
-  const l10n = readOptionalGzipJson(path.join(resolvedDir, "poe2_craft_l10n.json.gz"));
-  const cnPatch = readOptionalGzipJson(path.join(resolvedDir, "wegame_cn_stat_patch.json.gz"));
-
-  const catalog = parseCraftingDataCatalog({
-    modsView,
-    overrides,
-    enBases,
-    l10n,
-    cnPatch,
-  });
-  const store = new CraftDataStore(catalog);
-  const engine = new ModPoolEngine(store);
-  craftEngineCache.set(resolvedDir, engine);
-  return engine;
+  return loadCraftCatalogFromDirWithCache(resolvedDir, options).engine;
 }
 
 /**

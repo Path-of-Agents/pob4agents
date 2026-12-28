@@ -102,10 +102,20 @@ export class OrderBookPriceModel {
     } catch {
       return null;
     }
+    if (this.stockByKey.size === 0) {
+      return {
+        unitCostEx: rawTotal,
+        stockTight: false,
+        stockWarning: null,
+      };
+    }
     let extraSlippage = 0;
     let stockTight = false;
     let warn: string | null = null;
-    for (const item of [lever, ...omens]) {
+    const totalItems = 1 + omens.length;
+    for (let idx = 0; idx < totalItems; idx += 1) {
+      const item = idx === 0 ? lever : omens[idx - 1];
+      if (item === undefined) continue;
       const entry = this.stockByKey.get(item.leverId) ?? this.stockByKey.get(normKey(item.name));
       if (entry === undefined) continue;
       const softCap =

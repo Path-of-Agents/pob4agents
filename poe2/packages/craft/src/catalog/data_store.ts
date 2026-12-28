@@ -29,6 +29,7 @@ import {
   SPECIAL_BASE_SPECS,
   ZH_BASE_ALIASES,
 } from "./base_catalog.js";
+import { type CompiledModPoolIndex, compileModPoolIndex } from "./bitmask_index.js";
 import { CraftL10nIndex } from "./l10n_index.js";
 import type { CraftingDataCatalog } from "./schemas.js";
 import {
@@ -38,6 +39,7 @@ import {
   slotLimitsForSlug,
   stripNumbersToPattern,
 } from "./slug_compiler.js";
+import type { CraftStorePrecompiledSnapshot } from "./store_snapshot.js";
 
 export const EXPECTED_GAME_PATCH = CRAFT_VERSION_RULES.patch;
 
@@ -56,19 +58,32 @@ export class CraftDataStore {
   readonly dormantPoe1Orbs: ReadonlySet<string>;
   private readonly slugLowMap = new Map<string, string>();
   private readonly compiledBySlug = new Map<string, readonly ModEntry[]>();
+  private readonly poolIndexByKey = new Map<string, CompiledModPoolIndex>();
   private readonly inspectorCache = new Map<string, InspectorSlugIndex>();
   private leversCache: readonly LeverEntry[] | null = null;
   private leversByKeyCache: ReadonlyMap<string, LeverEntry> | null = null;
   private globalPatCache: ReadonlySet<string> | null = null;
   private globalPatSideCache: ReadonlyMap<string, AffixSide | "ambiguous"> | null = null;
 
-  constructor(catalog: CraftingDataCatalog) {
+  constructor(catalog: CraftingDataCatalog, precompiled?: CraftStorePrecompiledSnapshot) {
     this.catalog = catalog;
     this.patch = catalog.modsView.patch || catalog.overrides.patch || "unknown";
     this.patchMismatchWarning =
       this.patch !== EXPECTED_GAME_PATCH
         ? `[待复核] 词缀权重包补丁版本 (${this.patch}) 与预期 ${EXPECTED_GAME_PATCH} 不一致，需复核。`
         : null;
+    if (precompiled !== undefined) {
+      this.l10n = new CraftL10nIndex(undefined, undefined, undefined, precompiled.l10n);
+      for (const [k, v] of precompiled.slugLowMap) {
+        this.slugLowMap.set(k, v);
+      }
+      this.measuredSlugs = new Set(precompiled.measuredSlugs);
+      this.removedLevers = new Set(precompiled.removedLevers);
+      this.dormantPoe1Orbs = new Set(precompiled.dormantPoe1Orbs);
+      this.leversCache = Object.freeze([...precompiled.levers]);
+      this.leversByKeyCache = new Map(precompiled.leversByKey);
+      return;
+    }
     this.l10n = new CraftL10nIndex(catalog.enBases, catalog.l10n, catalog.cnPatch);
 
     const measured = new Set<string>();
@@ -85,6 +100,35 @@ export class CraftDataStore {
     );
   }
 
+  toPrecompiledSnapshot(): CraftStorePrecompiledSnapshot {
+    this.ensureLevers();
+    return {
+      l10n: this.l10n.toSnapshot(),
+      measuredSlugs: new Set(this.measuredSlugs),
+      slugLowMap: new Map(this.slugLowMap),
+      removedLevers: new Set(this.removedLevers),
+      dormantPoe1Orbs: new Set(this.dormantPoe1Orbs),
+      levers: Object.freeze([...(this.leversCache ?? [])]),
+      leversByKey: new Map(this.leversByKeyCache ?? []),
+    };
+  }
+
+  getCompiledPoolIndex(slug: string, sourcePool?: string): CompiledModPoolIndex {
+    const key = sourcePool !== undefined ? `${slug}\0${sourcePool}` : `${slug}\0*`;
+    const cached = this.poolIndexByKey.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const allMods = this.getModsForSlug(slug);
+    const filtered =
+      sourcePool === undefined
+        ? allMods
+        : Object.freeze(allMods.filter((m) => m.sourcePool === sourcePool));
+    const index = compileModPoolIndex(filtered);
+    this.poolIndexByKey.set(key, index);
+    return index;
+  }
+
   getModsForSlug(slug: string): readonly ModEntry[] {
     const cached = this.compiledBySlug.get(slug);
     if (cached !== undefined) {
@@ -94,7 +138,7 @@ export class CraftDataStore {
     if (raw === undefined) {
       return [];
     }
-    const compiled = compileSlugMods(slug, raw, this.catalog.overrides);
+    const compiled = Object.freeze(compileSlugMods(slug, raw, this.catalog.overrides));
     this.compiledBySlug.set(slug, compiled);
     return compiled;
   }
@@ -143,7 +187,7 @@ export class CraftDataStore {
       byKey.set(lv.leverId, lv);
       byKey.set(normKey(lv.name), lv);
     }
-    this.leversCache = levers;
+    this.leversCache = Object.freeze(levers);
     this.leversByKeyCache = byKey;
   }
 
