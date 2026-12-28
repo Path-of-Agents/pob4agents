@@ -50,8 +50,7 @@ function upsertWeaponSetTag(specInner: string, wsNum: 1 | 2 | 3, ids: readonly n
       const dup = blocks[i];
       if (dup !== undefined) out = removeTagWithIndentLine(out, dup.start, dup.end);
     }
-    const openEnd = first.full.indexOf(">") + 1;
-    const nextOpen = setTagAttribute(first.full.slice(0, openEnd), "nodes", csv);
+    const nextOpen = setTagAttribute(first.openTag, "nodes", csv);
     const rebuilt = first.selfClosing ? nextOpen : `${nextOpen}${first.inner}</${tagName}>`;
     return `${out.slice(0, first.start)}${rebuilt}${out.slice(first.end)}`;
   }
@@ -100,6 +99,7 @@ export function renderSpecXmlSnippet(spec: TreeApplySpecEntry): string {
 
 function rewriteSingleSpecBlock(
   specFull: string,
+  specOpenTag: string,
   specHeader: string,
   specInner: string,
   specSelfClosing: boolean,
@@ -202,8 +202,7 @@ function rewriteSingleSpecBlock(
     return { rebuilt: specFull, changed: false, addedNodeIds: [], removedNodeIds: [] };
   }
 
-  const openEnd = specFull.indexOf(">") + 1;
-  let openTag = specSelfClosing ? `${specFull.slice(0, openEnd - 2)}>` : specFull.slice(0, openEnd);
+  let openTag = specSelfClosing ? `${specOpenTag.slice(0, -2)}>` : specOpenTag;
   openTag = setTagAttribute(openTag, "nodes", nextAll.join(","));
   if (entry.title !== undefined && entry.title.trim().length > 0) {
     openTag = setTagAttribute(openTag, "title", escapeXmlText(entry.title.trim()));
@@ -298,6 +297,7 @@ function applyMultiSpecsToTreeInner(params: {
       if (sb !== undefined) {
         const res = rewriteSingleSpecBlock(
           sb.full,
+          sb.openTag,
           sb.header,
           sb.inner,
           sb.selfClosing,
@@ -462,6 +462,7 @@ export function applyTreeSpecsToBuildXml(
       }
       const res = rewriteSingleSpecBlock(
         targetSpec.full,
+        targetSpec.openTag,
         targetSpec.header,
         targetSpec.inner,
         targetSpec.selfClosing,
@@ -514,8 +515,7 @@ export function applyTreeSpecsToBuildXml(
     };
   }
 
-  const treeOpenEnd = treeBlock.full.indexOf(">") + 1;
-  let treeOpen = treeBlock.full.slice(0, treeOpenEnd);
+  let treeOpen = treeBlock.openTag;
   if (activeChanged) {
     treeOpen = setTagAttribute(treeOpen, "activeSpec", String(nextActiveSpec));
   }

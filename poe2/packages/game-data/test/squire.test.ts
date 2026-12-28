@@ -308,4 +308,51 @@ describe("game-data/squire primitives", () => {
     });
     assert.equal(invalid.success, false);
   });
+
+  it("parses Squire signals and 6-slot ItemSets when XML tag attributes contain literal '>' arrows", () => {
+    const arrowXml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      "<PathOfBuilding2>",
+      '  <Tree note="Campaign -> Endgame" activeSpec="1">',
+      `    <Spec title="Lv 70 -> 90" treeVersion="1_0" nodes="39383,15395,${SQUIRE_ASCENDANCY_NODE_ID}">`,
+      '      <WeaponSet1 nodes=""/>',
+      "    </Spec>",
+      "  </Tree>",
+      '  <Skills note="Lv 70 -> 90" activeSkillSet="1">',
+      '    <SkillSet title="Act 1 -> 2" id="1">',
+      '      <Skill enabled="true">',
+      '        <Gem note="Lv 1 -> 20" skillId="SquireCompanionPlayer" nameSpec="Summon Squire" level="20" enabled="true"/>',
+      "      </Skill>",
+      "    </SkillSet>",
+      "  </Skills>",
+      '  <Items note="Main -> Swap" activeItemSet="1">',
+      '    <ItemSet id="1" title="Act 1 -> [Squire]">',
+      '      <Slot note="Main -> Off" name="Weapon 1" itemId="1"/>',
+      "    </ItemSet>",
+      '    <ItemSet title="[Squire] Act 1 -> Endgame" id="2">',
+      '      <Slot note="Squire -> Sword" name="Weapon 1" itemId="10"/>',
+      '      <Slot note="Squire -> Helm" name="Helmet" itemId="11"/>',
+      '      <Slot name="Ring 1" itemId="99"/>',
+      "    </ItemSet>",
+      "  </Items>",
+      "</PathOfBuilding2>",
+    ].join("\r\n");
+
+    const parsed = parseSquireSignalsFromXml(arrowXml);
+    assert.equal(parsed.hasAscendancyNode, true);
+    assert.equal(parsed.hasSquireSkill, true);
+    assert.equal(parsed.hasSquireItemSet, true);
+    assert.equal(parsed.activeItemSetId, 1);
+
+    const set1 = parsed.itemSets.find((s) => s.id === 1);
+    assert.equal(set1?.title, "Act 1 -> [Squire]");
+    assert.deepEqual(set1?.slots, []);
+
+    const set2 = parsed.itemSets.find((s) => s.id === 2);
+    assert.equal(set2?.title, "[Squire] Act 1 -> Endgame");
+    assert.deepEqual(set2?.slots, [
+      { name: "Weapon 1", itemId: 10 },
+      { name: "Helmet", itemId: 11 },
+    ]);
+  });
 });

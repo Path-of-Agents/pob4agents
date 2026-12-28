@@ -302,17 +302,58 @@ interface PendingUniqueEval {
   readonly alreadyEquippedElsewhere: boolean;
 }
 
+async function readShadowDps(w: AnalyzerWorker): Promise<number> {
+  const st = await w.call("get_stats", {}, 15_000);
+  const inner = readRecord(st, "stats");
+  const map = Object.keys(inner).length > 0 ? inner : st;
+  return (
+    readFiniteNumber(map, "CombinedDPS", 0) ||
+    readFiniteNumber(map, "TotalDPS", 0) ||
+    readFiniteNumber(map, "CombinedAvg", 0)
+  );
+}
+
+async function measureShadowBaselineDps(
+  worker: AnalyzerWorker,
+  spec: ExtremeShadowConfigSpec | undefined,
+  options: UniqueProbeOptions,
+): Promise<number | undefined> {
+  if (spec === undefined || !hasRemainingTime(options, 5)) {
+    return undefined;
+  }
+  const res = await withShadowConfigOverrides(worker, spec.configOverrides, readShadowDps).catch(
+    () => null,
+  );
+  if (res?.shadowVerified === true && Number.isFinite(res.result) && res.result > 0) {
+    return res.result;
+  }
+  return undefined;
+}
+
 async function evaluatePendingUniqueCandidateLive(params: {
   readonly worker: AnalyzerWorker;
   readonly p1: ExtremeP1Result;
   readonly cand: PendingUniqueEval;
   readonly subzeroSpec: ExtremeShadowConfigSpec | undefined;
+  readonly shadowSubzeroBaseDps: number | undefined;
   readonly bossSpec: ExtremeShadowConfigSpec | undefined;
+  readonly shadowBossBaseDps: number | undefined;
   readonly realm: Trade2Realm;
   readonly options: UniqueProbeOptions;
   readonly warnings: string[];
 }): Promise<ExtremeCandidateInput | null> {
-  const { worker, p1, cand, subzeroSpec, bossSpec, realm, options, warnings } = params;
+  const {
+    worker,
+    p1,
+    cand,
+    subzeroSpec,
+    shadowSubzeroBaseDps,
+    bossSpec,
+    shadowBossBaseDps,
+    realm,
+    options,
+    warnings,
+  } = params;
   const baseDps = p1.baseline.dps;
   const baseEhp = p1.baseline.ehp;
   try {
@@ -333,34 +374,33 @@ async function evaluatePendingUniqueCandidateLive(params: {
         let shadowBossDpsPct: number | undefined;
         if (
           subzeroSpec !== undefined &&
+          shadowSubzeroBaseDps !== undefined &&
+          shadowSubzeroBaseDps > 0 &&
           pctDelta(measured.dps, baseDps) > 1.5 &&
           hasRemainingTime(options, 4)
         ) {
           const sub = await withShadowConfigOverrides(
             w,
             subzeroSpec.configOverrides,
-            async (sw) => {
-              const st = await sw.call("get_stats", {}, 15_000);
-              const inner = readRecord(st, "stats");
-              const map = Object.keys(inner).length > 0 ? inner : st;
-              return (
-                readFiniteNumber(map, "CombinedDPS", 0) || readFiniteNumber(map, "TotalDPS", 0)
-              );
-            },
+            readShadowDps,
           ).catch(() => null);
-          if (sub?.shadowVerified === true && typeof sub.result === "number" && baseDps > 0) {
-            shadowSubzeroDpsPct = pctDelta(sub.result, baseDps);
+          if (sub?.shadowVerified === true && Number.isFinite(sub.result)) {
+            shadowSubzeroDpsPct = pctDelta(sub.result, shadowSubzeroBaseDps);
           }
         }
-        if (bossSpec !== undefined && hasRemainingTime(options, 4)) {
-          const boss = await withShadowConfigOverrides(w, bossSpec.configOverrides, async (sw) => {
-            const st = await sw.call("get_stats", {}, 15_000);
-            const inner = readRecord(st, "stats");
-            const map = Object.keys(inner).length > 0 ? inner : st;
-            return readFiniteNumber(map, "CombinedDPS", 0) || readFiniteNumber(map, "TotalDPS", 0);
-          }).catch(() => null);
-          if (boss?.shadowVerified === true && typeof boss.result === "number" && baseDps > 0) {
-            shadowBossDpsPct = pctDelta(boss.result, baseDps);
+        if (
+          bossSpec !== undefined &&
+          shadowBossBaseDps !== undefined &&
+          shadowBossBaseDps > 0 &&
+          hasRemainingTime(options, 4)
+        ) {
+          const boss = await withShadowConfigOverrides(
+            w,
+            bossSpec.configOverrides,
+            readShadowDps,
+          ).catch(() => null);
+          if (boss?.shadowVerified === true && Number.isFinite(boss.result)) {
+            shadowBossDpsPct = pctDelta(boss.result, shadowBossBaseDps);
           }
         }
         return { measured, shadowSubzeroDpsPct, shadowBossDpsPct };
@@ -554,9 +594,15 @@ export async function mineOfflineUniqueCandidatesLive(
   );
 
   const out: ExtremeCandidateInput[] = [];
+  const topPending = pending.slice(0, MAX_UNIQUE_LIVE_COW_EVALS);
+  if (topPending.length === 0) {
+    return { candidates: out, protectedSlotsSkipped, warnings };
+  }
   const subzeroSpec = shadows.find((s) => s.name === "SHADOW_SUBZERO_RES");
   const bossSpec = shadows.find((s) => s.name === "SHADOW_BOSS");
-  for (const cand of pending.slice(0, MAX_UNIQUE_LIVE_COW_EVALS)) {
+  const shadowSubzeroBaseDps = await measureShadowBaselineDps(worker, subzeroSpec, options);
+  const shadowBossBaseDps = await measureShadowBaselineDps(worker, bossSpec, options);
+  for (const cand of topPending) {
     if (!hasRemainingTime(options, 5)) {
       break;
     }
@@ -565,7 +611,9 @@ export async function mineOfflineUniqueCandidatesLive(
       p1,
       cand,
       subzeroSpec,
+      shadowSubzeroBaseDps,
       bossSpec,
+      shadowBossBaseDps,
       realm,
       options,
       warnings,

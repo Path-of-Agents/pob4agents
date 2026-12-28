@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { decodeXmlEntities, partitionItemBondedLines } from "@pob4agents/build-import";
+import { findXmlOpenTagEnd } from "@pob4agents/game-data";
 
 interface XmlItemSpan {
   readonly start: number;
@@ -68,13 +69,14 @@ function scanOpeningTagAttrs(xml: string, tagName: string): readonly string[] {
       cursor = openIdx + needleLen;
       continue;
     }
-    const gtIdx = xml.indexOf(">", openIdx + needleLen);
-    if (gtIdx < 0) {
+    const tagEnd = findXmlOpenTagEnd(xml, openIdx);
+    if (tagEnd < 0) {
       break;
     }
+    const gtIdx = tagEnd - 1;
     const rawEnd = xml.charCodeAt(gtIdx - 1) === 47 ? gtIdx - 1 : gtIdx;
     results.push(xml.slice(openIdx + needleLen, rawEnd));
-    cursor = gtIdx + 1;
+    cursor = tagEnd;
   }
   return results;
 }
@@ -94,15 +96,16 @@ function scanItemSpans(xml: string): readonly XmlItemSpan[] {
       cursor = openIdx + openNeedle.length;
       continue;
     }
-    const gtIdx = xml.indexOf(">", openIdx + openNeedle.length);
-    if (gtIdx < 0) {
+    const tagEnd = findXmlOpenTagEnd(xml, openIdx);
+    if (tagEnd < 0) {
       break;
     }
+    const gtIdx = tagEnd - 1;
     if (xml.charCodeAt(gtIdx - 1) === 47) {
-      cursor = gtIdx + 1;
+      cursor = tagEnd;
       continue;
     }
-    const closeIdx = low.indexOf(closeNeedle, gtIdx + 1);
+    const closeIdx = low.indexOf(closeNeedle, tagEnd);
     if (closeIdx < 0) {
       break;
     }
@@ -111,8 +114,8 @@ function scanItemSpans(xml: string): readonly XmlItemSpan[] {
     spans.push({
       start: openIdx,
       end,
-      openTag: xml.slice(openIdx, gtIdx + 1),
-      body: xml.slice(gtIdx + 1, closeIdx),
+      openTag: xml.slice(openIdx, tagEnd),
+      body: xml.slice(tagEnd, closeIdx),
       closeTag: xml.slice(closeIdx, end),
       id: readAttrLinear(attrs, "id").trim(),
     });
@@ -314,11 +317,11 @@ function remapModRangeTailLinear(tailPart: string, removedIndices: ReadonlySet<n
       scanFrom = openIdx + needle.length;
       continue;
     }
-    const gtIdx = tailPart.indexOf(">", openIdx + needle.length);
-    if (gtIdx < 0) {
+    const tagEnd = findXmlOpenTagEnd(tailPart, openIdx);
+    if (tagEnd < 0) {
       break;
     }
-    const tagEnd = gtIdx + 1;
+    const gtIdx = tagEnd - 1;
     const rawAttrEnd = tailPart.charCodeAt(gtIdx - 1) === 47 ? gtIdx - 1 : gtIdx;
     const attrs = tailPart.slice(openIdx + needle.length, rawAttrEnd);
     const idRaw = readAttrLinear(attrs, "id").trim();

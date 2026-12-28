@@ -72,6 +72,8 @@ const BRIDGE_RPC_READ_ONLY_METHODS: ReadonlySet<string> = new Set([
   "eval_isolated_node",
   "node_power",
   "eval_node_paths",
+  "eval_unallocated_notables",
+  "eval_compare_slots",
   "rank_supports",
   "rank_uniques_slot",
   "trade_generate_query",

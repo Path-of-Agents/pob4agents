@@ -167,4 +167,47 @@ describe("PoE2 XML weapon-set inspection and stripping", () => {
     assert.ok(res.xml.includes('<SocketIdURL nodeId="303"'));
     assert.ok(!res.xml.includes('<SocketIdURL nodeId="304"'));
   });
+
+  it("strips weapon set cleanly when <Tree>, <Spec>, <Overrides>, <Sockets>, and <ItemSet> attributes contain literal '>'", () => {
+    const arrowXml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      "<PathOfBuilding2>",
+      '  <Build level="93" className="Duelist" ascendClassName="Master at Arms"/>',
+      '  <Tree note="Lv 70 -> 93" activeSpec="1">',
+      '    <Spec title="Act 1 -> 2" treeVersion="1_0" nodes="10,20,101,301">',
+      '      <WeaponSet1 note="A -> B" nodes="101"/>',
+      '      <WeaponSet2 nodes=""/>',
+      '      <WeaponSet3 nodes="301"/>',
+      '      <Overrides note="Attr -> Clean">',
+      '        <AttributeOverride note="Int -> Drop" strNodes="101" dexNodes="" intNodes="301"/>',
+      "      </Overrides>",
+      '      <Sockets note="Jewel -> Drop">',
+      '        <Socket nodeId="301" itemId="7"/>',
+      '        <Socket nodeId="20" itemId="2"/>',
+      "      </Sockets>",
+      "    </Spec>",
+      "  </Tree>",
+      '  <Items note="Set -> Reset" activeItemSet="1" weaponSet="3">',
+      '    <ItemSet title="Act 1 -> 2" id="1" weaponSet="3">',
+      '      <Slot name="Weapon 1" itemId="1"/>',
+      "    </ItemSet>",
+      "  </Items>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+
+    const res = stripWeaponSetFromBuildXml(arrowXml, 3);
+    assert.equal(res.changed, true);
+    assert.deepEqual(res.removedNodeIds, [301]);
+    assert.deepEqual(res.removedAttributeOverrideIds, [301]);
+    assert.deepEqual(res.removedSocketNodeIds, [301]);
+    assert.ok(res.xml.includes('<Spec title="Act 1 -> 2" treeVersion="1_0" nodes="10,20,101">'));
+    assert.ok(
+      res.xml.includes(
+        '<AttributeOverride note="Int -> Drop" strNodes="101" dexNodes="" intNodes=""/>',
+      ),
+    );
+    assert.ok(res.xml.includes('<ItemSet title="Act 1 -> 2" id="1" weaponSet="1">'));
+    assert.ok(res.xml.includes('<Items note="Set -> Reset" activeItemSet="1" weaponSet="1">'));
+    assert.ok(!res.xml.includes("<WeaponSet3"));
+  });
 });

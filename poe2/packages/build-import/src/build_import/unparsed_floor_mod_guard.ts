@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, HAS_CJK_RE, toAsciiLower } from "@pob4agents/core";
+import { findXmlOpenTagEnd } from "@pob4agents/game-data";
 
 export const UNPARSED_FLOOR_MOD_TAG = "[UNPARSED-MOD-MAY-AFFECT-FLOOR]" as const;
 
@@ -238,20 +239,20 @@ export function scanXmlUnparsedCnFloorModWarnings(xml: string): readonly string[
       pos = openStart + 5;
       continue;
     }
-    const openEnd = lower.indexOf(">", openStart + 5);
-    if (openEnd < 0) {
+    const tagEnd = findXmlOpenTagEnd(xml, openStart);
+    if (tagEnd < 0) {
       break;
     }
-    if (lower.charCodeAt(openEnd - 1) === 47) {
+    if (xml.charCodeAt(tagEnd - 2) === 47) {
       // Self-closing `<Item .../>`
-      pos = openEnd + 1;
+      pos = tagEnd;
       continue;
     }
-    const closeStart = lower.indexOf("</item>", openEnd + 1);
+    const closeStart = lower.indexOf("</item>", tagEnd);
     if (closeStart < 0) {
       break;
     }
-    const body = xml.slice(openEnd + 1, closeStart);
+    const body = xml.slice(tagEnd, closeStart);
     if (HAS_CJK_RE.test(body) || body.includes(NO_CN_MARKER)) {
       for (const modLine of extractModLinesFromItemBody(body)) {
         const warn = buildUnparsedCnFloorModWarning(modLine);

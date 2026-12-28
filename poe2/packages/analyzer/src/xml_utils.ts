@@ -138,6 +138,7 @@ export function parseXmlAttributes(openTagHeader: string): Record<string, string
 
 export interface XmlTagBlock {
   readonly full: string;
+  readonly openTag: string;
   readonly header: string;
   readonly inner: string;
   readonly start: number;
@@ -150,6 +151,7 @@ export { findXmlOpenTagEnd };
 export function findXmlTagBlocks(xml: string, tagName: string): XmlTagBlock[] {
   return scanXmlTagBlocks(xml, tagName).map((block) => ({
     full: block.full,
+    openTag: block.openTag,
     header: block.header,
     inner: block.inner,
     start: block.start,

@@ -454,4 +454,35 @@ describe("@pob4agents/analyzer offline tree routing, Duelist/Master at Arms 3-WS
       /Manifold Master/,
     );
   });
+
+  it("updates <Tree>, <Spec>, and <WeaponSet1> cleanly when opening tag attributes contain literal '>'", () => {
+    const arrowXml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      "<PathOfBuilding2>",
+      '\t<Build level="90" className="Duelist" ascendClassName="Master at Arms" mainSocketGroup="1"/>',
+      '\t<Tree note="Lv 70 -> 90" activeSpec="1">',
+      '\t\t<Spec title="Act 1 -> 2" treeVersion="1_0" classId="3" ascendClassId="1" nodes="50986,62386">',
+      '\t\t\t<WeaponSet1 note="WS1 -> Swap" nodes="50609"/>',
+      '\t\t\t<WeaponSet2 nodes=""/>',
+      "\t\t</Spec>",
+      "\t</Tree>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+
+    const updated = applyTreeSpecsToBuildXml(arrowXml, {
+      specs: [
+        {
+          shared: [50986, 62386, 56910],
+          ws1: [50609, 44836],
+          ws2: [],
+        },
+      ],
+    });
+    assert.equal(updated.changed, true);
+    assert.ok(updated.xml.includes('title="Act 1 -> 2"'));
+    assert.ok(updated.xml.includes('nodes="44836,50609,50986,56910,62386"'));
+    assert.ok(updated.xml.includes('<WeaponSet1 note="WS1 -> Swap" nodes="44836,50609"/>'));
+    assert.ok(updated.xml.includes('<Tree note="Lv 70 -> 90" activeSpec="1">'));
+    assert.equal(updated.xml.includes("-> 2>"), false);
+  });
 });

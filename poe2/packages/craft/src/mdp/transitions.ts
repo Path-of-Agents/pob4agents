@@ -23,6 +23,7 @@ import type { AffixSide, BaseItemEntry, TargetSpec } from "../types.js";
 import {
   addMdpDist,
   appendMdpAbyssCycleActions,
+  isMdpUnitDist,
   isTarget0LockedOnSide,
 } from "./abyss_transitions.js";
 import {
@@ -124,6 +125,9 @@ function appendPerfectEssenceActions(
     [["Omen of Dextral Crystallisation"], "suffix"],
   ];
 
+  const fracP = isTarget0LockedOnSide(st, targets, "prefix") ? 1 : 0;
+  const fracS = isTarget0LockedOnSide(st, targets, "suffix") ? 1 : 0;
+
   for (const [idx, plist] of cache.matchingPerfEssences.entries()) {
     if ((st.hitMask & (1 << idx)) !== 0) continue;
     const isP = targets[idx]?.affixSide === "prefix";
@@ -133,11 +137,14 @@ function appendPerfectEssenceActions(
       for (const [omens, sideOnly] of variants) {
         const c = cache.leverCost(lv.name, omens);
         if (c === null) continue;
-        const fracLocked = isTarget0LockedOnSide(st, targets, sideOnly);
-        const remP = sideOnly !== "suffix" ? st.nPref - jk.fracJunkP : 0;
-        const remS = sideOnly !== "prefix" ? st.nSuff - jk.fracJunkS : 0;
-        const remTot = remP + remS - (fracLocked ? 1 : 0);
+        const remP = sideOnly !== "suffix" ? st.nPref - fracP - jk.fracJunkP : 0;
+        const remS = sideOnly !== "prefix" ? st.nSuff - fracS - jk.fracJunkS : 0;
+        const remTot = remP + remS;
         if (remTot <= 0) continue;
+        // When the forced side is already full, removing an opposite-side affix cannot free a slot;
+        // never renormalize away opposite-side removals into a free Crystallisation omen.
+        if (isP && st.nPref >= maxP && remS > 0) continue;
+        if (!isP && st.nSuff >= maxS && remP > 0) continue;
 
         const dist: Array<readonly [MdpState, number]> = [];
         for (const [side, remSide, sideJunk, dpRem, dsRem] of [
@@ -188,7 +195,7 @@ function appendPerfectEssenceActions(
             ]);
           }
         }
-        if (dist.length > 0) {
+        if (isMdpUnitDist(dist)) {
           actions.push({
             kind: "lever",
             leverName: lv.name,

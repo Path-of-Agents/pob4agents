@@ -282,17 +282,23 @@ describe("Daemon slot load idempotency, WeGame resident cache, and diagnose Mark
       assert.equal(telemetry.importCalls, importsBeforeEvictReload + 1);
 
       // Mutating bridge_rpc (set_config) bypasses high-level handlers -> must invalidate fast-path!
-      const readOnlyRes = await manager.dispatch("bridge_rpc", {
-        target: "main",
-        method: "get_stats",
-        params: {},
-      });
-      assert.equal(readOnlyRes.ok, true);
+      const revBeforeReadOnlyRpcs = afterEvict.rev;
+      for (const roMethod of ["get_stats", "eval_unallocated_notables", "eval_compare_slots"]) {
+        const readOnlyRes = await manager.dispatch("bridge_rpc", {
+          target: "main",
+          method: roMethod,
+          params: {},
+        });
+        assert.equal(readOnlyRes.ok, true);
+      }
+      const importsBeforeReadOnlyReload = telemetry.importCalls;
       const stillReusedAfterReadOnly = await manager.dispatch("load", {
         target: "main",
         source: xmlB,
       });
       assert.equal(stillReusedAfterReadOnly.reused, true);
+      assert.equal(stillReusedAfterReadOnly.rev, revBeforeReadOnlyRpcs);
+      assert.equal(telemetry.importCalls, importsBeforeReadOnlyReload);
 
       const mutRpc = await manager.dispatch("bridge_rpc", {
         target: "main",

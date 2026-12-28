@@ -132,4 +132,29 @@ describe("Unparsed Chinese floor-affecting mod warning guardrail", () => {
     ].join("\n");
     assert.deepEqual(scanXmlUnparsedCnFloorModWarnings(noImplicitsXml), []);
   });
+
+  it("scans <Item> body cleanly when <Item> opening tag attributes contain literal '>'", () => {
+    const arrowItemXml = [
+      "<PathOfBuilding2>",
+      '  <Build level="90" className="Witch"/>',
+      "  <Items>",
+      '    <Item note="Act 1 -> 2" id="1">',
+      "Rarity: RARE",
+      "测试护符",
+      "Solar Amulet",
+      "Implicits: 1",
+      "+15 to Spirit",
+      "未收录深渊词条：精魂提高 8%",
+      "    </Item>",
+      '    <Item note="Self -> Close" id="2"/>',
+      "  </Items>",
+      "  <Skills/>",
+      "  <Tree/>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+
+    const warnings = scanXmlUnparsedCnFloorModWarnings(arrowItemXml);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0]?.includes("未收录深渊词条：精魂提高 8%"));
+  });
 });

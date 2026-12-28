@@ -7,13 +7,21 @@ import {
   craftingModFromEntry,
   createCraftingState,
   createFreshMdpState,
+  DEFAULT_V2_GATE_CONFIG,
   type MdpState,
   PoolStatsCache,
   PriceBook,
+  resolveGoalSet,
   solveCraftWorkloadCase,
   Xorshift64Star,
 } from "../src/index.js";
 import { boneFamilyForSlug } from "../src/rules/version_rules.js";
+import { synthesizeHyperedgeActions } from "../src/ssp_v2/hypergraph_actions.js";
+import { compileJackpotPoolForBase } from "../src/ssp_v2/jackpot_whitelist.js";
+import { OrderBookPriceModel } from "../src/ssp_v2/orderbook_prices.js";
+import { V2PoolCache } from "../src/ssp_v2/pool_cache.js";
+import { createFreshV2State } from "../src/ssp_v2/state_codec.js";
+import type { SspV2State } from "../src/ssp_v2/types.js";
 import { loadRealCatalog, loadRealEngine, loadWorkloadCraftCases } from "./ssot_fixture_loader.js";
 
 describe("Normative PRNG, Workload S1 Golden Parity & Production CraftMdpSolver", () => {
@@ -396,5 +404,174 @@ describe("Normative PRNG, Workload S1 Golden Parity & Production CraftMdpSolver"
     const fracNext = nextAllowed.find((a) => a.lever === "Fracturing Orb");
     assert.ok(fracNext !== undefined);
     assert.equal(fracNext.hitProbability, 0.25);
+  });
+
+  it("blocks bare Perfect Essence on full-prefix rare with removable suffix and matches ssp_v2 action set and transition probabilities", () => {
+    const ring = engine.resolveBase("Amethyst Ring");
+    const pb = PriceBook.build();
+    const ilvl = 82;
+    const tFire = engine.resolveTarget(ring.poe2dbSlug, "T2 Fire Resistance", ilvl);
+    assert.equal(tFire.affixSide, "suffix");
+
+    const prefixPerfEss = engine.listLevers("perfect_or_corrupted_essence").find((lv) => {
+      const mid = lv.forcedMods[ring.poe2dbSlug];
+      if (!mid || lv.name === "Essence of the Abyss") return false;
+      const entry = engine.getModTiers(ring.poe2dbSlug).find((m) => m.modId === mid);
+      return (
+        entry !== undefined && entry.affixSide === "prefix" && entry.familyId !== tFire.familyId
+      );
+    });
+    assert.ok(prefixPerfEss, "Expected a prefix Perfect Essence applicable to Amethyst Ring");
+    const forcedModId = prefixPerfEss.forcedMods[ring.poe2dbSlug];
+    assert.ok(forcedModId);
+    const tPrefixPerf = engine.resolveTarget(ring.poe2dbSlug, { modId: forcedModId }, ilvl);
+    assert.equal(tPrefixPerf.affixSide, "prefix");
+
+    const targets = [tFire, tPrefixPerf] as const;
+    const mdpCache = new PoolStatsCache(engine, ring, ilvl, targets, pb);
+    const perfPrefixList = mdpCache.matchingPerfEssences.get(1) ?? [];
+    assert.ok(
+      perfPrefixList.length > 0,
+      "Expected at least one Perfect Essence matching prefix target on Amethyst Ring",
+    );
+    const perfNames = new Set(perfPrefixList.map((lv) => lv.name));
+
+    const goal = resolveGoalSet(engine, ring.poe2dbSlug, ilvl, {
+      mustHave: ["T2 Fire Resistance", { modId: forcedModId }],
+    }).resolved;
+    const priceModel = new OrderBookPriceModel(pb, null);
+    const jp = compileJackpotPoolForBase(null, false, ring.poe2dbSlug, [], goal.allTargets);
+    const v2Cache = new V2PoolCache(engine, ring, ilvl, goal, priceModel, jp);
+
+    // Full prefixes (3/3) + 1 removable suffix (no fracture): bare Perfect Essence for a prefix
+    // target must be excluded so opposite-side removal is never renormalized into a free Sinistral Crystallisation.
+    const fullPrefMdpState: MdpState = {
+      rarity: "RARE",
+      hitMask: 0,
+      nPref: 3,
+      nSuff: 1,
+      hasCrafted: false,
+      hasDesecrated: false,
+      hasFracturedTarget: false,
+      hasAbyssMark: false,
+    };
+    const fullPrefV2State: SspV2State = {
+      rarity: "RARE",
+      hitMask: 0,
+      nPref: 3,
+      nSuff: 1,
+      whittleState: 0,
+      heavyPad: false,
+      hasCrafted: false,
+      hasDesecrated: false,
+      fracturedTargetIdx: -1,
+      hasAbyssMark: false,
+    };
+
+    const mdpActs = actionsForMdpState(
+      fullPrefMdpState,
+      createFreshMdpState(),
+      ring,
+      ilvl,
+      targets,
+      mdpCache,
+      2.0,
+    );
+    const v2Acts = synthesizeHyperedgeActions(
+      fullPrefV2State,
+      createFreshV2State(),
+      v2Cache,
+      2.0,
+      DEFAULT_V2_GATE_CONFIG,
+    ).actions;
+
+    const mdpPerfActs = mdpActs.filter((a) => perfNames.has(a.leverName));
+    const v2PerfActs = v2Acts.filter((a) => perfNames.has(a.leverName));
+
+    assert.equal(
+      mdpPerfActs.some((a) => a.omens.length === 0),
+      false,
+      "MDP must not emit bare Perfect Essence on 3P+1S rare",
+    );
+    assert.equal(
+      mdpPerfActs.some((a) => a.omens.includes("Omen of Dextral Crystallisation")),
+      false,
+      "MDP must not emit Dextral Crystallisation for a prefix Perfect Essence on 3P+1S rare",
+    );
+    assert.ok(
+      mdpPerfActs.some((a) => a.omens.includes("Omen of Sinistral Crystallisation")),
+      "MDP must keep Sinistral Crystallisation for a prefix Perfect Essence on 3P+1S rare",
+    );
+
+    const actionKeys = (
+      list: ReadonlyArray<{ readonly leverName: string; readonly omens: readonly string[] }>,
+    ): string[] => list.map((a) => `${a.leverName}|${a.omens.join("+")}`).sort();
+    assert.deepEqual(actionKeys(mdpPerfActs), actionKeys(v2PerfActs));
+
+    for (const ma of mdpPerfActs) {
+      const va = v2PerfActs.find(
+        (a) => a.leverName === ma.leverName && a.omens.join("+") === ma.omens.join("+"),
+      );
+      if (va === undefined) {
+        assert.fail(`Missing matching ssp_v2 action for ${ma.leverName}`);
+      }
+      const mdpProbSum = ma.transitions.reduce((acc, [, p]) => acc + p, 0);
+      assert.ok(Math.abs(mdpProbSum - 1.0) <= 1e-12);
+      assert.equal(ma.transitions.length, va.transitions.length);
+      for (const [ms, mp] of ma.transitions) {
+        let matchedProb: number | undefined;
+        for (const [ds, vp] of va.transitions) {
+          if (
+            ds.hitMask === ms.hitMask &&
+            ds.nPref === ms.nPref &&
+            ds.nSuff === ms.nSuff &&
+            ds.hasCrafted === ms.hasCrafted
+          ) {
+            matchedProb = vp;
+            break;
+          }
+        }
+        assert.ok(
+          matchedProb !== undefined,
+          `Missing matching ssp_v2 transition for ${ma.leverName}`,
+        );
+        assert.ok(Math.abs(mp - matchedProb) <= 1e-12);
+      }
+    }
+
+    // When the single suffix IS the fractured target 0, remS === 0 -> bare Perfect Essence for a
+    // prefix target has probability 1.0 of removing a prefix and remains legal in both MDP and ssp_v2.
+    const fracSuffMdpState: MdpState = {
+      ...fullPrefMdpState,
+      hitMask: 1,
+      hasFracturedTarget: true,
+    };
+    const fracSuffV2State: SspV2State = {
+      ...fullPrefV2State,
+      hitMask: 1,
+      fracturedTargetIdx: 0,
+    };
+    const mdpFracPerf = actionsForMdpState(
+      fracSuffMdpState,
+      createFreshMdpState(),
+      ring,
+      ilvl,
+      targets,
+      mdpCache,
+      2.0,
+    ).filter((a) => perfNames.has(a.leverName));
+    const v2FracPerf = synthesizeHyperedgeActions(
+      fracSuffV2State,
+      createFreshV2State(),
+      v2Cache,
+      2.0,
+      DEFAULT_V2_GATE_CONFIG,
+    ).actions.filter((a) => perfNames.has(a.leverName));
+    assert.equal(
+      mdpFracPerf.some((a) => a.omens.length === 0),
+      true,
+      "Bare Perfect Essence must remain legal when the only opposite-side affix is fractured",
+    );
+    assert.deepEqual(actionKeys(mdpFracPerf), actionKeys(v2FracPerf));
   });
 });

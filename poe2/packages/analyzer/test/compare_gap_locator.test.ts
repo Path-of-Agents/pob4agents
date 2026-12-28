@@ -774,4 +774,27 @@ Implicits: 0
       "offhand",
     );
   });
+
+  it("strips removed <Skill> blocks cleanly when <Skills> open tag contains literal '>' inside an attribute", () => {
+    const mainWithRemoved = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Sorceress" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="1,10"/></Tree>
+  <Skills note="Act 1 -> 2" activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" label="Arc">
+        <Gem nameSpec="Arc" skillId="ArcPlayer" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="false" removed="true" label="Old Removed">
+        <Gem nameSpec="Grim Feast" skillId="GrimFeastPlayer" level="1" quality="0" enabled="false"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+</PathOfBuilding2>`;
+
+    const prereq = computeComparePrereqDiff(mainWithRemoved, CLEAN_MAIN_XML);
+    assert.equal(prereq.staleBuild.main.isStale, false);
+    assert.equal(prereq.mainSkill.mainActiveName, "Arc");
+  });
 });

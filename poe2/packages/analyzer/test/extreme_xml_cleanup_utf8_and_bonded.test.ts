@@ -551,6 +551,42 @@ Implicits: 2
       "Unequipped original spare ModRange must be preserved verbatim",
     );
   });
+
+  it("sanitizes cloned items and remaps ModRange when <Item>, <Slot>, and <ModRange> attributes contain literal '>'", () => {
+    const arrowXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Items activeItemSet="1">
+    <Item note="Act 1 -> 2" id="25">Rarity: RARE
+Test Vest
+Slipstrike Vest
+Implicits: 2
+{enchant}{rune}+26% to Chaos Resistance
+{enchant}{rune}Bonded: +40 to maximum Life
++(80-120) to maximum Life
+<ModRange note="A -> B" id="3" range="1"/>
+</Item>
+    <Item note="Orphan -> Drop" id="99">Rarity: RARE
+Orphan Clone
+Iron Ring
+Implicits: 0
+</Item>
+    <ItemSet id="1">
+      <Slot note="Chest -> Keep" name="Body Armour" itemId="25"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+
+    assert.deepEqual([...collectXmlItemIds(arrowXml)].sort(), ["25", "99"]);
+    const cleaned = sanitizeExtremeClonedItemsXml({
+      xml: arrowXml,
+      originalItemIds: new Set<string>(["1"]),
+      ascendClassName: "Titan",
+    });
+    assert.ok(cleaned.includes('<Item note="Act 1 -> 2" id="25">'));
+    assert.ok(cleaned.includes('<ModRange note="A -> B" id="2" range="1"/>'));
+    assert.equal(cleaned.includes("Bonded:"), false);
+    assert.equal(cleaned.includes('id="99"'), false);
+  });
 });
 
 function buildLiveCjkBondedTestXml(

@@ -77,8 +77,7 @@ export function pruneOverridesBlock(
     for (let j = attrBlocks.length - 1; j >= 0; j -= 1) {
       const ab = attrBlocks[j];
       if (ab === undefined) continue;
-      const openEnd = ab.full.indexOf(">") + 1;
-      let newOpen = ab.full.slice(0, openEnd);
+      let newOpen = ab.openTag;
       newOpen = filterCsvAttrNodes(newOpen, "strNodes", shouldRemove, removedAttrOut);
       newOpen = filterCsvAttrNodes(newOpen, "dexNodes", shouldRemove, removedAttrOut);
       newOpen = filterCsvAttrNodes(newOpen, "intNodes", shouldRemove, removedAttrOut);
@@ -111,8 +110,7 @@ export function pruneOverridesBlock(
       }
     }
 
-    const openEnd = ov.full.indexOf(">") + 1;
-    const rebuiltOv = `${ov.full.slice(0, openEnd)}${inner}</Overrides>`;
+    const rebuiltOv = `${ov.openTag}${inner}</Overrides>`;
     out = `${out.slice(0, ov.start)}${rebuiltOv}${out.slice(ov.end)}`;
   }
   return out;
@@ -141,8 +139,7 @@ export function pruneSocketsBlock(
         inner = removeTagWithIndentLine(inner, sb.start, sb.end);
       }
     }
-    const openEnd = sc.full.indexOf(">") + 1;
-    const rebuilt = `${sc.full.slice(0, openEnd)}${inner}</Sockets>`;
+    const rebuilt = `${sc.openTag}${inner}</Sockets>`;
     out = `${out.slice(0, sc.start)}${rebuilt}${out.slice(sc.end)}`;
   }
   return out;

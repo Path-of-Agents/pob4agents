@@ -161,8 +161,7 @@ function stripItemsWeaponSetRefs(
   if (itemsBlock === null || itemsBlock.selfClosing) {
     return xml;
   }
-  const openEnd = itemsBlock.full.indexOf(">") + 1;
-  let itemsOpen = itemsBlock.full.slice(0, openEnd);
+  let itemsOpen = itemsBlock.openTag;
   const itemsAttrs = parseXmlAttributes(itemsBlock.header);
   if (itemsAttrs.weaponSet === String(weaponSet)) {
     itemsOpen = setTagAttribute(itemsOpen, "weaponSet", "1");
@@ -176,8 +175,7 @@ function stripItemsWeaponSetRefs(
   for (let i = itemSetBlocks.length - 1; i >= 0; i -= 1) {
     const isb = itemSetBlocks[i];
     if (isb === undefined) continue;
-    const isOpenEnd = isb.full.indexOf(">") + 1;
-    let isOpen = isb.full.slice(0, isOpenEnd);
+    let isOpen = isb.openTag;
     const isAttrs = parseXmlAttributes(isb.header);
     if (isAttrs.weaponSet === String(weaponSet)) {
       isOpen = setTagAttribute(isOpen, "weaponSet", "1");
@@ -249,8 +247,7 @@ export function stripWeaponSetFromBuildXml(
       }
     }
 
-    const specOpenEnd = sb.full.indexOf(">") + 1;
-    let newSpecOpen = sb.full.slice(0, specOpenEnd);
+    let newSpecOpen = sb.openTag;
     if (exclusiveNodes.size > 0) {
       newSpecOpen = stripCsvAttrNodes(newSpecOpen, "nodes", exclusiveNodes, removedNodes);
     }
@@ -262,8 +259,7 @@ export function stripWeaponSetFromBuildXml(
       if (weaponSet === 3) {
         specInner = removeTagWithIndentLine(specInner, wsb.start, wsb.end);
       } else {
-        const wOpenEnd = wsb.full.indexOf(">") + 1;
-        const clearedTag = setTagAttribute(wsb.full.slice(0, wOpenEnd), "nodes", "");
+        const clearedTag = setTagAttribute(wsb.openTag, "nodes", "");
         const rebuiltWs = wsb.selfClosing
           ? clearedTag
           : `${clearedTag}${wsb.inner}</WeaponSet${weaponSet}>`;
@@ -307,8 +303,7 @@ export function stripWeaponSetFromBuildXml(
     }
   }
 
-  const treeOpenEnd = treeBlock.full.indexOf(">") + 1;
-  const rebuiltTree = `${treeBlock.full.slice(0, treeOpenEnd)}${treeInner}</Tree>`;
+  const rebuiltTree = `${treeBlock.openTag}${treeInner}</Tree>`;
   let nextXml = `${xml.slice(0, treeBlock.start)}${rebuiltTree}${xml.slice(treeBlock.end)}`;
   nextXml = stripItemsWeaponSetRefs(nextXml, weaponSet, globallyRemovedSockets);
 

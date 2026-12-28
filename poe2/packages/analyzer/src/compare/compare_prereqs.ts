@@ -317,8 +317,7 @@ function stripRemovedSkillBlocksFromXml(xml: string): string {
     }
   }
   if (skillsInner === skillsBlock.inner) return xml;
-  const openEnd = skillsBlock.full.indexOf(">") + 1;
-  return `${xml.slice(0, skillsBlock.start)}${skillsBlock.full.slice(0, openEnd)}${skillsInner}</Skills>${xml.slice(skillsBlock.end)}`;
+  return `${xml.slice(0, skillsBlock.start)}${skillsBlock.openTag}${skillsInner}</Skills>${xml.slice(skillsBlock.end)}`;
 }
 
 function inspectStaleSide(xml: string): SideStaleBuildInfo {
