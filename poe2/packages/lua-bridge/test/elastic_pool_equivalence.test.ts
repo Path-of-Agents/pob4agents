@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { APP_DIR_NAME, isRecord, xmlToShareCode } from "@pob4agents/core";
 import {
+  BridgeClient,
   BridgePool,
   type ElasticBuildSnapshot,
   ElasticReadonlyPool,
@@ -137,11 +138,8 @@ function assertNodePowerFullRowExactOrder(
 }
 
 describe("ElasticReadonlyPool live engine equivalence and worker_threads concurrency", () => {
-  it("boots concurrent Windows worker_threads LuaJIT replicas with zero CWD race and restores CWD on close", {
-    skip:
-      LIVE_ENGINE_DIR === "" || LIVE_ASSETS === null || process.platform !== "win32"
-        ? "Windows live PoE2 engine not installed"
-        : false,
+  it("boots concurrent LuaJIT replicas with zero CWD race and restores CWD on close", {
+    skip: LIVE_ENGINE_DIR === "" || LIVE_ASSETS === null ? "Live PoE2 engine not installed" : false,
     timeout: 60_000,
   }, async () => {
     const origCwd = process.cwd();
@@ -152,23 +150,32 @@ describe("ElasticReadonlyPool live engine equivalence and worker_threads concurr
       assetsDir: LIVE_ASSETS_DIR,
       lang: "en",
     };
-    const w1 = new InProcessLuaWorkerClient("wt-boot-1", baseOpts);
-    const w2 = new InProcessLuaWorkerClient("wt-boot-2", baseOpts);
+    const isWin = process.platform === "win32";
+    const w1 = isWin
+      ? new InProcessLuaWorkerClient("wt-boot-1", baseOpts)
+      : new BridgeClient({ ...baseOpts, slotName: "posix-boot-1" });
+    const w2 = isWin
+      ? new InProcessLuaWorkerClient("wt-boot-2", baseOpts)
+      : new BridgeClient({ ...baseOpts, slotName: "posix-boot-2" });
     try {
       await Promise.all([w1.start(), w2.start()]);
       assert.equal(w1.isAlive(), true);
       assert.equal(w2.isAlive(), true);
-      assert.equal(getProcessGameDirGuardState().activeRefCount, 2);
+      if (isWin) {
+        assert.equal(getProcessGameDirGuardState().activeRefCount, 2);
+      }
 
       const [v1, v2] = await Promise.all([w1.call("version", {}), w2.call("version", {})]);
       assert.equal(v1.game ?? "poe2", v2.game ?? "poe2");
     } finally {
       await Promise.all([w1.close(), w2.close()]);
-      assert.equal(getProcessGameDirGuardState().activeRefCount, 0);
+      if (isWin) {
+        assert.equal(getProcessGameDirGuardState().activeRefCount, 0);
+      }
       assert.equal(
         path.resolve(process.cwd()).toLowerCase(),
         path.resolve(origCwd).toLowerCase(),
-        "process.cwd() must be restored once all in-process worker_threads close",
+        "process.cwd() must be preserved/restored once all concurrent replicas close",
       );
     }
   });
