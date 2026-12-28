@@ -456,7 +456,15 @@ export class ElasticReadonlyPool {
         completed.push(row);
       }
     }
-    return plan.merge(completed);
+    try {
+      return plan.merge(completed);
+    } catch {
+      this.fallbackShardTotal += 1;
+      for (const entry of leased) {
+        this.retireEntry(entry);
+      }
+      return primary.callRaw(method, params, timeoutMs);
+    }
   }
 
   /**

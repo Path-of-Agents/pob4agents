@@ -265,4 +265,92 @@ describe("rankBuildSupports tag relevance pre-ranking and RPC timeout passthroug
       fs.rmSync(engineDir, { recursive: true, force: true });
     }
   });
+
+  it("ignores forbidden prototype-pollution shadow names (__proto__, constructor, prototype) in inline shadowResults", async () => {
+    const engineDir = createRelevanceFixtureEngineDir();
+    clearGameDataStoreCache();
+    try {
+      const store = new GameDataStore({ engineDir });
+      const worker = createTransportWorkerAdapter(
+        makeMockTransport(async (req) => {
+          if (req.method === "list_skills") {
+            return ok({ id: req.id, durationMs: 1, result: LEAP_SLAM_SKILLS });
+          }
+          if (req.method === "get_build_info") {
+            return ok({ id: req.id, durationMs: 1, result: { treeVersion: "1_0" } });
+          }
+          if (req.method === "rank_supports") {
+            const base = {
+              dpsKey: "CombinedDPS",
+              dps: 10000,
+              ehp: 20000,
+              spiritUnreserved: 100,
+              manaCost: 10,
+            };
+            const row = {
+              name: "Zephyr Slam Fury",
+              gemId: "Metadata/Items/Gems/SupportGemZephyrSlamFury",
+              grantedEffectId: "SupportZephyrSlamFuryPlayer",
+              applied: true,
+              effective: true,
+              dps: 11200,
+              deltaDps: 1200,
+              dpsPct: 12,
+              ehp: 20000,
+              deltaEhp: 0,
+              ehpPct: 0,
+              spiritUnreserved: 100,
+              spiritDelta: 0,
+              manaCost: 12,
+              manaCostDelta: 2,
+            };
+            const shadowResults: Record<string, unknown> = {};
+            for (const key of ["__proto__", "constructor", "prototype", "SHADOW_BOSS"]) {
+              Object.defineProperty(shadowResults, key, {
+                value: { baseline: base, results: [row] },
+                enumerable: true,
+                writable: true,
+                configurable: true,
+              });
+            }
+            return ok({
+              id: req.id,
+              durationMs: 5,
+              result: {
+                groupIndex: 1,
+                metric: "dps",
+                defaultGemLevel: 20,
+                defaultGemQuality: 0,
+                baseline: base,
+                postBaseline: base,
+                verified: true,
+                drift: [],
+                results: [row],
+                shadowResults,
+                elapsedMs: 5,
+              },
+            });
+          }
+          return ok({ id: req.id, durationMs: 1, result: {} });
+        }),
+        { engineDir, caps: { supportRankKernel: true, supportRankShadows: true } },
+      );
+
+      const res = await rankBuildSupports(worker, {
+        store,
+        engineDir,
+        shadowConfigs: [{ name: "SHADOW_BOSS", configOverrides: { enemyIsBoss: "Pinnacle" } }],
+      });
+      assert.ok(res.shadowResults !== undefined);
+      const sr = res.shadowResults ?? {};
+      assert.equal(Object.hasOwn(sr, "__proto__"), false);
+      assert.equal(Object.hasOwn(sr, "constructor"), false);
+      assert.equal(Object.hasOwn(sr, "prototype"), false);
+      assert.equal(Object.hasOwn(sr, "SHADOW_BOSS"), true);
+      assert.equal(Object.hasOwn(Object.prototype, "baseline"), false);
+    } finally {
+      clearGameDataStoreCache();
+      fs.rmSync(engineDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -138,14 +138,8 @@ local function collect_nearby_sockets(build, max_dist)
 				else
 					summary.allocatedEmptyIds[#summary.allocatedEmptyIds + 1] = id
 					nearby[#nearby + 1] = {
-						nodeId = id,
-						kind = "jewel_socket",
-						allocMode = node.allocMode or 0,
-						allocated = true,
-						occupied = false,
-						cost = 0,
-						pathIds = {},
-						travelStats = {},
+						nodeId = id, kind = "jewel_socket", allocMode = node.allocMode or 0,
+						allocated = true, occupied = false, cost = 0, pathIds = {}, travelStats = {},
 					}
 				end
 			else
@@ -170,14 +164,8 @@ local function collect_nearby_sockets(build, max_dist)
 					end
 					if #path_ids == 0 then path_ids[1] = id end
 					nearby[#nearby + 1] = {
-						nodeId = id,
-						kind = "jewel_socket",
-						allocMode = 0,
-						allocated = false,
-						occupied = false,
-						cost = math.floor(dist),
-						pathIds = path_ids,
-						travelStats = travel_stats,
+						nodeId = id, kind = "jewel_socket", allocMode = 0, allocated = false,
+						occupied = false, cost = math.floor(dist), pathIds = path_ids, travelStats = travel_stats,
 					}
 				end
 			end
@@ -203,10 +191,22 @@ local function find_display_stat_for(build, stat_name)
 	return nil
 end
 
-local function format_power_val(val, display_stat)
-	local fmt = (display_stat and display_stat.fmt) or ".1f"
-	local ok, s = pcall(string.format, "%" .. fmt, val or 0)
-	return ok and s or string.format("%.1f", val or 0)
+local function get_misc_calc(build)
+	local ct = build and build.calcsTab
+	local fn, base
+	if ct and type(ct.GetMiscCalculator) == "function" then fn, base = ct:GetMiscCalculator() end
+	if type(fn) ~= "function" then fn, base = calcs.getMiscCalculator(build) end
+	return fn, base or {}
+end
+
+local function format_power_val(val, ds)
+	local ok, s = pcall(string.format, "%" .. ((ds and ds.fmt) or ".1f"), val or 0)
+	s = ok and s or string.format("%.1f", val or 0)
+	if type(formatNumSep) == "function" then
+		local ok2, s2 = pcall(formatNumSep, s)
+		if ok2 and type(s2) == "string" then s = s2 end
+	end
+	return strip_color_codes(s)
 end
 
 local function eval_subset_node_power(build, power_stat, raw_ids, include_path_power)
@@ -215,15 +215,7 @@ local function eval_subset_node_power(build, power_stat, raw_ids, include_path_p
 	local main_env = build.calcsTab and build.calcsTab.mainEnv
 	local granted = (main_env and main_env.grantedPassives) or {}
 	local use_full_dps = (power_stat.stat == "FullDPS")
-	local calc_func, calc_base
-	if build.calcsTab and type(build.calcsTab.GetMiscCalculator) == "function" then
-		calc_func, calc_base = build.calcsTab:GetMiscCalculator()
-	end
-	if type(calc_func) ~= "function" then
-		calc_func, calc_base = calcs.getMiscCalculator(build)
-	end
-	calc_base = calc_base or {}
-
+	local calc_func, calc_base = get_misc_calc(build)
 	local display_stat = find_display_stat_for(build, power_stat.stat)
 	local scale = (display_stat and (display_stat.pc or display_stat.mod)) and 100 or 1
 	local report, seen, requested, missing, locked = {}, {}, {}, {}, {}
@@ -241,15 +233,10 @@ local function eval_subset_node_power(build, power_stat, raw_ids, include_path_p
 				if not is_alloc and not U.is_node_unlocked(spec, node) then
 					locked[#locked + 1] = nid
 				else
-					local single_out
-					if is_alloc then
-						single_out = calc_func({ removeNodes = { [node] = true } }, use_full_dps) or {}
-					else
-						single_out = calc_func({ addNodes = { [node] = true } }, use_full_dps) or {}
-					end
+					local ov = is_alloc and { removeNodes = { [node] = true } } or { addNodes = { [node] = true } }
+					local single_out = calc_func(ov, use_full_dps) or {}
 					local raw_single = build.calcsTab:CalculatePowerStat(power_stat, single_out, calc_base) or 0
-					local path_dist
-					local raw_path = raw_single
+					local path_dist, raw_path = 1, raw_single
 					if is_alloc then
 						path_dist = (type(node.depends) == "table" and #node.depends > 0) and #node.depends or 1
 						if include_path_power and type(node.depends) == "table" and #node.depends > 1 and not node.ascendancyName then
@@ -268,21 +255,12 @@ local function eval_subset_node_power(build, power_stat, raw_ids, include_path_p
 					local node_power = raw_single * scale
 					local path_power = (raw_path / math.max(path_dist, 1)) * scale
 					report[#report + 1] = {
-						id = nid,
-						name = node.dn,
-						nameZh = tr_zh(node.dn),
-						type = node.type,
-						allocated = is_alloc,
-						allocMode = node.allocMode or 0,
+						id = nid, name = node.dn, nameZh = tr_zh(node.dn), type = node.type,
+						allocated = is_alloc, allocMode = node.allocMode or 0,
 						isAttribute = node.isAttribute and true or false,
-						power = node_power,
-						powerStr = format_power_val(node_power, display_stat),
-						pathPower = path_power,
-						pathPowerStr = format_power_val(path_power, display_stat),
-						pathDist = path_dist,
-						sd = node.sd,
-						x = node.x,
-						y = node.y,
+						power = node_power, powerStr = format_power_val(node_power, display_stat),
+						pathPower = path_power, pathPowerStr = format_power_val(path_power, display_stat),
+						pathDist = path_dist, sd = node.sd, x = node.x, y = node.y,
 					}
 				end
 			end
@@ -298,20 +276,12 @@ end
 local function extract_stat_snapshot(out)
 	local dps, dps_key = primary_dps_pair(out)
 	return {
-		primaryDpsKey = dps_key,
-		primaryDps = dps,
-		totalEhp = tonumber(out.TotalEHP) or 0,
-		life = tonumber(out.Life) or 0,
-		energyShield = tonumber(out.EnergyShield) or 0,
-		spirit = tonumber(out.Spirit) or 0,
-		spiritUnreserved = tonumber(out.SpiritUnreserved) or 0,
-		fireResist = tonumber(out.FireResist) or 0,
-		coldResist = tonumber(out.ColdResist) or 0,
-		lightningResist = tonumber(out.LightningResist) or 0,
-		chaosResist = tonumber(out.ChaosResist) or 0,
-		str = tonumber(out.Str) or 0,
-		dex = tonumber(out.Dex) or 0,
-		int = tonumber(out.Int) or 0,
+		primaryDpsKey = dps_key, primaryDps = dps, totalEhp = tonumber(out.TotalEHP) or 0,
+		life = tonumber(out.Life) or 0, energyShield = tonumber(out.EnergyShield) or 0,
+		spirit = tonumber(out.Spirit) or 0, spiritUnreserved = tonumber(out.SpiritUnreserved) or 0,
+		fireResist = tonumber(out.FireResist) or 0, coldResist = tonumber(out.ColdResist) or 0,
+		lightningResist = tonumber(out.LightningResist) or 0, chaosResist = tonumber(out.ChaosResist) or 0,
+		str = tonumber(out.Str) or 0, dex = tonumber(out.Dex) or 0, int = tonumber(out.Int) or 0,
 	}
 end
 
@@ -328,18 +298,9 @@ local function handle_eval_isolated_node(params)
 	local op = (req_action == "add" or req_action == "remove") and req_action or (was_alloc and "remove" or "add")
 	if op == "add" and not was_alloc then
 		local unlocked, lock_info = U.is_node_unlocked(spec, node)
-		if not unlocked then
-			error(U.format_lock_reason(spec, node, lock_info), 0)
-		end
+		if not unlocked then error(U.format_lock_reason(spec, node, lock_info), 0) end
 	end
-	local calc_func, calc_base
-	if build.calcsTab and type(build.calcsTab.GetMiscCalculator) == "function" then
-		calc_func, calc_base = build.calcsTab:GetMiscCalculator()
-	end
-	if type(calc_func) ~= "function" then
-		calc_func, calc_base = calcs.getMiscCalculator(build)
-	end
-	calc_base = calc_base or {}
+	local calc_func, calc_base = get_misc_calc(build)
 	local use_full_dps = (calc_base.FullDPS or 0) > 0
 	local mod_req = (op == "remove") and { removeNodes = { [node] = true } } or { addNodes = { [node] = true } }
 	local after_out = calc_func(mod_req, use_full_dps) or {}
@@ -356,26 +317,16 @@ local function handle_eval_isolated_node(params)
 	local path_dist = tonumber(node.pathDist)
 	if path_dist and path_dist >= 1000 then path_dist = nil end
 	return {
-		nodeId = nid,
-		name = node.dn,
-		nameZh = tr_zh(node.dn),
-		type = node.type,
-		sd = node.sd or {},
-		allocated = was_alloc,
-		op = op,
-		isReachable = is_reachable,
+		nodeId = nid, name = node.dn, nameZh = tr_zh(node.dn), type = node.type,
+		sd = node.sd or {}, allocated = was_alloc, op = op, isReachable = is_reachable,
 		connectedToStart = node.connectedToStart and true or false,
-		pathDist = path_dist,
-		pathIds = path_ids,
-		before = before_s,
-		after = after_s,
+		pathDist = path_dist, pathIds = path_ids, before = before_s, after = after_s,
 		delta = {
 			primaryDps = ddps,
 			primaryDpsPct = before_s.primaryDps > 1e-6 and (ddps / before_s.primaryDps * 100) or 0,
 			totalEhp = dehp,
 			totalEhpPct = before_s.totalEhp > 1e-6 and (dehp / before_s.totalEhp * 100) or 0,
-			life = after_s.life - before_s.life,
-			energyShield = after_s.energyShield - before_s.energyShield,
+			life = after_s.life - before_s.life, energyShield = after_s.energyShield - before_s.energyShield,
 			spirit = after_s.spirit - before_s.spirit,
 		},
 	}
@@ -409,33 +360,49 @@ local function handle_toggle_isolated_node(params)
 	build.buildFlag = true
 	H.frame()
 	return {
-		ok = true,
-		nodeId = nid,
-		name = node.dn,
-		nameZh = tr_zh(node.dn),
-		type = node.type,
-		op = op,
-		allocated = node.alloc and true or false,
+		ok = true, nodeId = nid, name = node.dn, nameZh = tr_zh(node.dn),
+		type = node.type, op = op, allocated = node.alloc and true or false,
 	}
 end
 
+local function power_cache_key(rj, nd)
+	local k = (nd.modKey or "") .. "|" .. tostring(nd.type or "")
+		.. (nd.isAttribute and "|attribute" or "")
+		.. (nd.ascendancyName and ("|" .. nd.ascendancyName) or "")
+		.. "|" .. tostring(nd.allocMode or 0)
+	for j = 1, #rj do
+		local r = rj[j]
+		if type(r) == "table" and type(r.nodes) == "table" and r.nodes[nd.id] then k = k .. "|" .. j end
+	end
+	return k
+end
+
+local function is_hidden_by_locked_asc(nodes, nd)
+	local uc = type(nd.unlockConstraint) == "table" and nd.unlockConstraint.nodes or nil
+	if type(uc) ~= "table" then return false end
+	for _, uid in ipairs(uc) do
+		local un = nodes[uid]
+		if un and un.ascendancyName and not un.alloc then return true end
+	end
+	return false
+end
+
 local function eval_sharded_power_report(build, ps, max_d, s_idx, s_cnt)
+	if not (ps and ps.stat) then return {} end
 	local spec, ct = build.spec, build.calcsTab
 	local nodes = (spec and spec.nodes) or {}
 	local menv = ct and ct.mainEnv
 	local granted = (menv and menv.grantedPassives) or {}
 	local use_full = (ps.stat == "FullDPS")
-	local cfn, cbase
-	if ct and type(ct.GetMiscCalculator) == "function" then
-		cfn, cbase = ct:GetMiscCalculator()
+	local cfn, cbase = get_misc_calc(build)
+	local calc
+	if use_full and cbase.FullDPS then
+		local fo = { fullDPSOnly = true }
+		calc = function(ov) return cfn(ov, true, fo) end
+	else
+		local skip_ehp = not ps.requiresEHP
+		calc = function(ov) return cfn(ov, use_full, nil, skip_ehp) end
 	end
-	if type(cfn) ~= "function" then
-		cfn, cbase = calcs.getMiscCalculator(build)
-	end
-	cbase = cbase or {}
-	local calc = (use_full and cbase.FullDPS)
-		and (function(ov) return cfn(ov, true, { fullDPSOnly = true }) end)
-		or (function(ov) return cfn(ov, use_full, nil, not ps.requiresEHP) end)
 	local ds = find_display_stat_for(build, ps.stat)
 	local sc = (ds and (ds.pc or ds.mod)) and 100 or 1
 	local rj = (type(menv) == "table" and type(menv.radiusJewelList) == "table") and menv.radiusJewelList or {}
@@ -453,13 +420,13 @@ local function eval_sharded_power_report(build, ps, max_d, s_idx, s_cnt)
 			if ((i - 1) % s_cnt) == s_idx then
 				local nid = ids[i]; local nd = nodes[nid]
 				local alloc = (nd.alloc or granted[nid]) and true or false
+				local has_mod = nd.modKey ~= "" and not granted[nid] and not is_hidden_by_locked_asc(nodes, nd)
 				local d = nd.pathDist or 1000
-				if not alloc and type(nd.intuitiveLeapLikesAffecting) == "table" then
+				if has_mod and type(nd.intuitiveLeapLikesAffecting) == "table" then
 					for _, lp in ipairs(nd.intuitiveLeapLikesAffecting) do
 						if lp.alloc then d = math.max(math.min(lp.pathDist or 1000, d), 1) end
 					end
 				end
-				local has_mod = nd.modKey ~= "" and not granted[nid]
 				local pd
 				if alloc then
 					pd = (type(nd.depends) == "table" and #nd.depends > 0) and #nd.depends or 1
@@ -469,31 +436,37 @@ local function eval_sharded_power_report(build, ps, max_d, s_idx, s_cnt)
 					pd = (type(nd.path) == "table" and #nd.path > 0) and #nd.path or 1
 				end
 				local ss, rp, pend = 0, 0, false
-				if has_mod and (not max_d or d <= max_d) and not (not alloc and d == 1000 and nd.ascendancyName) then
-					local ck = tostring(nd.modKey or "")
-					if ck ~= "" then
-						for j = 1, #rj do
-							local r = rj[j]
-							if type(r) == "table" and type(r.nodes) == "table" and r.nodes[nid] then ck = ck .. "|" .. j end
+				if has_mod and (not max_d or d <= max_d) then
+					if not nd.alloc and not (d == 1000 and nd.ascendancyName) then
+						local ck = power_cache_key(rj, nd)
+						local out = cache[ck]
+						if out == nil then
+							out = calc({ addNodes = { [nd] = true } }) or {}
+							cache[ck] = out
+							if tick then tick() end
 						end
-						if alloc then ck = ck .. "_remove" end
-					end
-					local out = (ck ~= "" and cache[ck]) or nil
-					if out == nil then
-						out = calc(alloc and { removeNodes = { [nd] = true } } or { addNodes = { [nd] = true } }) or {}
-						if ck ~= "" then cache[ck] = out end
-						if tick then tick() end
-					end
-					if not ps.ignoreForNodes then
-						ss = ct:CalculatePowerStat(ps, out, cbase) or 0
-						if alloc and nd.depends then rp = ss; pend = (#nd.depends > 1)
-						elseif (not alloc) and nd.path and not nd.ascendancyName then
-							if d <= 1 then rp = ss elseif ss > 0 then pend = true end
+						if not ps.ignoreForNodes then
+							ss = ct:CalculatePowerStat(ps, out, cbase) or 0
+							if nd.path and not nd.ascendancyName then
+								if d <= 1 then rp = ss elseif ss > 0 then pend = true end
+							end
+						end
+					elseif nd.alloc then
+						local ck = power_cache_key(rj, nd) .. "_remove"
+						local out = cache[ck]
+						if out == nil then
+							out = calc({ removeNodes = { [nd] = true } }) or {}
+							cache[ck] = out
+							if tick then tick() end
+						end
+						if not ps.ignoreForNodes then
+							ss = ct:CalculatePowerStat(ps, out, cbase) or 0
+							if nd.depends then rp = ss; pend = (#nd.depends > 1) end
 						end
 					end
 				end
 				local np = ss * sc
-				local pp = (not pend) and ((rp / math.max(pd, 1)) * sc) or 0
+				local pp = (not pend) and ((rp / pd) * sc) or 0
 				local nm = strip_color_codes(nd.dn)
 				report[#report + 1] = {
 					id = nid, name = nm, nameZh = tr_zh(nm), type = nd.type, allocated = alloc,
@@ -521,23 +494,15 @@ local function handle_node_power(params)
 	local max_depth = (raw_depth and raw_depth > 0) and math.floor(raw_depth) or nil
 	local raw_node_ids = params.nodeIds or params.node_ids
 	local has_subset = type(raw_node_ids) == "table" and #raw_node_ids > 0
-	local s_cnt = math.floor(tonumber(params.shardCount) or 1)
-	local s_idx = math.floor(tonumber(params.shardIndex) or 0)
+	local s_cnt, s_idx = math.floor(tonumber(params.shardCount) or 1), math.floor(tonumber(params.shardIndex) or 0)
 	local is_sharded = (not has_subset) and s_cnt > 1 and s_idx >= 0 and s_idx < s_cnt
-
-	local saved_view = build.viewMode
-	local saved_depth = build.calcsTab.nodePowerMaxDepth
-	local saved_power_stat = build.calcsTab.powerStat
-	local saved_path_queue = build.calcsTab.pathPowerQueue
+	local ct = build.calcsTab
+	local sv_view, sv_depth, sv_ps, sv_pq = build.viewMode, ct.nodePowerMaxDepth, ct.powerStat, ct.pathPowerQueue
 	local function restore_calcs_state()
-		build.viewMode = saved_view
-		build.calcsTab.nodePowerMaxDepth = saved_depth
-		build.calcsTab.powerStat = saved_power_stat
-		build.calcsTab.pathPowerQueue = saved_path_queue
+		build.viewMode, ct.nodePowerMaxDepth, ct.powerStat, ct.pathPowerQueue = sv_view, sv_depth, sv_ps, sv_pq
 	end
 	if power_stat.stat ~= "FullDPS" then build.viewMode = "CALCS" end
-	build.calcsTab.powerStat = power_stat
-	build.calcsTab.nodePowerMaxDepth = max_depth
+	ct.powerStat, ct.nodePowerMaxDepth = power_stat, max_depth
 
 	local t0 = now_ms()
 	local report, requested_ids, missing_ids, locked_ids
@@ -552,59 +517,48 @@ local function handle_node_power(params)
 		if not ok then error(r1, 0) end
 		report = r1
 	else
-		local ok, report_or_err = pcall(function()
-			build.calcsTab:PowerBuilder()
+		local ok, r_err = pcall(function()
+			ct:PowerBuilder()
 			return build.treeTab:BuildPowerReportList(power_stat)
 		end)
 		restore_calcs_state()
-		if not ok then error(report_or_err, 0) end
-		local raw_report = report_or_err or {}
+		if not ok then error(r_err, 0) end
 		local spec = build.spec
 		local spec_nodes = (spec and spec.nodes) or {}
-		local main_env = build.calcsTab and build.calcsTab.mainEnv
-		local granted = (main_env and main_env.grantedPassives) or {}
+		local granted = (ct and ct.mainEnv and ct.mainEnv.grantedPassives) or {}
 		report = {}
-		for _, row in ipairs(raw_report) do
+		for _, row in ipairs(r_err or {}) do
 			local nd = spec_nodes[row.id]
-			local is_alloc = (row.allocated or (nd and nd.alloc) or granted[row.id]) and true or false
-			if is_alloc or not nd or U.is_node_unlocked(spec, nd) then
-				local clean_name = strip_color_codes(row.name)
+			if row.allocated or (nd and nd.alloc) or granted[row.id] or (not nd) or U.is_node_unlocked(spec, nd) then
+				local cn = strip_color_codes(row.name)
 				report[#report + 1] = {
-					id = row.id,
-					name = clean_name,
-					nameZh = tr_zh(clean_name),
-					type = row.type,
-					allocated = row.allocated and true or false,
-					allocMode = (nd and nd.allocMode) or 0,
+					id = row.id, name = cn, nameZh = tr_zh(cn), type = row.type,
+					allocated = row.allocated and true or false, allocMode = (nd and nd.allocMode) or 0,
 					isAttribute = (nd and nd.isAttribute) and true or false,
-					power = row.power or 0,
-					powerStr = strip_color_codes(row.powerStr),
-					pathPower = row.pathPower or 0,
-					pathPowerStr = strip_color_codes(row.pathPowerStr),
-					pathDist = row.pathDist,
-					sd = row.sd,
-					x = row.x,
-					y = row.y,
+					power = row.power or 0, powerStr = strip_color_codes(row.powerStr),
+					pathPower = row.pathPower or 0, pathPowerStr = strip_color_codes(row.pathPowerStr),
+					pathDist = row.pathDist, sd = row.sd, x = row.x, y = row.y,
 				}
 			end
 		end
+	end
+	local ds = find_display_stat_for(build, power_stat.stat)
+	local lower_is_better = (ds and ds.lowerIsBetter) and true or false
+	if not is_sharded and not has_subset then
+		table.sort(report, function(a, b)
+			if a.power ~= b.power then return lower_is_better and (a.power < b.power) or (a.power > b.power) end
+			return (a.id or 0) < (b.id or 0)
+		end)
 	end
 	local elapsed_ms = now_ms() - t0
 
 	local cid, cname = resolve_spec_class(build.spec)
 	local sock_summary, nearby_sockets = collect_nearby_sockets(build, max_depth)
 	local out = {
-		game = "poe2",
-		stat = power_stat.stat,
-		stats = list_power_stat_names(),
-		classId = cid,
-		className = cname,
-		classNameZh = tr_zh(cname),
-		weaponSet = collect_weapon_set_meta(build),
-		report = report,
-		socketSummary = sock_summary,
-		nearbySockets = nearby_sockets,
-		elapsedMs = elapsed_ms,
+		game = "poe2", stat = power_stat.stat, lowerIsBetter = lower_is_better,
+		stats = list_power_stat_names(), classId = cid, className = cname, classNameZh = tr_zh(cname),
+		weaponSet = collect_weapon_set_meta(build), report = report,
+		socketSummary = sock_summary, nearbySockets = nearby_sockets, elapsedMs = elapsed_ms,
 	}
 	if has_subset then
 		out.filteredNodeIds = requested_ids

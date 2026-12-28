@@ -40,6 +40,18 @@ local function shallow_copy(t)
 	return out
 end
 
+local function deep_copy(v, depth, seen)
+	if type(v) ~= "table" then return v end
+	local d = depth or 0
+	if d >= 8 then return shallow_copy(v) end
+	seen = seen or {}
+	if seen[v] ~= nil then return seen[v] end
+	local out = {}
+	seen[v] = out
+	for k, val in pairs(v) do out[k] = deep_copy(val, d + 1, seen) end
+	return out
+end
+
 local function clone_gem_list(list)
 	local out = {}
 	if type(list) == "table" then
@@ -466,13 +478,16 @@ local function run_rank_supports(params, gc_tick)
 	local cfg_in = build.configTab and build.configTab.input
 	local saved_cfg = nil
 	if raw_shadows and type(cfg_in) == "table" then
-		saved_cfg = shallow_copy(cfg_in)
+		saved_cfg = deep_copy(cfg_in)
 	end
-	local function restore_cfg()
+	local function reset_cfg_from_saved()
 		if saved_cfg == nil or type(cfg_in) ~= "table" then return end
 		for k in pairs(cfg_in) do cfg_in[k] = nil end
-		for k, v in pairs(saved_cfg) do cfg_in[k] = v end
-		if build.configTab and type(build.configTab.BuildModList) == "function" then
+		for k, v in pairs(saved_cfg) do cfg_in[k] = deep_copy(v) end
+	end
+	local function restore_cfg()
+		reset_cfg_from_saved()
+		if saved_cfg ~= nil and build.configTab and type(build.configTab.BuildModList) == "function" then
 			pcall(build.configTab.BuildModList, build.configTab)
 		end
 	end
@@ -503,10 +518,9 @@ local function run_rank_supports(params, gc_tick)
 				local ov = type(sh) == "table" and type(sh.configOverrides) == "table" and sh.configOverrides or nil
 				if nm and nm ~= "" and ov then
 					restore_socket_group(sg, saved_gems, saved_flags)
-					for k in pairs(cfg_in) do cfg_in[k] = nil end
-					for k, v in pairs(saved_cfg) do cfg_in[k] = v end
+					reset_cfg_from_saved()
 					for k, v in pairs(ov) do
-						if type(k) == "string" and k ~= "" and not k:lower():match("^custom_?mods$") then cfg_in[k] = v end
+						if type(k) == "string" and k ~= "" and not k:lower():match("^custom_?mods$") then cfg_in[k] = deep_copy(v) end
 					end
 					if build.configTab and type(build.configTab.BuildModList) == "function" then build.configTab:BuildModList() end
 					sync_and_recalc(build, st, sg)

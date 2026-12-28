@@ -98,21 +98,51 @@ function splitInterleaved<T>(
   return { buckets, origIndices };
 }
 
+const FORBIDDEN_OBJECT_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+function isSafeDynamicKey(key: string): boolean {
+  return key.length > 0 && !FORBIDDEN_OBJECT_KEYS.has(key);
+}
+
 function reassembleByIndex(
   totalLength: number,
   origIndices: readonly (readonly number[])[],
   shardArrays: readonly (readonly unknown[])[],
 ): unknown[] {
+  if (shardArrays.length !== origIndices.length) {
+    throw new Error(
+      `Shard array count mismatch: expected ${origIndices.length}, got ${shardArrays.length}`,
+    );
+  }
   const merged = new Array<unknown>(totalLength);
+  let filled = 0;
   for (let lane = 0; lane < origIndices.length; lane += 1) {
     const indices = origIndices[lane] ?? [];
-    const arr = shardArrays[lane] ?? [];
+    const arr = shardArrays[lane];
+    if (arr === undefined || arr.length !== indices.length) {
+      throw new Error(
+        `Shard ${lane} row count mismatch: expected ${indices.length}, got ${arr?.length ?? 0}`,
+      );
+    }
     for (let j = 0; j < indices.length; j += 1) {
       const targetIdx = indices[j];
-      if (targetIdx !== undefined && targetIdx < totalLength) {
-        merged[targetIdx] = arr[j];
+      const item = arr[j];
+      if (targetIdx === undefined || targetIdx < 0 || targetIdx >= totalLength) {
+        throw new Error(`Shard ${lane} produced out-of-range index ${String(targetIdx)}`);
       }
+      if (item === undefined) {
+        throw new Error(`Shard ${lane} returned undefined entry at offset ${j}`);
+      }
+      merged[targetIdx] = item;
+      filled += 1;
     }
+  }
+  if (filled !== totalLength) {
+    throw new Error(`Shard merge incomplete: filled ${filled} of ${totalLength} rows`);
   }
   return merged;
 }
@@ -268,9 +298,11 @@ function planEvalNodePaths(
   };
 }
 
-function sortNodePowerReport(rows: Array<Record<string, unknown>>): void {
+function sortNodePowerReport(rows: Array<Record<string, unknown>>, lowerIsBetter: boolean): void {
   rows.sort((a, b) => {
-    const diff = readNum(b, "power", 0) - readNum(a, "power", 0);
+    const pa = readNum(a, "power", 0);
+    const pb = readNum(b, "power", 0);
+    const diff = lowerIsBetter ? pa - pb : pb - pa;
     if (diff !== 0) return diff;
     return readNum(a, "id", 0) - readNum(b, "id", 0);
   });
@@ -310,7 +342,7 @@ function planNodePower(
           if (Array.isArray(res.missingNodeIds)) missingIds.push(...res.missingNodeIds);
           if (Array.isArray(res.lockedNodeIds)) lockedIds.push(...res.lockedNodeIds);
         }
-        sortNodePowerReport(report);
+        sortNodePowerReport(report, primary.lowerIsBetter === true);
         const out: Record<string, unknown> = {
           ...primary,
           report,
@@ -346,7 +378,7 @@ function planNodePower(
           }
         }
       }
-      sortNodePowerReport(report);
+      sortNodePowerReport(report, primary.lowerIsBetter === true);
       return {
         ...primary,
         report,
@@ -426,20 +458,28 @@ function planRankSupports(
       if (isRecord(primary.shadowResults)) {
         const mergedShadows: Record<string, unknown> = {};
         for (const shadowName of Object.keys(primary.shadowResults)) {
+          if (!isSafeDynamicKey(shadowName)) continue;
           const primaryShadow = primary.shadowResults[shadowName];
           if (!isRecord(primaryShadow)) continue;
           const mergedShadowRows = reassembleByIndex(
             candidates.length,
             origIndices,
             responses.map((r) => {
-              const sr = isRecord(r.shadowResults) ? r.shadowResults[shadowName] : undefined;
+              const srMap = isRecord(r.shadowResults) ? r.shadowResults : null;
+              const sr =
+                srMap !== null && Object.hasOwn(srMap, shadowName) ? srMap[shadowName] : undefined;
               return isRecord(sr) && Array.isArray(sr.results) ? sr.results : [];
             }),
           );
-          mergedShadows[shadowName] = {
-            ...primaryShadow,
-            results: mergedShadowRows,
-          };
+          Object.defineProperty(mergedShadows, shadowName, {
+            value: {
+              ...primaryShadow,
+              results: mergedShadowRows,
+            },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
         }
         out.shadowResults = mergedShadows;
       }

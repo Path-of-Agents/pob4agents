@@ -211,6 +211,7 @@ export function parseInlineShadowResults(params: {
     readonly ranked: readonly RankedSupportCandidateRow[];
   }
 > {
+  const forbiddenShadowKeys = new Set(["__proto__", "constructor", "prototype"]);
   const out: Record<
     string,
     {
@@ -219,6 +220,7 @@ export function parseInlineShadowResults(params: {
     }
   > = {};
   for (const [shName, shVal] of Object.entries(readRecord(params.luaRes, "shadowResults"))) {
+    if (shName.length === 0 || forbiddenShadowKeys.has(shName)) continue;
     const shObj = readRecord({ v: shVal }, "v");
     const shRows = readRecordArray(shObj, "results");
     if (shRows.length === 0) continue;
@@ -243,7 +245,12 @@ export function parseInlineShadowResults(params: {
       params.effectiveLocale,
       params.realm,
     );
-    out[shName] = { baseline: shBase, ranked: shRanked.ranked };
+    Object.defineProperty(out, shName, {
+      value: { baseline: shBase, ranked: shRanked.ranked },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }

@@ -543,6 +543,124 @@ describe("ElasticReadonlyPool policy gates and lifecycle", () => {
     }
   });
 
+  it("drops forbidden prototype-pollution shadow names (__proto__, constructor, prototype) during rank_supports merge", async () => {
+    const handler = (
+      method: string,
+      params: Readonly<Record<string, unknown>>,
+    ): Record<string, unknown> => {
+      if (method !== "rank_supports") return { ok: true };
+      const cands = Array.isArray(params.candidates) ? params.candidates : [];
+      const rows = cands.map((c) => ({
+        name: typeof c === "object" && c !== null && "name" in c ? c.name : "",
+        deltaDps: 10,
+      }));
+      const shadowResults: Record<string, unknown> = {};
+      for (const bad of ["__proto__", "constructor", "prototype", "SHADOW_BOSS"]) {
+        Object.defineProperty(shadowResults, bad, {
+          value: { baseline: { dps: 1000 }, results: rows },
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return { verified: true, drift: [], results: rows, shadowResults, elapsedMs: 5 };
+    };
+    const primary = {
+      callRaw: async (m: string, p: Readonly<Record<string, unknown>> = {}) => handler(m, p),
+    };
+    const snap = async (): Promise<ElasticBuildSnapshot> => ({
+      slotName: "main",
+      buildRevision: 1,
+      code: "CODE_A",
+    });
+    const pool = new ElasticReadonlyPool({
+      replicaFactory: (id) => makeFakeReplica(id, { handler }).client,
+      getFreeMemoryBytes: () => 8 * GIB,
+      getAvailableParallelism: () => 16,
+      idleTtlMs: 5_000,
+    });
+    try {
+      const supCands = Array.from({ length: 24 }, (_, i) => ({ name: `Sup_${i}` }));
+      const res = await pool.executeBatchCall(primary, snap, "rank_supports", {
+        groupIndex: 1,
+        candidates: supCands,
+      });
+      const shadows =
+        typeof res.shadowResults === "object" && res.shadowResults !== null
+          ? res.shadowResults
+          : {};
+      assert.equal(Object.hasOwn(shadows, "__proto__"), false);
+      assert.equal(Object.hasOwn(shadows, "constructor"), false);
+      assert.equal(Object.hasOwn(shadows, "prototype"), false);
+      assert.equal(Object.hasOwn(shadows, "SHADOW_BOSS"), true);
+      assert.equal(Object.getPrototypeOf(shadows), Object.prototype);
+      assert.equal(Object.hasOwn(Object.prototype, "baseline"), false);
+    } finally {
+      await pool.closeAll();
+    }
+  });
+
+  it("detects under-returning shard row counts and falls back cleanly to primary serial without undefined holes", async () => {
+    const fullHandler = makeEvalNodePathsHandler(() => "A");
+    const truncatedReplicaHandler = (
+      method: string,
+      params: Readonly<Record<string, unknown>>,
+    ): Record<string, unknown> => {
+      const full = fullHandler(method, params);
+      if (method === "eval_node_paths" && Array.isArray(full.results)) {
+        // Deliberately truncate replica shard to only 2 rows to simulate corrupt/partial response!
+        return { ...full, results: full.results.slice(0, 2) };
+      }
+      return full;
+    };
+    let primaryFullCalls = 0;
+    const primary = {
+      callRaw: async (m: string, p: Readonly<Record<string, unknown>> = {}) => {
+        if (m === "eval_node_paths" && Array.isArray(p.candidates) && p.candidates.length === 30) {
+          primaryFullCalls += 1;
+        }
+        return fullHandler(m, p);
+      },
+    };
+    const snap = async (): Promise<ElasticBuildSnapshot> => ({
+      slotName: "main",
+      buildRevision: 1,
+      code: "CODE_A",
+    });
+    const pool = new ElasticReadonlyPool({
+      replicaFactory: (id) => makeFakeReplica(id, { handler: truncatedReplicaHandler }).client,
+      getFreeMemoryBytes: () => 8 * GIB,
+      getAvailableParallelism: () => 16,
+      idleTtlMs: 5_000,
+    });
+    try {
+      const cands = Array.from({ length: 30 }, (_, i) => ({
+        key: `cand_${i}`,
+        mode: "add",
+        nodeIds: [i + 1],
+      }));
+      const res = await pool.executeBatchCall(primary, snap, "eval_node_paths", {
+        candidates: cands,
+      });
+      const rows = Array.isArray(res.results) ? res.results : [];
+      assert.equal(rows.length, 30);
+      assert.equal(res.evaluatedCount, 30);
+      for (let i = 0; i < 30; i += 1) {
+        const row = rows[i];
+        assert.notEqual(row, undefined, `row ${i} must not be an undefined hole`);
+        assert.equal(
+          typeof row === "object" && row !== null && "key" in row ? row.key : "",
+          `cand_${i}`,
+        );
+      }
+      assert.equal(primaryFullCalls, 1, "must fall back to full serial call on primary");
+      assert.ok(pool.getStats().fallbackShardTotal >= 1);
+      assert.equal(pool.getStats().liveReplicas, 0, "corrupt replica must be retired");
+    } finally {
+      await pool.closeAll();
+    }
+  });
+
   it("refcounts acquireProcessGameDir idempotently and restores original CWD after final release", () => {
     const origCwd = process.cwd();
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cwd-guard-"));

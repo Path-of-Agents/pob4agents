@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +17,7 @@ import {
   isValidEngineDir,
   locatePoe2Assets,
 } from "../src/index.js";
+import { runLuajitHarness } from "./live_engine_lua_harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const POE2_ROOT =
@@ -78,6 +80,60 @@ function assertClose(actual: unknown, expected: unknown, label: string, tol = 1e
       `${label}: expected ${expected}, got ${actual} (diff=${Math.abs(actual - expected)})`,
     );
   }
+}
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalize);
+  }
+  if (isRecord(value)) {
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) {
+      sorted[key] = canonicalize(value[key]);
+    }
+    return sorted;
+  }
+  return value;
+}
+
+function shaJson(value: unknown): string {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(canonicalize(value)))
+    .digest("hex");
+}
+
+function assertNodePowerFullRowExactOrder(
+  serialReport: readonly unknown[],
+  parallelReport: readonly unknown[],
+  label: string,
+): void {
+  assert.equal(parallelReport.length, serialReport.length, `${label}: row count mismatch`);
+  for (let i = 0; i < serialReport.length; i += 1) {
+    const a = serialReport[i];
+    const b = parallelReport[i];
+    assert.ok(isRecord(a) && isRecord(b), `${label}[${i}]: row must be record`);
+    assert.equal(b.id, a.id, `${label}[${i}]: id order mismatch`);
+    assert.equal(b.name, a.name, `${label}[${i}].name`);
+    assert.equal(b.nameZh, a.nameZh, `${label}[${i}].nameZh`);
+    assert.equal(b.type, a.type, `${label}[${i}].type`);
+    assert.equal(b.allocated, a.allocated, `${label}[${i}].allocated`);
+    assert.equal(b.allocMode, a.allocMode, `${label}[${i}].allocMode`);
+    assert.equal(b.isAttribute, a.isAttribute, `${label}[${i}].isAttribute`);
+    assertClose(b.power, a.power, `${label}[${i}](${String(a.id)}).power`, 1e-12);
+    assert.equal(b.powerStr, a.powerStr, `${label}[${i}](${String(a.id)}).powerStr`);
+    assertClose(b.pathPower, a.pathPower, `${label}[${i}](${String(a.id)}).pathPower`, 1e-12);
+    assert.equal(b.pathPowerStr, a.pathPowerStr, `${label}[${i}](${String(a.id)}).pathPowerStr`);
+    assert.equal(b.pathDist, a.pathDist, `${label}[${i}](${String(a.id)}).pathDist`);
+    assert.deepEqual(b.sd, a.sd, `${label}[${i}](${String(a.id)}).sd`);
+    assert.equal(b.x, a.x, `${label}[${i}](${String(a.id)}).x`);
+    assert.equal(b.y, a.y, `${label}[${i}](${String(a.id)}).y`);
+  }
+  assert.equal(
+    shaJson(parallelReport),
+    shaJson(serialReport),
+    `${label}: full report JSON/SHA must be bit-identical`,
+  );
 }
 
 describe("ElasticReadonlyPool live engine equivalence and worker_threads concurrency", () => {
@@ -197,55 +253,64 @@ describe("ElasticReadonlyPool live engine equivalence and worker_threads concurr
         assertClose(b.ehp, a.ehp, `notable[${String(a.id)}].ehp`);
       }
 
-      // 2. eval_node_paths (30 candidates -> exact index order & stats)
-      const pathCands = allIds.slice(0, 30).map((id, idx) => ({
-        key: `cand_${idx}_${id}`,
-        mode: "add" as const,
-        nodeIds: [id],
-      }));
-      const serialPaths = await primary.call("eval_node_paths", { candidates: pathCands });
-      const parallelPaths = await elastic.executeBatchCall(
-        primary,
-        snapProvider,
-        "eval_node_paths",
-        { candidates: pathCands },
-      );
-      const sPaths = Array.isArray(serialPaths.results) ? serialPaths.results : [];
-      const pPaths = Array.isArray(parallelPaths.results) ? parallelPaths.results : [];
-      assert.equal(pPaths.length, sPaths.length);
-      for (let i = 0; i < sPaths.length; i += 1) {
-        const a = sPaths[i];
-        const b = pPaths[i];
-        assert.ok(isRecord(a) && isRecord(b));
-        assert.equal(b.key, a.key);
-        if (isRecord(a.outputStats) && isRecord(b.outputStats)) {
-          assertClose(b.outputStats.CombinedDPS, a.outputStats.CombinedDPS, `path[${i}].dps`);
-          assertClose(b.outputStats.TotalEHP, a.outputStats.TotalEHP, `path[${i}].ehp`);
+      // 2. eval_node_paths boundary candidate counts (24, 25, 26, 27) -> exact order & stats
+      for (const boundaryCount of [24, 25, 26, 27] as const) {
+        const pathCands = allIds.slice(0, boundaryCount).map((id, idx) => ({
+          key: `cand_${boundaryCount}_${idx}_${id}`,
+          mode: "add" as const,
+          nodeIds: [id],
+        }));
+        const serialPaths = await primary.call("eval_node_paths", { candidates: pathCands });
+        const parallelPaths = await elastic.executeBatchCall(
+          primary,
+          snapProvider,
+          "eval_node_paths",
+          { candidates: pathCands },
+        );
+        const sPaths = Array.isArray(serialPaths.results) ? serialPaths.results : [];
+        const pPaths = Array.isArray(parallelPaths.results) ? parallelPaths.results : [];
+        assert.equal(pPaths.length, boundaryCount, `boundary=${boundaryCount} length`);
+        assert.equal(pPaths.length, sPaths.length);
+        for (let i = 0; i < sPaths.length; i += 1) {
+          const a = sPaths[i];
+          const b = pPaths[i];
+          assert.ok(isRecord(a) && isRecord(b));
+          assert.equal(b.key, a.key);
+          if (isRecord(a.outputStats) && isRecord(b.outputStats)) {
+            assertClose(
+              b.outputStats.CombinedDPS,
+              a.outputStats.CombinedDPS,
+              `path[${boundaryCount}:${i}].dps`,
+            );
+            assertClose(
+              b.outputStats.TotalEHP,
+              a.outputStats.TotalEHP,
+              `path[${boundaryCount}:${i}].ehp`,
+            );
+          }
         }
+        assert.deepEqual(pPaths, sPaths, `eval_node_paths boundary=${boundaryCount} row diff`);
+        assert.equal(
+          shaJson(pPaths),
+          shaJson(sPaths),
+          `eval_node_paths boundary=${boundaryCount} JSON/SHA mismatch`,
+        );
       }
 
-      // 3. node_power (maxDepth: 4 -> exact report equivalence)
-      const serialNp = await primary.call("node_power", { maxDepth: 4 }, 45_000);
-      const parallelNp = await elastic.executeBatchCall(
-        primary,
-        snapProvider,
-        "node_power",
-        { maxDepth: 4 },
-        45_000,
-      );
-      const sRep = Array.isArray(serialNp.report) ? serialNp.report : [];
-      const pRep = Array.isArray(parallelNp.report) ? parallelNp.report : [];
-      assert.equal(pRep.length, sRep.length);
-      const pById = new Map<number, Record<string, unknown>>();
-      for (const row of pRep) {
-        if (isRecord(row) && typeof row.id === "number") pById.set(row.id, row);
-      }
-      for (const row of sRep) {
-        if (!isRecord(row) || typeof row.id !== "number") continue;
-        const match = pById.get(row.id);
-        assert.ok(match !== undefined, `missing node_power id=${row.id}`);
-        assertClose(match.power, row.power, `node_power[${row.id}].power`, 1e-6);
-        assertClose(match.pathPower, row.pathPower, `node_power[${row.id}].pathPower`, 1e-6);
+      // 3. node_power (maxDepth: 4 AND full-scan maxDepth: 0 -> FULL-ROW + EXACT-ORDER equality)
+      for (const depth of [4, 0] as const) {
+        const serialNp = await primary.call("node_power", { maxDepth: depth }, 60_000);
+        const parallelNp = await elastic.executeBatchCall(
+          primary,
+          snapProvider,
+          "node_power",
+          { maxDepth: depth },
+          60_000,
+        );
+        const sRep = Array.isArray(serialNp.report) ? serialNp.report : [];
+        const pRep = Array.isArray(parallelNp.report) ? parallelNp.report : [];
+        assert.ok(sRep.length >= 1000, `node_power(maxDepth=${depth}) expected full tree report`);
+        assertNodePowerFullRowExactOrder(sRep, pRep, `node_power(maxDepth=${depth})`);
       }
 
       // 4. Build revision switch (Ranger -> Sorceress): stale replicas MUST recycle cleanly!
@@ -286,5 +351,134 @@ describe("ElasticReadonlyPool live engine equivalence and worker_threads concurr
       await elastic.closeAll();
       await pool.closeAll();
     }
+  });
+
+  it("deep-copies and restores nested configTab.input tables across rank_supports shadowConfigs passes and errors", {
+    skip: LIVE_ENGINE_DIR === "" || LIVE_ASSETS === null ? "Live PoE2 engine not installed" : false,
+    timeout: 60_000,
+  }, () => {
+    const luaDir = LIVE_ASSETS?.luaDir.replace(/\\/g, "/") ?? "";
+    const luaCode = `
+local H = dofile(${JSON.stringify(`${luaDir}/pob_host.lua`)})
+package.loaded["pob_host"] = H
+_G.__POB_LUA_DIR = ${JSON.stringify(luaDir)}
+
+local orig_nested = { tags = { "fire", "cold" }, deep = { threshold = 42 } }
+local orig_cfg_in = { enemyIsBoss = "None", nestedMap = orig_nested }
+local fail_on_second_shadow = false
+local shadow_calls = 0
+
+local fake_gem_data = {
+  id = "Metadata/Items/Gems/SupportGemTest",
+  grantedEffectId = "SupportTest",
+  name = "Test Support",
+  grantedEffect = { id = "SupportTest", support = true },
+}
+local sg = {
+  enabled = true,
+  includeInFullDPS = false,
+  gemList = {
+    { gemId = "Active1", skillId = "Active1", nameSpec = "Spark", level = 20, quality = 0, enabled = true, grantedEffect = { id = "Active1", support = false } },
+  },
+}
+local fake_build = {
+  mainSocketGroup = 1,
+  data = { gems = { [fake_gem_data.id] = fake_gem_data }, skills = {}, gemForSkill = {} },
+  skillsTab = {
+    socketGroupList = { sg },
+    ProcessSocketGroup = function() end,
+    UpdateSocketGroups = function() end,
+    FindSkillGem = function(_, n) if n == "Test Support" then return 1, fake_gem_data end end,
+  },
+  configTab = {
+    input = orig_cfg_in,
+    BuildModList = function(self)
+      shadow_calls = shadow_calls + 1
+      -- Simulate PoB2/shadow pass mutating nested tables in-place ONLY while shadow override is active!
+      if (self.input.enemyIsBoss == "Pinnacle" or self.input.triggerBoom == true) and type(self.input.nestedMap) == "table" then
+        self.input.nestedMap.mutatedFlag = true
+        if type(self.input.nestedMap.tags) == "table" then
+          self.input.nestedMap.tags[1] = "POISONED"
+        end
+        if type(self.input.nestedMap.deep) == "table" then
+          self.input.nestedMap.deep.threshold = 999
+        end
+      end
+      if fail_on_second_shadow and self.input.triggerBoom == true then
+        error("simulated_shadow_boom", 0)
+      end
+    end,
+  },
+  calcsTab = {
+    input = { skill_number = 1 },
+    mainOutput = { CombinedDPS = 1000, TotalEHP = 2000, SpiritUnreserved = 100, ManaCost = 10 },
+    mainEnv = { player = { activeSkillList = {} } },
+  },
+}
+H.get_build = function() return fake_build end
+H.frame = function() end
+local SRK = dofile(${JSON.stringify(`${luaDir}/support_rank_kernel.lua`)})
+
+-- Case 1: Normal shadowConfigs pass mutating nested tables in-place.
+local res = SRK.rpc_handlers.rank_supports({
+  groupIndex = 1,
+  metric = "dps",
+  candidates = { { name = "Test Support", gemId = fake_gem_data.id, grantedEffectId = "SupportTest" } },
+  shadowConfigs = {
+    { name = "SHADOW_BOSS", configOverrides = { enemyIsBoss = "Pinnacle" } },
+  },
+})
+
+local after_normal_tag1 = fake_build.configTab.input.nestedMap.tags[1]
+local after_normal_thresh = fake_build.configTab.input.nestedMap.deep.threshold
+local after_normal_flag = fake_build.configTab.input.nestedMap.mutatedFlag
+local after_normal_boss = fake_build.configTab.input.enemyIsBoss
+
+-- Case 2: Error thrown mid-shadow pass MUST still deep-restore nested tables.
+fail_on_second_shadow = true
+local ok_err, err_msg = pcall(SRK.rpc_handlers.rank_supports, {
+  groupIndex = 1,
+  metric = "dps",
+  candidates = { { name = "Test Support", gemId = fake_gem_data.id, grantedEffectId = "SupportTest" } },
+  shadowConfigs = {
+    { name = "SHADOW_BOOM", configOverrides = { triggerBoom = true } },
+  },
+})
+
+local after_err_tag1 = fake_build.configTab.input.nestedMap.tags[1]
+local after_err_thresh = fake_build.configTab.input.nestedMap.deep.threshold
+local after_err_flag = fake_build.configTab.input.nestedMap.mutatedFlag
+local after_err_boom = fake_build.configTab.input.triggerBoom
+
+io.stdout:write(dkjson.encode({
+  verified = res.verified == true,
+  shadowCalls = shadow_calls,
+  normalTag1 = after_normal_tag1,
+  normalThresh = after_normal_thresh,
+  normalFlag = after_normal_flag ~= nil,
+  normalBoss = after_normal_boss,
+  okErr = ok_err,
+  errHasBoom = tostring(err_msg):find("simulated_shadow_boom", 1, true) ~= nil,
+  errTag1 = after_err_tag1,
+  errThresh = after_err_thresh,
+  errFlag = after_err_flag ~= nil,
+  errBoom = after_err_boom ~= nil,
+}), "\\n")
+io.stdout:flush()
+`;
+    const tmpRuntime = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-shadow-deep-"));
+    const out = runLuajitHarness(LIVE_ENGINE_DIR, tmpRuntime, "shadow-deepcopy", luaCode);
+    assert.equal(out.verified, true);
+    assert.ok(typeof out.shadowCalls === "number" && out.shadowCalls >= 2);
+    assert.equal(out.normalTag1, "fire");
+    assert.equal(out.normalThresh, 42);
+    assert.equal(out.normalFlag, false);
+    assert.equal(out.normalBoss, "None");
+    assert.equal(out.okErr, false);
+    assert.equal(out.errHasBoom, true);
+    assert.equal(out.errTag1, "fire");
+    assert.equal(out.errThresh, 42);
+    assert.equal(out.errFlag, false);
+    assert.equal(out.errBoom, false);
   });
 });

@@ -313,25 +313,30 @@ async function main() {
   const { seaAssetsMap, bundledFiles, ssotSummary } = stageSeaAssets(seaDist);
   const posixRuntimeFiles = stagePosixRuntime(posixRuntimeDir, seaDist);
 
-  // Build self-contained in-process Lua worker bundle in OS temp dir and embed it ONLY inside
-  // the SEA blob (zero extra files emitted into dist/sea/, preserving release-poe2 asset count).
-  const workerScratchDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-sea-worker-"));
-  const workerBundlePath = path.join(workerScratchDir, SEA_LUA_WORKER_ASSET_KEY);
+  // On Windows, build the self-contained in-process Lua worker bundle in an OS temp dir and embed
+  // it ONLY inside the SEA blob (zero extra files emitted into dist/sea/). POSIX uses child-process
+  // luajit replicas, so skipping the worker bundle on POSIX keeps POSIX SEA binaries lean.
+  let workerScratchDir = null;
+  let workerBundlePath = null;
   try {
-    await build({
-      entryPoints: [
-        path.join(REPO_ROOT, "packages", "lua-bridge", "src", "win", "lua_worker_entry.ts"),
-      ],
-      bundle: true,
-      platform: "node",
-      target: "node26",
-      format: "cjs",
-      minify: true,
-      external: ["koffi"],
-      define: { "import.meta.main": "false" },
-      outfile: workerBundlePath,
-    });
-    seaAssetsMap[SEA_LUA_WORKER_ASSET_KEY] = workerBundlePath;
+    if (fileSet.windows) {
+      workerScratchDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-sea-worker-"));
+      workerBundlePath = path.join(workerScratchDir, SEA_LUA_WORKER_ASSET_KEY);
+      await build({
+        entryPoints: [
+          path.join(REPO_ROOT, "packages", "lua-bridge", "src", "win", "lua_worker_entry.ts"),
+        ],
+        bundle: true,
+        platform: "node",
+        target: "node26",
+        format: "cjs",
+        minify: true,
+        external: ["koffi"],
+        define: { "import.meta.main": "false" },
+        outfile: workerBundlePath,
+      });
+      seaAssetsMap[SEA_LUA_WORKER_ASSET_KEY] = workerBundlePath;
+    }
 
     const seaConfig = {
       main: bundlePath,
@@ -435,15 +440,19 @@ async function main() {
       )}\n`,
     );
   } finally {
-    try {
-      fs.unlinkSync(workerBundlePath);
-    } catch {
-      // Ignore already cleaned scratch file.
+    if (workerBundlePath !== null) {
+      try {
+        fs.unlinkSync(workerBundlePath);
+      } catch {
+        // Ignore already cleaned scratch file.
+      }
     }
-    try {
-      fs.rmdirSync(workerScratchDir);
-    } catch {
-      // Ignore non-empty or already removed scratch dir.
+    if (workerScratchDir !== null) {
+      try {
+        fs.rmdirSync(workerScratchDir);
+      } catch {
+        // Ignore non-empty or already removed scratch dir.
+      }
     }
   }
 }

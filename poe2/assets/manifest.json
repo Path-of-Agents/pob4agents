@@ -90,8 +90,8 @@
     },
     {
       "file": "lua/node_power_kernel.lua",
-      "bytes": 22992,
-      "sha256": "7971070e3b2effa5ab0e61b44d5db36de043503244330b9bc2855c306b4abd46"
+      "bytes": 23342,
+      "sha256": "c65b2307962b65de3313ceae9dff38a22a826ddd633df7a10237626b9364e9db"
     },
     {
       "file": "lua/notable_batch_eval.lua",
@@ -180,8 +180,8 @@
     },
     {
       "file": "lua/support_rank_kernel.lua",
-      "bytes": 22863,
-      "sha256": "d7a6f4de53c1472db1406b48f87b93e3100adbb4dd9a38d92f018bc04a3e9dc3"
+      "bytes": 23219,
+      "sha256": "b63cd0474e20d0ffb228179b970aaeb6f531182f8859fa08071f95b09acbaacc"
     },
     {
       "file": "lua/trade_kernel.lua",
