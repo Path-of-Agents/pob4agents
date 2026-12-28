@@ -109,10 +109,36 @@ export function formatWhatIfMarkdown(res: Readonly<Record<string, unknown>>): st
   if (typeof res.restoreFallback === "string" && res.restoreFallback.length > 0) {
     lines.push(`- [restoreFallback] ${res.restoreFallback}`);
   }
+  const topSeen = new Set<string>();
   const warnings = Array.isArray(res.warnings) ? res.warnings : [];
   for (const w of warnings) {
-    if (typeof w === "string" && w.length > 0) {
+    if (typeof w === "string" && w.length > 0 && !topSeen.has(w)) {
+      topSeen.add(w);
       lines.push(`- [warning] ${w}`);
+    }
+  }
+  if (Array.isArray(res.results)) {
+    const variantWarnings = new Map<string, number[]>();
+    for (let i = 0; i < res.results.length; i += 1) {
+      const entry = res.results[i];
+      if (!isRecord(entry) || !Array.isArray(entry.warnings)) continue;
+      for (const w of entry.warnings) {
+        if (typeof w !== "string" || w.length === 0 || topSeen.has(w)) continue;
+        const list = variantWarnings.get(w);
+        if (list === undefined) {
+          variantWarnings.set(w, [i + 1]);
+        } else if (!list.includes(i + 1)) {
+          list.push(i + 1);
+        }
+      }
+    }
+    for (const [w, indices] of variantWarnings) {
+      if (indices.length === res.results.length && res.results.length > 1) {
+        lines.push(`- [warning] ${w}`);
+      } else {
+        const tag = indices.map((n) => `#${n}`).join(",");
+        lines.push(`- [warning] Variant ${tag}: ${w}`);
+      }
     }
   }
   return lines.join("\n");

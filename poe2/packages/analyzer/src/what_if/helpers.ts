@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, readStringOr } from "@pob4agents/core";
-import { parseVariantOverridesFromTreeState } from "@pob4agents/game-data";
-import type { SnapshotWorker } from "@pob4agents/lua-bridge";
-import { readInteger, readNumberArray, readRecord, readRecordArray } from "../worker_adapter.js";
+import {
+  parseVariantOverridesFromTreeState,
+  SQUIRE_ASCENDANCY_NODE_ID,
+} from "@pob4agents/game-data";
+import type { DigestDiff, SnapshotWorker } from "@pob4agents/lua-bridge";
+import type { WhatIfMetricDelta } from "@pob4agents/schema";
+import {
+  readInteger,
+  readNumberArray,
+  readRecord,
+  readRecordArray,
+  roundTo,
+} from "../worker_adapter.js";
+import type { WhatIfMutationSpec } from "./spec.js";
 
 export { extractNormalizedCustomMods, normalizeMultilineText } from "../custom_mods.js";
 
@@ -263,4 +274,76 @@ export function isConfigRpcNoOp(cfgRes: Readonly<Record<string, unknown>>): bool
     }
   }
   return false;
+}
+
+export const CUSTOM_MODS_KEY_RE = /^custom_?mods$/i;
+
+function isNonEmptyCustomModValue(val: unknown): boolean {
+  if (val === undefined || val === null) return false;
+  return typeof val === "string" ? val.trim().length > 0 : true;
+}
+
+export function specUsesCustomMods(spec: WhatIfMutationSpec): boolean {
+  if (typeof spec.customMods === "string" && spec.customMods.trim().length > 0) {
+    return true;
+  }
+  if (
+    typeof spec.configKey === "string" &&
+    CUSTOM_MODS_KEY_RE.test(spec.configKey.trim()) &&
+    isNonEmptyCustomModValue(spec.configValue)
+  ) {
+    return true;
+  }
+  if (
+    spec.configVars !== undefined &&
+    Object.entries(spec.configVars).some(
+      ([k, v]) => CUSTOM_MODS_KEY_RE.test(k.trim()) && isNonEmptyCustomModValue(v),
+    )
+  ) {
+    return true;
+  }
+  if (spec.modEdits?.some((e) => e.target === "custom_mods" || e.slot === undefined)) {
+    return true;
+  }
+  return spec.ops?.some((sub) => specUsesCustomMods(sub)) === true;
+}
+
+export function specUsesTreeReplace(spec: WhatIfMutationSpec): boolean {
+  if (spec.treeReplace !== undefined) return true;
+  return spec.ops?.some((sub) => specUsesTreeReplace(sub)) === true;
+}
+
+/**
+ * Returns true only when a `what-if` spec could introduce a Squire signal absent before the
+ * mutation (allocating node 52006, replacing the passive tree, or mutating skill gems).
+ */
+export function specMayIntroduceSquire(spec: WhatIfMutationSpec): boolean {
+  if (spec.treeReplace !== undefined) return true;
+  if (spec.treeNode === SQUIRE_ASCENDANCY_NODE_ID && spec.treeAction !== "remove") return true;
+  if (spec.addNodes?.includes(SQUIRE_ASCENDANCY_NODE_ID) === true) return true;
+  if (spec.gemGroup !== undefined || spec.gemIndex !== undefined || spec.gemEnabled !== undefined) {
+    return true;
+  }
+  return spec.ops?.some((sub) => specMayIntroduceSquire(sub)) === true;
+}
+
+export function buildWhatIfDeltaMap(diff: DigestDiff): Record<string, WhatIfMetricDelta> {
+  const out: Record<string, WhatIfMetricDelta> = {};
+  for (const row of diff.deltas) {
+    if (
+      typeof row.before === "number" &&
+      typeof row.after === "number" &&
+      row.delta !== null &&
+      Number.isFinite(row.before) &&
+      Number.isFinite(row.after)
+    ) {
+      out[row.stat] = {
+        before: roundTo(row.before, 2),
+        after: roundTo(row.after, 2),
+        delta: roundTo(row.delta, 2),
+        deltaPct: row.pct !== null && Number.isFinite(row.pct) ? roundTo(row.pct, 2) : null,
+      };
+    }
+  }
+  return out;
 }

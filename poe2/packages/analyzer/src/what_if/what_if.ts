@@ -23,7 +23,11 @@ import {
   slimWhatIfDiff,
   WHAT_IF_SUGGESTED_FIELDS,
 } from "../output_slim.js";
-import { detectWorkerSquireGuardrailWarning } from "../squire_worker.js";
+import {
+  detectWorkerSquireState,
+  formatSquireGuardrailWarningIfActive,
+  probeLiveWorkerSquireState,
+} from "../squire_worker.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -34,7 +38,6 @@ import {
   readInteger,
   readRecord,
   readRecordArray,
-  roundTo,
   workerStampOptions,
 } from "../worker_adapter.js";
 import {
@@ -45,7 +48,14 @@ import {
   parseItemAttrProfile,
   planSafeEquipOrder,
 } from "./equip_order.js";
-import { fetchEquippedSlotRaw } from "./helpers.js";
+import {
+  buildWhatIfDeltaMap,
+  CUSTOM_MODS_KEY_RE,
+  fetchEquippedSlotRaw,
+  specMayIntroduceSquire,
+  specUsesCustomMods,
+  specUsesTreeReplace,
+} from "./helpers.js";
 import { applySingleMutationSpec } from "./ops.js";
 import { normalizeWhatIfSpec, type WhatIfMutationSpec } from "./spec.js";
 
@@ -64,6 +74,8 @@ export interface WhatIfExecutionOptions {
   readonly target?: string | undefined;
   readonly verifyRestore?: boolean | undefined;
   readonly isolatedDerivedStats?: readonly string[] | undefined;
+  readonly precomputedBeforeSquire?: boolean | undefined;
+  readonly suppressSharedSquireWarning?: boolean | undefined;
 }
 
 export interface WhatIfExecutionResult extends VersionStampMeta {
@@ -89,56 +101,6 @@ export interface WhatIfExecutionResult extends VersionStampMeta {
   readonly warnings?: readonly string[] | undefined;
 }
 
-const CUSTOM_MODS_KEY_RE = /^custom_?mods$/i;
-
-function isNonEmptyCustomModValue(val: unknown): boolean {
-  if (val === undefined || val === null) {
-    return false;
-  }
-  if (typeof val === "string") {
-    return val.trim().length > 0;
-  }
-  return true;
-}
-
-function specUsesCustomMods(spec: WhatIfMutationSpec): boolean {
-  if (typeof spec.customMods === "string" && spec.customMods.trim().length > 0) {
-    return true;
-  }
-  if (
-    typeof spec.configKey === "string" &&
-    CUSTOM_MODS_KEY_RE.test(spec.configKey.trim()) &&
-    isNonEmptyCustomModValue(spec.configValue)
-  ) {
-    return true;
-  }
-  if (
-    spec.configVars !== undefined &&
-    Object.entries(spec.configVars).some(
-      ([k, v]) => CUSTOM_MODS_KEY_RE.test(k.trim()) && isNonEmptyCustomModValue(v),
-    )
-  ) {
-    return true;
-  }
-  if (spec.modEdits?.some((e) => e.target === "custom_mods" || e.slot === undefined)) {
-    return true;
-  }
-  if (spec.ops !== undefined) {
-    return spec.ops.some((sub) => specUsesCustomMods(sub));
-  }
-  return false;
-}
-
-function specUsesTreeReplace(spec: WhatIfMutationSpec): boolean {
-  if (spec.treeReplace !== undefined) {
-    return true;
-  }
-  if (spec.ops !== undefined) {
-    return spec.ops.some((sub) => specUsesTreeReplace(sub));
-  }
-  return false;
-}
-
 function buildWeaponSetRemovalPointsNote(diff: DigestDiff): string | undefined {
   const before = computeWeaponSetSparePoints(diff.pointsBefore);
   const after = computeWeaponSetSparePoints(diff.pointsAfter);
@@ -161,27 +123,6 @@ function buildWeaponSetRemovalPointsNote(diff: DigestDiff): string | undefined {
       ? `WS1 paired spare points decreased ${before.ws1Spare}->${after.ws1Spare}`
       : `WS1 paired spare points stayed ${after.ws1Spare}`;
   return `Weapon-set points: removed ${ws2Drop} WS2 node(s) (WS1 ${after.ws1Used}, WS2 ${before.ws2Used}->${after.ws2Used}); freed ${freedTotal} total passive point(s), ${ws1Part} (WS2 spare=${after.ws2Spare}).`;
-}
-
-function buildDeltaMap(diff: DigestDiff): Record<string, WhatIfMetricDelta> {
-  const out: Record<string, WhatIfMetricDelta> = {};
-  for (const row of diff.deltas) {
-    if (
-      typeof row.before === "number" &&
-      typeof row.after === "number" &&
-      row.delta !== null &&
-      Number.isFinite(row.before) &&
-      Number.isFinite(row.after)
-    ) {
-      out[row.stat] = {
-        before: roundTo(row.before, 2),
-        after: roundTo(row.after, 2),
-        delta: roundTo(row.delta, 2),
-        deltaPct: row.pct !== null && Number.isFinite(row.pct) ? roundTo(row.pct, 2) : null,
-      };
-    }
-  }
-  return out;
 }
 
 function normalizeEquipSlotKey(slot: string): string {
@@ -387,6 +328,12 @@ export async function runWhatIf(
 
   const beforeCodeForHistory = doApply ? worker.lastGoodCode : null;
   const equipOrderCheck = await evaluateMultiEquipOrderPreCheck(worker, spec);
+  const beforeSquire =
+    options.precomputedBeforeSquire !== undefined
+      ? options.precomputedBeforeSquire
+      : await detectWorkerSquireState(worker);
+  const checkAfterSquire = !beforeSquire && specMayIntroduceSquire(spec);
+  let afterSquire = false;
 
   const cowRes = await withCowSnapshot(
     worker,
@@ -408,6 +355,9 @@ export async function runWhatIf(
             : "All `what-if` operations resolved to no-op (POE2-NO-OP).",
           { ops: outcomes.map((o) => o.op) },
         );
+      }
+      if (checkAfterSquire) {
+        afterSquire = await probeLiveWorkerSquireState(w);
       }
       return outcomes;
     },
@@ -450,8 +400,10 @@ export async function runWhatIf(
   if (equipOrderCheck?.warning !== undefined) {
     warnings.push(equipOrderCheck.warning);
   }
-  const squireGuardrail = await detectWorkerSquireGuardrailWarning(worker, info);
-  if (squireGuardrail !== undefined) warnings.push(squireGuardrail);
+  const squireWarn = formatSquireGuardrailWarningIfActive(
+    (beforeSquire && options.suppressSharedSquireWarning !== true) || afterSquire,
+  );
+  if (squireWarn !== undefined) warnings.push(squireWarn);
 
   const isHypothetical = specUsesCustomMods(spec);
   const full = options.full !== false;
@@ -464,7 +416,7 @@ export async function runWhatIf(
       applied: cowRes.applied,
       mode: cowRes.mode,
       ops,
-      delta: buildDeltaMap(cowRes.diff),
+      delta: buildWhatIfDeltaMap(cowRes.diff),
       before: cowRes.before,
       after: cowRes.after,
       diff: slimmedDiff.diff,
@@ -515,16 +467,29 @@ export async function runWhatIfVariants(
   readonly label?: string | undefined;
   readonly truncatedCount?: number | undefined;
   readonly suggestedFields?: readonly string[] | undefined;
+  readonly warnings?: readonly string[] | undefined;
   readonly results: readonly (WhatIfExecutionResult | SlimWhatIfVariantResult)[];
 }> {
   if (variants.length === 0) {
     throw makeNoOpError("Empty `variants` array passed to `what-if` (POE2-NO-OP).");
   }
+  const normalizedVariants = variants.map((v) => (isRecord(v) ? normalizeWhatIfSpec(v) : v));
   const full = options.full !== false;
   const worker = ensureAnalyzerWorker(workerOrTransport);
+  const baseSquireActive = await detectWorkerSquireState(worker);
+  const sharedSquireWarn = formatSquireGuardrailWarningIfActive(baseSquireActive);
+  const topWarnings = sharedSquireWarn !== undefined ? [sharedSquireWarn] : [];
   const fullResults: WhatIfExecutionResult[] = [];
-  for (const v of variants) {
-    fullResults.push(await runWhatIf(worker, v, { ...options, apply: false, full: true }));
+  for (const v of normalizedVariants) {
+    fullResults.push(
+      await runWhatIf(worker, v, {
+        ...options,
+        apply: false,
+        full: true,
+        precomputedBeforeSquire: baseSquireActive,
+        suppressSharedSquireWarning: baseSquireActive,
+      }),
+    );
   }
   const anyHypothetical = fullResults.some((r) => r.hypothetical === true);
   if (full) {
@@ -533,6 +498,7 @@ export async function runWhatIfVariants(
       game: GAME_ID,
       variantCount: fullResults.length,
       ...(anyHypothetical ? { hypothetical: true, label: WHAT_IF_HYPOTHETICAL_LABEL } : {}),
+      ...(topWarnings.length > 0 ? { warnings: topWarnings } : {}),
       results: fullResults,
     };
   }
@@ -574,6 +540,7 @@ export async function runWhatIfVariants(
     variantCount: fullResults.length,
     ...(anyHypothetical ? { hypothetical: true, label: WHAT_IF_HYPOTHETICAL_LABEL } : {}),
     ...(truncatedTotal > 0 ? { truncatedCount: truncatedTotal } : {}),
+    ...(topWarnings.length > 0 ? { warnings: topWarnings } : {}),
     suggestedFields: ["variantCount", "results.ops", "results.delta", "results.warnings"],
     results: slimResults,
   };

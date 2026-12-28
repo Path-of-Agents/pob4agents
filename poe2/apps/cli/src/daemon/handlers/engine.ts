@@ -261,12 +261,12 @@ export async function handleBridgeRpc(
       const slotRec = rec ?? host.getSlotRecord(target);
       slotRec.lastLoadSnapshot = undefined;
       slotRec.rev += 1;
+      client.lastGoodCode = null;
       if (BRIDGE_RPC_BUILD_REPLACE_METHODS.has(method)) {
         slotRec.committedCode = null;
         slotRec.buildInfo = null;
         slotRec.pendingRehydrate = false;
         clearSlotRedTextGate(slotRec);
-        client.lastGoodCode = null;
         if (method === "new_build") {
           client.hasLoadedBuild = false;
         }

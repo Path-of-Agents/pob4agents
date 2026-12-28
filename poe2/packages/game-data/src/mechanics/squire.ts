@@ -347,8 +347,12 @@ export function hasSquireSignalInPayloads(input: {
   if (input.allocatedNodes?.includes(SQUIRE_ASCENDANCY_NODE_ID) === true) {
     return true;
   }
-  if (input.squireItemSets !== undefined && input.squireItemSets.length > 0) {
-    return true;
+  if (input.squireItemSets !== undefined) {
+    for (const entry of input.squireItemSets) {
+      if (isRecord(entry) && isSquireItemSetTitle(readStringOr(entry, "title"))) {
+        return true;
+      }
+    }
   }
   if (input.itemSets !== undefined) {
     for (const entry of input.itemSets) {
@@ -360,11 +364,12 @@ export function hasSquireSignalInPayloads(input: {
   if (input.skillGroups !== undefined) {
     for (const grp of input.skillGroups) {
       if (!isRecord(grp)) continue;
-      const rawGems = isUnknownArray(grp.gems)
-        ? grp.gems
-        : isUnknownArray(grp.gemList)
-          ? grp.gemList
-          : [];
+      const rawGems =
+        isUnknownArray(grp.gems) && grp.gems.length > 0
+          ? grp.gems
+          : isUnknownArray(grp.gemList)
+            ? grp.gemList
+            : [];
       for (const g of rawGems) {
         if (!isRecord(g)) continue;
         if (

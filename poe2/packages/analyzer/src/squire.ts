@@ -3,6 +3,7 @@ import { isRecord, readBooleanOr, readOptionalString, readStringOr } from "@pob4
 import {
   classifySquireDefensiveOffhandItem,
   detectSquireDefensiveOffhandRisk,
+  hasSquireSignalInPayloads,
   isSquireEquipmentSlotName,
   isSquireItemSetTitle,
   isSquireSkillGemIdentity,
@@ -459,32 +460,14 @@ export function buildSquireAuditFindings(squire: SquireSummary): readonly Diagno
 }
 
 export function itemsPayloadHasSquireSet(itemsPayload: Readonly<Record<string, unknown>>): boolean {
-  if (readRecordArray(itemsPayload, "squireItemSets").length > 0) {
-    return true;
-  }
-  return readRecordArray(itemsPayload, "itemSets").some((s) =>
-    isSquireItemSetTitle(readStringOr(s, "title")),
-  );
+  return hasSquireSignalInPayloads({
+    squireItemSets: readRecordArray(itemsPayload, "squireItemSets"),
+    itemSets: readRecordArray(itemsPayload, "itemSets"),
+  });
 }
 
 export function skillGroupsContainSquire(
   groups: ReadonlyArray<Readonly<Record<string, unknown>>>,
 ): boolean {
-  for (const grp of groups) {
-    const rawGems = readRecordArray(grp, "gems");
-    const gems = rawGems.length > 0 ? rawGems : readRecordArray(grp, "gemList");
-    for (const g of gems) {
-      if (
-        isSquireSkillGemIdentity({
-          skillId: readOptionalString(g, "skillId"),
-          gemId: readOptionalString(g, "gemId"),
-          nameSpec: readOptionalString(g, "nameSpec"),
-          name: readOptionalString(g, "name"),
-        })
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return hasSquireSignalInPayloads({ skillGroups: groups });
 }

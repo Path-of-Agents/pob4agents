@@ -200,33 +200,18 @@ export async function buildSquireEquippedItemsPayload(
 }
 
 /**
- * Lightweight Squire guardrail detector for `what-if`: checks in-memory `lastGoodCode` XML
- * with zero RPCs when available, and skips non-Knight builds without extra worker calls.
+ * Probe live worker RPC payloads (never `lastGoodCode`) for Knight `Esteemed Mentor` /
+ * `Summon Squire` / `[Squire]` ItemSet signals with full parity to `hasSquireBuildSignal`.
  */
-export async function detectWorkerSquireGuardrailWarning(
-  worker: AnalyzerWorker,
-  buildInfo?: Readonly<Record<string, unknown>>,
-): Promise<string | undefined> {
-  const code = worker.lastGoodCode;
-  if (typeof code === "string" && code.trim().length > 0) {
-    try {
-      const xml = shareCodeToXml(code);
-      return hasSquireBuildSignal(xml) ? SQUIRE_ANTI_PRUNING_ADVISORY : undefined;
-    } catch {
-      // Fall through to structured payload probe when lastGoodCode cannot be decoded.
-    }
-  }
-  const asc =
-    buildInfo !== undefined ? readStringOr(buildInfo, "ascendClassName").trim().toLowerCase() : "";
-  if (asc.length > 0 && asc !== "knight") {
-    return undefined;
-  }
+export async function probeLiveWorkerSquireState(
+  worker: Pick<AnalyzerWorker, "call">,
+): Promise<boolean> {
   const [treePayload, skillsPayload, itemsPayload] = await Promise.all([
     worker.call("get_tree_state", {}).catch(() => undefined),
     worker.call("list_skills", {}).catch(() => undefined),
     worker.call("list_items", {}).catch(() => undefined),
   ]);
-  const detected = hasSquireSignalInPayloads({
+  return hasSquireSignalInPayloads({
     allocatedNodes:
       treePayload !== undefined ? readNumberArray(treePayload, "allocatedNodes") : undefined,
     skillGroups: skillsPayload !== undefined ? readRecordArray(skillsPayload, "groups") : undefined,
@@ -234,5 +219,26 @@ export async function detectWorkerSquireGuardrailWarning(
     squireItemSets:
       itemsPayload !== undefined ? readRecordArray(itemsPayload, "squireItemSets") : undefined,
   });
-  return detected ? SQUIRE_ANTI_PRUNING_ADVISORY : undefined;
+}
+
+/**
+ * Lightweight Squire detector for `what-if`: checks in-memory `lastGoodCode` XML with zero RPCs
+ * when available, and falls back to live payload probing (including `ascendClassName === "None"`
+ * or non-Knight builds carrying Summon Squire / `[Squire]` ItemSet) when `lastGoodCode` is absent.
+ */
+export async function detectWorkerSquireState(worker: AnalyzerWorker): Promise<boolean> {
+  const code = worker.lastGoodCode;
+  if (typeof code === "string" && code.trim().length > 0) {
+    try {
+      const xml = shareCodeToXml(code);
+      return hasSquireBuildSignal(xml);
+    } catch {
+      // Fall through to live payload probe when lastGoodCode cannot be decoded.
+    }
+  }
+  return probeLiveWorkerSquireState(worker);
+}
+
+export function formatSquireGuardrailWarningIfActive(active: boolean): string | undefined {
+  return active ? SQUIRE_ANTI_PRUNING_ADVISORY : undefined;
 }

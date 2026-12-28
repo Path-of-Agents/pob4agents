@@ -342,6 +342,14 @@ function resolveCompareTreeCatalog(
   return loadTreeNodeCatalog(effEngineDir, tv);
 }
 
+function buildCompareSquireWarnings(mainXml: string, refXml: string): readonly string[] {
+  const mainHas = hasSquireBuildSignal(mainXml);
+  const refHas = hasSquireBuildSignal(refXml);
+  if (!mainHas && !refHas) return [];
+  const scope = mainHas && refHas ? "main & ref" : mainHas ? "main" : "ref";
+  return [`[${scope}] ${SQUIRE_ANTI_PRUNING_ADVISORY}`];
+}
+
 export async function compareBuilds(
   mainWorkerOrTransport: AnalyzerWorker | BridgeTransport,
   options: CompareBuildsOptions,
@@ -488,10 +496,7 @@ export async function compareBuilds(
   });
 
   const classLocale = resolvePoe2ClassLocale(mainWorker.getLocale?.());
-  const warnings =
-    hasSquireBuildSignal(mainXml) || hasSquireBuildSignal(refXml)
-      ? [SQUIRE_ANTI_PRUNING_ADVISORY]
-      : [];
+  const warnings = buildCompareSquireWarnings(mainXml, refXml);
 
   return attachVersionStamp(
     {

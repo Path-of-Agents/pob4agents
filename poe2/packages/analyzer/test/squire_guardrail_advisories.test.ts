@@ -16,9 +16,14 @@ import {
   runWhatIfVariants,
 } from "@pob4agents/analyzer";
 import { type BridgeTransport, ok, xmlToShareCode } from "@pob4agents/core";
-import { SQUIRE_ANTI_PRUNING_ADVISORY, SQUIRE_ASCENDANCY_NODE_ID } from "@pob4agents/game-data";
+import {
+  hasSquireSignalInPayloads,
+  SQUIRE_ANTI_PRUNING_ADVISORY,
+  SQUIRE_ASCENDANCY_NODE_ID,
+} from "@pob4agents/game-data";
 import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { DIAGNOSE_INCLUDE_SECTIONS } from "@pob4agents/schema";
+import { itemsPayloadHasSquireSet, skillGroupsContainSquire } from "../src/squire.js";
 
 const KNIGHT_SQUIRE_5SLOT_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
@@ -121,11 +126,17 @@ function buildStatefulMockWorker(
   options: {
     readonly isKnight: boolean;
     readonly seedLastGoodCode?: boolean;
+    readonly ascendClassNameOverride?: string;
+    readonly initialAllocatedNodes?: readonly number[];
   },
 ): { readonly worker: AnalyzerWorker; readonly calledMethods: string[] } {
   const currentXml = initialXml;
   let currentLevel = options.isKnight ? 95 : 90;
   let currentDps = options.isKnight ? 12_000 : 85_000;
+  let allocatedNodes = new Set<number>(
+    options.initialAllocatedNodes ??
+      (options.isKnight ? [39383, 15395, SQUIRE_ASCENDANCY_NODE_ID] : [1, 2, 3]),
+  );
   const calledMethods: string[] = [];
 
   const transport: BridgeTransport = {
@@ -139,7 +150,8 @@ function buildStatefulMockWorker(
           level: currentLevel,
           classId: options.isKnight ? 3 : 2,
           className: options.isKnight ? "Duelist" : "Ranger",
-          ascendClassName: options.isKnight ? "Knight" : "Deadeye",
+          ascendClassName:
+            options.ascendClassNameOverride ?? (options.isKnight ? "Knight" : "Deadeye"),
           treeVersion: "1_0",
         };
       } else if (req.method === "get_stats") {
@@ -255,10 +267,22 @@ function buildStatefulMockWorker(
           treeVersion: "1_0",
           classId: options.isKnight ? 3 : 2,
           className: options.isKnight ? "Duelist" : "Ranger",
-          ascendClassName: options.isKnight ? "Knight" : "Deadeye",
-          allocatedNodes: options.isKnight ? [39383, 15395, SQUIRE_ASCENDANCY_NODE_ID] : [1, 2, 3],
+          ascendClassName:
+            options.ascendClassNameOverride ?? (options.isKnight ? "Knight" : "Deadeye"),
+          allocatedNodes: [...allocatedNodes],
           overrides: {},
         };
+      } else if (req.method === "tree_click") {
+        const nid = typeof p.id === "number" ? Math.trunc(p.id) : 0;
+        if (nid > 0) {
+          if (allocatedNodes.has(nid)) {
+            allocatedNodes.delete(nid);
+          } else {
+            allocatedNodes.add(nid);
+          }
+          currentDps += 100;
+        }
+        result = { ok: true, changed: true };
       } else if (req.method === "save_xml") {
         result = { xml: currentXml };
       } else if (req.method === "export_code") {
@@ -266,6 +290,10 @@ function buildStatefulMockWorker(
       } else if (req.method === "import_code") {
         if (typeof p.code === "string" && p.code.length > 0) {
           currentDps = options.isKnight ? 12_000 : 85_000;
+          allocatedNodes = new Set(
+            options.initialAllocatedNodes ??
+              (options.isKnight ? [39383, 15395, SQUIRE_ASCENDANCY_NODE_ID] : [1, 2, 3]),
+          );
         }
         result = { ok: true };
       } else if (req.method === "set_level") {
@@ -347,17 +375,23 @@ describe("Knight Squire anti-pruning guardrail across diagnose, load --intake, c
     );
   });
 
-  it("emits anti-pruning advisory in compareBuilds for Squire builds and omits warnings on non-Squire builds", async () => {
+  it("emits attributed anti-pruning advisory in compareBuilds (main, ref, both) and omits warnings on non-Squire", async () => {
     const knight = buildStatefulMockWorker(KNIGHT_SQUIRE_5SLOT_XML, { isKnight: true });
-    const cmpSquire = await compareBuilds(knight.worker, { refXml: RANGER_XML });
-    assert.deepEqual(cmpSquire.warnings, [SQUIRE_ANTI_PRUNING_ADVISORY]);
+    const cmpMain = await compareBuilds(knight.worker, { refXml: RANGER_XML });
+    assert.deepEqual(cmpMain.warnings, [`[main] ${SQUIRE_ANTI_PRUNING_ADVISORY}`]);
+
+    const cmpBoth = await compareBuilds(knight.worker, { refXml: KNIGHT_SQUIRE_5SLOT_XML });
+    assert.deepEqual(cmpBoth.warnings, [`[main & ref] ${SQUIRE_ANTI_PRUNING_ADVISORY}`]);
 
     const ranger = buildStatefulMockWorker(RANGER_XML, { isKnight: false });
+    const cmpRef = await compareBuilds(ranger.worker, { refXml: KNIGHT_SQUIRE_5SLOT_XML });
+    assert.deepEqual(cmpRef.warnings, [`[ref] ${SQUIRE_ANTI_PRUNING_ADVISORY}`]);
+
     const cmpNonSquire = await compareBuilds(ranger.worker, { refXml: RANGER_XML });
     assert.equal(cmpNonSquire.warnings, undefined);
   });
 
-  it("emits anti-pruning advisory in what-if (and variants) for Squire builds with 0 extra RPCs on non-Squire builds", async () => {
+  it("handles what-if transitions (dry-run add 52006, apply remove 52006, asc=None parity, variant dedup & 0-RPC non-Squire fast path)", async () => {
     const knightFast = buildStatefulMockWorker(KNIGHT_SQUIRE_5SLOT_XML, {
       isKnight: true,
       seedLastGoodCode: true,
@@ -370,26 +404,107 @@ describe("Knight Squire anti-pruning guardrail across diagnose, load --intake, c
       "lastGoodCode fast path must not invoke get_tree_state RPC",
     );
 
-    const knightFallback = buildStatefulMockWorker(KNIGHT_SQUIRE_5SLOT_XML, {
+    // Dry-run addNodes:[52006] on a non-Squire build detects afterSquire inside CoW before rollback.
+    const rangerAdd52006 = buildStatefulMockWorker(RANGER_XML, {
+      isKnight: false,
+      seedLastGoodCode: true,
+    });
+    const wiAdd = await runWhatIf(rangerAdd52006.worker, { addNodes: [SQUIRE_ASCENDANCY_NODE_ID] });
+    assert.ok(wiAdd.warnings?.includes(SQUIRE_ANTI_PRUNING_ADVISORY));
+
+    // Apply removeNodes:[52006] on a Squire build preserves advisory via beforeSquire.
+    const knightRemove52006 = buildStatefulMockWorker(KNIGHT_SQUIRE_5SLOT_XML, {
+      isKnight: true,
+      seedLastGoodCode: true,
+    });
+    const wiRemove = await runWhatIf(
+      knightRemove52006.worker,
+      { removeNodes: [SQUIRE_ASCENDANCY_NODE_ID] },
+      { apply: true },
+    );
+    assert.ok(wiRemove.warnings?.includes(SQUIRE_ANTI_PRUNING_ADVISORY));
+
+    // asc="None" with lastGoodCode=null carrying Summon Squire still detects Squire (parity with hasSquireBuildSignal).
+    const ascNoneSquire = buildStatefulMockWorker(KNIGHT_SQUIRE_5SLOT_XML, {
+      isKnight: true,
+      seedLastGoodCode: false,
+      ascendClassNameOverride: "None",
+    });
+    const wiAscNone = await runWhatIf(ascNoneSquire.worker, { level: 96 });
+    assert.ok(wiAscNone.warnings?.includes(SQUIRE_ANTI_PRUNING_ADVISORY));
+
+    // runWhatIfVariants hoists shared advisory ONCE at top-level warnings and probes base state ONCE (not 3N RPCs).
+    const knightVariants = buildStatefulMockWorker(KNIGHT_SQUIRE_5SLOT_XML, {
       isKnight: true,
       seedLastGoodCode: false,
     });
-    const wiFallback = await runWhatIf(knightFallback.worker, { level: 96 });
-    assert.ok(wiFallback.warnings?.includes(SQUIRE_ANTI_PRUNING_ADVISORY));
+    const variants = await runWhatIfVariants(
+      knightVariants.worker,
+      [{ level: 96 }, { level: 97 }, { level: 98 }],
+      { full: false },
+    );
+    assert.deepEqual(variants.warnings, [SQUIRE_ANTI_PRUNING_ADVISORY]);
+    for (const r of variants.results) {
+      assert.equal(r.warnings?.includes(SQUIRE_ANTI_PRUNING_ADVISORY) ?? false, false);
+    }
+    const treeProbeCount = knightVariants.calledMethods.filter(
+      (m) => m === "get_tree_state",
+    ).length;
+    assert.equal(treeProbeCount, 1, `expected single base tree probe, got ${treeProbeCount}`);
 
-    const variants = await runWhatIfVariants(knightFast.worker, [{ level: 96 }], { full: false });
-    assert.ok(variants.results[0]?.warnings?.includes(SQUIRE_ANTI_PRUNING_ADVISORY));
-
-    const ranger = buildStatefulMockWorker(RANGER_XML, {
+    // Non-Squire build with lastGoodCode seeded skips all extra Squire RPCs.
+    const rangerFast = buildStatefulMockWorker(RANGER_XML, {
       isKnight: false,
-      seedLastGoodCode: false,
+      seedLastGoodCode: true,
     });
-    const wiRanger = await runWhatIf(ranger.worker, { level: 91 });
+    const wiRanger = await runWhatIf(rangerFast.worker, { level: 91 });
     assert.equal(wiRanger.warnings?.includes(SQUIRE_ANTI_PRUNING_ADVISORY) ?? false, false);
     assert.equal(
-      ranger.calledMethods.includes("get_tree_state"),
+      rangerFast.calledMethods.includes("get_tree_state"),
       false,
-      "non-Knight build must skip Squire fallback RPC probes",
+      "non-Squire lastGoodCode fast path must skip extra Squire RPCs",
+    );
+  });
+
+  it("validates malformed squireItemSets and empty gems+gemList fallback consistently across game-data and analyzer", () => {
+    assert.equal(
+      hasSquireSignalInPayloads({
+        squireItemSets: [null, {}, { title: "Default" }, "bad"],
+      }),
+      false,
+    );
+    assert.equal(
+      itemsPayloadHasSquireSet({
+        squireItemSets: [{ title: "Default" }],
+        itemSets: [{ title: "Default" }],
+      }),
+      false,
+    );
+    assert.equal(
+      hasSquireSignalInPayloads({
+        squireItemSets: [{ title: "[Squire] Equipment" }],
+      }),
+      true,
+    );
+    assert.equal(
+      hasSquireSignalInPayloads({
+        skillGroups: [
+          {
+            gems: [],
+            gemList: [{ skillId: "SquireCompanionPlayer", nameSpec: "Summon Squire" }],
+          },
+        ],
+      }),
+      true,
+    );
+    assert.equal(
+      skillGroupsContainSquire([
+        {
+          gems: [],
+          gemList: [{ skillId: "SquireCompanionPlayer", nameSpec: "Summon Squire" }],
+        },
+      ]),
+      true,
     );
   });
 

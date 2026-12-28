@@ -45,7 +45,7 @@ import {
   parseLoadBearingEntry,
   parseOfflineBuildContextDoc,
 } from "./shopping_context.js";
-import { hasSquireInDaemonTradeResponses } from "./squire_guard.js";
+import { hasSquireInDaemonTradeResponses, hasSquireInOfflineBuildDoc } from "./squire_guard.js";
 
 function parseFocusMode(raw: string | undefined): TradeFocusMode {
   const low = (raw ?? "balanced").trim().toLowerCase();
@@ -344,7 +344,7 @@ async function resolveShoppingListInput(
     const gems = parseOfflineGems(doc.gems);
     const gradients = parseGradientsMap(doc.gradients);
     return {
-      squireActive: false,
+      squireActive: hasSquireInOfflineBuildDoc(doc, gems),
       input: {
         realm,
         league,
