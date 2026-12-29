@@ -8,7 +8,11 @@ import { describe, it } from "node:test";
 import { AppError, EXIT_CODES, isRecord, TOKEN_HEADER } from "@pob4agents/core";
 import { BridgeClient } from "@pob4agents/lua-bridge";
 import { DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
-import { fetchLiveTreeContextBestEffort } from "../src/cli/commands/builds/tree_viz_scenes.js";
+import { parseJewelOverlaySpec } from "../src/cli/commands/builds/tree_view_args.js";
+import {
+  buildSceneFromJewelRadar,
+  fetchLiveTreeContextBestEffort,
+} from "../src/cli/commands/builds/tree_viz_scenes.js";
 import type { CliCommandContext } from "../src/cli/types.js";
 import { CLI_VERSION, DaemonManager, writeDaemonState } from "../src/index.js";
 
@@ -229,5 +233,32 @@ describe("tree visualization full daemon context and bridge_rpc config whitespac
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("defaults undying_hate and heroic tragedy jewel radar & CLI specs to very_large radius", () => {
+    const { sceneInput } = buildSceneFromJewelRadar(
+      {
+        candidates: [
+          { jewelFamily: "Undying Hate", socketNodeId: 45196 },
+          { jewelFamily: "Heroic Tragedy", socketNodeId: 58953 },
+        ],
+      },
+      null,
+      null,
+    );
+    assert.deepEqual(sceneInput.jewels, [
+      { kind: "undying_hate", socketNodeId: 45196, tier: "very_large" },
+      { kind: "undying_hate", socketNodeId: 58953, tier: "very_large" },
+    ]);
+    assert.deepEqual(parseJewelOverlaySpec("45196:undying_hate"), {
+      kind: "undying_hate",
+      socketNodeId: 45196,
+      tier: "very_large",
+    });
+    assert.deepEqual(parseJewelOverlaySpec("uh:45196"), {
+      kind: "undying_hate",
+      socketNodeId: 45196,
+      tier: "very_large",
+    });
   });
 });

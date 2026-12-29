@@ -6,6 +6,7 @@ import {
   readNonBlankString,
   readOptionalNumber,
   readOptionalString,
+  stripRichLinks,
 } from "@pob4agents/core";
 import { resolveJewelBaseFromMetadataId } from "../wegame/tables.js";
 import {
@@ -289,7 +290,11 @@ function renderSingleMod(
 
   const fromModTable = tables.modTextById.get(mod.id);
   if (fromModTable !== undefined && fromModTable.length > 0) {
-    return { lines: fromModTable.map((t) => substituteModRanges(t, mod.values)) };
+    return {
+      lines: fromModTable.map((t) =>
+        stripRichLinks(substituteModRanges(t, mod.values), { strictPipe: true }),
+      ),
+    };
   }
 
   // Hidden base-weapon/item stats (e.g. local_weapon_implicit_hidden_added_* on Cultist Bow)
@@ -530,9 +535,12 @@ export function renderD2CoreItem(
   // Preserve sourceImport.unparsedMods[] with warning so nothing is silently dropped.
   if (isRecord(rawItem.sourceImport) && isUnknownArray(rawItem.sourceImport.unparsedMods)) {
     for (const rawMod of rawItem.sourceImport.unparsedMods) {
-      if (typeof rawMod === "string" && rawMod.trim().length > 0) {
-        explicitLines.push(rawMod.trim());
-        warnings.add(`Unparsed sourceImport mod preserved on ${baseName}: ${rawMod.trim()}`);
+      if (typeof rawMod === "string") {
+        const cleaned = stripRichLinks(rawMod, { strictPipe: true }).trim();
+        if (cleaned.length > 0) {
+          explicitLines.push(cleaned);
+          warnings.add(`Unparsed sourceImport mod preserved on ${baseName}: ${cleaned}`);
+        }
       }
     }
   }

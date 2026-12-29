@@ -364,7 +364,7 @@ export function buildSceneFromJewelRadar(
       (famLow.includes("undying hate") || famLow.includes("heroic tragedy")) &&
       sockId !== undefined
     ) {
-      jewels.push({ kind: "undying_hate", socketNodeId: sockId, tier: tier ?? "large" });
+      jewels.push({ kind: "undying_hate", socketNodeId: sockId, tier: tier ?? "very_large" });
       anchorNodeIds.push(sockId);
     } else if (sockId !== undefined) {
       anchorNodeIds.push(sockId);

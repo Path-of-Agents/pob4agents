@@ -51,9 +51,14 @@ local function keys_eq(a, b)
 	return true
 end
 
-local function override_sig(nd)
+local LIM_NIL = {}
+
+local function override_sig(nd, strip_tribute)
 	if type(nd) ~= "table" then return "" end
 	local sd = type(nd.sd) == "table" and table.concat(nd.sd, "\n") or ""
+	if strip_tribute then
+		sd = sd:gsub("\n%s*\n%s*%+3 to Tribute%s*$", ""):gsub("\n%s*%+3 to Tribute%s*$", "")
+	end
 	return tostring(nd.dn or "") .. "|" .. sd
 end
 
@@ -73,7 +78,7 @@ local function overrides_differ(spec, snap)
 		local cur_nd = cur_ov[nid]
 		if cur_nd ~= saved_nd or override_sig(cur_nd) ~= snap.hashOvrSig[nid] then return true end
 		local live = spec.nodes and spec.nodes[nid]
-		if live and override_sig(live) ~= snap.hashOvrSig[nid] then return true end
+		if live and override_sig(live, true) ~= snap.hashOvrSig[nid] then return true end
 	end
 	for nid, base_sig in pairs(snap.allocAttrSig) do
 		local live = spec.nodes and spec.nodes[nid]
@@ -126,6 +131,36 @@ local function sync_alloc_nodes_poe2(spec, snap)
 	end
 	spec.allocMode = snap.allocMode
 	spec.attributeIndex = snap.attrIndex
+end
+
+function M.capture_jewel_limits(items)
+	local out = {}
+	for id, o in pairs(items or {}) do
+		if type(o) == "table" and type(o.jewelData) == "table" then
+			if o.jewelData.limitDisabled == nil then
+				out[id] = LIM_NIL
+			else
+				out[id] = o.jewelData.limitDisabled
+			end
+		end
+	end
+	return out
+end
+
+function M.restore_jewel_limits(snap)
+	local changed = false
+	for id, saved in pairs(snap.jewelLim or {}) do
+		local o = snap.itemsRef and snap.itemsRef[id]
+		if type(o) == "table" and type(o.jewelData) == "table" then
+			local want = nil
+			if saved ~= LIM_NIL then want = saved end
+			if o.jewelData.limitDisabled ~= want then
+				o.jewelData.limitDisabled = want
+				changed = true
+			end
+		end
+	end
+	return changed
 end
 
 function M.capture_spec_into(snap, sp, j_ids)

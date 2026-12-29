@@ -2,7 +2,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ownValue } from "@pob4agents/core";
-import { extractLuaTableBody, forEachLuaIdBlock, matchingBraceEnd } from "@pob4agents/game-data";
+import {
+  extractLuaTableBody,
+  forEachLuaIdBlock,
+  matchingBraceEnd,
+  POE2_ABYSSAL_NOTABLES_I18N,
+} from "@pob4agents/game-data";
 import { type GameDataStore, getGameDataStore } from "@pob4agents/game-store";
 import {
   discoverLatestTreeVersion,
@@ -243,6 +248,17 @@ export function parseModRunesNamesLua(luaText: string): Set<string> {
   return out;
 }
 
+function mergeAbyssalNotableLookups(
+  nodeNameByHash: Map<number, string>,
+  notableByStringId: Map<string, string>,
+): void {
+  for (const ab of POE2_ABYSSAL_NOTABLES_I18N) {
+    if (!nodeNameByHash.has(ab.hash)) nodeNameByHash.set(ab.hash, ab.en);
+    const sid = ab.id.toLowerCase();
+    if (!notableByStringId.has(sid)) notableByStringId.set(sid, ab.en);
+  }
+}
+
 export function parseTreeNodeLookupsLua(luaText: string): {
   readonly notableByStringId: Map<string, string>;
   readonly nodeNameByHash: Map<number, string>;
@@ -251,6 +267,7 @@ export function parseTreeNodeLookupsLua(luaText: string): {
   const nodeNameByHash = new Map<number, string>();
   const nodesBody = extractLuaTableBody(luaText, "nodes", { topLevelReturn: true });
   if (nodesBody === null) {
+    mergeAbyssalNotableLookups(nodeNameByHash, notableByStringId);
     return { notableByStringId, nodeNameByHash };
   }
   forEachLuaIdBlock(nodesBody, (id, block) => {
@@ -266,6 +283,7 @@ export function parseTreeNodeLookupsLua(luaText: string): {
       notableByStringId.set(sid.toLowerCase(), name);
     }
   });
+  mergeAbyssalNotableLookups(nodeNameByHash, notableByStringId);
   return { notableByStringId, nodeNameByHash };
 }
 
@@ -590,6 +608,8 @@ export function loadD2CoreEngineTables(
       questOptionKeys = dualQuests.luaKeys.optionKeys;
     }
   }
+
+  mergeAbyssalNotableLookups(nodeNameByHash, notableByStringId);
 
   const gemIndices = populateGemIndices(store);
   const storeSoulCoreMap = store.getRuneInstillData().soulCoreMetadataToEn;

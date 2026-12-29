@@ -281,6 +281,48 @@ function appendWeGameItemPropertyLines(
   return charmSlotsWritten;
 }
 
+function isHistoricWeGameJewel(
+  resolvedBase: string,
+  rawBase: string,
+  resolvedUniqueTitleEn: string,
+): boolean {
+  const trimmedRawBase = rawBase.trim();
+  return (
+    resolvedBase === "Timeless Jewel" ||
+    resolvedBase === "永恒珠宝" ||
+    resolvedBase === "永恆珠寶" ||
+    trimmedRawBase === "永恒珠宝" ||
+    trimmedRawBase === "永恆珠寶" ||
+    resolvedUniqueTitleEn === "Heroic Tragedy" ||
+    resolvedUniqueTitleEn === "Undying Hate"
+  );
+}
+
+function appendWeGameItemFooterLines(
+  item: Readonly<Record<string, unknown>>,
+  lines: string[],
+  isHistoricJewel: boolean,
+  hasHistoricLine: boolean,
+): void {
+  if (isHistoricJewel && !hasHistoricLine) {
+    lines.push("Historic");
+  }
+  // PoB2 Item.lua:433-444 & 1590-1600 recognizes Mirrored / Sanctified / Twice Corrupted / Corrupted
+  // footers. Top-level `mutated: true` has no standalone footer in Item.lua (it would become fake red
+  // text); PoB2 derives `self.mutated` strictly from `{mutated}` per-mod tags.
+  if (readOptionalBoolean(item, "mirrored") === true) {
+    lines.push("Mirrored");
+  }
+  if (readOptionalBoolean(item, "sanctified") === true) {
+    lines.push("Sanctified");
+  }
+  if (readOptionalBoolean(item, "doubleCorrupted") === true) {
+    lines.push("Twice Corrupted");
+  } else if (readOptionalBoolean(item, "corrupted") === true) {
+    lines.push("Corrupted");
+  }
+}
+
 /**
  * Pure renderer converting a WeGame equipment/jewel object into native PoB2 `<Item>` body text.
  */
@@ -455,22 +497,16 @@ export function renderWeGameItemText(
   )) {
     lines.push(...renderParsedModLines(m, "utilityMods").map(maybeRestoreFixedUniqueTags));
   }
+  let hasHistoricLine = false;
   for (const m of collectWeGameExplicitMods(item, translator, warnings, isShaman, fidelity)) {
-    lines.push(...renderParsedModLines(m, "explicitMods").map(maybeRestoreFixedUniqueTags));
+    for (const line of renderParsedModLines(m, "explicitMods").map(maybeRestoreFixedUniqueTags)) {
+      if (line.trim().toLowerCase() === "historic") {
+        hasHistoricLine = true;
+      }
+      lines.push(line);
+    }
   }
-  // PoB2 Item.lua:433-444 & 1590-1600 recognizes Mirrored / Sanctified / Twice Corrupted / Corrupted
-  // footers. Top-level `mutated: true` has no standalone footer in Item.lua (it would become fake red
-  // text); PoB2 derives `self.mutated` strictly from `{mutated}` per-mod tags.
-  if (readOptionalBoolean(item, "mirrored") === true) {
-    lines.push("Mirrored");
-  }
-  if (readOptionalBoolean(item, "sanctified") === true) {
-    lines.push("Sanctified");
-  }
-  if (readOptionalBoolean(item, "doubleCorrupted") === true) {
-    lines.push("Twice Corrupted");
-  } else if (readOptionalBoolean(item, "corrupted") === true) {
-    lines.push("Corrupted");
-  }
+  const isHistoricJewel = isHistoricWeGameJewel(resolvedBase, rawBase, resolvedUniqueTitleEn);
+  appendWeGameItemFooterLines(item, lines, isHistoricJewel, hasHistoricLine);
   return lines.join("\n");
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { stripRichLinks } from "@pob4agents/core";
 import {
   extractLuaTableBody,
   matchingBraceEnd,
@@ -484,7 +485,9 @@ export function describeD2CoreStats(
     for (const spec of variant.formatters) {
       applyFormatter(formatted, spec, resolvers);
     }
-    const rendered = renderTemplateText(variant.text, formatted);
+    const rendered = stripRichLinks(renderTemplateText(variant.text, formatted), {
+      strictPipe: true,
+    });
     for (const part of rendered.split("\n")) {
       const trimmed = part.trim();
       if (trimmed.length > 0) {

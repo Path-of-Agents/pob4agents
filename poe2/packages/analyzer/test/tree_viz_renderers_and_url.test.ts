@@ -342,4 +342,27 @@ describe("Tier 1 HTML, Tier 2 SVG, callout repulsion, security guards, and Tier 
     assert.ok(degraded.omittedVisualFeatures.includes("mastery_effects"));
     assert.ok(degraded.degradationNotes.some((n) => n.includes("variantOverrides")));
   });
+
+  it("defaults undying_hate radius tier to very_large while preserving the R-01 disclaimer", () => {
+    const baseMap = loadTreeVizBaseMap();
+    const defaultScene = buildTreeScene(baseMap, {
+      title: "Undying Hate Default Radius",
+      allocated: [45196],
+      jewels: [{ kind: "undying_hate", socketNodeId: 45196 }],
+    });
+    const largeScene = buildTreeScene(baseMap, {
+      title: "Undying Hate Large Radius",
+      allocated: [45196],
+      jewels: [{ kind: "undying_hate", socketNodeId: 45196, tier: "large" }],
+    });
+    const uhDefault = defaultScene.jewels.find((j) => j.kind === "undying_hate");
+    const uhLarge = largeScene.jewels.find((j) => j.kind === "undying_hate");
+    assert.ok(uhDefault !== undefined && uhLarge !== undefined);
+    assert.equal(uhDefault.tier, "very_large");
+    assert.ok(
+      uhDefault.radius > uhLarge.radius,
+      `expected very_large radius (${uhDefault.radius}) > large radius (${uhLarge.radius})`,
+    );
+    assert.equal(uhDefault.r01Disclaimer, UNDYING_HATE_R01_DISCLAIMER);
+  });
 });

@@ -302,8 +302,8 @@ function resolveJewelOverlay(
       // Undying Hate: strict R-01 enforcement (radius circle + warning badge ONLY; zero fabricated seed overrides).
       const sock = baseMap.nodes.get(input.socketNodeId);
       if (sock === undefined) return null;
-      const tier = input.tier ?? "large";
-      const rad = resolveBaseMapJewelRadius(baseMap, tier, "large");
+      const tier = input.tier ?? "very_large";
+      const rad = resolveBaseMapJewelRadius(baseMap, tier, "very_large");
       const hits = findBaseMapNodesInRadius(baseMap, sock.x, sock.y, rad.outer, 0);
       const overlay: UndyingHateOverlay = {
         kind: "undying_hate",

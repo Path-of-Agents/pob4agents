@@ -92,7 +92,7 @@ function validateKnownRadiusTier(rawTier: string, rawSpec: string): string {
  * Parse repeatable `--jewel <socketId>:<tier>` (also accepts `<kind>:<nodeId>[:<tier>]`):
  * - `58953:ring_large` -> `controlled_metamorphosis`
  * - `38296:large` -> `time_lost`
- * - `against_the_darkness:32671:large` / `from_nothing:14540:small` / `undying_hate:45196:large`
+ * - `against_the_darkness:32671:large` / `from_nothing:14540:small` / `undying_hate:45196:very_large`
  */
 export function parseJewelOverlaySpec(rawSpec: string): TreeJewelOverlayInput {
   const parts = rawSpec
@@ -111,7 +111,7 @@ export function parseJewelOverlaySpec(rawSpec: string): TreeJewelOverlayInput {
         return { kind: "from_nothing", keystoneNodeId: socketNodeId, tier: "small" };
       }
       if (lowTier === "undying_hate") {
-        return { kind: "undying_hate", socketNodeId, tier: "large" };
+        return { kind: "undying_hate", socketNodeId, tier: "very_large" };
       }
       const tier = validateKnownRadiusTier(second, rawSpec);
       if (tier.startsWith("ring_")) {
@@ -125,7 +125,7 @@ export function parseJewelOverlaySpec(rawSpec: string): TreeJewelOverlayInput {
       return { kind: "from_nothing", keystoneNodeId: targetId, tier: "small" };
     }
     if (kindLow === "undying_hate" || kindLow === "uh") {
-      return { kind: "undying_hate", socketNodeId: targetId, tier: "large" };
+      return { kind: "undying_hate", socketNodeId: targetId, tier: "very_large" };
     }
     if (kindLow === "anoint") {
       return { kind: "anoint", targetNodeIds: [targetId] };
