@@ -26,19 +26,39 @@ export type BlueflameEvent =
 export type DischargeSpend = Record<Ailment, number>;
 export type DischargeDamage = Record<"fire" | "lightning" | "cold", number>;
 
-/**
- * Damage one Elemental Discharge deals. `damage` is its hit by final type, after conversion and
- * "gained as". Only types matching a spent ailment land, as PoB2 v0.28.1 also models: on a full Fire
- * to Cold build, spending only Ignite leaves just the Fire gained after conversion.
- * Each spent Freeze use releases its own Cold part, which PoB2 v0.28.1 counts once.
- */
-export function dischargeDamage(damage: DischargeDamage, spent: DischargeSpend): DischargeDamage {
+function validateDamage(damage: DischargeDamage) {
   for (const value of [damage.fire, damage.lightning, damage.cold])
     if (!Number.isFinite(value) || value < 0) throw new RangeError("Invalid damage");
+}
+
+/**
+ * One base roll per element before conversion or gain. Supply resolveHit when the elements
+ * interact: conversion and "gained as" share the selected base. A precomputed three-ailment
+ * hit cannot recover the contributions of missing sources. With no interaction the identity
+ * resolver preserves the two-argument calculation.
+ */
+export function dischargeDamage(
+  base: DischargeDamage,
+  spent: DischargeSpend,
+  resolveHit: (selected: Readonly<DischargeDamage>) => DischargeDamage = (selected) => selected,
+): DischargeDamage {
+  validateDamage(base);
+  const ignite = count(spent.ignite) > 0;
+  const shock = count(spent.shock) > 0;
+  const freezes = count(spent.freeze);
+  const selected = {
+    fire: ignite ? base.fire : 0,
+    lightning: shock ? base.lightning : 0,
+    cold: base.cold * freezes,
+  };
+  validateDamage(selected);
+  const hit = resolveHit(selected);
+  validateDamage(hit);
+  // Converted Fire enters Cold only once, even when several Freeze uses were spent.
   return {
-    fire: damage.fire * Math.min(count(spent.ignite), 1),
-    lightning: damage.lightning * Math.min(count(spent.shock), 1),
-    cold: damage.cold * count(spent.freeze),
+    fire: ignite ? hit.fire : 0,
+    lightning: shock ? hit.lightning : 0,
+    cold: freezes ? hit.cold : 0,
   };
 }
 
