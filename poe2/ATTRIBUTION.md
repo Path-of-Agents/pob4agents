@@ -15,6 +15,10 @@ See `LICENSE` for the full text of the GNU General Public License version 3.
   from `src/poe2brain/trade/{trade2_client,ranking}.py` at
   [25a9b6b2](https://github.com/lifan-builds/poe2brain/tree/25a9b6b2b5d45df4c6ce200c1621a25f402bf00f/src/poe2brain/trade)
   for the TypeScript `@pob4agents/market` listing parser.
+- **Trade2 socketed rune preservation (2026-12-28)**: Adapted socketed rune header extraction
+  from `src/poe2brain/trade/item_parser.py` at
+  [2aa82d16](https://github.com/lifan-builds/poe2brain/blob/2aa82d160839643521a53375e90ae59f2e63acc2/src/poe2brain/trade/item_parser.py)
+  for the TypeScript `@pob4agents/market` PoB2 item text renderer.
 - **Derived & Modified Assets (2026-11-26)**:
   - Crafting modifier weight tables (`poe2/assets/data/modsview_weights.json.gz`, `weights_overrides.json`) and crafting
     domain pool/rules ported to pure TypeScript modules (`@pob4agents/craft`) with Path of Exile 2 `0.5.0+` single-Crafted-mod
