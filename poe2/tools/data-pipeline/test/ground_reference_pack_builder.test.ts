@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { it } from "node:test";
+import { gunzipSync } from "node:zlib";
+import { Poe2GroundReferencePackSchema } from "@pob4agents/core";
+import { z } from "zod";
 import { deterministicGzip, writeGzipAtomic } from "../src/assets/gzip_io.js";
 import { buildLocalGroundPack } from "../src/poe2db/build_ground_pack.js";
 import {
@@ -44,15 +48,17 @@ const inputs: GroundPackInputs = {
   },
 };
 
-it("keeps edition aliases, distinguishes metadata from reference, excludes unverified translation-only entities, and is deterministic", () => {
+it("keeps edition aliases, prefers Simplified Chinese nameZh, distinguishes metadata from reference, excludes unverified translation-only entities, and is deterministic", () => {
   const pack = buildGroundReferencePack(inputs);
   assert.equal(pack.entries.length, 3);
   const act = pack.entries.find((e) => e.entityId === "ExamplePlayer");
-  assert.equal(act?.nameZh, "範例");
-  assert.ok(act?.aliases?.includes("例子"));
+  assert.equal(act?.nameZh, "例子");
+  assert.ok(act?.aliases?.includes("範例"));
   assert.equal(act?.coverage, "reference");
   assert.equal(pack.entries.find((e) => e.entityId === "SupportExample")?.coverage, "identity");
-  assert.equal(pack.entries.find((e) => e.name === "Known Unique")?.nameZh, "已知傳奇");
+  const uniq = pack.entries.find((e) => e.name === "Known Unique");
+  assert.equal(uniq?.nameZh, "例外");
+  assert.ok(uniq?.aliases?.includes("已知傳奇"));
   assert.ok(!pack.entries.some((e) => e.name === "PoE1-only flavour text"));
   assert.deepEqual(summarizeGroundPack(pack, inputs.core).byCoverage, {
     identity: 2,
@@ -63,6 +69,16 @@ it("keeps edition aliases, distinguishes metadata from reference, excludes unver
     deterministicGzip(buildGroundReferencePack(inputs)).sha256,
     deterministicGzip(pack).sha256,
   );
+  // Falls back to zhTw when zhCn is absent.
+  const twOnly = buildGroundReferencePack({
+    ...inputs,
+    catalog: {
+      ...inputs.catalog,
+      gems: [["TW Only Skill", 0, "GemTwOnly", "TwOnlyPlayer", "TwOnly", 0, "", "僅繁中"]],
+    },
+    facts: { schemaVersion: 1, entries: [] },
+  });
+  assert.equal(twOnly.entries.find((e) => e.entityId === "TwOnlyPlayer")?.nameZh, "僅繁中");
 });
 
 it("rejects wrong-patch, unmatched, and prompt-injection curated facts", () => {
@@ -237,6 +253,129 @@ it("allows --dry-run with missing output parent dirs, blocks core dataDir subdir
       dryRun: true,
     });
     assert.deepEqual(thirdWrite.delta, { added: 0, updated: 1, removed: 0, unchanged: 2 });
+
+    // Non-regular file (directory) passed to --facts is rejected.
+    assert.throws(
+      () =>
+        buildLocalGroundPack({
+          dataDir,
+          engineDataDir,
+          engineRef,
+          factsFile: root,
+          output: outFile,
+          dryRun: true,
+        }),
+      /regular file/i,
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("round-trips built ground-reference-pack (with apostrophe and CJK URLs) through runtime schema and CLI groundQuery", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ground-pack-roundtrip-"));
+  const dataDir = path.join(root, "core-data");
+  const engineDataDir = path.join(root, "engine-data");
+  const runtimeDir = path.join(root, "runtime");
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(path.join(engineDataDir, "Skills"), { recursive: true });
+  fs.mkdirSync(path.join(engineDataDir, "Uniques"), { recursive: true });
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  writeGzipAtomic(path.join(dataDir, "wegame_runes_gems.json.gz"), inputs.catalog);
+  writeGzipAtomic(path.join(dataDir, "poe2db_reference.json.gz"), inputs.core);
+  writeGzipAtomic(path.join(dataDir, "wegame_cn_stat_patch.json.gz"), {
+    schema_version: 1,
+    patch: "1.0.0",
+    source: "fixture",
+    max_placeholders: 1,
+    stat_count: 0,
+    multiline_count: 0,
+    rejected_multi_hash_count: 0,
+    templates: {},
+    zh_to_unique: inputs.zhToUnique,
+  });
+  const factsPath = path.join(root, "facts.json");
+  fs.writeFileSync(
+    factsPath,
+    JSON.stringify({
+      schemaVersion: 1,
+      entries: [
+        {
+          entityId: "ExamplePlayer",
+          summary: "CJK URL reference fact.",
+          sourcePatch: "1.0.0",
+          sourceUrl: "https://poe2db.tw/tw/卡爾葛之律",
+        },
+        {
+          entityId: "unique:known unique",
+          summary: "Apostrophe URL reference fact.",
+          sourcePatch: "1.0.0",
+          sourceUrl: "https://poe2db.tw/us/Atziri's_Disdain",
+        },
+      ],
+    }),
+    "utf8",
+  );
+  const outFile = path.join(runtimeDir, "ground-reference-pack.json.gz");
+  try {
+    buildLocalGroundPack({
+      dataDir,
+      engineDataDir,
+      engineRef,
+      factsFile: factsPath,
+      output: outFile,
+      dryRun: false,
+    });
+    const decoded: unknown = JSON.parse(gunzipSync(fs.readFileSync(outFile)).toString("utf8"));
+    const parsed = Poe2GroundReferencePackSchema.safeParse(decoded);
+    assert.equal(parsed.success, true);
+
+    // Exercise the real runtime CLI ground loader against the generated pack when built on Node 26+.
+    const cliEntry = path.resolve(
+      import.meta.dirname,
+      "..",
+      "..",
+      "..",
+      "..",
+      "apps",
+      "cli",
+      "dist",
+      "src",
+      "cli",
+      "index.js",
+    );
+    const nodeMajor = Number(process.versions.node.split(".")[0] ?? "0");
+    if (nodeMajor >= 26 && fs.existsSync(cliEntry)) {
+      const stdout = execFileSync(
+        process.execPath,
+        [cliEntry, "ground", "-q", "範例", "-q", "例外", "--json"],
+        {
+          encoding: "utf8",
+          env: { ...process.env, POB2_RUNTIME_DIR: runtimeDir },
+        },
+      );
+      const payload = z
+        .object({
+          hitQueryCount: z.number(),
+          referenceEntries: z.array(
+            z
+              .object({
+                entityId: z.string().optional(),
+                nameZh: z.string().optional(),
+                sourceUrl: z.string().optional(),
+              })
+              .passthrough(),
+          ),
+        })
+        .parse(JSON.parse(stdout));
+      assert.equal(payload.hitQueryCount, 2);
+      const skillHit = payload.referenceEntries.find((e) => e.entityId === "ExamplePlayer");
+      const uniqueHit = payload.referenceEntries.find((e) => e.entityId === "unique:known unique");
+      assert.equal(skillHit?.nameZh, "例子");
+      assert.equal(skillHit?.sourceUrl, "https://poe2db.tw/tw/卡爾葛之律");
+      assert.equal(uniqueHit?.nameZh, "例外");
+      assert.equal(uniqueHit?.sourceUrl, "https://poe2db.tw/us/Atziri's_Disdain");
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

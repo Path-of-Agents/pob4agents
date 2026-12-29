@@ -8,6 +8,8 @@ import {
   type Poe2ReferenceEntry,
 } from "@pob4agents/schema";
 import { readCachedJsonFileSync } from "./gz_json_cache.js";
+import type { GameDataStore } from "./store.js";
+import { getStoreRuntimeZhTwLookup, resolveRuntimeZhTwToEn } from "./zh_tw_runtime.js";
 
 const PACK_FILE = "ground-reference-pack.json.gz";
 const MAX_PACK_DISK_BYTES = 2 * 1024 * 1024;
@@ -158,22 +160,21 @@ function prioritizeGroundPackMatches(
 
 /** Merge the optional pack into an already-ranked core list, keeping its reference limit. */
 export function mergeGroundPackMatches(
-  runtimeDir: string | undefined,
+  store: GameDataStore,
   query: string,
   options: {
+    readonly runtimeDir?: string | undefined;
     readonly patch: string;
     readonly category?: string | null | undefined;
     readonly limit: number;
-    readonly fallbackQueries?: (() => readonly string[]) | undefined;
   },
   core: readonly Poe2ReferenceEntry[],
 ): readonly Poe2ReferenceEntry[] {
-  const index = loadPack(runtimeDir);
+  const index = loadPack(options.runtimeDir ?? store.runtimeDir);
   if (index === null || patchFamily(index.patch) !== patchFamily(options.patch)) return core;
-  const extraQueries =
-    options.fallbackQueries !== undefined && CJK_CHAR_RE.test(query)
-      ? options.fallbackQueries()
-      : [];
+  const extraQueries = CJK_CHAR_RE.test(query)
+    ? resolveRuntimeZhTwToEn(getStoreRuntimeZhTwLookup(store), query)
+    : [];
   const pack = queryGroundReferencePack(index, query, extraQueries, options);
   if (pack.length === 0) return core;
   const result: Poe2ReferenceEntry[] = [];

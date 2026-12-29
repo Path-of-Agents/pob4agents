@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export {
+  POE2_GROUND_PACK_ENGINE_URL_RE,
+  POE2_GROUND_PACK_POE2DB_URL_RE,
+  type Poe2GroundReferencePack,
+  Poe2GroundReferencePackSchema,
+} from "@pob4agents/schema";
+export {
   buildChangelogPayload,
   CHANGELOG_BEGIN_MARKER,
   CHANGELOG_END_MARKER,

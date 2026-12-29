@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { echoText } from "@pob4agents/core";
 import { z } from "zod";
 import { resolveDefaultSsotDataDir } from "../assets/emit_ssot.js";
 import { canonicalizeJson, deterministicGzip, writeGzipAtomic } from "../assets/gzip_io.js";
@@ -36,7 +37,10 @@ export interface GroundPackBuildOptions {
 
 function readFacts(file: string | undefined): CuratedGroundFacts {
   if (file === undefined) return { schemaVersion: 1, entries: [] };
-  if (fs.statSync(file).size > 1024 * 1024) throw new Error("Curated facts input exceeds 1 MiB.");
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.size > 1024 * 1024) {
+    throw new Error("Curated facts input must be a regular file <= 1 MiB.");
+  }
   const raw: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
   return CuratedGroundFactsSchema.parse(raw);
 }
@@ -215,7 +219,7 @@ if (
   try {
     main(process.argv.slice(2));
   } catch (error) {
-    console.error(error instanceof Error ? error.message : "Ground pack build failed.");
+    console.error(error instanceof Error ? echoText(error.message) : "Ground pack build failed.");
     process.exitCode = 1;
   }
 }

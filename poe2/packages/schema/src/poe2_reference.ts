@@ -68,6 +68,10 @@ const ExtendedReferenceSourceSchema = z.enum([
   "pob2_catalog_1_0",
   "pob2_skills_1_0",
 ]);
+export const POE2_GROUND_PACK_POE2DB_URL_RE = /^https:\/\/poe2db\.tw\/(?:tw|us)\/[^\s?#\\<>"]+$/;
+export const POE2_GROUND_PACK_ENGINE_URL_RE =
+  /^https:\/\/github\.com\/PathOfBuildingCommunity\/PathOfBuilding-PoE2\/blob\/[0-9a-f]{40}\/src\/Data\/[A-Za-z0-9_%./-]+$/;
+
 const ExtendedReferenceEntrySchema = Poe2ReferenceEntrySchema.extend({
   kind: ExtendedReferenceKindSchema,
   source: ExtendedReferenceSourceSchema,
@@ -80,8 +84,9 @@ const ExtendedReferenceEntrySchema = Poe2ReferenceEntrySchema.extend({
   sourceUrl: z
     .string()
     .max(400)
-    .regex(
-      /^https:\/\/(?:poe2db\.tw\/(?:tw|us)\/[A-Za-z0-9_%./-]+|github\.com\/PathOfBuildingCommunity\/PathOfBuilding-PoE2\/blob\/[0-9a-f]{40}\/src\/Data\/[A-Za-z0-9_%./-]+)$/,
+    .refine(
+      (url) => POE2_GROUND_PACK_POE2DB_URL_RE.test(url) || POE2_GROUND_PACK_ENGINE_URL_RE.test(url),
+      { message: "Invalid PoE2 reference sourceUrl." },
     )
     .exactOptional(),
 });
@@ -105,7 +110,12 @@ export const Poe2GroundReferencePackSchema = z
           nameZh: z.string().trim().min(1).max(200).exactOptional(),
           summary: z.string().trim().min(1).max(1800),
           group: z.string().trim().min(1).max(200).exactOptional(),
-          aliases: z.array(z.string().trim().min(1).max(200)).max(64).readonly().exactOptional(),
+          aliases: z
+            .array(z.string().trim().min(1).max(200))
+            .min(1)
+            .max(64)
+            .readonly()
+            .exactOptional(),
           coverage: z.enum(["identity", "engine_data", "reference"]),
           sourcePatch: z.string().regex(/^\d+\.\d+(?:\.\d+)?$/),
         }),
@@ -116,6 +126,7 @@ export const Poe2GroundReferencePackSchema = z
   .strict()
   .superRefine((pack, ctx) => {
     const family = pack.patch.split(".").slice(0, 2).join(".");
+    const engineUrlPrefix = `https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${pack.engineRef}/src/Data/`;
     const slugs = new Set<string>();
     for (const [i, entry] of pack.entries.entries()) {
       const key = entry.slug.toLowerCase();
@@ -131,11 +142,15 @@ export const Poe2GroundReferencePackSchema = z
         !["skill", "support", "unique"].includes(entry.kind) ||
         entry.entityId === undefined ||
         (entry.coverage === "reference" &&
-          (entry.source !== "poe2db_1_0" || entry.sourceUrl === undefined)) ||
+          (entry.source !== "poe2db_1_0" ||
+            entry.sourceUrl === undefined ||
+            !entry.sourceUrl.startsWith("https://poe2db.tw/"))) ||
         (entry.coverage === "engine_data" &&
           (!["pob2_skills_1_0", "pob2_uniques_1_0"].includes(entry.source) ||
-            !entry.sourceUrl?.includes(pack.engineRef))) ||
-        (entry.coverage === "identity" && entry.source !== "pob2_catalog_1_0")
+            entry.sourceUrl === undefined ||
+            !entry.sourceUrl.startsWith(engineUrlPrefix))) ||
+        (entry.coverage === "identity" &&
+          (entry.source !== "pob2_catalog_1_0" || entry.sourceUrl !== undefined))
       ) {
         ctx.addIssue({
           code: "custom",

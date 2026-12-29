@@ -28,7 +28,6 @@ import {
 } from "./ground_verify.js";
 import { runGroundZhTwFallback } from "./ground_zh_tw_fallback.js";
 import { type GameDataStore, type GameDataStoreOptions, getGameDataStore } from "./store.js";
-import { getStoreRuntimeZhTwLookup, resolveRuntimeZhTwToEn } from "./zh_tw_runtime.js";
 
 export {
   createEngineDirFactProbeRunner,
@@ -396,13 +395,13 @@ function runGroundQueryWithPatchContext(
   const finalCookbook = fallback?.cookbookEntries ?? direct.cookbookEntries;
   const coreRefs = fallback?.referenceEntries ?? direct.referenceEntries;
   const finalRefs = mergeGroundPackMatches(
-    options.runtimeDir ?? store.runtimeDir,
+    store,
     query,
     {
+      runtimeDir: options.runtimeDir,
       patch: options.patch ?? referenceIndex.patch,
       category: options.category,
       limit: refLimit,
-      fallbackQueries: () => resolveRuntimeZhTwToEn(getStoreRuntimeZhTwLookup(store), query),
     },
     coreRefs,
   );

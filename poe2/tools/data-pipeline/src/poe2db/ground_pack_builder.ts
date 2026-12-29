@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createHash } from "node:crypto";
-import { normalizeLookupKey } from "@pob4agents/core";
+import {
+  echoArg,
+  normalizeLookupKey,
+  POE2_GROUND_PACK_POE2DB_URL_RE,
+  Poe2GroundReferencePackSchema,
+} from "@pob4agents/core";
 import { z } from "zod";
 import type { WegameRunesGemsDoc } from "../common/schemas.js";
 import { findInjectionHits } from "../common/text_security.js";
@@ -18,10 +23,7 @@ const CuratedFactSchema = z
     entityId: z.string().min(1).max(200),
     summary: z.string().trim().min(1).max(1000),
     sourcePatch: Patch,
-    sourceUrl: z
-      .string()
-      .max(400)
-      .regex(/^https:\/\/poe2db\.tw\/(?:tw|us)\/[^?#]+$/),
+    sourceUrl: z.string().max(400).regex(POE2_GROUND_PACK_POE2DB_URL_RE),
   })
   .strict();
 
@@ -76,8 +78,14 @@ function safeString(raw: string): string {
 
 function uniqAliases(values: readonly string[], name: string, nameZh: string): readonly string[] {
   return [
-    ...new Set(values.map(safeString).filter((v) => v !== "" && v !== name && v !== nameZh)),
-  ].sort();
+    ...new Set(
+      values
+        .map(safeString)
+        .filter((v) => v !== "" && v.length <= 200 && v !== name && v !== nameZh),
+    ),
+  ]
+    .sort()
+    .slice(0, 64);
 }
 
 function sourceUrl(ref: string, file: string): string {
@@ -124,7 +132,7 @@ function buildSkillEntries(
     if (byId.has(entityId))
       throw new Error("Duplicate gem skill identity; refusing ambiguous pack.");
     const name = safeString(rawName);
-    const nameZh = safeString(zhTw || zhCn);
+    const nameZh = safeString(zhCn || zhTw);
     const engine = inputs.skills.get(skillId);
     const fact = curated.get(entityId);
     if (fact !== undefined) matchedCurated.add(entityId);
@@ -217,7 +225,7 @@ function buildUniqueEntries(
   for (const [key, row] of byName) {
     if (coreNames.has(key)) continue;
     const facts = sourceByName.get(key);
-    const nameZh = row.tw || row.aliases[0] || "";
+    const nameZh = row.aliases[0] || row.tw || "";
     const entityId = `unique:${key}`;
     const fact = curated.get(entityId);
     if (fact !== undefined) matchedCurated.add(entityId);
@@ -274,7 +282,7 @@ export function buildGroundReferencePack(inputs: GroundPackInputs): GroundRefere
   ].sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
   for (const id of curated.keys()) {
     if (!matchedCurated.has(id)) {
-      throw new Error(`Curated entity not found in pinned catalogue: ${id}`);
+      throw new Error(`Curated entity not found in pinned catalogue: ${echoArg(id)}`);
     }
   }
   const seen = new Set<string>();
@@ -283,17 +291,19 @@ export function buildGroundReferencePack(inputs: GroundPackInputs): GroundRefere
     seen.add(entry.slug);
   }
   if (entries.length > 8000) throw new Error("Pack entry budget exceeded.");
-  return {
+  const pack: GroundReferencePack = {
     schemaVersion: 1,
     patch: inputs.catalog.version,
     engineRef: inputs.engineRef,
     ...(inputs.dictionaryRef !== undefined ? { dictionaryRef: inputs.dictionaryRef } : {}),
     entries,
   };
+  Poe2GroundReferencePackSchema.parse(pack);
+  return pack;
 }
 
 export function summarizeGroundPack(pack: GroundReferencePack, core: Poe2ReferenceBundleDoc) {
-  const byGroup: Record<string, number> = {};
+  const byGroup: Record<string, number> = Object.create(null);
   const byCoverage = { identity: 0, engine_data: 0, reference: 0 };
   for (const entry of pack.entries) {
     const group = entry.group ?? entry.kind;

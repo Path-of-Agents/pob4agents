@@ -82,6 +82,44 @@ it("ignores malformed, duplicate, wrong-family and oversized optional packs and 
       { ...pack, entries: [{ ...entry, sourceUrl: "https://invalid.example/path" }] },
       { ...pack, patch: "2.0.0", entries: [{ ...entry, sourcePatch: "2.0.0" }] },
       { ...pack, entries: [{ ...entry, coverage: "engine_data" }] },
+      // reference must start with https://poe2db.tw/, not GitHub
+      {
+        ...pack,
+        entries: [
+          {
+            ...entry,
+            coverage: "reference",
+            source: "poe2db_1_0",
+            sourceUrl: `https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${pack.engineRef}/src/Data/Skills/act_str.lua`,
+          },
+        ],
+      },
+      // engine_data must start with exact GitHub blob/<engineRef>/src/Data/ prefix
+      {
+        ...pack,
+        entries: [
+          {
+            ...entry,
+            coverage: "engine_data",
+            source: "pob2_skills_1_0",
+            sourceUrl: `https://poe2db.tw/us/${pack.engineRef}`,
+          },
+        ],
+      },
+      // identity must reject extraneous sourceUrl
+      {
+        ...pack,
+        entries: [
+          {
+            ...entry,
+            coverage: "identity",
+            source: "pob2_catalog_1_0",
+            sourceUrl: "https://poe2db.tw/tw/Kalguuran_Standard",
+          },
+        ],
+      },
+      // empty aliases array rejected
+      { ...pack, entries: [{ ...entry, aliases: [] }] },
     ];
     for (const bad of invalid) {
       fs.writeFileSync(file, gzipSync(JSON.stringify(bad)));
