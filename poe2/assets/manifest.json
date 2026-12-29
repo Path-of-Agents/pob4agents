@@ -45,8 +45,8 @@
     },
     {
       "file": "lua/compare_slots_kernel.lua",
-      "bytes": 22312,
-      "sha256": "a01202b7fa93268999353483e4fba521adf736849858d8df31d133e92b8cc946"
+      "bytes": 22375,
+      "sha256": "b96526f32b010713d4503cccce69a6ea03436ee1dbd8d53dba2498934aa4713e"
     },
     {
       "file": "lua/cow_derived_cache.lua",
@@ -55,8 +55,8 @@
     },
     {
       "file": "lua/cow_spec_snapshot.lua",
-      "bytes": 18218,
-      "sha256": "1f18a8f7ffe904665487768147b0844e9c5fd8e9f498fe5d5b4e567c995f9433"
+      "bytes": 18617,
+      "sha256": "103df9182430d2c170caaa07dd4679015cd104bccf80d69629392cd624f3e84d"
     },
     {
       "file": "lua/deep_audit_probe.lua",

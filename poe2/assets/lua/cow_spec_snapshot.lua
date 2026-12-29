@@ -78,7 +78,15 @@ local function overrides_differ(spec, snap)
 		local cur_nd = cur_ov[nid]
 		if cur_nd ~= saved_nd or override_sig(cur_nd) ~= snap.hashOvrSig[nid] then return true end
 		local live = spec.nodes and spec.nodes[nid]
-		if live and override_sig(live, true) ~= snap.hashOvrSig[nid] then return true end
+		if live then
+			local live_sig = override_sig(live)
+			local saved_live = snap.hashOvrLiveSig and snap.hashOvrLiveSig[nid]
+			if saved_live ~= nil then
+				if live_sig ~= saved_live then return true end
+			elseif live_sig ~= snap.hashOvrSig[nid] and override_sig(live, true) ~= snap.hashOvrSig[nid] then
+				return true
+			end
+		end
 	end
 	for nid, base_sig in pairs(snap.allocAttrSig) do
 		local live = spec.nodes and spec.nodes[nid]
@@ -170,10 +178,12 @@ function M.capture_spec_into(snap, sp, j_ids)
 		n_modes[nid] = (type(nd) == "table" and nd.allocMode) or 0
 		if type(nd) == "table" and nd.isAttribute then attr_sigs[nid] = override_sig(nd) end
 	end
-	local h_ovr, h_sig = {}, {}
+	local h_ovr, h_sig, h_live_sig = {}, {}, {}
 	for nid, ov in pairs(sp.hashOverrides or {}) do
 		h_ovr[nid] = ov
 		h_sig[nid] = override_sig(ov)
+		local live = sp.nodes and sp.nodes[nid]
+		if live then h_live_sig[nid] = override_sig(live) end
 	end
 	for _, iid in pairs(sp.jewels or {}) do
 		if iid and iid ~= 0 then j_ids[iid] = true end
@@ -194,6 +204,7 @@ function M.capture_spec_into(snap, sp, j_ids)
 	snap.masterySel = shallow_copy(sp.masterySelections)
 	snap.hashOvr = h_ovr
 	snap.hashOvrSig = h_sig
+	snap.hashOvrLiveSig = h_live_sig
 	snap.allocAttrSig = attr_sigs
 end
 

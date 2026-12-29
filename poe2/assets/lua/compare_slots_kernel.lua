@@ -68,11 +68,14 @@ local function has_granted_skills(item)
 	return false
 end
 
+local TIMELESS_TEXT_FIELDS = { "title", "name", "baseName", "raw" }
+
 local function is_timeless_jewel(item)
 	if type(item) ~= "table" then return false end
 	if type(item.base) == "table" and item.base.subType == "Timeless" then return true end
 	if type(item.jewelData) == "table" and item.jewelData.conqueredBy ~= nil then return true end
-	for _, field in ipairs({ item.title, item.name, item.baseName, item.raw }) do
+	for _, key in ipairs(TIMELESS_TEXT_FIELDS) do
+		local field = item[key]
 		if type(field) == "string" then
 			if field:find("Timeless Jewel", 1, true)
 				or field:find("Undying Hate", 1, true)
