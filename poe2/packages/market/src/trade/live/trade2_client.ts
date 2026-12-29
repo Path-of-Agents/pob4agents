@@ -29,7 +29,7 @@ import {
   type CompactListingRow,
   compactTradeListing,
   deduplicateListingsByAccount,
-  rerankListingsLocally,
+  rerankListingsByWeightGroups,
 } from "./listings_valuation.js";
 import {
   DEFAULT_MAX_429_RETRIES,
@@ -462,15 +462,26 @@ export class Trade2Client {
       );
     }
 
-    const hasWeights = Object.keys(plan.localWeights).length > 0;
-    const ranked =
-      plan.mode === "guest_l1" && hasWeights
-        ? rerankListingsLocally(compact, plan.localWeights)
-        : compact;
+    const hasWeightGroups = plan.weightGroups.length > 0;
+    let ranked: readonly CompactListingRow[] = compact;
+    if (plan.mode === "guest_l1" && hasWeightGroups) {
+      const evaluated = rerankListingsByWeightGroups(compact, plan.weightGroups, {
+        sortGroupIndex: plan.weightSortGroupIndex,
+        sortDirection: plan.weightSortDirection,
+      });
+      ranked = evaluated.rows;
+      if (evaluated.filteredCount > 0) {
+        resultWarnings.push(
+          `Filtered ${evaluated.filteredCount} guest listing(s) failing weighted stat-group min/max bounds.`,
+        );
+      }
+    }
     const dedup = deduplicateListingsByAccount(
       ranked,
-      plan.mode === "guest_l1" && hasWeights
-        ? "score"
+      plan.mode === "guest_l1" && hasWeightGroups
+        ? plan.weightSortDirection === "asc"
+          ? "first"
+          : "score"
         : hasCustomTrade2Sort(meta.liveQuery)
           ? "first"
           : "price",
@@ -494,7 +505,7 @@ export class Trade2Client {
         meta.queryId !== null
           ? buildTrade2WebResultUrl(options.realm, options.league, meta.queryId)
           : null,
-      rawFetchedCount: compact.length,
+      rawFetchedCount: ranked.length,
       distinctAccounts: dedup.distinctAccounts,
       listings: dedup.rows,
       rawEntries: meta.rawEntries,

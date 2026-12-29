@@ -14,6 +14,11 @@ import {
   DEFAULT_DIVINE_RATE_EX,
   resolveCxCanonicalKey,
 } from "../../prices/cx_valuation.js";
+import {
+  computeCombinedWeightScore,
+  matchesAllWeightGroupBounds,
+  type WeightGroupSpec,
+} from "../weight_group_bounds.js";
 import { MOD_KINDS, recordStructuredRoll, type StatRolls, statValuesById } from "./rolled_stats.js";
 import { extractTradeSocketHeaders } from "./socketed_runes.js";
 
@@ -375,6 +380,47 @@ export function deduplicateListingsByAccount(
     distinctAccounts: deduped.length,
     rows: deduped,
   };
+}
+
+export interface GuestWeightRerankResult {
+  readonly rows: CompactListingRow[];
+  readonly filteredCount: number;
+}
+
+/**
+ * Validate every active `weight` group's per-group `min`/`max` bounds locally on Guest L1
+ * listings, then rank the surviving listings by the target `statgroup.<index>` (or combined
+ * weighted score when no `statgroup.*` sort was specified).
+ */
+export function rerankListingsByWeightGroups(
+  rows: readonly CompactListingRow[],
+  weightGroups: readonly WeightGroupSpec[],
+  options?: {
+    readonly sortGroupIndex?: number | null | undefined;
+    readonly sortDirection?: "asc" | "desc" | undefined;
+  },
+): GuestWeightRerankResult {
+  const sortGroupIndex = options?.sortGroupIndex ?? null;
+  const sortDirection = options?.sortDirection ?? "desc";
+  const passing: CompactListingRow[] = [];
+  let filteredCount = 0;
+
+  for (const row of rows) {
+    if (!matchesAllWeightGroupBounds(row.statValuesById, weightGroups)) {
+      filteredCount += 1;
+      continue;
+    }
+    const score = computeCombinedWeightScore(row.statValuesById, weightGroups, sortGroupIndex);
+    passing.push({ ...row, localScore: roundTo(score, 3) });
+  }
+
+  passing.sort((a, b) =>
+    sortDirection === "asc"
+      ? (a.localScore ?? 0) - (b.localScore ?? 0)
+      : (b.localScore ?? 0) - (a.localScore ?? 0),
+  );
+
+  return { rows: passing, filteredCount };
 }
 
 /**

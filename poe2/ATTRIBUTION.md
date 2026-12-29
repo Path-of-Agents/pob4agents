@@ -19,6 +19,11 @@ See `LICENSE` for the full text of the GNU General Public License version 3.
   from `src/poe2brain/trade/item_parser.py` at
   [2aa82d16](https://github.com/lifan-builds/poe2brain/blob/2aa82d160839643521a53375e90ae59f2e63acc2/src/poe2brain/trade/item_parser.py)
   for the TypeScript `@pob4agents/market` PoB2 item text renderer.
+- **Trade2 per-group weight bounds validation (2026-12-29)**: Adapted multi-group weighted-sum
+  `min`/`max` bound extraction and post-fetch guest validation from
+  `src/poe2brain/trade/{value_picks,ranking}.py` at
+  [ace29f9b](https://github.com/lifan-builds/poe2brain/tree/ace29f9ba7f8c107310f4292ff800a0206a45d53/src/poe2brain/trade)
+  for the TypeScript `@pob4agents/market` Guest L1 query pipeline.
 - **Derived & Modified Assets (2026-11-26)**:
   - Crafting modifier weight tables (`poe2/assets/data/modsview_weights.json.gz`, `weights_overrides.json`) and crafting
     domain pool/rules ported to pure TypeScript modules (`@pob4agents/craft`) with Path of Exile 2 `0.5.0+` single-Crafted-mod
