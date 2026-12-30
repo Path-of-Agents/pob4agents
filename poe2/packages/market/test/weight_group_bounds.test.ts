@@ -159,7 +159,7 @@ describe("Trade2 per-group min/max validation for multi-weight guest queries", (
         { id: "pass_edge_low", score: 100 },
       ],
     );
-    assert.equal(result.rawFetchedCount, 2);
+    assert.equal(result.rawFetchedCount, 5);
     assert.equal(result.distinctAccounts, 2);
     assert.ok(
       result.warnings.some((w) =>

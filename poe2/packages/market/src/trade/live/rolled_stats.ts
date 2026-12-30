@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, isUnknownArray, readOptionalString } from "@pob4agents/core";
+import {
+  isPrototypePollutionKey,
+  isRecord,
+  isUnknownArray,
+  readOptionalString,
+} from "@pob4agents/core";
 
 export const MOD_KINDS = [
   "implicit",
@@ -11,7 +16,8 @@ export const MOD_KINDS = [
   "crafted",
 ] as const;
 
-const STAT_HASH = /^(?:stat\.)?(?:(\w+)\.)?(stat_\d+)$/;
+const STAT_HASH = /^(?:stat\.)?(?:(\w+)\.)?(stat_\d+(?:\|[a-zA-Z0-9_-]+)?)$/;
+const OPTION_SEGMENT_RE = /^[a-zA-Z0-9_-]+$/;
 const ADDED_DAMAGE =
   /^Adds (\d+) to (\d+) (?:Physical|Fire|Cold|Lightning|Chaos) Damage(?: to Attacks)?$/i;
 
@@ -43,6 +49,24 @@ function rolledValue(text: string, mods: unknown): number | undefined {
 
 export type StatRolls = Map<string, number[]>;
 
+function readStructuredModOption(mod: Readonly<Record<string, unknown>>): string | undefined {
+  const raw = mod.option;
+  if (typeof raw === "number" && Number.isSafeInteger(raw)) {
+    return String(raw);
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (
+      trimmed.length > 0 &&
+      OPTION_SEGMENT_RE.test(trimmed) &&
+      !isPrototypePollutionKey(trimmed)
+    ) {
+      return trimmed;
+    }
+  }
+  return undefined;
+}
+
 export function recordStructuredRoll(
   rolls: StatRolls,
   mod: unknown,
@@ -61,7 +85,10 @@ export function recordStructuredRoll(
   if (!MOD_KINDS.some((kind) => kind === domain) || (match[1] && match[1] !== domain)) {
     return;
   }
-  const id = `${domain}.${match[2]}`;
+  const statToken = match[2] ?? "";
+  const optionSeg = statToken.includes("|") ? undefined : readStructuredModOption(mod);
+  const id =
+    optionSeg !== undefined ? `${domain}.${statToken}|${optionSeg}` : `${domain}.${statToken}`;
   const values = rolls.get(id) ?? [];
   const value = rolledValue(text, mod.mods);
   if (value !== undefined && Number.isFinite(value)) {
@@ -87,6 +114,9 @@ function extendedRolls(extended: unknown): StatRolls {
         continue;
       }
       const [id, indices] = pair;
+      if (isPrototypePollutionKey(id)) {
+        continue;
+      }
       let sum = 0;
       for (const index of indices) {
         const mod = typeof index === "number" ? mods[index] : undefined;

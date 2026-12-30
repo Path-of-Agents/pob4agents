@@ -16,6 +16,7 @@ import {
 } from "../../prices/cx_valuation.js";
 import {
   computeCombinedWeightScore,
+  findUnverifiedOptionStatIds,
   matchesAllWeightGroupBounds,
   type WeightGroupSpec,
 } from "../weight_group_bounds.js";
@@ -385,12 +386,37 @@ export function deduplicateListingsByAccount(
 export interface GuestWeightRerankResult {
   readonly rows: CompactListingRow[];
   readonly filteredCount: number;
+  readonly unverifiedOptionedListings: number;
+  readonly unverifiedOptionStatIds: readonly string[];
+}
+
+function hasAnyOptionTaggedRoll(rows: readonly CompactListingRow[], baseStatId: string): boolean {
+  const exactPrefix = `${baseStatId}|`;
+  const variantSuffix = baseStatId.startsWith("explicit.")
+    ? `${baseStatId.slice("explicit.".length)}|`
+    : null;
+  for (const row of rows) {
+    for (const statId of Object.keys(row.statValuesById)) {
+      if (statId.startsWith(exactPrefix)) {
+        return true;
+      }
+      if (
+        variantSuffix !== null &&
+        (statId.startsWith(`fractured.${variantSuffix}`) ||
+          statId.startsWith(`crafted.${variantSuffix}`) ||
+          statId.startsWith(`desecrated.${variantSuffix}`))
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
  * Validate every active `weight` group's per-group `min`/`max` bounds locally on Guest L1
- * listings, then rank the surviving listings by the target `statgroup.<index>` (or combined
- * weighted score when no `statgroup.*` sort was specified).
+ * listings, then rank the surviving listings using unrounded scores (rounding `localScore`
+ * only in the returned output rows).
  */
 export function rerankListingsByWeightGroups(
   rows: readonly CompactListingRow[],
@@ -402,25 +428,49 @@ export function rerankListingsByWeightGroups(
 ): GuestWeightRerankResult {
   const sortGroupIndex = options?.sortGroupIndex ?? null;
   const sortDirection = options?.sortDirection ?? "desc";
-  const passing: CompactListingRow[] = [];
+  const scored: Array<{ readonly row: CompactListingRow; readonly score: number }> = [];
+  const unverifiedIds = new Set<string>();
+  let unverifiedOptionedListings = 0;
   let filteredCount = 0;
 
   for (const row of rows) {
+    const rowUnverified = findUnverifiedOptionStatIds(row.statValuesById, weightGroups);
+    if (rowUnverified.length > 0) {
+      unverifiedOptionedListings += 1;
+      for (const id of rowUnverified) {
+        unverifiedIds.add(id);
+      }
+    }
     if (!matchesAllWeightGroupBounds(row.statValuesById, weightGroups)) {
       filteredCount += 1;
       continue;
     }
     const score = computeCombinedWeightScore(row.statValuesById, weightGroups, sortGroupIndex);
-    passing.push({ ...row, localScore: roundTo(score, 3) });
+    scored.push({ row, score });
   }
 
-  passing.sort((a, b) =>
-    sortDirection === "asc"
-      ? (a.localScore ?? 0) - (b.localScore ?? 0)
-      : (b.localScore ?? 0) - (a.localScore ?? 0),
-  );
+  if (unverifiedIds.size === 0 && filteredCount > 0 && rows.length > 0) {
+    for (const group of weightGroups) {
+      for (const filter of group.filters) {
+        if (
+          filter.option !== undefined &&
+          !filter.id.includes("|") &&
+          !hasAnyOptionTaggedRoll(rows, filter.id)
+        ) {
+          unverifiedIds.add(filter.id);
+        }
+      }
+    }
+  }
 
-  return { rows: passing, filteredCount };
+  scored.sort((a, b) => (sortDirection === "asc" ? a.score - b.score : b.score - a.score));
+
+  return {
+    rows: scored.map(({ row, score }) => ({ ...row, localScore: roundTo(score, 3) })),
+    filteredCount,
+    unverifiedOptionedListings,
+    unverifiedOptionStatIds: [...unverifiedIds],
+  };
 }
 
 /**
@@ -443,9 +493,10 @@ export function rerankListingsLocally(
           score += val * weight;
         }
       }
-      return { ...row, localScore: roundTo(score, 3) };
+      return { row, score };
     })
-    .sort((a, b) => (b.localScore ?? 0) - (a.localScore ?? 0));
+    .sort((a, b) => b.score - a.score)
+    .map(({ row, score }) => ({ ...row, localScore: roundTo(score, 3) }));
 }
 
 function percentile(sorted: readonly number[], p: number): number | null {

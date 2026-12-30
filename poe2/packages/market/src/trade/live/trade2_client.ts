@@ -475,13 +475,16 @@ export class Trade2Client {
           `Filtered ${evaluated.filteredCount} guest listing(s) failing weighted stat-group min/max bounds.`,
         );
       }
+      if (evaluated.unverifiedOptionStatIds.length > 0) {
+        resultWarnings.push(
+          `Skipped crediting un-optioned roll(s) for optioned weight filter(s) (${evaluated.unverifiedOptionStatIds.join(", ")}); local Guest L1 cannot verify value.option without option-tagged rolls (use Auth L1 or L0 shortlink).`,
+        );
+      }
     }
     const dedup = deduplicateListingsByAccount(
       ranked,
       plan.mode === "guest_l1" && hasWeightGroups
-        ? plan.weightSortDirection === "asc"
-          ? "first"
-          : "score"
+        ? "first"
         : hasCustomTrade2Sort(meta.liveQuery)
           ? "first"
           : "price",
@@ -505,7 +508,7 @@ export class Trade2Client {
         meta.queryId !== null
           ? buildTrade2WebResultUrl(options.realm, options.league, meta.queryId)
           : null,
-      rawFetchedCount: ranked.length,
+      rawFetchedCount: compact.length,
       distinctAccounts: dedup.distinctAccounts,
       listings: dedup.rows,
       rawEntries: meta.rawEntries,
