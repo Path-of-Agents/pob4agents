@@ -64,6 +64,8 @@ describe("@pob4agents/market Trade2 special jewels & 1.0 stat ID validation", ()
         max: 2048,
       });
       assert.ok((built.r01Disclosure ?? "").includes("R-01"));
+      assert.ok((built.r01Disclosure ?? "").includes("Zero-LUT TinyMT32"));
+      assert.ok((built.r01Disclosure ?? "").includes("red_text_probe"));
     }
   });
 

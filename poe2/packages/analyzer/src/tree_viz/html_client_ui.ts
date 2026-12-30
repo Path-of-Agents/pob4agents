@@ -53,8 +53,19 @@ function renderCalloutsOverlay(v,w,h){
   });
   (v.jewels||[]).forEach(function(j){
     if(j.kind==="undying_hate"){
-      var p=worldToScreen(j.cx,j.cy);
-      calloutInputs.push({ax:p.x,ay:p.y,text:"[R-01] "+j.label,accent:"red"});
+      if(j.r01){
+        var p=worldToScreen(j.cx,j.cy);
+        calloutInputs.push({ax:p.x,ay:p.y,text:"[R-01] "+j.label,accent:"red"});
+      }else if(j.conquered&&j.conquered.length){
+        j.conquered.slice(0,6).forEach(function(c){
+          var nd=byId.get(c.id);
+          if(!nd)return;
+          var p=worldToScreen(nd.x,nd.y);
+          if(p.x<-40||p.x>w+40||p.y<-40||p.y>h+40)return;
+          var b=c.desecrated?"[亵渎] ":"[征服] ";
+          calloutInputs.push({ax:p.x,ay:p.y,text:b+c.name+(c.orig?" <- "+c.orig:""),accent:c.desecrated?"purple":"cyan"});
+        });
+      }
     }
   });
   var boxes=layoutCallouts(calloutInputs,w,h);
@@ -135,6 +146,15 @@ function buildLegend(){
     if(j.kind==="undying_hate"&&j.r01){
       var box=document.createElement("div");box.className="leg-note";box.textContent=j.r01;legendEl.appendChild(box);
     }
+    if(j.kind==="undying_hate"&&j.conquered&&j.conquered.length){
+      j.conquered.slice(0,8).forEach(function(c){
+        var r=document.createElement("div");r.className="leg-row";
+        var d=document.createElement("span");d.className="dot";d.style.background=c.desecrated?"#c084fc":"#38bdf8";
+        var t=document.createElement("span");
+        t.textContent=(c.desecrated?"[亵渎] ":"[征服] ")+c.name+(c.orig?" <- "+c.orig:"");
+        r.appendChild(d);r.appendChild(t);legendEl.appendChild(r);
+      });
+    }
   });
   if(D.anchors&&D.anchors.length){
     var list=document.createElement("div");list.className="leg-list";
@@ -179,6 +199,15 @@ function showTooltip(n,cx,cy){
   var anc=D.anchorById&&D.anchorById[String(n.id)];
   if(anc){
     var m=document.createElement("div");m.className="tt-meta";m.textContent=anc;tooltip.appendChild(m);
+  }
+  var cj=null;
+  (curView().jewels||[]).forEach(function(j){
+    if(j.conquered){j.conquered.forEach(function(c){if(c.id===n.id)cj=c;});}
+  });
+  if(cj){
+    var cm=document.createElement("div");cm.className="tt-meta";
+    cm.textContent=(cj.desecrated?"[亵渎覆写] ":"[征服大点] ")+cj.name+(cj.orig?" (原: "+cj.orig+")":"");
+    tooltip.appendChild(cm);
   }
   if(n.st&&n.st.length){
     var stBox=document.createElement("div");stBox.className="tt-stats";

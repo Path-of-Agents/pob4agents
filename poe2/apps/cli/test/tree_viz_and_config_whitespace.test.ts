@@ -260,5 +260,46 @@ describe("tree visualization full daemon context and bridge_rpc config whitespac
       socketNodeId: 45196,
       tier: "very_large",
     });
+
+    const liveConquered = {
+      allocated: [61834, 63659],
+      conqueredNodes: [
+        {
+          nodeId: 63659,
+          name: "Grand Tribute",
+          originalName: "Clever Construction",
+          desecrated: true,
+        },
+      ],
+    };
+    const { sceneInput: liveScene } = buildSceneFromJewelRadar(
+      { candidates: [{ jewelFamily: "Undying Hate", socketNodeId: 61834 }] },
+      liveConquered,
+      null,
+    );
+    assert.deepEqual(liveScene.jewels, [
+      {
+        kind: "undying_hate",
+        socketNodeId: 61834,
+        tier: "very_large",
+        liveSimulated: true,
+        conquerorType: "abyss",
+        conqueredNotables: liveConquered.conqueredNodes,
+      },
+    ]);
+
+    const { sceneInput: guardScene } = buildSceneFromJewelRadar(
+      { candidates: [{ jewelFamily: "Undying Hate", socketNodeId: 61834 }] },
+      { ...liveConquered, timelessGuardWarning: "treeVersion 1_1 mismatch" },
+      null,
+    );
+    assert.deepEqual(guardScene.jewels, [
+      {
+        kind: "undying_hate",
+        socketNodeId: 61834,
+        tier: "very_large",
+        guardWarning: "treeVersion 1_1 mismatch",
+      },
+    ]);
   });
 });

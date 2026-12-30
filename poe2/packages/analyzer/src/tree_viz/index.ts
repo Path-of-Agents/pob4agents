@@ -31,6 +31,7 @@ export {
   type RenderSvgResult,
   type TreeAttrOverrideKind,
   type TreeCallout,
+  type TreeConqueredNodeInfo,
   type TreeDiffOverlay,
   type TreeJewelOverlapHotspot,
   type TreeJewelOverlay,

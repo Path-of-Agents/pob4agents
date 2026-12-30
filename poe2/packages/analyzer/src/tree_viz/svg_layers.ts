@@ -407,7 +407,8 @@ export function renderSvgCallouts(
     ];
   });
   for (const j of tab.jewels) {
-    if (j.kind === "undying_hate" && vp.inFocus(j.centerX, j.centerY)) {
+    if (j.kind !== "undying_hate") continue;
+    if (j.r01Disclaimer !== undefined && vp.inFocus(j.centerX, j.centerY)) {
       calloutInputs.push({
         nodeId: j.socketNodeId,
         anchorX: vp.toSx(j.centerX),
@@ -415,6 +416,21 @@ export function renderSvgCallouts(
         text: `[R-01] ${j.label}`,
         accent: "red",
       });
+    } else if (j.conqueredNotables !== undefined) {
+      for (const c of j.conqueredNotables.slice(0, 6)) {
+        const nd = baseMap.nodes.get(c.nodeId);
+        if (nd === undefined || !vp.inFocus(nd.x, nd.y)) continue;
+        const badge = c.desecrated ? "[亵渎]" : "[征服]";
+        const disp = c.nameZh ?? c.name;
+        const txt = c.originalName ? `${badge} ${disp} <- ${c.originalName}` : `${badge} ${disp}`;
+        calloutInputs.push({
+          nodeId: c.nodeId,
+          anchorX: vp.toSx(nd.x),
+          anchorY: vp.toSy(nd.y),
+          text: sanitizeSingleLineText(txt, MAX_CALLOUT_TEXT_CHARS),
+          accent: c.desecrated ? "purple" : "cyan",
+        });
+      }
     }
   }
   const boxes = layoutCalloutBoxes(calloutInputs, {
@@ -581,14 +597,33 @@ export function renderLegendColumn(
     y += 19;
   }
 
-  if (tab.jewels.some((j) => j.kind === "undying_hate")) {
+  if (tab.jewels.some((j) => j.kind === "undying_hate" && j.r01Disclaimer !== undefined)) {
     y += 6;
     parts.push(
       `<rect x="${fmtSvgNum(x + 12)}" y="${fmtSvgNum(y - 12)}" width="${fmtSvgNum(width - 24)}" height="36" rx="5" fill="#450a0a" stroke="#ef4444" stroke-width="1"/>`,
-      `<text x="${fmtSvgNum(x + 18)}" y="${fmtSvgNum(y + 2)}" fill="#fecaca" font-size="10" font-family="sans-serif">R-01: 不朽之恨仅绘制影响圈</text>`,
-      `<text x="${fmtSvgNum(x + 18)}" y="${fmtSvgNum(y + 16)}" fill="#fca5a5" font-size="10" font-family="sans-serif">绝不编造未校验种子改造词缀</text>`,
+      `<text x="${fmtSvgNum(x + 18)}" y="${fmtSvgNum(y + 2)}" fill="#fecaca" font-size="10" font-family="sans-serif">R-01: 离线回退仅绘制影响圈</text>`,
+      `<text x="${fmtSvgNum(x + 18)}" y="${fmtSvgNum(y + 16)}" fill="#fca5a5" font-size="10" font-family="sans-serif">单构筑征服大点需活引擎实时计算</text>`,
     );
     y += 40;
+  }
+  const conqRows = tab.jewels.flatMap((j) =>
+    j.kind === "undying_hate" && j.liveSimulated ? (j.conqueredNotables ?? []) : [],
+  );
+  if (conqRows.length > 0 && y < height - 36) {
+    y += 4;
+    for (const c of conqRows.slice(0, 6)) {
+      if (y > height - 16) break;
+      const col = c.desecrated ? "#c084fc" : "#38bdf8";
+      const badge = c.desecrated ? "亵渎" : "征服";
+      const lbl = c.originalName
+        ? `[${badge}] ${c.nameZh ?? c.name} <- ${c.originalName}`
+        : `[${badge}] ${c.nameZh ?? c.name}`;
+      parts.push(
+        `<circle cx="${fmtSvgNum(x + 20)}" cy="${fmtSvgNum(y - 4)}" r="4" fill="${col}"/>`,
+        `<text x="${fmtSvgNum(x + 30)}" y="${fmtSvgNum(y)}" fill="#e2e8f0" font-size="10" font-family="sans-serif">${escapeXml(sanitizeSingleLineText(lbl, 38))}</text>`,
+      );
+      y += 16;
+    }
   }
 
   if (scene.anchors.size > 0 && y < height - 48) {

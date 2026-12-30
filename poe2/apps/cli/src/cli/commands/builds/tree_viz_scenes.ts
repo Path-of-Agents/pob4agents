@@ -3,6 +3,7 @@ import {
   normalizeJewelRadiusTierKey,
   type TreeAttrOverrideKind,
   type TreeCallout,
+  type TreeConqueredNodeInfo,
   type TreeJewelOverlayInput,
   type TreeVizBaseMap,
 } from "@pob4agents/analyzer";
@@ -32,6 +33,8 @@ export interface LiveTreeContext {
     | undefined;
   readonly attrOverrides?: Record<string, TreeAttrOverrideKind> | undefined;
   readonly variantOverrides?: Record<string, number> | undefined;
+  readonly conqueredNodes?: readonly TreeConqueredNodeInfo[] | undefined;
+  readonly timelessGuardWarning?: string | undefined;
 }
 
 function readIntList(raw: unknown): number[] {
@@ -129,6 +132,42 @@ function parseLiveVariantOverrides(raw: unknown): Record<string, number> | undef
   return count > 0 ? out : undefined;
 }
 
+function parseLiveConqueredNodes(raw: unknown): readonly TreeConqueredNodeInfo[] | undefined {
+  if (!isRecord(raw)) return undefined;
+  const out: TreeConqueredNodeInfo[] = [];
+  for (const [k, v] of Object.entries(raw)) {
+    const id = Number.parseInt(k, 10);
+    if (!Number.isSafeInteger(id) || id <= 0 || !isRecord(v)) continue;
+    if (readStringOr(v, "why") !== "conquered") continue;
+    const name = readStringOr(v, "name").trim();
+    if (name.length === 0) continue;
+    const nameZh = readStringOr(v, "nameZh").trim();
+    const originalName = readStringOr(v, "originalName").trim();
+    const conquerorType = readStringOr(v, "conquerorType").trim();
+    const desecrated = ownValue(v, "desecrated") === true;
+    out.push({
+      nodeId: id,
+      name,
+      ...(nameZh.length > 0 ? { nameZh } : {}),
+      ...(originalName.length > 0 ? { originalName } : {}),
+      ...(conquerorType.length > 0 ? { conquerorType } : {}),
+      ...(desecrated ? { desecrated: true } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function parseTimelessGuardWarning(raw: unknown): string | undefined {
+  if (!isUnknownArray(raw)) return undefined;
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    if (readStringOr(item, "code") === "timeless_tree_fingerprint_mismatch") {
+      return readStringOr(item, "message").trim() || "Timeless tree fingerprint mismatch";
+    }
+  }
+  return undefined;
+}
+
 export function extractLiveTreeContext(
   res: Readonly<Record<string, unknown>>,
 ): LiveTreeContext | null {
@@ -145,8 +184,11 @@ export function extractLiveTreeContext(
     return null;
   }
   const weaponSets = parseLiveWeaponSets(ownValue(res, "weaponSetState"));
-  const attrOverrides = parseLiveAttrOverrides(ownValue(res, "overrides"));
+  const overridesRaw = ownValue(res, "overrides");
+  const attrOverrides = parseLiveAttrOverrides(overridesRaw);
   const variantOverrides = parseLiveVariantOverrides(ownValue(res, "variantOverrides"));
+  const conqueredNodes = parseLiveConqueredNodes(overridesRaw);
+  const timelessGuardWarning = parseTimelessGuardWarning(ownValue(res, "engineWarnings"));
   return {
     ...(className !== undefined ? { className } : {}),
     ...(ascendClassName !== undefined ? { ascendClassName } : {}),
@@ -156,6 +198,8 @@ export function extractLiveTreeContext(
     ...(weaponSets !== undefined ? { weaponSets } : {}),
     ...(attrOverrides !== undefined ? { attrOverrides } : {}),
     ...(variantOverrides !== undefined ? { variantOverrides } : {}),
+    ...(conqueredNodes !== undefined ? { conqueredNodes } : {}),
+    ...(timelessGuardWarning !== undefined ? { timelessGuardWarning } : {}),
   };
 }
 
@@ -364,7 +408,27 @@ export function buildSceneFromJewelRadar(
       (famLow.includes("undying hate") || famLow.includes("heroic tragedy")) &&
       sockId !== undefined
     ) {
-      jewels.push({ kind: "undying_hate", socketNodeId: sockId, tier: tier ?? "very_large" });
+      const hasLiveConquest =
+        live !== null &&
+        live.timelessGuardWarning === undefined &&
+        live.conqueredNodes !== undefined &&
+        live.conqueredNodes.length > 0;
+      const conqType = famLow.includes("heroic tragedy") ? "kalguur" : "abyss";
+      jewels.push({
+        kind: "undying_hate",
+        socketNodeId: sockId,
+        tier: tier ?? "very_large",
+        ...(hasLiveConquest
+          ? {
+              liveSimulated: true,
+              conquerorType: conqType,
+              conqueredNotables: live.conqueredNodes,
+            }
+          : {}),
+        ...(live?.timelessGuardWarning !== undefined
+          ? { guardWarning: live.timelessGuardWarning }
+          : {}),
+      });
       anchorNodeIds.push(sockId);
     } else if (sockId !== undefined) {
       anchorNodeIds.push(sockId);

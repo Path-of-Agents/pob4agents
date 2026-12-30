@@ -76,6 +76,9 @@ export interface TopologyNode {
   /** The tree's own group (a wheel of nodes around one centre); -1 when unknown. */
   readonly groupId: number;
   readonly hash?: string | undefined;
+  readonly conquerorType?: string | undefined;
+  readonly desecrated?: boolean | undefined;
+  readonly originalName?: string | undefined;
   readonly stats: readonly string[];
   readonly neighbors: readonly number[];
 }
@@ -415,6 +418,13 @@ export async function discoverRuntimeTreeTopology(
             ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
             groupId: readInteger(rn, "group", readInteger(rn, "groupId", -1)),
             ...(readStringOr(rn, "hash").length > 0 ? { hash: readStringOr(rn, "hash") } : {}),
+            ...(readStringOr(rn, "conquerorType").length > 0
+              ? { conquerorType: readStringOr(rn, "conquerorType") }
+              : {}),
+            ...(readBooleanOr(rn, "desecrated", false) ? { desecrated: true } : {}),
+            ...(readStringOr(rn, "originalName").length > 0
+              ? { originalName: readStringOr(rn, "originalName") }
+              : {}),
             stats: rawStats,
             neighbors: readNumberArray(rn, "neighbors").map((n) => Math.trunc(n)),
           };

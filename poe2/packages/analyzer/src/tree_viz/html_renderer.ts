@@ -78,6 +78,17 @@ interface SerializedJewelOverlay {
   readonly path?: readonly number[] | undefined;
   readonly targets?: readonly number[] | undefined;
   readonly r01?: string | undefined;
+  readonly liveSimulated?: boolean | undefined;
+  readonly conquerorType?: string | undefined;
+  readonly conquered?:
+    | readonly {
+        readonly id: number;
+        readonly name: string;
+        readonly orig?: string | undefined;
+        readonly desecrated?: boolean | undefined;
+        readonly conquerorType?: string | undefined;
+      }[]
+    | undefined;
 }
 
 function serializeJewel(j: TreeJewelOverlay): SerializedJewelOverlay {
@@ -112,7 +123,22 @@ function serializeJewel(j: TreeJewelOverlay): SerializedJewelOverlay {
         cy: Math.round(j.centerY),
         r: Math.round(j.radius),
         hits: j.hitNodeIds,
-        r01: j.r01Disclaimer,
+        ...(j.r01Disclaimer !== undefined ? { r01: j.r01Disclaimer } : {}),
+        ...(j.liveSimulated ? { liveSimulated: true } : {}),
+        ...(j.conquerorType !== undefined ? { conquerorType: j.conquerorType } : {}),
+        ...(j.conqueredNotables !== undefined && j.conqueredNotables.length > 0
+          ? {
+              conquered: j.conqueredNotables.map((c) => ({
+                id: c.nodeId,
+                name: sanitizeSingleLineText(c.nameZh ?? c.name, 48),
+                ...(c.originalName !== undefined
+                  ? { orig: sanitizeSingleLineText(c.originalName, 48) }
+                  : {}),
+                ...(c.desecrated ? { desecrated: true } : {}),
+                ...(c.conquerorType !== undefined ? { conquerorType: c.conquerorType } : {}),
+              })),
+            }
+          : {}),
       };
     case "time_lost":
     case "against_the_darkness":

@@ -126,7 +126,7 @@ export interface SpecialJewelRadarReport extends VersionStampMeta {
 }
 
 const R01_DISCLOSURE =
-  "R-01 enforced: Timeless Jewel (`Undying Hate` / `Heroic Tragedy`) notable seed LUTs are NEVER fabricated; evaluate concrete user-supplied seeds via live PoB2 engine only.";
+  "R-01: Single-build Timeless Jewel (`Undying Hate` / `Heroic Tragedy`) conquered notables and desecrated overrides are simulated live via Zero-LUT TinyMT32; 60-socket offline seed-hunting LUTs are NOT fabricated (check `red_text_probe` for unparsed Tribute threshold mods).";
 
 function occupancyDraftFields(
   occ: ReturnType<typeof buildOccupancyMeta>,
