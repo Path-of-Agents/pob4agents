@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { it } from "node:test";
 import { gunzipSync } from "node:zlib";
-import { Poe2GroundReferencePackSchema } from "@pob4agents/core";
+import { Poe2GroundReferencePackSchema } from "@pob4agents/core/ground_reference_pack_schema";
 import { z } from "zod";
 import { deterministicGzip, writeGzipAtomic } from "../src/assets/gzip_io.js";
 import { buildLocalGroundPack } from "../src/poe2db/build_ground_pack.js";
@@ -351,7 +351,12 @@ it("round-trips built ground-reference-pack (with apostrophe and CJK URLs) throu
         [cliEntry, "ground", "-q", "範例", "-q", "例外", "--json"],
         {
           encoding: "utf8",
-          env: { ...process.env, POB2_RUNTIME_DIR: runtimeDir },
+          env: {
+            ...process.env,
+            POB2_RUNTIME_DIR: runtimeDir,
+            POB2_OFFLINE: "1",
+            POB2_NO_CHANGELOG_NOTICE: "1",
+          },
         },
       );
       const payload = z

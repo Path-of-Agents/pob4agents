@@ -12,6 +12,10 @@
     "./game_profile": {
       "types": "./dist/src/game_profile.d.ts",
       "default": "./dist/src/game_profile.js"
+    },
+    "./ground_reference_pack_schema": {
+      "types": "./dist/src/ground_reference_pack_schema.d.ts",
+      "default": "./dist/src/ground_reference_pack_schema.js"
     }
   },
   "scripts": {

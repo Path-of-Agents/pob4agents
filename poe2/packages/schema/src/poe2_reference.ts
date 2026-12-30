@@ -69,7 +69,7 @@ const ExtendedReferenceSourceSchema = z.enum([
   "pob2_skills_1_0",
 ]);
 export const POE2_GROUND_PACK_POE2DB_URL_RE = /^https:\/\/poe2db\.tw\/(?:tw|us)\/[^\s?#\\<>"]+$/;
-export const POE2_GROUND_PACK_ENGINE_URL_RE =
+const POE2_GROUND_PACK_ENGINE_URL_RE =
   /^https:\/\/github\.com\/PathOfBuildingCommunity\/PathOfBuilding-PoE2\/blob\/[0-9a-f]{40}\/src\/Data\/[A-Za-z0-9_%./-]+$/;
 
 const ExtendedReferenceEntrySchema = Poe2ReferenceEntrySchema.extend({

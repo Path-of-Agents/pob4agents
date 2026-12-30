@@ -38,7 +38,9 @@ export function readGroundSkillFacts(dataDir: string): ReadonlyMap<string, Groun
     .readdirSync(dir)
     .filter((f) => f.endsWith(".lua"))
     .sort()) {
-    const tables = parseLuaIndexedTable(fs.readFileSync(path.join(dir, name), "utf8"), "skills");
+    const fullPath = path.join(dir, name);
+    if (!fs.lstatSync(fullPath).isFile()) continue;
+    const tables = parseLuaIndexedTable(fs.readFileSync(fullPath, "utf8"), "skills");
     for (const [id, value] of Object.entries(tables)) {
       if (!isLuaTable(value)) continue;
       const e = value.entries;
@@ -94,14 +96,13 @@ export function readGroundUniqueFacts(dataDir: string): readonly GroundUniqueFac
     .readdirSync(dir)
     .filter((f) => f.endsWith(".lua"))
     .sort()) {
-    const items = parseUniquesLua(
-      fs.readFileSync(path.join(dir, name), "utf8"),
-      name.replace(/\.lua$/, ""),
-    );
+    const fullPath = path.join(dir, name);
+    if (!fs.lstatSync(fullPath).isFile()) continue;
+    const items = parseUniquesLua(fs.readFileSync(fullPath, "utf8"), name.replace(/\.lua$/, ""));
     for (const item of items) result.push({ file: `Uniques/${name}`, item, generated: false });
   }
   const file = path.join(dir, "Special", "Generated.lua");
-  if (fs.existsSync(file)) {
+  if (fs.existsSync(file) && fs.lstatSync(file).isFile()) {
     for (const item of parseGeneratedUniquesLua(fs.readFileSync(file, "utf8"))) {
       result.push({ file: "Uniques/Special/Generated.lua", item, generated: true });
     }

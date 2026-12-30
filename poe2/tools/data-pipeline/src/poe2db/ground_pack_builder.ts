@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createHash } from "node:crypto";
+import { echoArg, normalizeLookupKey } from "@pob4agents/core";
 import {
-  echoArg,
-  normalizeLookupKey,
   POE2_GROUND_PACK_POE2DB_URL_RE,
   Poe2GroundReferencePackSchema,
-} from "@pob4agents/core";
+} from "@pob4agents/core/ground_reference_pack_schema";
 import { z } from "zod";
 import type { WegameRunesGemsDoc } from "../common/schemas.js";
 import { findInjectionHits } from "../common/text_security.js";
@@ -20,7 +19,7 @@ import type { Poe2ReferenceBundleDoc } from "./l10n_overlay.js";
 const Patch = z.string().regex(/^\d+\.\d+(?:\.\d+)?$/);
 const CuratedFactSchema = z
   .object({
-    entityId: z.string().min(1).max(200),
+    entityId: z.string().trim().min(1).max(200),
     summary: z.string().trim().min(1).max(1000),
     sourcePatch: Patch,
     sourceUrl: z.string().max(400).regex(POE2_GROUND_PACK_POE2DB_URL_RE),
@@ -132,7 +131,9 @@ function buildSkillEntries(
     if (byId.has(entityId))
       throw new Error("Duplicate gem skill identity; refusing ambiguous pack.");
     const name = safeString(rawName);
-    const nameZh = safeString(zhCn || zhTw);
+    const zhCnClean = safeString(zhCn);
+    const zhTwClean = safeString(zhTw);
+    const nameZh = zhCnClean || zhTwClean;
     const engine = inputs.skills.get(skillId);
     const fact = curated.get(entityId);
     if (fact !== undefined) matchedCurated.add(entityId);
@@ -197,8 +198,10 @@ function buildUniqueEntries(
     if (!byName.has(key)) byName.set(key, { name, aliases: [], tw: "" });
     return byName.get(key);
   }
-  for (const [zh, en] of Object.entries(inputs.zhToUnique))
-    getName(en)?.aliases.push(safeString(zh));
+  for (const [zh, en] of Object.entries(inputs.zhToUnique)) {
+    const zhClean = safeString(zh);
+    if (zhClean.length > 0) getName(en)?.aliases.push(zhClean);
+  }
   const sourceByName = new Map<string, GroundUniqueFacts>();
   const ambiguousNames = new Set<string>();
   for (const facts of inputs.uniques) {
@@ -225,7 +228,8 @@ function buildUniqueEntries(
   for (const [key, row] of byName) {
     if (coreNames.has(key)) continue;
     const facts = sourceByName.get(key);
-    const nameZh = row.aliases[0] || row.tw || "";
+    const sortedAliases = [...row.aliases].sort();
+    const nameZh = sortedAliases[0] || row.tw || "";
     const entityId = `unique:${key}`;
     const fact = curated.get(entityId);
     if (fact !== undefined) matchedCurated.add(entityId);

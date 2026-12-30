@@ -106,6 +106,18 @@ it("ignores malformed, duplicate, wrong-family and oversized optional packs and 
           },
         ],
       },
+      // engine_data with mismatched engineRef commit SHA is rejected
+      {
+        ...pack,
+        entries: [
+          {
+            ...entry,
+            coverage: "engine_data",
+            source: "pob2_skills_1_0",
+            sourceUrl: `https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/${"b".repeat(40)}/src/Data/Skills/act_str.lua`,
+          },
+        ],
+      },
       // identity must reject extraneous sourceUrl
       {
         ...pack,
