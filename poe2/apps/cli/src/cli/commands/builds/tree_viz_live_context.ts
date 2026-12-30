@@ -11,6 +11,15 @@ import { callDaemon } from "../../../daemon/index.js";
 import type { CliCommandContext } from "../../types.js";
 import type { SerializableTreeSceneInput } from "./tree_viz_store.js";
 
+export interface LiveConqueredNode extends TreeConqueredNodeInfo {
+  readonly socketId?: number | undefined;
+}
+
+export interface LiveConqueringSocketInfo {
+  readonly conquerorType: string;
+  readonly jewelSeed?: number | undefined;
+}
+
 export interface LiveTreeContext {
   readonly className?: string | undefined;
   readonly ascendClassName?: string | undefined;
@@ -26,8 +35,17 @@ export interface LiveTreeContext {
     | undefined;
   readonly attrOverrides?: Record<string, TreeAttrOverrideKind> | undefined;
   readonly variantOverrides?: Record<string, number> | undefined;
-  readonly conqueredNodes?: readonly TreeConqueredNodeInfo[] | undefined;
+  readonly conqueredNodes?: readonly LiveConqueredNode[] | undefined;
+  readonly conqueringSockets?: Readonly<Record<string, LiveConqueringSocketInfo>> | undefined;
   readonly timelessGuardWarning?: string | undefined;
+}
+
+const POSITIVE_INT_KEY_RE = /^\d+$/;
+
+function parsePositiveIntKey(rawKey: string): number | null {
+  if (!POSITIVE_INT_KEY_RE.test(rawKey)) return null;
+  const id = Number.parseInt(rawKey, 10);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 export function readIntList(raw: unknown): number[] {
@@ -52,9 +70,9 @@ function parseLiveWeaponSets(
   const ws3: number[] = [];
   if (nodeModes !== undefined) {
     for (const [k, v] of Object.entries(nodeModes)) {
-      const id = Number.parseInt(k, 10);
+      const id = parsePositiveIntKey(k);
       const mode = typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : 0;
-      if (Number.isSafeInteger(id) && id > 0) {
+      if (id !== null) {
         if (mode === 1) ws1.push(id);
         else if (mode === 2) ws2.push(id);
         else if (mode === 3) ws3.push(id);
@@ -74,8 +92,8 @@ function parseLiveAttrOverrides(raw: unknown): Record<string, TreeAttrOverrideKi
   const out: Record<string, TreeAttrOverrideKind> = {};
   let count = 0;
   for (const [k, v] of Object.entries(raw)) {
-    const id = Number.parseInt(k, 10);
-    if (!Number.isSafeInteger(id) || id <= 0) continue;
+    const id = parsePositiveIntKey(k);
+    if (id === null) continue;
     let kind: TreeAttrOverrideKind | undefined;
     if (typeof v === "string") {
       const low = v.trim().toLowerCase();
@@ -101,14 +119,8 @@ function parseLiveVariantOverrides(raw: unknown): Record<string, number> | undef
   const out: Record<string, number> = {};
   let count = 0;
   for (const [k, v] of Object.entries(raw)) {
-    const id = Number.parseInt(k, 10);
-    if (
-      Number.isSafeInteger(id) &&
-      id > 0 &&
-      typeof v === "number" &&
-      Number.isSafeInteger(v) &&
-      v >= 0
-    ) {
+    const id = parsePositiveIntKey(k);
+    if (id !== null && typeof v === "number" && Number.isSafeInteger(v) && v >= 0) {
       out[String(id)] = v;
       count += 1;
     }
@@ -116,12 +128,12 @@ function parseLiveVariantOverrides(raw: unknown): Record<string, number> | undef
   return count > 0 ? out : undefined;
 }
 
-function parseLiveConqueredNodes(raw: unknown): readonly TreeConqueredNodeInfo[] | undefined {
+function parseLiveConqueredNodes(raw: unknown): readonly LiveConqueredNode[] | undefined {
   if (!isRecord(raw)) return undefined;
-  const out: TreeConqueredNodeInfo[] = [];
+  const out: LiveConqueredNode[] = [];
   for (const [k, v] of Object.entries(raw)) {
-    const id = Number.parseInt(k, 10);
-    if (!Number.isSafeInteger(id) || id <= 0 || !isRecord(v)) continue;
+    const id = parsePositiveIntKey(k);
+    if (id === null || !isRecord(v)) continue;
     if (readStringOr(v, "why") !== "conquered") continue;
     const nodeType = readStringOr(v, "nodeType").trim();
     if (nodeType.length > 0 && nodeType !== "Notable") continue;
@@ -131,6 +143,9 @@ function parseLiveConqueredNodes(raw: unknown): readonly TreeConqueredNodeInfo[]
     const originalName = readStringOr(v, "originalName").trim();
     const conquerorType = readStringOr(v, "conquerorType").trim();
     const desecrated = ownValue(v, "desecrated") === true;
+    const sockRaw = readOptionalNumber(v, "conqueredSocket");
+    const socketId =
+      sockRaw !== undefined && Number.isSafeInteger(sockRaw) && sockRaw > 0 ? sockRaw : undefined;
     out.push({
       nodeId: id,
       name,
@@ -138,10 +153,36 @@ function parseLiveConqueredNodes(raw: unknown): readonly TreeConqueredNodeInfo[]
       ...(originalName.length > 0 ? { originalName } : {}),
       ...(conquerorType.length > 0 ? { conquerorType } : {}),
       ...(desecrated ? { desecrated: true } : {}),
+      ...(socketId !== undefined ? { socketId } : {}),
     });
   }
   out.sort((a, b) => (a.desecrated ? 0 : 1) - (b.desecrated ? 0 : 1) || a.nodeId - b.nodeId);
   return out.length > 0 ? out : undefined;
+}
+
+function parseLiveConqueringSockets(
+  raw: unknown,
+): Readonly<Record<string, LiveConqueringSocketInfo>> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const out: Record<string, LiveConqueringSocketInfo> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    const id = parsePositiveIntKey(k);
+    if (id === null || !isRecord(v)) continue;
+    if (readStringOr(v, "why") !== "conquered") continue;
+    if (readStringOr(v, "nodeType").trim() !== "Socket") continue;
+    const conquerorType = readStringOr(v, "conquerorType").trim();
+    if (conquerorType.length === 0) continue;
+    const seedRaw = readOptionalNumber(v, "jewelSeed");
+    const jewelSeed =
+      seedRaw !== undefined && Number.isSafeInteger(seedRaw) && seedRaw > 0 ? seedRaw : undefined;
+    out[String(id)] = {
+      conquerorType,
+      ...(jewelSeed !== undefined ? { jewelSeed } : {}),
+    };
+    count += 1;
+  }
+  return count > 0 ? out : undefined;
 }
 
 function parseTimelessGuardWarning(raw: unknown): string | undefined {
@@ -175,6 +216,7 @@ export function extractLiveTreeContext(
   const attrOverrides = parseLiveAttrOverrides(overridesRaw);
   const variantOverrides = parseLiveVariantOverrides(ownValue(res, "variantOverrides"));
   const conqueredNodes = parseLiveConqueredNodes(overridesRaw);
+  const conqueringSockets = parseLiveConqueringSockets(overridesRaw);
   const timelessGuardWarning = parseTimelessGuardWarning(ownValue(res, "engineWarnings"));
   return {
     ...(className !== undefined ? { className } : {}),
@@ -186,6 +228,7 @@ export function extractLiveTreeContext(
     ...(attrOverrides !== undefined ? { attrOverrides } : {}),
     ...(variantOverrides !== undefined ? { variantOverrides } : {}),
     ...(conqueredNodes !== undefined ? { conqueredNodes } : {}),
+    ...(conqueringSockets !== undefined ? { conqueringSockets } : {}),
     ...(timelessGuardWarning !== undefined ? { timelessGuardWarning } : {}),
   };
 }

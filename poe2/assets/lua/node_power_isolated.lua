@@ -73,6 +73,15 @@ function M.handle_eval_isolated_node(params)
 	local after_out
 	if socket_has_timeless_jewel(build, spec, nid, node) then
 		local p_alloc, p_mode, p_ent = node.alloc, node.allocMode, spec.allocNodes[nid]
+		local saved_limits = {}
+		local items = build and build.itemsTab and build.itemsTab.items
+		if type(items) == "table" then
+			for _, it in pairs(items) do
+				if type(it) == "table" and type(it.jewelData) == "table" then
+					saved_limits[#saved_limits + 1] = { jd = it.jewelData, val = it.jewelData.limitDisabled }
+				end
+			end
+		end
 		local ok_ev, res_ev = pcall(function()
 			node.alloc, node.allocMode = (op == "add"), 0
 			spec.allocNodes[nid] = (op == "add") and node or nil
@@ -81,7 +90,11 @@ function M.handle_eval_isolated_node(params)
 			return env and env.player and env.player.output or {}
 		end)
 		node.alloc, node.allocMode, spec.allocNodes[nid] = p_alloc, p_mode, p_ent
+		for i = 1, #saved_limits do
+			saved_limits[i].jd.limitDisabled = saved_limits[i].val
+		end
 		if type(spec.BuildAllDependsAndPaths) == "function" then spec:BuildAllDependsAndPaths() end
+		if type(wipeGlobalCache) == "function" then wipeGlobalCache() end
 		if not ok_ev then error(res_ev, 0) end
 		after_out = res_ev
 	else

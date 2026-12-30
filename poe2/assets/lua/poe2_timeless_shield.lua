@@ -366,8 +366,31 @@ function M.create(resolve_tab_class, host)
 		return true
 	end
 
+	local function spec_has_timeless_conquest(spec)
+		local items = spec.build and spec.build.itemsTab and spec.build.itemsTab.items
+		local alloc = spec.allocNodes or {}
+		if type(items) == "table" then
+			for sock_id, item_id in pairs(spec.jewels or {}) do
+				local item = items[item_id]
+				if item and item_id ~= 0 and alloc[sock_id]
+					and type(item.jewelData) == "table" and not item.jewelData.limitDisabled
+					and type(item.jewelData.conqueredBy) == "table" then
+					return true
+				end
+			end
+		end
+		for _, nd in pairs(spec.nodes or {}) do
+			if type(nd) == "table" and type(nd.conqueredBy) == "table" then return true end
+		end
+		return false
+	end
+
 	local function apply_conquered_notables(spec)
 		if type(spec) ~= "table" or type(spec.nodes) ~= "table" then return end
+		if not spec_has_timeless_conquest(spec) then
+			clear_guard_warning()
+			return
+		end
 		local tree = spec.tree
 		if not ensure_tree_legion(tree) then return end
 		if not validate_tree_fingerprint(tree) then return end
@@ -447,6 +470,7 @@ function M.create(resolve_tab_class, host)
 		local orig_build = cls.BuildAllDependsAndPaths
 		local unpack_fn = unpack or table.unpack
 		cls.BuildAllDependsAndPaths = function(self, ...)
+			if state.layerB.retired then return orig_build(self, ...) end
 			self.desecratedNodes = {}
 			for _, nd in pairs(self.nodes or {}) do
 				if type(nd) == "table" then
@@ -474,7 +498,7 @@ function M.create(resolve_tab_class, host)
 		local orig_init = cls.PassiveTree
 		cls.PassiveTree = function(self, ...)
 			local ret = orig_init(self, ...)
-			ensure_tree_legion(self)
+			if not state.layerB.retired then ensure_tree_legion(self) end
 			return ret
 		end
 		cls._pob2_timeless_tree_hook = true
@@ -520,21 +544,28 @@ function M.create(resolve_tab_class, host)
 		local active_tree = get_active_tree()
 		local native_mp = probe_native_mod_parser()
 		local native_tree = tree_has_native_overrides(active_tree)
-		if native_mp and (active_tree == nil or native_tree) then
+		if native_mp and active_tree ~= nil and native_tree then
 			state.layerB.installed = false
 			state.layerB.active = false
 			state.layerB.retired = true
 			state.layerB.reason = "upstream_pr3194_native"
 			return false
 		end
+		if native_mp and active_tree == nil then
+			state.layerB.installed = false
+			state.layerB.active = false
+			state.layerB.retired = false
+			state.layerB.reason = "awaiting_tree_probe"
+			return false
+		end
 
-		wrap_mod_parser()
+		if not native_mp then wrap_mod_parser() end
 		wrap_item_class()
 		wrap_passive_tree()
 		wrap_passive_spec()
 		patch_loaded_trees_and_items()
 
-		state.layerB.installed = state.modParserHooked or state.specHooked
+		state.layerB.installed = state.modParserHooked or state.specHooked or state.treeHooked or state.itemHooked
 		state.layerB.active = state.layerB.installed
 		state.layerB.retired = false
 		state.layerB.reason = state.layerB.active and "active_v028_polyfill" or "hooks_deferred"

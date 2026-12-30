@@ -2,6 +2,7 @@
 import {
   normalizeJewelRadiusTierKey,
   type TreeCallout,
+  type TreeConqueredNodeInfo,
   type TreeJewelOverlayInput,
   type TreeVizBaseMap,
 } from "@pob4agents/analyzer";
@@ -194,12 +195,35 @@ export function buildSceneFromJewelRadar(
       (famLow.includes("undying hate") || famLow.includes("heroic tragedy")) &&
       sockId !== undefined
     ) {
-      const hasLiveConquest =
+      const conqType = famLow.includes("heroic tragedy") ? "kalguur" : "abyss";
+      const liveSock =
+        live?.conqueringSockets !== undefined
+          ? ownValue(live.conqueringSockets, String(sockId))
+          : undefined;
+      const candSeedRaw = readOptionalNumber(cand, "seed") ?? readOptionalNumber(cand, "jewelSeed");
+      const candSeed =
+        candSeedRaw !== undefined && Number.isFinite(candSeedRaw) && candSeedRaw > 0
+          ? Math.trunc(candSeedRaw)
+          : undefined;
+      const seedMatches =
+        candSeed === undefined ||
+        (liveSock?.jewelSeed !== undefined && liveSock.jewelSeed === candSeed);
+      const socketMatched =
         live !== null &&
         live.timelessGuardWarning === undefined &&
-        live.conqueredNodes !== undefined &&
-        live.conqueredNodes.length > 0;
-      const conqType = famLow.includes("heroic tragedy") ? "kalguur" : "abyss";
+        liveSock !== undefined &&
+        liveSock.conquerorType.toLowerCase() === conqType &&
+        seedMatches;
+      const scopedNotables: TreeConqueredNodeInfo[] = socketMatched
+        ? (live.conqueredNodes ?? [])
+            .filter(
+              (n) =>
+                n.socketId === sockId &&
+                (n.conquerorType === undefined || n.conquerorType.toLowerCase() === conqType),
+            )
+            .map(({ socketId: _dropSocketId, ...info }) => info)
+        : [];
+      const hasLiveConquest = socketMatched && scopedNotables.length > 0;
       jewels.push({
         kind: "undying_hate",
         socketNodeId: sockId,
@@ -208,7 +232,7 @@ export function buildSceneFromJewelRadar(
           ? {
               liveSimulated: true,
               conquerorType: conqType,
-              conqueredNotables: live.conqueredNodes,
+              conqueredNotables: scopedNotables,
             }
           : {}),
         ...(live?.timelessGuardWarning !== undefined

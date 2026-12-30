@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { APP_DIR_NAME, isRecord, ownValue, xmlToShareCode } from "@pob4agents/core";
-import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
+import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { runLuajitHarness } from "./live_engine_lua_harness.js";
 
 function resolveLiveEngineDir(): string {
   const envCandidates = [process.env.POB2_ENGINE_DIR, process.env.POB2_ROOT];
@@ -110,6 +111,47 @@ Implicits: 0
       <Slot name="Weapon 1" itemId="1"/>
       <Slot name="Body Armour" itemId="2"/>
       <Slot name="Jewel 60735" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>`;
+}
+
+function makeMonkDualHistoricXml(nodes: readonly number[]): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Monk" ascendClassName="None" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="10" ascendClassId="0" nodes="${nodes.join(",")}">
+      <Overrides><AttributeOverride strNodes="59538" dexNodes="" intNodes=""/></Overrides>
+      <Sockets>
+        <Socket nodeId="61834" itemId="3"/>
+        <Socket nodeId="60735" itemId="4"/>
+      </Sockets>
+    </Spec>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1">
+        <Gem nameSpec="Quarterstaff Strike" level="20" quality="20" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Staff
+Wrapped Quarterstaff
+Implicits: 0
+Adds 20 to 40 Physical Damage
+</Item>
+    <Item id="3">${UNDYING_HATE_8205_RAW}
+</Item>
+    <Item id="4">${HEROIC_TRAGEDY_5998_RAW}
+</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Jewel 61834" itemId="3"/>
+      <Slot name="Jewel 60735" itemId="4"/>
     </ItemSet>
   </Items>
   <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
@@ -331,6 +373,132 @@ describe("PoE2 Timeless Jewel Lua kernel integration (notable_batch_eval, tree_t
       assert.equal(readNum(finalStats, "EnergyShield"), baseEs);
       assert.equal(readNum(finalStats, "LightningResist"), baseLightRes);
       assert.equal(ownValue(readOverride(finalTree, 61104) ?? {}, "name"), "Natural Energies");
+    } finally {
+      await client.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves Historic limitDisabled, conquered nodes, and mainOutput across repeated unallocated Timeless socket eval_isolated_node calls and injected errors", {
+    skip: LIVE_ENGINE_DIR.length === 0 ? "PoB2 live engine not installed" : false,
+  }, async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-timeless-iso-limit-"));
+    const client = new BridgeClient({
+      engineDir: LIVE_ENGINE_DIR,
+      runtimeDir,
+      slotName: "timeless_iso_limit",
+    });
+    await client.start();
+    try {
+      // Active Historic #1 (Undying Hate 8205) in allocated socket 61834 + 2nd Historic (Heroic Tragedy 5998) in unallocated socket 60735
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(makeMonkDualHistoricXml(MONK_61834_BASE)), mode: "replace" },
+        30_000,
+      );
+      const baseStats = await client.call("get_stats", {}, 15_000);
+      const baseTribute = readNum(baseStats, "Tribute");
+      const baseDps = readNum(baseStats, "CombinedDPS");
+      const baseEhp = readNum(baseStats, "TotalEHP");
+      assert.equal(baseTribute, 28);
+
+      // Repeatedly evaluate adding unallocated 2nd Historic socket 60735 (which triggers PoB2 Historic limitDisabled inside calcs.buildOutput)
+      for (let run = 0; run < 2; run += 1) {
+        const evalRes = await client.call("eval_isolated_node", { id: 60735 }, 15_000);
+        assert.equal(ownValue(evalRes, "op"), "add");
+        const postStats = await client.call("get_stats", {}, 15_000);
+        assert.equal(
+          readNum(postStats, "Tribute"),
+          baseTribute,
+          `run ${run}: active Undying Hate Tribute must stay intact after evaluating 2nd Historic socket`,
+        );
+        assert.equal(readNum(postStats, "CombinedDPS"), baseDps);
+        assert.equal(readNum(postStats, "TotalEHP"), baseEhp);
+        const postTree = await client.call("get_tree_state", {}, 15_000);
+        assert.equal(ownValue(readOverride(postTree, 63659) ?? {}, "name"), "Grand Tribute");
+        assert.equal(ownValue(readOverride(postTree, 37688) ?? {}, "name"), "Ephemeral Contact");
+      }
+
+      // Subsequent independent isolated notable calc on 27417 must still work cleanly on intact baseline
+      const indep = await client.call("eval_isolated_node", { id: 27417 }, 15_000);
+      assert.equal(ownValue(indep, "name"), "Mystic Brew");
+      assert.equal(readNum(await client.call("get_stats", {}, 15_000), "Tribute"), baseTribute);
+
+      // Injected error inside calcs.buildOutput after flipping both jewels' limitDisabled=true must still restore cleanly
+      const luaDir = locatePoe2Assets().luaDir.replaceAll("\\", "/");
+      const errRes = runLuajitHarness(
+        LIVE_ENGINE_DIR,
+        runtimeDir,
+        "timeless-iso-err",
+        `
+local buildCalls = 0
+local rebuiltCount = 0
+local item1 = { id = 3, baseName = "Timeless Jewel", jewelData = { conqueredBy = { id = 8205 }, limitDisabled = false } }
+local item2 = { id = 4, baseName = "Timeless Jewel", jewelData = { conqueredBy = { id = 5998 }, limitDisabled = nil } }
+local sockA = { id = 61834, type = "Socket", alloc = true, allocMode = 0, dn = "Jewel Socket" }
+local sockB = { id = 60735, type = "Socket", alloc = false, allocMode = 0, dn = "Jewel Socket" }
+local spec = {
+  nodes = { [61834] = sockA, [60735] = sockB },
+  allocNodes = { [61834] = sockA },
+  jewels = { [61834] = 3, [60735] = 4 },
+  BuildAllDependsAndPaths = function() rebuiltCount = rebuiltCount + 1 end,
+}
+local fakeBuild = {
+  spec = spec,
+  itemsTab = { items = { [3] = item1, [4] = item2 }, sockets = {} },
+  calcsTab = {
+    GetMiscCalculator = function()
+      return function() return { CombinedDPS = 100, TotalEHP = 500 } end, { CombinedDPS = 100, TotalEHP = 500 }
+    end,
+  },
+}
+package.loaded["pob_host"] = { get_build = function() return fakeBuild end, frame = function() end }
+package.loaded["tree_unlock_constraint"] = { is_node_unlocked = function() return true end, format_lock_reason = function() return "" end }
+package.loaded["Modules.Calcs"] = {
+  buildOutput = function()
+    buildCalls = buildCalls + 1
+    item1.jewelData.limitDisabled = true
+    item2.jewelData.limitDisabled = true
+    if buildCalls == 1 then error("injected_calcs_fault", 0) end
+    return { player = { output = { CombinedDPS = 80, TotalEHP = 400 } } }
+  end,
+  getMiscCalculator = function()
+    return function() return { CombinedDPS = 100, TotalEHP = 500 } end, { CombinedDPS = 100, TotalEHP = 500 }
+  end,
+}
+local ISO = dofile(${JSON.stringify(`${luaDir}/node_power_isolated.lua`)})
+local ok1, err1 = pcall(ISO.handle_eval_isolated_node, { id = 60735, action = "add" })
+local afterErrLimit1 = item1.jewelData.limitDisabled
+local afterErrLimit2 = item2.jewelData.limitDisabled
+local afterErrAllocB = sockB.alloc
+local ok2, res2 = pcall(ISO.handle_eval_isolated_node, { id = 60735, action = "add" })
+io.stdout:write(dkjson.encode({
+  ok1 = ok1,
+  err1Matched = tostring(err1):find("injected_calcs_fault", 1, true) ~= nil,
+  afterErrLimit1 = afterErrLimit1,
+  afterErrLimit2IsNil = (afterErrLimit2 == nil),
+  afterErrAllocB = afterErrAllocB,
+  ok2 = ok2,
+  afterOk2Limit1 = item1.jewelData.limitDisabled,
+  afterOk2Limit2IsNil = (item2.jewelData.limitDisabled == nil),
+  afterOk2AllocB = sockB.alloc,
+  afterOk2Dps = ok2 and res2.after and res2.after.primaryDps or nil,
+  rebuiltCount = rebuiltCount,
+}), "\\n")
+io.stdout:flush()
+`,
+      );
+      assert.equal(ownValue(errRes, "ok1"), false);
+      assert.equal(ownValue(errRes, "err1Matched"), true);
+      assert.equal(ownValue(errRes, "afterErrLimit1"), false);
+      assert.equal(ownValue(errRes, "afterErrLimit2IsNil"), true);
+      assert.equal(ownValue(errRes, "afterErrAllocB"), false);
+      assert.equal(ownValue(errRes, "ok2"), true);
+      assert.equal(ownValue(errRes, "afterOk2Limit1"), false);
+      assert.equal(ownValue(errRes, "afterOk2Limit2IsNil"), true);
+      assert.equal(ownValue(errRes, "afterOk2AllocB"), false);
+      assert.equal(ownValue(errRes, "afterOk2Dps"), 80);
+      assert.ok(Number(ownValue(errRes, "rebuiltCount") ?? 0) >= 4);
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

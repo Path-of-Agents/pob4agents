@@ -83,7 +83,7 @@ function M.record_unmapped_socket(state, td, socket_id, op, jewel_type)
 		state.unmappedSockets = list
 	end
 	for i = 1, #list do
-		if list[i].socketId == socket_id and list[i].op == op then return end
+		if list[i].socketId == socket_id and list[i].op == op and list[i].jewelType == jewel_type then return end
 	end
 	if #list >= MAX_UNMAPPED_SOCKETS then return end
 	local empty_map = type(td) == "table" and type(td.EMPTY_RADIUS_SOCKETS) == "table" and td.EMPTY_RADIUS_SOCKETS or nil
@@ -130,8 +130,19 @@ local function original_node_name(tree_nodes, nid)
 	return (type(tn) == "table" and type(tn.dn) == "string" and tn.dn ~= "") and tn.dn or nil
 end
 
+local function resolve_socket_seed(build, spec, sock_id)
+	local iid = type(spec.jewels) == "table" and spec.jewels[sock_id] or nil
+	if not iid or iid == 0 then return nil end
+	local items = type(build.itemsTab) == "table" and build.itemsTab.items or nil
+	local it = type(items) == "table" and items[iid] or nil
+	local cb = type(it) == "table" and type(it.jewelData) == "table" and it.jewelData.conqueredBy or nil
+	local sid = type(cb) == "table" and tonumber(cb.id) or nil
+	return (sid and sid > 0 and sid == math.floor(sid)) and sid or nil
+end
+
 -- Enrich get_tree_state result.overrides with live conquerorType, desecrated,
--- originalName, and nodeType without fabricating unallocated nodes.
+-- conqueredSocket, jewelSeed (sockets), originalName (non-sockets), and nodeType
+-- without fabricating unallocated nodes.
 function M.enrich_tree_state_overrides(build, result)
 	if type(result) ~= "table" or type(result.overrides) ~= "table" then return end
 	if type(build) ~= "table" or type(build.spec) ~= "table" then return end
@@ -149,6 +160,7 @@ function M.enrich_tree_state_overrides(build, result)
 		if type(entry) == "table" and type(nd) == "table" then
 			local ctype = resolve_conqueror_type(nd)
 			local is_desec = desec ~= nil and desec[nid] ~= nil
+			local is_sock = nd.type == "Socket"
 			if ctype ~= nil and entry.conquerorType == nil then
 				entry.conquerorType = ctype
 			end
@@ -156,9 +168,18 @@ function M.enrich_tree_state_overrides(build, result)
 				entry.desecrated = true
 			end
 			if entry.why == "conquered" or ctype ~= nil or is_desec then
-				local orig = original_node_name(tree_nodes, nid)
-				if orig ~= nil and entry.originalName == nil then
-					entry.originalName = orig
+				if is_sock then
+					if entry.conqueredSocket == nil then entry.conqueredSocket = nid end
+					local seed = resolve_socket_seed(build, spec, nid)
+					if seed ~= nil and entry.jewelSeed == nil then entry.jewelSeed = seed end
+				else
+					if type(nd.conqueredSocket) == "number" and entry.conqueredSocket == nil then
+						entry.conqueredSocket = nd.conqueredSocket
+					end
+					local orig = original_node_name(tree_nodes, nid)
+					if orig ~= nil and entry.originalName == nil then
+						entry.originalName = orig
+					end
 				end
 				if type(nd.type) == "string" and nd.type ~= "" and entry.nodeType == nil then
 					entry.nodeType = nd.type
@@ -185,8 +206,11 @@ function M.enrich_tree_state_overrides(build, result)
 						name = nd.dn,
 						stats = stats,
 						conquerorType = ctype,
+						conqueredSocket = is_conquering_socket and nid
+							or (type(nd.conqueredSocket) == "number" and nd.conqueredSocket or nil),
+						jewelSeed = is_conquering_socket and resolve_socket_seed(build, spec, nid) or nil,
 						desecrated = is_desec and true or nil,
-						originalName = original_node_name(tree_nodes, nid),
+						originalName = (not is_conquering_socket) and original_node_name(tree_nodes, nid) or nil,
 						nodeType = nd.type,
 					}
 				end

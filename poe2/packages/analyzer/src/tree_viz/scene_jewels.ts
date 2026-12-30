@@ -214,7 +214,7 @@ function resolveJewelOverlay(
           : { r01Disclaimer: guardWarn ? `R-01: ${guardWarn}` : UNDYING_HATE_R01_DISCLAIMER }),
         ...(conqType ? { conquerorType: conqType } : {}),
         ...(guardWarn ? { guardWarning: guardWarn } : {}),
-        ...(conqueredNotables.length > 0 ? { conqueredNotables } : {}),
+        ...(isLive && conqueredNotables.length > 0 ? { conqueredNotables } : {}),
         label: san.sanitizeSingleLineText(input.label ?? defLabel, MAX_CALLOUT_TEXT_CHARS),
         color,
       };

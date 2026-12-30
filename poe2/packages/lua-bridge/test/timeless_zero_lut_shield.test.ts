@@ -201,6 +201,13 @@ _G.modLib = {
   createMod = function(name, typ, val) return { name = name, type = typ, value = val } end,
 }
 local origBuildDepends = function() return "native" end
+local incompleteTree = {
+  treeVersion = "1_0",
+  legion = {
+    nodes = { [1] = { id = "abyss_notable_1", dn = "N1" } },
+  },
+  ProcessStats = function(_self, nd) nd.modList = nd.modList or {} end,
+}
 local nativeTree = {
   treeVersion = "1_0",
   legion = {
@@ -211,16 +218,46 @@ local nativeTree = {
   },
 }
 _G.PassiveSpecClass = { BuildAllDependsAndPaths = origBuildDepends }
-local fakeBuild = { spec = { tree = nativeTree } }
+local currentTree = nil
 local TJ = dofile(${JSON.stringify(`${luaDir}/poe2_timeless_shield.lua`)})
-local sh = TJ.create(nil, { get_build = function() return fakeBuild end })
+local sh = TJ.create(nil, { get_build = function() return currentTree and { spec = { tree = currentTree } } or nil end })
+
+-- Step 1: Boot with active_tree == nil -> Layer B must NOT permanently retire!
 sh.ensure_hooks()
-local diag = sh.get_diagnostics()
+local diagStep1 = sh.get_diagnostics()
+
+-- Step 2: Load tree WITHOUT legion.overrides -> Layer B must activate and inject 25 overrides!
+currentTree = incompleteTree
+sh.ensure_hooks()
+local diagStep2 = sh.get_diagnostics()
+local step2InjectedCount = #(incompleteTree.legion.overrides or {})
+
+-- Step 3: Load tree WITH native legion.overrides + overrideIdsByName -> Layer B must retire cleanly!
+currentTree = nativeTree
+sh.ensure_hooks()
+local diagStep3 = sh.get_diagnostics()
+local specRet = _G.PassiveSpecClass.BuildAllDependsAndPaths({})
+
+-- Also verify fresh instance directly on nativeTree keeps PassiveSpecClass untouched.
+_G.PassiveSpecClass = { BuildAllDependsAndPaths = origBuildDepends }
+local shFresh = TJ.create(nil, { get_build = function() return { spec = { tree = nativeTree } } end })
+shFresh.ensure_hooks()
+local diagFresh = shFresh.get_diagnostics()
+
 io.stdout:write(dkjson.encode({
-  layerAActive = diag.layerA.active,
-  layerBRetired = diag.layerB.retired,
-  layerBActive = diag.layerB.active,
-  layerBReason = diag.layerB.reason,
+  step1Retired = diagStep1.layerB.retired,
+  step1Reason = diagStep1.layerB.reason,
+  step2Active = diagStep2.layerB.active,
+  step2Retired = diagStep2.layerB.retired,
+  step2InjectedCount = step2InjectedCount,
+  step3Retired = diagStep3.layerB.retired,
+  step3Active = diagStep3.layerB.active,
+  step3Reason = diagStep3.layerB.reason,
+  step3SpecPassThrough = (specRet == "native"),
+  layerAActive = diagFresh.layerA.active,
+  layerBRetired = diagFresh.layerB.retired,
+  layerBActive = diagFresh.layerB.active,
+  layerBReason = diagFresh.layerB.reason,
   modParserUnchanged = (_G.modLib.parseMod == nativeParseMod),
   specUnchanged = (_G.PassiveSpecClass.BuildAllDependsAndPaths == origBuildDepends),
   hasReadLUT = (type(_G.data.readLUT) == "function"),
@@ -288,10 +325,12 @@ pool7a[1] = "MUTATED_SENTINEL"
 local pool7b = data.readLUTPool(7)
 local poolCopySafe = (pool7b[1] == origPoolFirst and TD.POOLS[7][1] == origPoolFirst)
 
--- Case D (P3-1): unmapped socket diagnostics (known empty-region 17788 vs unknown 999999)
+-- Case D (P3-1): unmapped socket diagnostics (known empty-region 17788 vs unknown 999999, deduped by socketId+op+jewelType)
 local emptyRes = data.readLUT(8205, 17788, 63659, 7)
 local warnsAfterEmpty = #sh.get_warnings()
 local unknownRes = data.readLUT(8205, 999999, 63659, 7)
+local _dupUnknown7 = data.readLUT(8205, 999999, 63659, 7)
+local _unknown6 = data.readLUT(5998, 999999, 61104, 6)
 local warnsAfterUnknown = sh.get_warnings()
 local diagNow = sh.get_diagnostics()
 
@@ -681,6 +720,15 @@ describe("PoE2 Zero-LUT TinyMT32 Timeless Jewel shield", () => {
         "timeless-auto-retire",
         buildAutoRetireHarnessLua(luaDir),
       );
+      assert.equal(ownValue(retireRes, "step1Retired"), false);
+      assert.equal(ownValue(retireRes, "step1Reason"), "awaiting_tree_probe");
+      assert.equal(ownValue(retireRes, "step2Active"), true);
+      assert.equal(ownValue(retireRes, "step2Retired"), false);
+      assert.equal(ownValue(retireRes, "step2InjectedCount"), 25);
+      assert.equal(ownValue(retireRes, "step3Retired"), true);
+      assert.equal(ownValue(retireRes, "step3Active"), false);
+      assert.equal(ownValue(retireRes, "step3Reason"), "upstream_pr3194_native");
+      assert.equal(ownValue(retireRes, "step3SpecPassThrough"), true);
       assert.equal(ownValue(retireRes, "layerAActive"), true);
       assert.equal(ownValue(retireRes, "layerBRetired"), true);
       assert.equal(ownValue(retireRes, "layerBActive"), false);
@@ -717,7 +765,7 @@ describe("PoE2 Zero-LUT TinyMT32 Timeless Jewel shield", () => {
       assert.equal(ownValue(guardRes, "warnsAfterEmpty"), 0);
       assert.equal(ownValue(guardRes, "unknownResIsNil"), true);
       assert.equal(ownValue(guardRes, "unknownWarnCode"), "timeless_unmapped_socket");
-      assert.equal(ownValue(guardRes, "unmappedCount"), 2);
+      assert.equal(ownValue(guardRes, "unmappedCount"), 3);
       assert.equal(ownValue(guardRes, "emptyKnownFlag"), true);
       assert.equal(ownValue(guardRes, "unknownKnownFlag"), false);
       assert.equal(ownValue(guardRes, "attachedHasDriftWarn"), true);

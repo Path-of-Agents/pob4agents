@@ -141,6 +141,7 @@ describe("Live get_tree_state -> inspectAllocatedTree -> tree_viz_scenes Timeles
       assert.ok(isRecord(ovr63659), "get_tree_state must include override 63659");
       assert.equal(ownValue(ovr63659, "name"), "Grand Tribute");
       assert.equal(ownValue(ovr63659, "conquerorType"), "abyss");
+      assert.equal(ownValue(ovr63659, "conqueredSocket"), 61834);
       assert.equal(ownValue(ovr63659, "desecrated"), true);
       assert.equal(ownValue(ovr63659, "originalName"), "Clever Construction");
       assert.equal(ownValue(ovr63659, "nodeType"), "Notable");
@@ -148,12 +149,14 @@ describe("Live get_tree_state -> inspectAllocatedTree -> tree_viz_scenes Timeles
       assert.ok(isRecord(ovr37688), "get_tree_state must include override 37688");
       assert.equal(ownValue(ovr37688, "name"), "Ephemeral Contact");
       assert.equal(ownValue(ovr37688, "conquerorType"), "abyss");
+      assert.equal(ownValue(ovr37688, "conqueredSocket"), 61834);
       assert.equal(ownValue(ovr37688, "desecrated"), true);
       assert.equal(ownValue(ovr37688, "originalName"), "Devastating Devices");
 
       assert.ok(isRecord(ovr27417), "get_tree_state must include override 27417");
       assert.equal(ownValue(ovr27417, "name"), "Mystic Brew");
       assert.equal(ownValue(ovr27417, "conquerorType"), "abyss");
+      assert.equal(ownValue(ovr27417, "conqueredSocket"), 61834);
       assert.equal(ownValue(ovr27417, "desecrated"), undefined);
       assert.equal(ownValue(ovr27417, "originalName"), "Explosives Expert");
 
@@ -162,22 +165,53 @@ describe("Live get_tree_state -> inspectAllocatedTree -> tree_viz_scenes Timeles
         "get_tree_state must include allocated conquering socket 61834",
       );
       assert.equal(ownValue(ovr61834, "conquerorType"), "abyss");
+      assert.equal(ownValue(ovr61834, "conqueredSocket"), 61834);
+      assert.equal(ownValue(ovr61834, "jewelSeed"), 8205);
+      assert.equal(ownValue(ovr61834, "originalName"), undefined);
       assert.equal(ownValue(ovr61834, "nodeType"), "Socket");
 
       // 2. Real inspectAllocatedTree payload -> extractLiveTreeContext -> buildSceneFromJewelRadar -> SVG & HTML.
       const liveCtx = extractLiveTreeContext({ ...liveTree });
       assert.ok(liveCtx !== null);
       assert.equal(liveCtx.timelessGuardWarning, undefined);
+      assert.deepEqual(liveCtx.conqueringSockets, {
+        "61834": { conquerorType: "abyss", jewelSeed: 8205 },
+      });
       assert.ok(liveCtx.conqueredNodes !== undefined && liveCtx.conqueredNodes.length >= 3);
       assert.ok(
-        liveCtx.conqueredNodes.every((n) => n.nodeId !== 61834 && n.nodeId !== 59538),
-        "conqueredNodes must exclude jewel socket 61834 and small attribute node 59538",
+        liveCtx.conqueredNodes.every(
+          (n) => n.socketId === 61834 && n.nodeId !== 61834 && n.nodeId !== 59538,
+        ),
+        "conqueredNodes must carry socketId=61834 and exclude socket 61834 & small attribute node 59538",
       );
       // Desecrated notables sort first so SVG callouts always include them.
       assert.equal(liveCtx.conqueredNodes[0]?.desecrated, true);
       assert.equal(liveCtx.conqueredNodes[1]?.desecrated, true);
 
       const baseMap = loadTreeVizBaseMap({ className: "Monk" });
+      const { sceneInput: dualSceneInput } = buildSceneFromJewelRadar(
+        {
+          candidates: [
+            { jewelFamily: "Undying Hate", socketNodeId: 61834, seed: 8205 },
+            { jewelFamily: "Heroic Tragedy", socketNodeId: 58953 },
+            { jewelFamily: "Undying Hate", socketNodeId: 61834, seed: 1234 },
+          ],
+        },
+        liveCtx,
+        baseMap,
+      );
+      const dualScene = buildTreeScene(baseMap, toTreeSceneInput(dualSceneInput));
+      const uhList = dualScene.jewels.filter((j) => j.kind === "undying_hate");
+      assert.equal(uhList.length, 3);
+      assert.equal(uhList[0]?.liveSimulated, true);
+      assert.equal(uhList[0]?.r01Disclaimer, undefined);
+      assert.equal(uhList[1]?.liveSimulated, undefined);
+      assert.equal(uhList[1]?.conqueredNotables, undefined);
+      assert.ok((uhList[1]?.r01Disclaimer ?? "").includes("R-01"));
+      assert.equal(uhList[2]?.liveSimulated, undefined);
+      assert.equal(uhList[2]?.conqueredNotables, undefined);
+      assert.ok((uhList[2]?.r01Disclaimer ?? "").includes("R-01"));
+
       const { sceneInput } = buildSceneFromJewelRadar(
         { candidates: [{ jewelFamily: "Undying Hate", socketNodeId: 61834 }] },
         liveCtx,

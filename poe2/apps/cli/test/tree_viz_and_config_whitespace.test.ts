@@ -5,14 +5,17 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { buildTreeScene, loadTreeVizBaseMap } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, isRecord, TOKEN_HEADER } from "@pob4agents/core";
 import { BridgeClient } from "@pob4agents/lua-bridge";
 import { DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
 import { parseJewelOverlaySpec } from "../src/cli/commands/builds/tree_view_args.js";
 import {
   buildSceneFromJewelRadar,
+  extractLiveTreeContext,
   fetchLiveTreeContextBestEffort,
 } from "../src/cli/commands/builds/tree_viz_scenes.js";
+import { toTreeSceneInput } from "../src/cli/commands/builds/tree_viz_store.js";
 import type { CliCommandContext } from "../src/cli/types.js";
 import { CLI_VERSION, DaemonManager, writeDaemonState } from "../src/index.js";
 
@@ -263,17 +266,30 @@ describe("tree visualization full daemon context and bridge_rpc config whitespac
 
     const liveConquered = {
       allocated: [61834, 63659],
+      conqueringSockets: {
+        "61834": { conquerorType: "abyss", jewelSeed: 8205 },
+      },
       conqueredNodes: [
         {
           nodeId: 63659,
           name: "Grand Tribute",
           originalName: "Clever Construction",
+          conquerorType: "abyss",
           desecrated: true,
+          socketId: 61834,
         },
       ],
     };
     const { sceneInput: liveScene } = buildSceneFromJewelRadar(
-      { candidates: [{ jewelFamily: "Undying Hate", socketNodeId: 61834 }] },
+      {
+        candidates: [
+          { jewelFamily: "Undying Hate", socketNodeId: 61834, seed: 8205 },
+          { jewelFamily: "Heroic Tragedy", socketNodeId: 58953 },
+          { jewelFamily: "Undying Hate", socketNodeId: 61834, seed: 9999 },
+          { jewelFamily: "Undying Hate", socketNodeId: 58953 },
+          { jewelFamily: "Heroic Tragedy", socketNodeId: 61834 },
+        ],
+      },
       liveConquered,
       null,
     );
@@ -284,9 +300,46 @@ describe("tree visualization full daemon context and bridge_rpc config whitespac
         tier: "very_large",
         liveSimulated: true,
         conquerorType: "abyss",
-        conqueredNotables: liveConquered.conqueredNodes,
+        conqueredNotables: [
+          {
+            nodeId: 63659,
+            name: "Grand Tribute",
+            originalName: "Clever Construction",
+            conquerorType: "abyss",
+            desecrated: true,
+          },
+        ],
       },
+      { kind: "undying_hate", socketNodeId: 58953, tier: "very_large" },
+      { kind: "undying_hate", socketNodeId: 61834, tier: "very_large" },
+      { kind: "undying_hate", socketNodeId: 58953, tier: "very_large" },
+      { kind: "undying_hate", socketNodeId: 61834, tier: "very_large" },
     ]);
+
+    const baseMap = loadTreeVizBaseMap();
+    const builtDual = buildTreeScene(baseMap, toTreeSceneInput(liveScene));
+    const uhOverlays = builtDual.jewels.filter((j) => j.kind === "undying_hate");
+    assert.equal(uhOverlays.length, 5);
+    assert.equal(uhOverlays[0]?.liveSimulated, true);
+    assert.equal(uhOverlays[0]?.r01Disclaimer, undefined);
+    assert.equal(uhOverlays[0]?.conqueredNotables?.length, 1);
+    for (let idx = 1; idx < uhOverlays.length; idx += 1) {
+      assert.equal(uhOverlays[idx]?.liveSimulated, undefined);
+      assert.equal(uhOverlays[idx]?.conqueredNotables, undefined);
+      assert.ok((uhOverlays[idx]?.r01Disclaimer ?? "").includes("R-01"));
+    }
+
+    // Strict /^\d+$/ override keys: malformed trailing-garbage keys like "63659abc" must be ignored.
+    const strictCtx = extractLiveTreeContext({
+      allocatedNodes: [61834, 63659],
+      overrides: {
+        "63659abc": { why: "conquered", name: "GarbageKey", nodeType: "Notable" },
+        "61834xyz": { why: "conquered", nodeType: "Socket", conquerorType: "abyss" },
+      },
+    });
+    assert.ok(strictCtx !== null);
+    assert.equal(strictCtx.conqueredNodes, undefined);
+    assert.equal(strictCtx.conqueringSockets, undefined);
 
     const { sceneInput: guardScene } = buildSceneFromJewelRadar(
       { candidates: [{ jewelFamily: "Undying Hate", socketNodeId: 61834 }] },
