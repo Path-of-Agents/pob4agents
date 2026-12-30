@@ -12,7 +12,7 @@
 | 深渊印记等级公式 `floor(ilvl * 0.4)` | `unverified` | 仅见社区覆盖层推测，无 PoB2 源码或 GGG 补丁实证 | 隔离不采用，不写入机制卡片 |
 | 护符 / 引路石 / 药剂 / 珠宝 / 1.0 新增未实测底材（单双手剑、匕首、陷阱等）常规词缀权重 | `unmeasured` | `modsview_weights.json.gz` 中 `has_measured_normal_weights=false` | `craft` 强制披露 `weight_confidence="unmeasured"`，禁止伪造精确赔率 |
 | 1.0 *Conquerors of Wraeclast* 城堡新工艺材料（重铸随机分裂词缀）权重与掉落率 | `unmeasured` | 官方 PN 确认了机制，但未公布具体词缀权重池与掉落概率 | 禁止写进精确赔率求解器，待实测或解包后评估 |
-| `Undying Hate` / `Heroic Tragedy` 永恒珠宝大点种子 LUT | `upstream_unimplemented` | `PathOfBuilding-PoE2` 上游未实装大点替换种子查找表 | 仅可评估基石替换与 `+3 Tribute`，严禁承诺或反查具体种子大点 |
+| `Undying Hate` / `Heroic Tragedy` 永恒珠宝大点与深渊亵渎覆写 | `runtime_shield_simulated` | 本仓自研 Zero-LUT `TinyMT32` 运行期护盾已对单构筑实时模拟 `Heroic Tragedy` / `Undying Hate` 被征服大点与 25 条 `AbyssJewelHistoricOverrideNotable` 深渊亵渎大点覆写（`1_0` 天赋树全量 0 误差对拍通过，上游 PR #3194 合入后 Layer B 自动退位）；但仍不伪造 60 孔离线寻种 LUT，且 `"if you have at least 100 Tribute"` 条件词条在 PoB2 `v0.28.1` 中尚未解析 | 单构筑实算由运行期护盾直接计入面板；`timelessSeedLutFabricated` 保持 `false`（不提供离线寻种）；未解析的 `"if you have at least 100 Tribute"` 词条继续由 `red_text_probe` 透明暴露，不假装模拟 |
 | 咒符（护符，`Charm`，1.0 上限 6 栏）Boss 战常驻覆盖率百分比 | `unverified` | 依赖战斗节奏、充能获取与被击频率，无统一确定性公式 | 禁止硬编码覆盖率或将咒符计入常驻抗性面板 |
 | `Tame Beast` 野外随机金怪光环自动打分 | `unverified` | 无权威全量词缀组合权重数据库 | 拒绝自动打分 |
 | `Tempest Bell` 敲钟频率、`Infernal Cry` 增伤循环、`Verglas` 冰晶生命额外冰伤、`Verisium Manifestations` 召唤/符文结界循环、`Glacial Bolt` 多冰晶重叠、`Sorcery Ward` `CalcDefence.lua` 5,000 硬封顶，以及部分 1.0 新基石/升华未模拟机制（如 `Embrace the Night` / `Nightguard`、部分决斗者/暗影红字） | `PoB2未模拟` | PoB2 `v0.26.0` 引擎尚未完整模拟上述机制（`SorceryWardPlayer` 已在 `Data/Skills/other.lua:17084-17097` 写入 `5000` 上限但 `CalcDefence.lua` 尚未对 `ElementalAegisValue` 截断；`SupportVerglasPlayer` 与 `VerisiumManifestationPlayer` 在 `Modules/` 无挂钩） | 一律标注 `[PoB2未模拟]` 或按实证红线手动封顶，严禁外部编造假 DPS 或假 EHP |

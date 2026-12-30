@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 43,
+    "lua": 48,
     "data": 31,
-    "total": 74
+    "total": 79
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -89,14 +89,19 @@
       "sha256": "088df27a4b4b13a23ec6f1bc06fd0e3967b70d22942e8ae580c1adeaef110cdd"
     },
     {
+      "file": "lua/node_power_isolated.lua",
+      "bytes": 6776,
+      "sha256": "1aff00ae2e297770ffd878bee15f35731903510ff9850bd074564c6fc9a2e8ef"
+    },
+    {
       "file": "lua/node_power_kernel.lua",
-      "bytes": 23342,
-      "sha256": "c65b2307962b65de3313ceae9dff38a22a826ddd633df7a10237626b9364e9db"
+      "bytes": 19759,
+      "sha256": "332e6e7515898c48e1c1bf86291d0f5478fe4e473207ce1ad97ce82a74aeec39"
     },
     {
       "file": "lua/notable_batch_eval.lua",
-      "bytes": 15931,
-      "sha256": "1cf63d1cef8e3efac6553d47e0b3d85aa1d96b05200b955ff454b60414e53692"
+      "bytes": 17153,
+      "sha256": "5747babd007ffe01a6d6ade01a9ac4389f85682b0077c708a752e67bae14888e"
     },
     {
       "file": "lua/pob_host.lua",
@@ -130,13 +135,33 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 22701,
-      "sha256": "4bb3954d15af395784ee4c029f0cacd62ec412322a1c0d1866c02e090fccef57"
+      "bytes": 22988,
+      "sha256": "42b466a1b4b5c59deeb54f1112c69a714a8e94657725a28b5925d11a0d868b32"
     },
     {
       "file": "lua/poe2_split_personality_shield.lua",
       "bytes": 5524,
       "sha256": "7e587bdc9c4fefc1059b2ab4411fe6b903eb1d15a073e9a82c6b0def23e16faa"
+    },
+    {
+      "file": "lua/poe2_timeless_data.lua",
+      "bytes": 11282,
+      "sha256": "385faae4564f975bd88fb9e0754f03d6e22bc5a787af5185a73b3c09a8640c2c"
+    },
+    {
+      "file": "lua/poe2_timeless_overrides.lua",
+      "bytes": 16139,
+      "sha256": "85ec3164822b41e840ccc152c4773bedae3d532e75066bcb92e59c6044603a6e"
+    },
+    {
+      "file": "lua/poe2_timeless_prng.lua",
+      "bytes": 5555,
+      "sha256": "6bf04fdb22a9951d5af8a88071b3294c136ab49444a0b4f10b2673f8a9b95f1f"
+    },
+    {
+      "file": "lua/poe2_timeless_shield.lua",
+      "bytes": 22141,
+      "sha256": "092feaa4a05cce853010147b82386e8b96fd99d55155c2e9882dd7fd7bb52622"
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
@@ -195,8 +220,8 @@
     },
     {
       "file": "lua/tree_topology_kernel.lua",
-      "bytes": 13730,
-      "sha256": "c05710aa3aaec9b46186c00fa72ebbf6924c0d1b2fa01b40d731d4ccca9c0489"
+      "bytes": 14720,
+      "sha256": "3aadbf8833c9a9f7dcc674fb7f02fb45b736b775e3217e0600a724a9a31d2031"
     },
     {
       "file": "lua/tree_unlock_constraint.lua",

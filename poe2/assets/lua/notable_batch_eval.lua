@@ -221,6 +221,19 @@ local function collect_unallocated_notable_ids(spec, granted, opts)
 	local seen = {}
 	local alloc_nodes = spec.allocNodes or {}
 
+	local tree_nodes = spec.tree and type(spec.tree.nodes) == "table" and spec.tree.nodes or nil
+
+	local function resolve_node_recipe(nid, node)
+		if type(node.recipe) == "table" and #node.recipe > 0 then
+			return node.recipe
+		end
+		local orig = tree_nodes and tree_nodes[nid]
+		if type(orig) == "table" and type(orig.recipe) == "table" and #orig.recipe > 0 then
+			return orig.recipe
+		end
+		return nil
+	end
+
 	local function consider_node(nid, node)
 		if type(nid) ~= "number" or seen[nid] or type(node) ~= "table" then
 			return
@@ -233,7 +246,7 @@ local function collect_unallocated_notable_ids(spec, granted, opts)
 		if ntype ~= "Notable" and not (opts.include_keystones and ntype == "Keystone") then
 			return
 		end
-		if opts.anointable_only and (type(node.recipe) ~= "table" or #node.recipe == 0) then
+		if opts.anointable_only and resolve_node_recipe(nid, node) == nil then
 			return
 		end
 		if node.alloc or alloc_nodes[nid] ~= nil or (not opts.has_replace_item and granted[nid]) then
@@ -392,6 +405,8 @@ local function handle_eval_unallocated_notables(params)
 	local radius_jewels = (type(main_env) == "table" and type(main_env.radiusJewelList) == "table")
 		and main_env.radiusJewelList or {}
 
+	local tree_nodes = spec.tree and type(spec.tree.nodes) == "table" and spec.tree.nodes or nil
+	local desecrated_nodes = type(spec.desecratedNodes) == "table" and spec.desecratedNodes or nil
 	local rows = {}
 	local error_count = 0
 
@@ -420,12 +435,18 @@ local function handle_eval_unallocated_notables(params)
 				local dps_delta = safe_delta(cand_dps, base_dps)
 				local ehp_delta = skip_ehp and 0 or safe_delta(cand_ehp, base_ehp)
 				local node_name = tostring(node.dn or node.name or ("Node_" .. tostring(nid)))
+				local orig_nd = tree_nodes and tree_nodes[nid] or nil
+				local orig_name = type(orig_nd) == "table" and tostring(orig_nd.dn or orig_nd.name or "") or nil
+				local has_recipe = (type(node.recipe) == "table" and #node.recipe > 0)
+					or (type(orig_nd) == "table" and type(orig_nd.recipe) == "table" and #orig_nd.recipe > 0)
+				local is_conquered = node.conqueredBy ~= nil
+				local is_desecrated = desecrated_nodes ~= nil and desecrated_nodes[nid] ~= nil
 				local row = {
 					id = nid,
 					name = node_name,
 					nameZh = skip_translate and nil or tr_zh(node_name),
 					kind = node.type == "Keystone" and "keystone" or "notable",
-					anointable = (type(node.recipe) == "table" and #node.recipe > 0) and true or false,
+					anointable = has_recipe and true or false,
 					dps = cand_dps,
 					dpsDelta = dps_delta,
 					dpsPct = safe_pct(dps_delta, base_dps),
@@ -433,6 +454,15 @@ local function handle_eval_unallocated_notables(params)
 					ehpDelta = ehp_delta,
 					ehpPct = skip_ehp and 0 or safe_pct(ehp_delta, base_ehp),
 				}
+				if is_conquered then
+					row.conquered = true
+					if orig_name ~= nil and orig_name ~= "" then
+						row.originalName = orig_name
+					end
+					if is_desecrated then
+						row.desecrated = true
+					end
+				end
 				if metric_key then
 					local cand_m = finite_num(out[metric_key]) or 0
 					local m_delta = safe_delta(cand_m, base_metric)
