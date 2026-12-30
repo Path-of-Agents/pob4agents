@@ -529,8 +529,8 @@ end
 
 local DIAG_METHODS = {
 	import_code = true, load_xml = true, load_build_file = true, tree_data = true,
-	set_active_spec = true, list_items = true, get_build_info = true,
-	get_stats = true, get_calcs = true, direct_calc = true,
+	get_tree_state = true, set_active_spec = true, list_items = true,
+	get_build_info = true, get_stats = true, get_calcs = true, direct_calc = true,
 }
 
 function M.attach_diagnostics(method, result)
@@ -538,6 +538,7 @@ function M.attach_diagnostics(method, result)
 	split_personality.attach_diagnostics(method, result)
 	points_shield.attach_diagnostics(method, result)
 	entwined_realities.attach_diagnostics(method, result)
+	timeless_shield.attach_diagnostics(method, result)
 	if type(UC) == "table" and type(UC.attach_tree_state_variants) == "function" then
 		UC.attach_tree_state_variants(H, method, result)
 	end

@@ -10,6 +10,13 @@ M.JEWEL_TYPES = { [6] = "Heroic Tragedy", [7] = "Undying Hate" }
 M.SEED_MIN = { [6] = 100, [7] = 79 }
 M.SEED_MAX = { [6] = 8000, [7] = 30977 }
 
+-- Remaining 8/68 tree.jewelSlots in PoE2 1_0 (0-based PassiveJewelSlots 24..30, 67)
+-- whose Very Large radius contains 0 conquerable notables, hence absent from M.SOCKETS.
+M.EMPTY_RADIUS_SOCKETS = {
+	[17788] = true, [62152] = true, [26178] = true, [23960] = true,
+	[39087] = true, [3367] = true, [11184] = true, [43398] = true,
+}
+
 M.POOLS = {
 	[6] = {
 		"kalguur_notable1", "kalguur_notable2", "kalguur_notable3", "kalguur_notable4", "kalguur_notable5", "kalguur_notable6",

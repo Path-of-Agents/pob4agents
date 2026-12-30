@@ -259,22 +259,59 @@ local validOk = sh.validate_tree(activeTree)
 local validLut = data.readLUT(5998, 60735, 61104, 6)
 local validWarnNil = (_G.__pob2_timeless_guard_warning == nil)
 
--- Case A: treeVersion = 1_1 -> fail closed
-local tree11 = makeValidTree()
-tree11.treeVersion = "1_1"
-activeTree = tree11
-local v11Ok, v11Reason = sh.validate_tree(tree11)
+-- Case A: mutate treeVersion in place on SAME activeTree table (1_0 -> 1_1 -> 1_0) to verify cache invalidation
+activeTree.treeVersion = "1_1"
+local v11Ok, v11Reason = sh.validate_tree(activeTree)
 local v11Lut = data.readLUT(5998, 60735, 61104, 6)
 local v11Ovr = data.readOverrideLUT(8205, 61834, "AbyssJewelHistoricOverrideNotable_T_T_11", nil, 7)
 local v11Warn = _G.__pob2_timeless_guard_warning
 
--- Case B: treeVersion = 1_0 but jewelSlots shifted -> fail closed
-local treeShift = makeValidTree()
-treeShift.jewelSlots[5] = 99999
-activeTree = treeShift
-local shiftOk, shiftReason = sh.validate_tree(treeShift)
+-- Restore SAME table back to 1_0 -> cache must invalidate and pass again!
+activeTree.treeVersion = "1_0"
+local recoverOk = sh.validate_tree(activeTree)
+local recoverLut = data.readLUT(5998, 60735, 61104, 6)
+local recoverWarnNil = (_G.__pob2_timeless_guard_warning == nil)
+
+-- Case B: mutate jewelSlots in place on SAME activeTree table -> fail closed, then restore
+local origSlot5 = activeTree.jewelSlots[5]
+activeTree.jewelSlots[5] = 99999
+local shiftOk, shiftReason = sh.validate_tree(activeTree)
 local shiftLut = data.readLUT(5998, 60735, 61104, 6)
 local shiftWarn = _G.__pob2_timeless_guard_warning
+activeTree.jewelSlots[5] = origSlot5
+local shiftRecoverOk = sh.validate_tree(activeTree)
+
+-- Case C (P3-2): readLUTPool shallow copy immutability
+local pool7a = data.readLUTPool(7)
+local origPoolFirst = pool7a[1]
+pool7a[1] = "MUTATED_SENTINEL"
+local pool7b = data.readLUTPool(7)
+local poolCopySafe = (pool7b[1] == origPoolFirst and TD.POOLS[7][1] == origPoolFirst)
+
+-- Case D (P3-1): unmapped socket diagnostics (known empty-region 17788 vs unknown 999999)
+local emptyRes = data.readLUT(8205, 17788, 63659, 7)
+local warnsAfterEmpty = #sh.get_warnings()
+local unknownRes = data.readLUT(8205, 999999, 63659, 7)
+local warnsAfterUnknown = sh.get_warnings()
+local diagNow = sh.get_diagnostics()
+
+-- Case E (P1): verify poe2_shields.attach_diagnostics("get_tree_state", ...) attaches engineWarnings on drifted tree
+_G.__POB_LUA_DIR = ${JSON.stringify(luaDir)}
+package.loaded["pob_host"] = {
+  get_build = function() return { spec = { tree = activeTree, nodes = {} } } end,
+  now_ms = function() return 0 end,
+}
+local SH = dofile(${JSON.stringify(`${luaDir}/poe2_shields.lua`)})
+SH.ensure_hooks()
+activeTree.treeVersion = "1_1"
+data.readLUT(5998, 60735, 61104, 6)
+local attachedState = SH.attach_diagnostics("get_tree_state", { overrides = {} })
+local attachedHasDriftWarn = false
+for _, w in ipairs(attachedState.engineWarnings or {}) do
+  if type(w) == "table" and w.code == "timeless_tree_fingerprint_mismatch" then
+    attachedHasDriftWarn = true
+  end
+end
 
 io.stdout:write(dkjson.encode({
   validOk = validOk,
@@ -285,10 +322,23 @@ io.stdout:write(dkjson.encode({
   v11LutIsNil = (v11Lut == nil),
   v11OvrIsNil = (v11Ovr == nil),
   v11WarnCode = v11Warn and v11Warn.code or nil,
+  recoverOk = recoverOk,
+  recoverLut = recoverLut,
+  recoverWarnNil = recoverWarnNil,
   shiftOk = shiftOk,
   shiftReason = shiftReason,
   shiftLutIsNil = (shiftLut == nil),
   shiftWarnCode = shiftWarn and shiftWarn.code or nil,
+  shiftRecoverOk = shiftRecoverOk,
+  poolCopySafe = poolCopySafe,
+  emptyResIsNil = (emptyRes == nil),
+  warnsAfterEmpty = warnsAfterEmpty,
+  unknownResIsNil = (unknownRes == nil),
+  unknownWarnCode = warnsAfterUnknown[1] and warnsAfterUnknown[1].code or nil,
+  unmappedCount = #(diagNow.unmappedSockets or {}),
+  emptyKnownFlag = diagNow.unmappedSockets and diagNow.unmappedSockets[1] and diagNow.unmappedSockets[1].knownEmptyRegion or false,
+  unknownKnownFlag = diagNow.unmappedSockets and diagNow.unmappedSockets[2] and diagNow.unmappedSockets[2].knownEmptyRegion or false,
+  attachedHasDriftWarn = attachedHasDriftWarn,
 }), "\\n")
 io.stdout:flush()
 `;
@@ -335,11 +385,25 @@ local item = {
 }
 local inRad = { [63659] = true, [37688] = true, [27417] = true, [59538] = true }
 local specNodes = {
-  [61834] = { id = 61834, type = "Socket", alloc = true, nodesInRadius = { [4] = inRad } },
+  [61834] = { id = 61834, type = "Socket", alloc = true, dn = "Jewel Socket", nodesInRadius = { [4] = inRad } },
   [63659] = { id = 63659, type = "Notable", alloc = true, dn = "Clever Construction", sd = { "orig" } },
   [37688] = { id = 37688, type = "Notable", alloc = true, dn = "Devastating Devices", sd = { "orig" } },
-  [27417] = { id = 27417, type = "Notable", alloc = true, dn = "Explosives Expert", sd = { "orig" } },
+  [27417] = { id = 27417, type = "Notable", alloc = false, dn = "Explosives Expert", sd = { "orig" } },
+  [52245] = { id = 52245, type = "Notable", alloc = true, dn = "FutureUnknownOrig", sd = { "orig" } },
   [59538] = { id = 59538, type = "Normal", isAttribute = true, alloc = true, dn = "Strength", sd = { "+5 to Strength" } },
+}
+
+_G.ItemClass = {
+  BuildModListForSlotNum = function(_self, _base, _slot)
+    return {
+      List = function(_ml, _cfg, name)
+        if name == "ConqueredNotableOverride" then
+          return { "grand tribute", { value = "ephemeral contact" } }
+        end
+        return {}
+      end,
+    }
+  end,
 }
 
 _G.PassiveSpecClass = {
@@ -356,6 +420,9 @@ _G.PassiveSpecClass = {
       if tree.nodes[id] then self:ReplaceNode(nd, tree.nodes[id]) end
       if inRad[id] then nd.conqueredBy = cb end
     end
+    -- Simulate an unknown future 3rd conqueror type on 52245 (must NOT default to jewel_type=7)
+    self.nodes[52245].conqueredBy = { id = 8205, conqueror = { type = "future_third", id = 99 } }
+    self.nodes[52245].conqueredSocket = 61834
     self:ReplaceNode(self.nodes[59538], attrTemplate)
     local newSd = {}
     for i = 1, #self.nodes[59538].sd do newSd[i] = self.nodes[59538].sd[i] end
@@ -368,7 +435,7 @@ _G.PassiveSpecClass = {
 local spec = setmetatable({
   tree = tree,
   nodes = specNodes,
-  allocNodes = { [61834] = specNodes[61834], [63659] = specNodes[63659], [37688] = specNodes[37688], [27417] = specNodes[27417], [59538] = specNodes[59538] },
+  allocNodes = { [61834] = specNodes[61834], [63659] = specNodes[63659], [37688] = specNodes[37688], [52245] = specNodes[52245], [59538] = specNodes[59538] },
   jewels = { [61834] = 3 },
   build = { itemsTab = { items = { [3] = item } } },
 }, { __index = _G.PassiveSpecClass })
@@ -376,9 +443,22 @@ local spec = setmetatable({
 local sh = TJ.create(nil, { get_build = function() return { spec = spec } end })
 sh.ensure_hooks()
 
+-- P3-5: verify ItemClass:BuildModListForSlotNum handles both string and { value = string } in modList:List
+local probeJewel = setmetatable({ type = "Jewel", jewelData = {} }, { __index = _G.ItemClass })
+probeJewel:BuildModListForSlotNum({}, 1)
+
 spec:BuildAllDependsAndPaths()
 spec:BuildAllDependsAndPaths()
 spec:BuildAllDependsAndPaths()
+
+-- P1: verify attach_diagnostics enriches string & numeric keys, backfills allocated socket/notable, never fabricates unallocated 27417
+local mockState = {
+  overrides = {
+    ["63659"] = { why = "conquered", name = "Grand Tribute" },
+    [37688] = { why = "conquered", name = "Ephemeral Contact" },
+  },
+}
+sh.attach_diagnostics("get_tree_state", mockState)
 
 local tributeLines = 0
 for _, line in ipairs(spec.nodes[59538].sd or {}) do
@@ -389,12 +469,20 @@ io.stdout:write(dkjson.encode({
   n63659 = spec.nodes[63659].dn,
   n37688 = spec.nodes[37688].dn,
   n27417 = spec.nodes[27417].dn,
+  n52245UnknownKeptOrig = (spec.nodes[52245].dn == "Orig_52245"),
   desecrated63659 = (spec.desecratedNodes[63659] == spec.nodes[63659]),
   desecrated37688 = (spec.desecratedNodes[37688] == spec.nodes[37688]),
   desecrated27417 = (spec.desecratedNodes[27417] ~= nil),
   socketConquerorType = spec.nodes[61834].conquerorType,
   tributeLinesAfter3Calls = tributeLines,
   attrBaseKept = (spec.nodes[59538].sd[1] == "+5 to Strength"),
+  itemListOverridesCount = #(probeJewel.jewelData.conqueredNotableOverrides or {}),
+  itemListOverride2 = probeJewel.jewelData.conqueredNotableOverrides and probeJewel.jewelData.conqueredNotableOverrides[2] or nil,
+  diag63659Desec = mockState.overrides["63659"].desecrated == true,
+  diag63659Orig = mockState.overrides["63659"].originalName,
+  diag37688Desec = mockState.overrides[37688].desecrated == true,
+  diag61834SocketType = mockState.overrides["61834"] and mockState.overrides["61834"].conquerorType or nil,
+  diag27417NotFabricated = (mockState.overrides["27417"] == nil),
 }), "\\n")
 io.stdout:flush()
 `;
@@ -428,9 +516,15 @@ describe("PoE2 Zero-LUT TinyMT32 Timeless Jewel shield", () => {
       );
       const htTree = await client.call("get_tree_state", {}, 15_000);
       const n61104 = readNodeOverride(htTree, 61104);
+      const s60735 = readNodeOverride(htTree, 60735);
       assert.ok(n61104 !== null, "node 61104 (Staggering Wounds) must appear in overrides");
       assert.equal(ownValue(n61104, "why"), "conquered");
       assert.equal(ownValue(n61104, "name"), "Natural Energies");
+      assert.equal(ownValue(n61104, "conquerorType"), "kalguur");
+      assert.equal(ownValue(n61104, "originalName"), "Staggering Wounds");
+      assert.equal(ownValue(n61104, "nodeType"), "Notable");
+      assert.ok(s60735 !== null && ownValue(s60735, "conquerorType") === "kalguur");
+      assert.equal(ownValue(s60735, "nodeType"), "Socket");
 
       const htStats = await client.call("get_stats", {}, 15_000);
       const htEs = readNum(htStats, "EnergyShield");
@@ -479,9 +573,22 @@ describe("PoE2 Zero-LUT TinyMT32 Timeless Jewel shield", () => {
       const n37688 = readNodeOverride(treeState, 37688);
       const n27417 = readNodeOverride(treeState, 27417);
       const n59538 = readNodeOverride(treeState, 59538);
+      const s61834 = readNodeOverride(treeState, 61834);
       assert.ok(n63659 !== null && ownValue(n63659, "name") === "Grand Tribute");
+      assert.equal(ownValue(n63659, "conquerorType"), "abyss");
+      assert.equal(ownValue(n63659, "desecrated"), true);
+      assert.equal(ownValue(n63659, "originalName"), "Clever Construction");
+      assert.equal(ownValue(n63659, "nodeType"), "Notable");
       assert.ok(n37688 !== null && ownValue(n37688, "name") === "Ephemeral Contact");
+      assert.equal(ownValue(n37688, "conquerorType"), "abyss");
+      assert.equal(ownValue(n37688, "desecrated"), true);
+      assert.equal(ownValue(n37688, "originalName"), "Devastating Devices");
       assert.ok(n27417 !== null && ownValue(n27417, "name") === "Mystic Brew");
+      assert.equal(ownValue(n27417, "conquerorType"), "abyss");
+      assert.equal(ownValue(n27417, "desecrated"), undefined);
+      assert.equal(ownValue(n27417, "originalName"), "Explosives Expert");
+      assert.ok(s61834 !== null && ownValue(s61834, "conquerorType") === "abyss");
+      assert.equal(ownValue(s61834, "nodeType"), "Socket");
       assert.ok(n59538 !== null, "conquered attribute node 59538 must be present");
       const attrStats = readStringArray(n59538, "stats");
       assert.ok(
@@ -597,10 +704,23 @@ describe("PoE2 Zero-LUT TinyMT32 Timeless Jewel shield", () => {
       assert.equal(ownValue(guardRes, "v11LutIsNil"), true);
       assert.equal(ownValue(guardRes, "v11OvrIsNil"), true);
       assert.equal(ownValue(guardRes, "v11WarnCode"), "timeless_tree_fingerprint_mismatch");
+      assert.equal(ownValue(guardRes, "recoverOk"), true);
+      assert.equal(ownValue(guardRes, "recoverLut"), "kalguur_notable35");
+      assert.equal(ownValue(guardRes, "recoverWarnNil"), true);
       assert.equal(ownValue(guardRes, "shiftOk"), false);
       assert.equal(ownValue(guardRes, "shiftReason"), "jewel_slot_order_mismatch");
       assert.equal(ownValue(guardRes, "shiftLutIsNil"), true);
       assert.equal(ownValue(guardRes, "shiftWarnCode"), "timeless_tree_fingerprint_mismatch");
+      assert.equal(ownValue(guardRes, "shiftRecoverOk"), true);
+      assert.equal(ownValue(guardRes, "poolCopySafe"), true);
+      assert.equal(ownValue(guardRes, "emptyResIsNil"), true);
+      assert.equal(ownValue(guardRes, "warnsAfterEmpty"), 0);
+      assert.equal(ownValue(guardRes, "unknownResIsNil"), true);
+      assert.equal(ownValue(guardRes, "unknownWarnCode"), "timeless_unmapped_socket");
+      assert.equal(ownValue(guardRes, "unmappedCount"), 2);
+      assert.equal(ownValue(guardRes, "emptyKnownFlag"), true);
+      assert.equal(ownValue(guardRes, "unknownKnownFlag"), false);
+      assert.equal(ownValue(guardRes, "attachedHasDriftWarn"), true);
 
       const idemRes = runLuajitHarness(
         LIVE_ENGINE_DIR,
@@ -611,12 +731,20 @@ describe("PoE2 Zero-LUT TinyMT32 Timeless Jewel shield", () => {
       assert.equal(ownValue(idemRes, "n63659"), "Grand Tribute");
       assert.equal(ownValue(idemRes, "n37688"), "Ephemeral Contact");
       assert.equal(ownValue(idemRes, "n27417"), "Mystic Brew");
+      assert.equal(ownValue(idemRes, "n52245UnknownKeptOrig"), true);
       assert.equal(ownValue(idemRes, "desecrated63659"), true);
       assert.equal(ownValue(idemRes, "desecrated37688"), true);
       assert.equal(ownValue(idemRes, "desecrated27417"), false);
       assert.equal(ownValue(idemRes, "socketConquerorType"), "abyss");
       assert.equal(ownValue(idemRes, "tributeLinesAfter3Calls"), 1);
       assert.equal(ownValue(idemRes, "attrBaseKept"), true);
+      assert.equal(ownValue(idemRes, "itemListOverridesCount"), 2);
+      assert.equal(ownValue(idemRes, "itemListOverride2"), "ephemeral contact");
+      assert.equal(ownValue(idemRes, "diag63659Desec"), true);
+      assert.equal(ownValue(idemRes, "diag63659Orig"), "Orig_63659");
+      assert.equal(ownValue(idemRes, "diag37688Desec"), true);
+      assert.equal(ownValue(idemRes, "diag61834SocketType"), "abyss");
+      assert.equal(ownValue(idemRes, "diag27417NotFabricated"), true);
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }

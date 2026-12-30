@@ -1,0 +1,198 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+-- Diagnostics, tree-fingerprint signature, unmapped-socket tracking, and
+-- get_tree_state override enrichment for the Zero-LUT Timeless Jewel shield.
+local M = {}
+
+local MAX_UNMAPPED_SOCKETS = 16
+
+-- Includes treeVersion and full jewelSlots checksum so mutating treeVersion or
+-- jewelSlots in place on the same tree table immediately invalidates cache.
+function M.compute_tree_sig(tree)
+	local ver = tostring(tree.treeVersion)
+	local js = type(tree.jewelSlots) == "table" and tree.jewelSlots or nil
+	if not js then return ver .. "|nil" end
+	local n, acc = #js, 0
+	for i = 1, n do
+		acc = (acc * 31 + (tonumber(js[i]) or 0) + i) % 2147483647
+	end
+	return ver .. "|" .. tostring(n) .. "|" .. tostring(acc)
+end
+
+-- Fail-closed guard validating tree version 1_0, 60-socket PassiveJewelSlots order, and candidates.
+function M.validate_tree_fingerprint(tree, td, cache, record_warn, clear_warn)
+	if type(tree) ~= "table" then return true end
+	local sig = M.compute_tree_sig(tree)
+	local cached = cache[tree]
+	if cached ~= nil and cached.sig == sig then
+		if cached.ok then clear_warn(); return true end
+		record_warn(cached.ver, cached.reason, cached.detail)
+		return false, cached.reason
+	end
+
+	local function fail(ver, reason, detail)
+		cache[tree] = { ok = false, sig = sig, ver = ver, reason = reason, detail = detail }
+		record_warn(ver, reason, detail)
+		return false, reason
+	end
+
+	local ver = tree.treeVersion
+	if ver ~= td.TREE_VERSION then
+		return fail(ver, "tree_version_mismatch",
+			string.format("treeVersion '%s' != '%s'", tostring(ver), td.TREE_VERSION))
+	end
+
+	local sockets = type(tree.sockets) == "table" and tree.sockets or nil
+	local nodes = type(tree.nodes) == "table" and tree.nodes or nil
+	local jewel_slots = type(tree.jewelSlots) == "table" and tree.jewelSlots or nil
+
+	for sid, meta in pairs(td.SOCKETS) do
+		local has_sock = (sockets and sockets[sid] ~= nil)
+			or (nodes and type(nodes[sid]) == "table" and (nodes[sid].type == "Socket" or nodes[sid].isJewelSocket == true))
+		if not has_sock then
+			return fail(ver, "missing_socket", "missing socket " .. tostring(sid))
+		end
+		if jewel_slots and jewel_slots[meta.slot + 1] ~= sid then
+			return fail(ver, "jewel_slot_order_mismatch",
+				string.format("slot %d expected %d, got %s", meta.slot, sid, tostring(jewel_slots[meta.slot + 1])))
+		end
+		if nodes then
+			local cands = meta.candidates
+			for i = 1, #cands do
+				local nd = nodes[cands[i]]
+				if type(nd) ~= "table" or (nd.type ~= "Notable" and nd.isNotable ~= true) then
+					return fail(ver, "candidate_notable_mismatch",
+						string.format("notable %d in socket %d missing/changed", cands[i], sid))
+				end
+			end
+		end
+	end
+
+	cache[tree] = { ok = true, sig = sig, ver = ver }
+	clear_warn()
+	return true
+end
+
+-- Record a lightweight diagnostic whenever a Timeless LUT lookup targets a
+-- socket ID absent from TD.SOCKETS (distinguishing the 8/68 empty-region 1_0
+-- jewelSlots from genuinely unknown sockets).
+function M.record_unmapped_socket(state, td, socket_id, op, jewel_type)
+	if type(state) ~= "table" or socket_id == nil then return end
+	local list = state.unmappedSockets
+	if type(list) ~= "table" then
+		list = {}
+		state.unmappedSockets = list
+	end
+	for i = 1, #list do
+		if list[i].socketId == socket_id and list[i].op == op then return end
+	end
+	if #list >= MAX_UNMAPPED_SOCKETS then return end
+	local empty_map = type(td) == "table" and type(td.EMPTY_RADIUS_SOCKETS) == "table" and td.EMPTY_RADIUS_SOCKETS or nil
+	local known_empty = empty_map ~= nil and empty_map[socket_id] == true
+	local entry = {
+		socketId = socket_id,
+		op = op,
+		jewelType = jewel_type,
+		knownEmptyRegion = known_empty,
+	}
+	list[#list + 1] = entry
+	if not known_empty then
+		local warns = state.unmappedSocketWarnings
+		if type(warns) ~= "table" then
+			warns = {}
+			state.unmappedSocketWarnings = warns
+		end
+		warns[#warns + 1] = {
+			code = "timeless_unmapped_socket",
+			severity = "warning",
+			socketId = socket_id,
+			op = op,
+			jewelType = jewel_type,
+			message = string.format(
+				"Zero-LUT Timeless Jewel %s queried unmapped socket %s (not in 1_0 60-socket map or 8 empty-region sockets).",
+				tostring(op), tostring(socket_id)
+			),
+		}
+	end
+end
+
+local function resolve_conqueror_type(nd)
+	if type(nd) ~= "table" then return nil end
+	if type(nd.conquerorType) == "string" and nd.conquerorType ~= "" then
+		return nd.conquerorType
+	end
+	local cb = type(nd.conqueredBy) == "table" and nd.conqueredBy or nil
+	local conq = cb and type(cb.conqueror) == "table" and cb.conqueror or nil
+	return (conq and type(conq.type) == "string" and conq.type ~= "") and conq.type or nil
+end
+
+local function original_node_name(tree_nodes, nid)
+	local tn = type(tree_nodes) == "table" and tree_nodes[nid] or nil
+	return (type(tn) == "table" and type(tn.dn) == "string" and tn.dn ~= "") and tn.dn or nil
+end
+
+-- Enrich get_tree_state result.overrides with live conquerorType, desecrated,
+-- originalName, and nodeType without fabricating unallocated nodes.
+function M.enrich_tree_state_overrides(build, result)
+	if type(result) ~= "table" or type(result.overrides) ~= "table" then return end
+	if type(build) ~= "table" or type(build.spec) ~= "table" then return end
+	local spec = build.spec
+	local nodes = type(spec.nodes) == "table" and spec.nodes or nil
+	if not nodes then return end
+	local tree_nodes = type(spec.tree) == "table" and type(spec.tree.nodes) == "table" and spec.tree.nodes or nil
+	local desec = type(spec.desecratedNodes) == "table" and spec.desecratedNodes or nil
+	local overrides = result.overrides
+
+	-- 1. Enrich all existing entries (matching both tostring(nid) and numeric nid keys).
+	for k, entry in pairs(overrides) do
+		local nid = tonumber(k)
+		local nd = nid and nodes[nid] or nil
+		if type(entry) == "table" and type(nd) == "table" then
+			local ctype = resolve_conqueror_type(nd)
+			local is_desec = desec ~= nil and desec[nid] ~= nil
+			if ctype ~= nil and entry.conquerorType == nil then
+				entry.conquerorType = ctype
+			end
+			if is_desec then
+				entry.desecrated = true
+			end
+			if entry.why == "conquered" or ctype ~= nil or is_desec then
+				local orig = original_node_name(tree_nodes, nid)
+				if orig ~= nil and entry.originalName == nil then
+					entry.originalName = orig
+				end
+				if type(nd.type) == "string" and nd.type ~= "" and entry.nodeType == nil then
+					entry.nodeType = nd.type
+				end
+			end
+		end
+	end
+
+	-- 2. Fill any allocated conquered/desecrated notable or allocated conquering socket
+	--    omitted by upstream bridge.lua (never fabricating unallocated nodes).
+	for nid, nd in pairs(nodes) do
+		if type(nd) == "table" and nd.alloc then
+			local ctype = resolve_conqueror_type(nd)
+			local is_desec = desec ~= nil and desec[nid] ~= nil
+			local is_conquered_notable = nd.type == "Notable" and (ctype ~= nil or is_desec)
+			local is_conquering_socket = nd.type == "Socket" and ctype ~= nil
+			if is_conquered_notable or is_conquering_socket then
+				local key_str = tostring(nid)
+				if overrides[key_str] == nil and overrides[nid] == nil then
+					local stats = {}
+					for i, s in ipairs(nd.sd or {}) do stats[i] = s end
+					overrides[key_str] = {
+						why = "conquered",
+						name = nd.dn,
+						stats = stats,
+						conquerorType = ctype,
+						desecrated = is_desec and true or nil,
+						originalName = original_node_name(tree_nodes, nid),
+						nodeType = nd.type,
+					}
+				end
+			end
+		end
+	end
+end
+
+return M

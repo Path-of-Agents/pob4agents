@@ -14,6 +14,7 @@ end
 local PRNG = load_sibling("poe2_timeless_prng")
 local TD = load_sibling("poe2_timeless_data")
 local OVERRIDES = load_sibling("poe2_timeless_overrides")
+local DIAG = load_sibling("poe2_timeless_diag")
 
 local M = {}
 
@@ -80,6 +81,8 @@ function M.create(resolve_tab_class, host)
 		layerA = { installed = false, active = false, reason = "not_initialized" },
 		layerB = { installed = false, active = false, retired = false, reason = "not_initialized" },
 		guardWarning = nil,
+		unmappedSockets = {},
+		unmappedSocketWarnings = {},
 		modParserHooked = false,
 		itemHooked = false,
 		specHooked = false,
@@ -124,57 +127,10 @@ function M.create(resolve_tab_class, host)
 		_G.__pob2_timeless_guard_warning = nil
 	end
 
-	local function fail_tree(tree, ver, reason, detail)
-		tree_guard_cache[tree] = { ok = false, ver = ver, reason = reason, detail = detail }
-		record_guard_warning(ver, reason, detail)
-		return false, reason
-	end
-
-	-- Fail-closed guard validating tree version 1_0, 60-socket PassiveJewelSlots order, and candidates.
 	local function validate_tree_fingerprint(tree)
-		if type(tree) ~= "table" then return true end
-		local cached = tree_guard_cache[tree]
-		if cached ~= nil then
-			if cached.ok then clear_guard_warning(); return true end
-			record_guard_warning(cached.ver, cached.reason, cached.detail)
-			return false, cached.reason
-		end
-
-		local ver = tree.treeVersion
-		if ver ~= TD.TREE_VERSION then
-			return fail_tree(tree, ver, "tree_version_mismatch",
-				string.format("treeVersion '%s' != '%s'", tostring(ver), TD.TREE_VERSION))
-		end
-
-		local sockets = type(tree.sockets) == "table" and tree.sockets or nil
-		local nodes = type(tree.nodes) == "table" and tree.nodes or nil
-		local jewel_slots = type(tree.jewelSlots) == "table" and tree.jewelSlots or nil
-
-		for sid, meta in pairs(TD.SOCKETS) do
-			local has_sock = (sockets and sockets[sid] ~= nil)
-				or (nodes and type(nodes[sid]) == "table" and (nodes[sid].type == "Socket" or nodes[sid].isJewelSocket == true))
-			if not has_sock then
-				return fail_tree(tree, ver, "missing_socket", "missing socket " .. tostring(sid))
-			end
-			if jewel_slots and jewel_slots[meta.slot + 1] ~= sid then
-				return fail_tree(tree, ver, "jewel_slot_order_mismatch",
-					string.format("slot %d expected %d, got %s", meta.slot, sid, tostring(jewel_slots[meta.slot + 1])))
-			end
-			if nodes then
-				local cands = meta.candidates
-				for i = 1, #cands do
-					local nd = nodes[cands[i]]
-					if type(nd) ~= "table" or (nd.type ~= "Notable" and nd.isNotable ~= true) then
-						return fail_tree(tree, ver, "candidate_notable_mismatch",
-							string.format("notable %d in socket %d missing/changed", cands[i], sid))
-					end
-				end
-			end
-		end
-
-		tree_guard_cache[tree] = { ok = true, ver = ver }
-		clear_guard_warning()
-		return true
+		return DIAG.validate_tree_fingerprint(
+			tree, TD, tree_guard_cache, record_guard_warning, clear_guard_warning
+		)
 	end
 
 	local function get_break_u16(seed, version, slot)
@@ -196,7 +152,11 @@ function M.create(resolve_tab_class, host)
 		local smin, smax = TD.SEED_MIN[jt], TD.SEED_MAX[jt]
 		if not s or not smin or s < smin or s > smax or s ~= math.floor(s) then return nil end
 		local sock = TD.SOCKETS[socket_id]
-		if not sock or not sock.notableSet[node_id] then return nil end
+		if not sock then
+			DIAG.record_unmapped_socket(state, TD, socket_id, "readLUT", jt)
+			return nil
+		end
+		if not sock.notableSet[node_id] then return nil end
 		local active_tree = get_active_tree()
 		if active_tree and not validate_tree_fingerprint(active_tree) then return nil end
 		local brk = get_break_u16(s, jt, sock.slot)
@@ -205,7 +165,11 @@ function M.create(resolve_tab_class, host)
 	end
 
 	local function read_lut_pool(jewel_type)
-		return TD.POOLS[tonumber(jewel_type)] or {}
+		local src = TD.POOLS[tonumber(jewel_type)]
+		if type(src) ~= "table" then return {} end
+		local copy = {}
+		for i = 1, #src do copy[i] = src[i] end
+		return copy
 	end
 
 	local function read_override_lut(seed, socket_id, first_id, second_id, jewel_type)
@@ -215,8 +179,12 @@ function M.create(resolve_tab_class, host)
 		local smin, smax = TD.SEED_MIN[jt], TD.SEED_MAX[jt]
 		if not s or not smin or s < smin or s > smax or s ~= math.floor(s) then return nil end
 		local sock = TD.SOCKETS[socket_id]
+		if not sock then
+			DIAG.record_unmapped_socket(state, TD, socket_id, "readOverrideLUT", jt)
+			return nil
+		end
 		local first_hash = first_id and TD.OVERRIDE_HASH_BY_ID[first_id] or nil
-		if not sock or not first_hash then return nil end
+		if not first_hash then return nil end
 		local active_tree = get_active_tree()
 		if active_tree and not validate_tree_fingerprint(active_tree) then return nil end
 		local cands = sock.candidates
@@ -373,7 +341,14 @@ function M.create(resolve_tab_class, host)
 				local out = {}
 				if type(modList.List) == "function" then
 					local list = modList:List(nil, "ConqueredNotableOverride")
-					for i = 1, #(list or {}) do out[#out + 1] = list[i] end
+					for i = 1, #(list or {}) do
+						local v = list[i]
+						if type(v) == "string" then
+							out[#out + 1] = v
+						elseif type(v) == "table" and type(v.value) == "string" then
+							out[#out + 1] = v.value
+						end
+					end
 				else
 					for i = 1, #modList do
 						local m = modList[i]
@@ -432,10 +407,10 @@ function M.create(resolve_tab_class, host)
 				local ctype = type(cb.conqueror) == "table" and cb.conqueror.type or nil
 				node.conquerorType = ctype
 				if node.type == "Notable" and node.conqueredSocket then
-					local jewel_type = (ctype == "kalguur") and 6 or 7
-					local legion_id = data.readLUT(cb.id, node.conqueredSocket, node.id, jewel_type)
+					local jewel_type = (ctype == "kalguur") and 6 or (ctype == "abyss" and 7 or nil)
+					local legion_id = jewel_type and data.readLUT(cb.id, node.conqueredSocket, node.id, jewel_type) or nil
 					local overrides = node.conqueredOverrides
-					if type(overrides) == "table" and #overrides > 0 then
+					if jewel_type and type(overrides) == "table" and #overrides > 0 then
 						local f_id = type(overrides[1]) == "string" and override_ids[overrides[1]:lower()] or nil
 						local s_id = type(overrides[2]) == "string" and override_ids[overrides[2]:lower()] or nil
 						if f_id then
@@ -567,7 +542,19 @@ function M.create(resolve_tab_class, host)
 	end
 
 	local function get_warnings()
-		return state.guardWarning and { state.guardWarning } or {}
+		local out = {}
+		if state.guardWarning then out[#out + 1] = state.guardWarning end
+		for i = 1, #state.unmappedSocketWarnings do
+			out[#out + 1] = state.unmappedSocketWarnings[i]
+		end
+		return out
+	end
+
+	local function attach_diagnostics(method, result)
+		if method == "get_tree_state" then
+			DIAG.enrich_tree_state_overrides(get_build_opt(), result)
+		end
+		return result
 	end
 
 	local function get_diagnostics()
@@ -590,11 +577,13 @@ function M.create(resolve_tab_class, host)
 			treeVersion = TD.TREE_VERSION,
 			socketCount = TD.SOCKET_COUNT,
 			guardWarning = state.guardWarning,
+			unmappedSockets = state.unmappedSockets,
 		}
 	end
 
 	return {
 		ensure_hooks = ensure_hooks,
+		attach_diagnostics = attach_diagnostics,
 		get_warnings = get_warnings,
 		get_diagnostics = get_diagnostics,
 		validate_tree = validate_tree_fingerprint,

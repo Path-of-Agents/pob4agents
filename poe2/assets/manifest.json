@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 48,
+    "lua": 49,
     "data": 31,
-    "total": 79
+    "total": 80
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -135,8 +135,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 22988,
-      "sha256": "42b466a1b4b5c59deeb54f1112c69a714a8e94657725a28b5925d11a0d868b32"
+      "bytes": 23063,
+      "sha256": "9db56ccb7cdbef18a3a7abc0e150bb2c20b1eaa11b9c056a12985a36a63369c6"
     },
     {
       "file": "lua/poe2_split_personality_shield.lua",
@@ -145,8 +145,13 @@
     },
     {
       "file": "lua/poe2_timeless_data.lua",
-      "bytes": 11282,
-      "sha256": "385faae4564f975bd88fb9e0754f03d6e22bc5a787af5185a73b3c09a8640c2c"
+      "bytes": 11615,
+      "sha256": "5a2b2a0f7f865b34064c799682c836421e72e6bcb6eb9fec9d79618a984ae591"
+    },
+    {
+      "file": "lua/poe2_timeless_diag.lua",
+      "bytes": 7451,
+      "sha256": "bc648c8fb2e88ec288ffc3c6c5ac5b229a92460d89242a3a2d19bd1c0fa80283"
     },
     {
       "file": "lua/poe2_timeless_overrides.lua",
@@ -160,8 +165,8 @@
     },
     {
       "file": "lua/poe2_timeless_shield.lua",
-      "bytes": 22141,
-      "sha256": "092feaa4a05cce853010147b82386e8b96fd99d55155c2e9882dd7fd7bb52622"
+      "bytes": 21284,
+      "sha256": "72797675ba8b4e5aa85f5119671dece7855a9e70e694dbf426c6108d93db55e1"
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
