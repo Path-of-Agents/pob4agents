@@ -244,6 +244,7 @@ local function restore_items(b, snap)
 			if type(ss) == "table" and snap.setEntries[sn] == nil then dirty = true; break end
 		end
 	end
+	if SP.restore_jewel_limits(snap) then dirty, j_dirty = true, true end
 	if not dirty then return false, false, false end
 
 	for id in pairs(itab.items) do
@@ -266,6 +267,7 @@ local function restore_items(b, snap)
 			itab.items[id] = orig
 		end
 	end
+	SP.restore_jewel_limits(snap)
 	replace_arr(itab.itemOrderList, snap.itemOrderList)
 	sync_slots(itab, snap)
 	return true, j_dirty, tbl_dirty
@@ -420,7 +422,7 @@ local function rpc_cow_snapshot(params)
 			mainSG = b.mainSocketGroup, calcsSkillNum = b.calcsTab and b.calcsTab.input and b.calcsTab.input.skill_number,
 			slotSel = sl_s, slotAct = sl_a, setEntries = st_entries,
 			weaponSetSnap = WS.capture_active_weapon_set(it.activeItemSet, it),
-			jewelIds = j_ids, itemsRef = i_ref, itemRaw = i_raw, itemSockCnt = i_sc, itemRunesCnt = i_rc,
+			jewelIds = j_ids, jewelLim = SP.capture_jewel_limits(it.items), itemsRef = i_ref, itemRaw = i_raw, itemSockCnt = i_sc, itemRunesCnt = i_rc,
 			itemOrderList = copy_array(it.itemOrderList),
 			groups = grps, cfgIn = shallow_copy((cs and cs.input) or ct.input),
 			cmods = clone_cmods(cs and cs.customModsList),

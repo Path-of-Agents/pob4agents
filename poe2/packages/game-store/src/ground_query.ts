@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { performance } from "node:perf_hooks";
-import { AppError, CrossGameError, EXIT_CODES, LegacyPatchError } from "@pob4agents/core";
+import { CrossGameError, LegacyPatchError } from "@pob4agents/core";
 import {
   type FactCard,
   type Ground10RiskMeta,
@@ -17,8 +17,12 @@ import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schem
 import { loadAffinityCatalogFromDir } from "./affinity_catalog.js";
 import {
   clampReferenceLimit,
+  MAX_GROUND_BATCH_QUERIES,
+  mergeGroundCookbookEntries,
   mergeGroundReferenceEntries,
   mergeGroundWarnings,
+  normalizeGroundBatchQueries,
+  selectUniqueBoundedItems,
 } from "./ground_match_helpers.js";
 import { mergeGroundPackMatches } from "./ground_reference_pack.js";
 import {
@@ -36,7 +40,8 @@ export {
   verifyGroundFactCards,
 } from "./ground_verify.js";
 
-export const MAX_GROUND_BATCH_QUERIES = 10 as const;
+export { MAX_GROUND_BATCH_QUERIES, normalizeGroundBatchQueries };
+
 const DEFAULT_GROUND_BATCH_MAX_CARDS = 30 as const;
 const DEFAULT_GROUND_BATCH_MAX_COOKBOOK = 20 as const;
 const DEFAULT_GROUND_BATCH_MAX_REFERENCE = 20 as const;
@@ -134,93 +139,6 @@ export interface GroundBatchLookupResult {
   readonly referenceEntries: readonly Poe2ReferenceEntry[];
   readonly truncated: boolean;
   readonly warnings: readonly HallucinationWarning[];
-}
-
-function normalizeBatchDedupeKey(trimmed: string): string {
-  return trimmed.replace(/\s+/g, " ").toLowerCase();
-}
-
-/**
- * Validate and normalize a batch of `ground` queries:
- * rejects empty arrays, blank entries, and inputs exceeding `MAX_GROUND_BATCH_QUERIES`,
- * then deduplicates trimmed queries while preserving first-seen order.
- */
-export function normalizeGroundBatchQueries(rawQueries: readonly string[]): readonly string[] {
-  if (rawQueries.length === 0) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Batch ground requires between 1 and ${MAX_GROUND_BATCH_QUERIES} non-empty queries.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  if (rawQueries.length > MAX_GROUND_BATCH_QUERIES) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Batch ground accepts at most ${MAX_GROUND_BATCH_QUERIES} queries per call (got ${rawQueries.length}).`,
-      {
-        exitCode: EXIT_CODES.INVALID_ARGS,
-        hint: `Split queries into batches of at most ${MAX_GROUND_BATCH_QUERIES} terms.`,
-      },
-    );
-  }
-
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-  for (let i = 0; i < rawQueries.length; i += 1) {
-    const raw = rawQueries[i];
-    const trimmed = typeof raw === "string" ? raw.trim() : "";
-    if (trimmed.length === 0) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Batch ground query at index ${i} must be a non-empty string.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    const key = normalizeBatchDedupeKey(trimmed);
-    if (!seen.has(key)) {
-      seen.add(key);
-      normalized.push(trimmed);
-    }
-  }
-  return normalized;
-}
-
-function selectUniqueBoundedItems<T>(
-  lists: readonly (readonly T[])[],
-  getKey: (item: T) => string,
-  maxTotal: number,
-): { readonly items: readonly T[]; readonly totalUnique: number; readonly truncated: boolean } {
-  // Emit unique items in round-robin rank order (rank 0 across all queries first, then rank 1...)
-  // so every hitting query keeps its primary match ahead of secondary matches under any cap/trim.
-  const seenAll = new Set<string>();
-  const items: T[] = [];
-  let rank = 0;
-  while (true) {
-    let progressed = false;
-    for (const list of lists) {
-      const item = list[rank];
-      if (item === undefined) {
-        continue;
-      }
-      progressed = true;
-      const key = getKey(item);
-      if (!seenAll.has(key)) {
-        seenAll.add(key);
-        if (items.length < maxTotal) {
-          items.push(item);
-        }
-      }
-    }
-    if (!progressed) {
-      break;
-    }
-    rank += 1;
-  }
-  const totalUnique = seenAll.size;
-  return { items, totalUnique, truncated: totalUnique > maxTotal };
 }
 
 /**
@@ -380,20 +298,18 @@ function runGroundQueryWithPatchContext(
   };
 
   const direct = runRaw(query);
+  const cardLimit = Math.max(1, options.limit ?? 5);
   const fallback =
-    direct.cards.length === 0 &&
-    direct.cookbookEntries.length === 0 &&
-    direct.referenceEntries.length === 0
-      ? runGroundZhTwFallback(
-          query,
-          store,
-          { cardLimit: Math.max(1, options.limit ?? 5), refLimit },
-          runRaw,
-        )
+    direct.cards.length === 0
+      ? runGroundZhTwFallback(query, store, { cardLimit, refLimit }, runRaw)
       : null;
-  const finalCards = fallback?.cards ?? direct.cards;
-  const finalCookbook = fallback?.cookbookEntries ?? direct.cookbookEntries;
-  const coreRefs = fallback?.referenceEntries ?? direct.referenceEntries;
+  const finalCards = fallback && fallback.cards.length > 0 ? fallback.cards : direct.cards;
+  const finalCookbook = fallback
+    ? mergeGroundCookbookEntries(direct.cookbookEntries, fallback.cookbookEntries, cardLimit)
+    : direct.cookbookEntries;
+  const coreRefs = fallback
+    ? mergeGroundReferenceEntries(direct.referenceEntries, fallback.referenceEntries, refLimit)
+    : direct.referenceEntries;
   const finalRefs = mergeGroundPackMatches(
     store,
     query,
@@ -405,7 +321,8 @@ function runGroundQueryWithPatchContext(
     },
     coreRefs,
   );
-  const finalRelated = fallback?.relatedCandidates ?? direct.relatedCandidates;
+  const finalRelated =
+    finalCards.length > 0 ? undefined : (fallback?.relatedCandidates ?? direct.relatedCandidates);
   const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
   return {
     ok: true,

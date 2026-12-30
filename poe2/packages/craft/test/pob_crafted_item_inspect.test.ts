@@ -142,4 +142,49 @@ describe("PoB2 Crafted: true item inspect ({prefix}/{suffix} tags and unrolled r
     assert.equal(rep.prefixes.length, 1);
     assert.equal(rep.suffixes.length, 1);
   });
+
+  it("accumulates rune sockets across multi-line Sockets headers so a trailing Sockets: J never resets replaceableRuneSockets", () => {
+    const emptyTwoSocketsWithTrailingJ = [
+      "Rarity: RARE",
+      "Tempest Vest",
+      "Hexer's Robe",
+      "Item Level: 82",
+      "Sockets: S S",
+      "Rune: None",
+      "Rune: None",
+      "Sockets: J",
+      "Implicits: 0",
+      "+80 to maximum Life",
+    ].join("\n");
+    const rep2 = inspectItemText(emptyTwoSocketsWithTrailingJ, engine);
+    assert.equal(rep2.replaceableRuneSockets, 2);
+
+    const emptyThreeSocketsWithTrailingJ = [
+      "Rarity: RARE",
+      "Gale Coat",
+      "Hexer's Robe",
+      "Item Level: 82",
+      "Sockets: S S S",
+      "Sockets: J",
+      "Implicits: 0",
+      "+80 to maximum Life",
+    ].join("\n");
+    const rep3 = inspectItemText(emptyThreeSocketsWithTrailingJ, engine);
+    assert.equal(rep3.replaceableRuneSockets, 3);
+
+    const oneRuneInTwoSocketsWithTrailingJ = [
+      "Rarity: RARE",
+      "Iron Garb",
+      "Hexer's Robe",
+      "Item Level: 82",
+      "Sockets: S S",
+      "Rune: Iron Rune",
+      "Sockets: J",
+      "Implicits: 1",
+      "{rune}20% increased Armour, Evasion and Energy Shield",
+      "+80 to maximum Life",
+    ].join("\n");
+    const rep1 = inspectItemText(oneRuneInTwoSocketsWithTrailingJ, engine);
+    assert.equal(rep1.replaceableRuneSockets, 2);
+  });
 });

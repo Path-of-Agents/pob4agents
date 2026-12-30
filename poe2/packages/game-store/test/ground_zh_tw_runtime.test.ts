@@ -157,4 +157,78 @@ describe("game-store/zh_tw_runtime and groundQuery zh-rTW fallback", () => {
       fs.rmSync(engineDir, { recursive: true, force: true });
     }
   });
+
+  it("matches all 3 Mind Over Matter cards for 心靈昇華 in zh-TW without duplicate warnings or zh-CN leakage", () => {
+    const engineDir = createTempZhTwEngineDir();
+    const assetsDir = path.resolve(import.meta.dirname, "..", "..", "..", "..", "assets");
+    try {
+      clearGameDataStoreCache();
+      const tw = groundQuery("心靈昇華", { assetsDir, engineDir });
+      const cn = groundQuery("心灵升华", { assetsDir, engineDir });
+      assert.equal(tw.normalizedQuery, cn.normalizedQuery);
+      assert.ok(tw.normalizedQuery.includes("心灵升华"));
+      assert.equal(tw.count, 3);
+      assert.equal(cn.count, 3);
+      assert.ok(tw.cards.some((c) => c.slug === "keystone_mind_over_matter"));
+      assert.deepEqual(
+        tw.cards.map((c) => c.slug),
+        cn.cards.map((c) => c.slug),
+      );
+      const warnKeys = tw.warnings.map((w) => `${w.ruleId}\u0000${w.warning}`);
+      assert.equal(new Set(warnKeys).size, warnKeys.length);
+    } finally {
+      clearGameDataStoreCache();
+      fs.rmSync(engineDir, { recursive: true, force: true });
+    }
+  });
+
+  it("still runs zh-rTW fallback when direct query returns reference entries but zero cards, merging without duplicates", () => {
+    const engineDir = createTempZhTwEngineDir();
+    const assetsDir = path.resolve(import.meta.dirname, "..", "..", "..", "..", "assets");
+    try {
+      clearGameDataStoreCache();
+      // Register a Traditional-only phrase that matches a reference entry directly via partial token overlap
+      // while having 0 direct cards, so fallback must still resolve Mind Over Matter cards without duplicating refs.
+      fs.writeFileSync(
+        path.join(engineDir, "Data", "poe2", "zh-rTW", "passives.json"),
+        JSON.stringify({
+          entries: {
+            "Mind Over Matter": "心靈",
+          },
+        }),
+        "utf8",
+      );
+      const withoutTw = groundQuery("心靈", {
+        assetsDir,
+        engineDir: path.join(engineDir, "missing-dir"),
+      });
+      assert.equal(withoutTw.count, 0);
+      assert.ok(
+        withoutTw.referenceCount > 0,
+        "Precondition: direct query must hit at least 1 reference entry with 0 cards",
+      );
+      const withTw = groundQuery("心靈", { assetsDir, engineDir });
+      assert.ok(withTw.count >= 1, "zh-rTW fallback must recover cards even when direct refs > 0");
+      assert.ok(withTw.cards.some((c) => c.slug === "keystone_mind_over_matter"));
+      assert.equal(
+        new Set(withTw.cards.map((c) => c.slug)).size,
+        withTw.cards.length,
+        "merged cards must have no duplicates",
+      );
+      assert.equal(
+        new Set(withTw.referenceEntries.map((r) => r.slug)).size,
+        withTw.referenceEntries.length,
+        "merged references must have no duplicates",
+      );
+      const warnKeys = withTw.warnings.map((w) => `${w.ruleId}\u0000${w.warning}`);
+      assert.equal(
+        new Set(warnKeys).size,
+        warnKeys.length,
+        "merged warnings must have no duplicates",
+      );
+    } finally {
+      clearGameDataStoreCache();
+      fs.rmSync(engineDir, { recursive: true, force: true });
+    }
+  });
 });

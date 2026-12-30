@@ -523,4 +523,75 @@ describe("universal ModRunes.lua limit and limitId enforcement", () => {
     assert.equal(plan.assignments[0]?.runeName, "Desert Rune");
     assert.equal(plan.remainingHard.fire, 0);
   });
+
+  it("accumulates rune and jewel sockets across multi-line Sockets headers so trailing Sockets: J never zeroes editable sockets for rune rank", () => {
+    const emptyTwoWithJ = [
+      "Rarity: RARE",
+      "Tempest Vest",
+      "Vile Robe",
+      "Sockets: S S",
+      "Rune: None",
+      "Rune: None",
+      "Sockets: J",
+      "Implicits: 0",
+      "+80 to maximum Life",
+    ].join("\n");
+    const parity2 = resolveItemAugmentTypes({
+      itemType: "Body Armour",
+      rawText: emptyTwoWithJ,
+      baseName: "Vile Robe",
+      socketBoundNames: scenarioCatalog.socketBoundNames,
+    });
+    assert.equal(parity2.runeSocketCount, 2);
+    assert.equal(parity2.jewelSocketCount, 1);
+
+    const emptyThreeWithJ = [
+      "Rarity: RARE",
+      "Gale Coat",
+      "Vile Robe",
+      "Sockets: S S S",
+      "Sockets: J",
+      "Implicits: 0",
+      "+80 to maximum Life",
+    ].join("\n");
+    const parity3 = resolveItemAugmentTypes({
+      itemType: "Body Armour",
+      rawText: emptyThreeWithJ,
+      baseName: "Vile Robe",
+      socketBoundNames: scenarioCatalog.socketBoundNames,
+    });
+    assert.equal(parity3.runeSocketCount, 3);
+    assert.equal(parity3.jewelSocketCount, 1);
+
+    const oneRuneInTwoWithJ = [
+      "Rarity: RARE",
+      "Iron Garb",
+      "Vile Robe",
+      "Sockets: S S",
+      "Rune: Desert Rune",
+      "Sockets: J",
+      "Implicits: 1",
+      "{rune}+12% to Fire Resistance",
+      "+80 to maximum Life",
+    ].join("\n");
+    const parity1 = resolveItemAugmentTypes({
+      itemType: "Body Armour",
+      rawText: oneRuneInTwoWithJ,
+      baseName: "Vile Robe",
+      socketBoundNames: scenarioCatalog.socketBoundNames,
+    });
+    assert.equal(parity1.runeSocketCount, 2);
+    assert.equal(parity1.jewelSocketCount, 1);
+    assert.deepEqual(parity1.existingRunes, ["Desert Rune"]);
+
+    const ranked = rankRunesOffline({
+      catalog: scenarioCatalog,
+      itemType: "Body Armour",
+      rawItemText: emptyTwoWithJ,
+      metric: "TotalEHP",
+      limit: 50,
+    });
+    assert.ok(ranked.evaluatedCount > 0);
+    assert.ok(ranked.topCandidates.length > 0);
+  });
 });

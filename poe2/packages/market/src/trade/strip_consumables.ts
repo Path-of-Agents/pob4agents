@@ -125,7 +125,7 @@ export function stripConsumablesFromItemRaw(
     }
     const socketsVal = parseColonHeaderValue(trimmed, "Sockets");
     if (socketsVal !== null) {
-      artificerSocketCount = socketsVal
+      artificerSocketCount += socketsVal
         .split(/[\s-]+/)
         .filter((tok) => tok.toUpperCase() === "S").length;
     }

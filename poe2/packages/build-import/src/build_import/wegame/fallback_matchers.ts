@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { HAS_CJK_RE } from "@pob4agents/core";
+import { foldHan, HAS_CJK_RE } from "@pob4agents/core";
+import { POE2_ABYSSAL_NOTABLES_I18N } from "@pob4agents/game-data";
 import { isAsciiDigit } from "./template_tokens.js";
 
 /**
@@ -202,6 +203,111 @@ export function extractFromNothingKeystoneLinear(foldedKey: string): string | nu
     return twKeystone.length > 0 ? twKeystone : null;
   }
   return null;
+}
+
+const ABYSSAL_NOTABLE_BY_STRING_ID: ReadonlyMap<string, string> = new Map(
+  POE2_ABYSSAL_NOTABLES_I18N.map((ab) => [ab.id.toLowerCase(), ab.en] as const),
+);
+
+const ABYSSAL_NOTABLE_BY_KEY: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>();
+  for (const ab of POE2_ABYSSAL_NOTABLES_I18N) {
+    map.set(ab.id.toLowerCase(), ab.en);
+    map.set(ab.en.toLowerCase(), ab.en);
+    for (const label of [ab.cn, ab.tw]) {
+      const key = foldHan(label).replace(/\s+/g, "").toLowerCase();
+      if (key.length > 0 && !map.has(key)) {
+        map.set(key, ab.en);
+      }
+    }
+  }
+  return map;
+})();
+
+function trimTrailingSentencePunct(text: string): string {
+  let end = text.length;
+  while (end > 0) {
+    const ch = text.charAt(end - 1);
+    if (ch === "." || ch === "。" || ch === " " || ch === "\t") {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  return end === text.length ? text : text.slice(0, end);
+}
+
+/**
+ * Linear O(N) extractor for Abyssal Timeless Jewel `One Conquered Notable Passive Skill becomes <Name>`
+ * across CN (`一个被抑制的核心天赋技能变为 ...`), TW (`一個被征服的核心天賦成為 ...` / `1 個被征服的核心天賦技能變為 ...`),
+ * and hybrid EN+ZH forms after `foldHan` normalization.
+ */
+export function extractConqueredNotableTargetLinear(foldedKey: string): string | null {
+  const enPrefix = "one conquered notable passive skill becomes";
+  if (foldedKey.toLowerCase().startsWith(enPrefix)) {
+    const rest = trimTrailingSentencePunct(foldedKey.slice(enPrefix.length).trim());
+    return rest.length > 0 ? rest : null;
+  }
+  let pos = 0;
+  for (const lead of ["一个", "1 个", "1个"] as const) {
+    if (foldedKey.startsWith(lead, pos)) {
+      pos += lead.length;
+      break;
+    }
+  }
+  if (pos === 0) {
+    return null;
+  }
+  while (pos < foldedKey.length && foldedKey.charAt(pos) === " ") pos += 1;
+  if (foldedKey.startsWith("被抑制", pos) || foldedKey.startsWith("被征服", pos)) {
+    pos += 3;
+  } else {
+    return null;
+  }
+  if (foldedKey.startsWith("的", pos)) pos += 1;
+  while (pos < foldedKey.length && foldedKey.charAt(pos) === " ") pos += 1;
+  if (!foldedKey.startsWith("核心天赋", pos)) {
+    return null;
+  }
+  pos += 4;
+  if (foldedKey.startsWith("技能", pos)) pos += 2;
+  while (pos < foldedKey.length && foldedKey.charAt(pos) === " ") pos += 1;
+  let verbLen = 0;
+  for (const verb of ["转化为", "变为", "成为", "转为"] as const) {
+    if (foldedKey.startsWith(verb, pos)) {
+      verbLen = verb.length;
+      break;
+    }
+  }
+  if (verbLen === 0) {
+    return null;
+  }
+  const rest = trimTrailingSentencePunct(foldedKey.slice(pos + verbLen).trim());
+  return rest.length > 0 ? rest : null;
+}
+
+/**
+ * Resolve an Abyssal historic override notable to its exact PoB2 English name from either
+ * raw WeGame `[AbyssJewelHistoricOverrideNotable_...|...]` rich links or EN/CN/TW text.
+ */
+export function resolveAbyssalNotableEn(
+  rawTarget: string,
+  rawRichText: string | undefined,
+): string | null {
+  const fromLink = resolvePassiveNameFromRichLinks(rawRichText, ABYSSAL_NOTABLE_BY_STRING_ID);
+  if (fromLink !== null) {
+    return fromLink;
+  }
+  const cleaned = trimTrailingSentencePunct(stripPassiveWrappersLinear(rawTarget.trim()));
+  if (cleaned.length === 0) {
+    return null;
+  }
+  const direct = ABYSSAL_NOTABLE_BY_KEY.get(cleaned.toLowerCase());
+  if (direct !== undefined) {
+    return direct;
+  }
+  const compact = foldHan(cleaned).replace(/\s+/g, "").toLowerCase();
+  return ABYSSAL_NOTABLE_BY_KEY.get(compact) ?? null;
 }
 
 export function sameStringArray(a: readonly string[], b: readonly string[]): boolean {

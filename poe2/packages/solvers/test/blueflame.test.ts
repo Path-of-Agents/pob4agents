@@ -156,19 +156,68 @@ test("a discharge reports what it spent and the state its own hit sees", () => {
   assert.deepEqual(last({ mode: "frostflame" })?.spent, { ignite: 0, shock: 0, freeze: 0 });
 });
 
-test("a discharge only deals final damage types matching what it spent", () => {
+test("conversion and gain see only the bases of ailments spent, then final types are gated", () => {
+  const base = { fire: 100, lightning: 40, cold: 200 };
   const ignite = { ignite: 1, shock: 0, freeze: 0 };
-  // Fire fully converted to Cold: only Fire gained after conversion survives an Ignite-only spend.
-  assert.deepEqual(dischargeDamage({ fire: 32, lightning: 10, cold: 90 }, ignite), {
-    fire: 32,
-    lightning: 0,
+  // Blueflame with 46% gained as Fire and 10% gained as Lightning.
+  const resolve = ({ fire, lightning, cold }: typeof base) => {
+    const total = fire + lightning + cold;
+    return { fire: total * 0.46, lightning: lightning + total * 0.1, cold: cold + fire };
+  };
+  assert.deepEqual(dischargeDamage(base, ignite, resolve), { fire: 46, lightning: 0, cold: 0 });
+  assert.deepEqual(
+    dischargeDamage(base, ignite, ({ fire }) => ({ fire: 0, lightning: 0, cold: fire })),
+    {
+      fire: 0,
+      lightning: 0,
+      cold: 0,
+    },
+  );
+  assert.deepEqual(dischargeDamage(base, { ...ignite, shock: 1 }, resolve), {
+    fire: 64.4,
+    lightning: 54,
     cold: 0,
   });
-  assert.deepEqual(dischargeDamage({ fire: 0, lightning: 0, cold: 132 }, { ...ignite, shock: 1 }), {
+  assert.deepEqual(dischargeDamage(base, { ignite: 0, shock: 0, freeze: 1 }, resolve), {
     fire: 0,
     lightning: 0,
-    cold: 0,
+    cold: 200,
   });
+});
+
+test("three or four Freeze uses scale only the Cold source, including its gain to other elements", () => {
+  const base = { fire: 100, lightning: 40, cold: 200 };
+  const resolve = ({ fire, lightning, cold }: typeof base) => ({
+    fire: (fire + lightning + cold) / 2,
+    lightning: lightning + (fire + lightning + cold) / 4,
+    cold: cold + fire,
+  });
+  for (const freeze of [3, 4]) {
+    const rows = replayBlueflame(
+      [
+        {
+          at: 0,
+          kind: "hit",
+          triggered: false,
+          durations: { ignite: 4000, shock: 4000, freeze: 4800 },
+        },
+        pulse(200),
+      ],
+      { ...rules, freezeUses: freeze },
+    );
+    const last = rows.at(-1);
+    assert.ok(last);
+    assert.deepEqual(
+      dischargeDamage(base, last.spent, resolve),
+      freeze === 3
+        ? { fire: 370, lightning: 225, cold: 700 }
+        : { fire: 470, lightning: 275, cold: 900 },
+    );
+  }
+});
+
+test("independent elements keep the two-argument result and invalid damage is rejected", () => {
+  const ignite = { ignite: 1, shock: 0, freeze: 0 };
   const damage = { fire: 32, lightning: 10, cold: 90 };
   assert.deepEqual(dischargeDamage(damage, { ignite: 1, shock: 2, freeze: 3 }), {
     fire: 32,
@@ -177,4 +226,9 @@ test("a discharge only deals final damage types matching what it spent", () => {
   });
   assert.throws(() => dischargeDamage(damage, { ...ignite, freeze: -1 }), RangeError);
   assert.throws(() => dischargeDamage({ ...damage, cold: Number.NaN }, ignite), RangeError);
+  assert.throws(() => dischargeDamage(damage, ignite, () => ({ ...damage, cold: -1 })), RangeError);
+  assert.throws(
+    () => dischargeDamage({ ...damage, cold: Number.MAX_VALUE }, { ...ignite, freeze: 3 }),
+    RangeError,
+  );
 });

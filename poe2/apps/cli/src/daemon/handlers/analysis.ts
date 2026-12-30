@@ -76,23 +76,38 @@ async function runAnalyzerOnSlot<T extends object>(
   });
 }
 
+const TIMELESS_FAMILY_TOKENS: ReadonlySet<string> = new Set([
+  "timeless",
+  "timeless jewel",
+  "undying hate",
+  "heroic tragedy",
+  "uh",
+  "ht",
+]);
+
 function parseJewelFamilies(raw: unknown): readonly SpecialJewelFamily[] | undefined {
   if (!Array.isArray(raw)) {
     return undefined;
   }
   const allowed = new Set<string>(SPECIAL_JEWEL_FAMILIES);
   const out: SpecialJewelFamily[] = [];
+  let sawTimelessToken = false;
   for (const item of raw) {
     if (typeof item !== "string") {
       continue;
     }
-    const low = item.trim().toLowerCase();
+    const low = item.trim().toLowerCase().replaceAll("_", " ");
+    if (TIMELESS_FAMILY_TOKENS.has(low)) {
+      sawTimelessToken = true;
+      continue;
+    }
     const hit = SPECIAL_JEWEL_FAMILIES.find((f) => f.toLowerCase() === low);
     if (hit !== undefined && allowed.has(hit)) {
       out.push(hit);
     }
   }
-  return out.length > 0 ? out : undefined;
+  if (out.length > 0) return out;
+  return sawTimelessToken ? [] : undefined;
 }
 
 export function parseRadiusTier(

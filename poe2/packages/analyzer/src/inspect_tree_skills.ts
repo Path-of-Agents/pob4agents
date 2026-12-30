@@ -101,6 +101,7 @@ export interface AllocatedTreeResult extends VersionStampMeta {
   readonly entwinedRealitiesOverrideActive?: boolean | undefined;
   readonly entwinedRealitiesNotice?: string | undefined;
   readonly treeHealthHints?: TreeHealthHints | undefined;
+  readonly engineWarnings?: readonly Readonly<Record<string, unknown>>[] | undefined;
 }
 
 export async function inspectSkillGroups(
@@ -310,6 +311,7 @@ export async function inspectAllocatedTree(
     ? ws
     : slimWeaponSetState(ws, { keepNonZeroNodeModes: true });
   const slimmedOverrides = slimTreeOverrides(overrides, allocatedNodes, full);
+  const engineWarnings = readRecordArray(state, "engineWarnings");
   return attachVersionStamp(
     {
       ok: true as const,
@@ -345,6 +347,7 @@ export async function inspectAllocatedTree(
           }
         : {}),
       ...(treeHealthHints?.hasIssues === true ? { treeHealthHints } : {}),
+      ...(engineWarnings.length > 0 ? { engineWarnings } : {}),
     },
     workerStampOptions(worker, info),
   );

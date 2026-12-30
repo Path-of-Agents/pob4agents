@@ -4,8 +4,10 @@ import { POE1_ZH_TO_POE2_ALIAS, POE2_ABYSSAL_NOTABLES_I18N } from "@pob4agents/g
 import {
   buildSortedBaseSubstringIndex,
   compactAsciiAlnum,
+  extractConqueredNotableTargetLinear,
   extractFromNothingKeystoneLinear,
   matchLongestBaseSubstring,
+  resolveAbyssalNotableEn,
   resolvePassiveNameFromRichLinks,
   stripPassiveWrappersLinear,
   translateCompoundPrefixedStat,
@@ -467,6 +469,15 @@ export class WeGameTranslator {
     return `Passives in Radius of ${enKeystone} can be Allocated without being connected to your tree`;
   }
 
+  private translateConqueredNotable(foldedKey: string, rawRichText?: string): string | null {
+    const rawTarget = extractConqueredNotableTargetLinear(foldedKey);
+    if (rawTarget === null) return null;
+    const enNotable =
+      resolveAbyssalNotableEn(rawTarget, rawRichText) ??
+      this.lookupPassiveName(rawTarget, rawRichText);
+    return enNotable !== null ? `One Conquered Notable Passive Skill becomes ${enNotable}` : null;
+  }
+
   private translateSpecificSkillLevel(foldedKey: string): string | null {
     const mAfter = SKILL_LEVEL_AFTER_RE.exec(foldedKey);
     const mBefore = mAfter === null ? SKILL_LEVEL_BEFORE_RE.exec(foldedKey) : null;
@@ -565,6 +576,10 @@ export class WeGameTranslator {
     const fromNothingHit = this.translateFromNothing(key, body);
     if (fromNothingHit !== null) {
       return { translated: `${tags}${fromNothingHit}`, matched: true };
+    }
+    const conqueredNotableHit = this.translateConqueredNotable(key, body);
+    if (conqueredNotableHit !== null) {
+      return { translated: `${tags}${conqueredNotableHit}`, matched: true };
     }
     // Tencent CN anoints arrive as `配置 <CN notable>` (spaced); check SSOT PoE2 instills
     // before unspaced TW `stats.json` entries so the 3 CN/TW homonyms stay accurate for both locales.

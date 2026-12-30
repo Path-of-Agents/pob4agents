@@ -22,6 +22,9 @@ export const CONTROLLED_METAMORPHOSIS_RING_PREFIX = "explicit.stat_3642528642|" 
 export const TIMELOST_RADIUS_PREFIX = "explicit.stat_3891355829|" as const;
 export const TIMELESS_CONQUEROR_PREFIX = "explicit.stat_3418580811|" as const;
 
+export const TIMELESS_R01_DISCLOSURE =
+  "R-01: Trade search queries official conqueror/seed filters only and does not replace offline 60-socket seed hunting; single-build conquered notables and desecrated overrides are evaluated live in-engine via Zero-LUT TinyMT32 (see red_text_probe for unparsed Tribute threshold mods)." as const;
+
 export const OFFICIAL_TRADE2_STAT_ID_RE =
   /^(?:(?:explicit|implicit|enchant|rune|fractured|desecrated|sanctified|crafted|sanctum)\.stat_\d+(?:\|\d+)?|pseudo\.pseudo_[a-z0-9_]+|explicit\.forgemarked\|\d+|sanctum\.sanctum_effect_\d+|skill\.(?:stat_\d+(?:\|\d+)?|(?!stat_|synthetic|placeholder|fake|dummy)[a-z][a-z0-9_]{3,63}))$/;
 
@@ -257,10 +260,7 @@ export function buildQueryFromSpecialJewelDescriptor(
   const resolvedName = (options.localizedUniqueName ?? defaultUniqueName ?? "").trim();
   const resolvedType = (options.localizedBaseType ?? descriptor.baseType ?? "").trim();
 
-  const r01Disclosure =
-    kind === "timeless"
-      ? "R-01: Queried by official conqueror/seed filter only; unverified PoE2 Timeless notable seed LUTs are intentionally not fabricated."
-      : undefined;
+  const r01Disclosure = kind === "timeless" ? TIMELESS_R01_DISCLOSURE : undefined;
 
   if (validFilters.length === 0) {
     const label = resolvedName || resolvedType || descriptor.jewelFamily || "special jewel";
@@ -475,8 +475,7 @@ export function buildTimelessJewelQuery(
     );
   }
   const statId = `${TIMELESS_CONQUEROR_PREFIX}${optId}`;
-  const r01 =
-    "R-01: Queried by official conqueror/seed filter only; unverified PoE2 Timeless notable seed LUTs are intentionally not fabricated.";
+  const r01 = TIMELESS_R01_DISCLOSURE;
   if (!isKnownTrade2StatId(statId, options.knownStatIds)) {
     return buildUniqueNameOnlyJewelFallback(
       options.localizedUniqueName,

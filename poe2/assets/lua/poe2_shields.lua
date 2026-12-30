@@ -27,6 +27,7 @@ local PT = load_sibling("poe2_points_shield")
 local US = load_sibling("poe2_utf8_sanitise_shield")
 local XQ = load_sibling("poe2_xml_quote_gt_shield")
 local ER = load_sibling("poe2_entwined_realities_shield")
+local TJ = load_sibling("poe2_timeless_shield")
 local UC = load_sibling("tree_unlock_constraint")
 local M = {}
 
@@ -81,6 +82,7 @@ local points_shield = PT.create(resolve_tab_class)
 local utf8_sanitise_shield = US.create()
 local xml_quote_gt_shield = XQ.create()
 local entwined_realities = ER.create(resolve_tab_class, H)
+local timeless_shield = TJ.create(resolve_tab_class, H)
 
 local function parse_raw_header(raw_text)
 	if type(raw_text) ~= "string" then return "Normal", "", "" end
@@ -457,6 +459,7 @@ function M.ensure_hooks()
 	utf8_sanitise_shield.ensure_hooks()
 	xml_quote_gt_shield.ensure_hooks()
 	entwined_realities.ensure_hooks()
+	timeless_shield.ensure_hooks()
 	return ok1, ok2
 end
 
@@ -478,6 +481,9 @@ function M.get_diagnostics()
 		warnings[#warnings + 1] = fb
 	end
 	for _, w in ipairs(keystone_radius.get_warnings()) do
+		warnings[#warnings + 1] = w
+	end
+	for _, w in ipairs(timeless_shield.get_warnings()) do
 		warnings[#warnings + 1] = w
 	end
 	local ward_ok, ward_diag, ward_warning = pcall(ward_probe.inspect)
@@ -515,6 +521,7 @@ function M.get_diagnostics()
 		utf8SanitiseShield = utf8_sanitise_shield.get_diagnostics(),
 		xmlQuoteGtShield = xml_quote_gt_shield.get_diagnostics(),
 		entwinedRealitiesShield = entwined_realities.get_diagnostics(),
+		timelessZeroLutShield = timeless_shield.get_diagnostics(),
 		runicWardModel = ward_diag,
 		engineWarnings = warnings,
 	}
@@ -522,8 +529,8 @@ end
 
 local DIAG_METHODS = {
 	import_code = true, load_xml = true, load_build_file = true, tree_data = true,
-	set_active_spec = true, list_items = true, get_build_info = true,
-	get_stats = true, get_calcs = true, direct_calc = true,
+	get_tree_state = true, set_active_spec = true, list_items = true,
+	get_build_info = true, get_stats = true, get_calcs = true, direct_calc = true,
 }
 
 function M.attach_diagnostics(method, result)
@@ -531,6 +538,7 @@ function M.attach_diagnostics(method, result)
 	split_personality.attach_diagnostics(method, result)
 	points_shield.attach_diagnostics(method, result)
 	entwined_realities.attach_diagnostics(method, result)
+	timeless_shield.attach_diagnostics(method, result)
 	if type(UC) == "table" and type(UC.attach_tree_state_variants) == "function" then
 		UC.attach_tree_state_variants(H, method, result)
 	end

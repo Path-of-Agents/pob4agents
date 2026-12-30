@@ -450,7 +450,7 @@ export function extractItemRuneSockets(
       break;
     }
     if (lower.startsWith("sockets:")) {
-      runeSocketCount = trimmed
+      runeSocketCount += trimmed
         .slice("sockets:".length)
         .trim()
         .split(/[\s-]+/)

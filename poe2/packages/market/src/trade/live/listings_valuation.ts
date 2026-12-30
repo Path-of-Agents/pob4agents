@@ -15,6 +15,7 @@ import {
   resolveCxCanonicalKey,
 } from "../../prices/cx_valuation.js";
 import { MOD_KINDS, recordStructuredRoll, type StatRolls, statValuesById } from "./rolled_stats.js";
+import { extractTradeSocketHeaders } from "./socketed_runes.js";
 
 const PROPERTY_LINE_MAP: Readonly<Record<string, string>> = {
   Armour: "Armour",
@@ -213,8 +214,9 @@ export function compactTradeListing(
 }
 
 /**
- * Convert one Trade2 fetch entry into PoB2 raw item text (preserves `grantedSkills`,
- * `{enchant}`, `{enchant}{rune}`, `fractured`, `desecrated`, `crafted`, `Twice Corrupted`, `Sanctified`).
+ * Convert one Trade2 fetch entry into PoB2 raw item text (preserves `Sockets:`, `Rune:`,
+ * `grantedSkills`, `{enchant}`, `{enchant}{rune}`, `fractured`, `desecrated`, `crafted`,
+ * `Twice Corrupted`, `Sanctified`).
  */
 export function tradeListingToPob2ItemText(entry: unknown): string {
   const item = isRecord(entry) && isRecord(entry.item) ? entry.item : {};
@@ -252,8 +254,15 @@ export function tradeListingToPob2ItemText(entry: unknown): string {
   if (qual !== undefined) {
     lines.push(`Quality: ${qual.replace(/[+%]/g, "")}`);
   }
-  if (Array.isArray(item.sockets) && item.sockets.length > 0) {
-    lines.push(`Sockets: ${item.sockets.map(() => "S").join(" ")}`);
+  const sockets = extractTradeSocketHeaders(item);
+  if (sockets.runeSocketCount > 0) {
+    lines.push(`Sockets: ${Array<string>(sockets.runeSocketCount).fill("S").join(" ")}`);
+    for (const runeName of sockets.runeNames) {
+      lines.push(`Rune: ${runeName}`);
+    }
+  }
+  if (sockets.jewelSocketCount > 0) {
+    lines.push(`Sockets: ${Array<string>(sockets.jewelSocketCount).fill("J").join(" ")}`);
   }
   if (Array.isArray(item.requirements)) {
     for (const raw of item.requirements) {

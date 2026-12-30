@@ -68,6 +68,25 @@ local function has_granted_skills(item)
 	return false
 end
 
+local TIMELESS_TEXT_FIELDS = { "title", "name", "baseName", "raw" }
+
+local function is_timeless_jewel(item)
+	if type(item) ~= "table" then return false end
+	if type(item.base) == "table" and item.base.subType == "Timeless" then return true end
+	if type(item.jewelData) == "table" and item.jewelData.conqueredBy ~= nil then return true end
+	for _, key in ipairs(TIMELESS_TEXT_FIELDS) do
+		local field = item[key]
+		if type(field) == "string" then
+			if field:find("Timeless Jewel", 1, true)
+				or field:find("Undying Hate", 1, true)
+				or field:find("Heroic Tragedy", 1, true) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function classify_engine_hand_kind(item)
 	if type(item) ~= "table" or type(item.base) ~= "table" then return "unknown" end
 	local b = item.base
@@ -475,7 +494,8 @@ local function run_eval_compare_slots(params, gc_tick)
 				local needs_cow = (entry.atomicWeaponPair == true) or (#parsed_reps ~= 1) or (parsed_reps[1].item == nil)
 				if not needs_cow then
 					local cur_item = slot_equipped_item(items_tab, parsed_reps[1].slotName)
-					if has_granted_skills(cur_item) or has_granted_skills(parsed_reps[1].item) then
+					if has_granted_skills(cur_item) or has_granted_skills(parsed_reps[1].item)
+						or is_timeless_jewel(cur_item) or is_timeless_jewel(parsed_reps[1].item) then
 						needs_cow = true
 					elseif parsed_reps[1].slotName:match("^Weapon 1") then
 						local cur_k = classify_engine_hand_kind(cur_item)

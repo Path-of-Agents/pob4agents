@@ -1,12 +1,17 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- PoE2 Node Power Ranking Kernel:
---   * Dynamic class metadata sourced from build.spec (no static class whitelist)
---   * Dual weapon-set allocMode (0 | 1 | 2) metadata per node and weapon-set summary
---   * PoE2 passive jewel sockets (no PoE1 cluster jewel subgraphs, 6-class quadrants, or masteries)
+-- PoE2 Node Power Ranking Kernel (dynamic class, weapon-set allocMode, passive jewel sockets).
 local calcs = require("Modules.Calcs")
 local H = require("pob_host")
 local U = require("tree_unlock_constraint")
 local WS = require("weapon_set_abi")
+local function load_sibling(mod_name)
+	local ok, mod = pcall(require, mod_name)
+	if ok and type(mod) == "table" then return mod end
+	local src = (debug.getinfo(1, "S") or {}).source or ""
+	local dir = (_G.__POB_LUA_DIR or src:gsub("\\", "/"):match("^@?(.*)/[^/]+$") or "."):gsub("\\", "/")
+	return dofile(dir .. "/" .. mod_name .. ".lua")
+end
+local ISO = load_sibling("node_power_isolated")
 local now_ms, get_build = H.now_ms, H.get_build
 
 local M = {}
@@ -273,97 +278,8 @@ local function eval_subset_node_power(build, power_stat, raw_ids, include_path_p
 	return report, requested, missing, locked
 end
 
-local function extract_stat_snapshot(out)
-	local dps, dps_key = primary_dps_pair(out)
-	return {
-		primaryDpsKey = dps_key, primaryDps = dps, totalEhp = tonumber(out.TotalEHP) or 0,
-		life = tonumber(out.Life) or 0, energyShield = tonumber(out.EnergyShield) or 0,
-		spirit = tonumber(out.Spirit) or 0, spiritUnreserved = tonumber(out.SpiritUnreserved) or 0,
-		fireResist = tonumber(out.FireResist) or 0, coldResist = tonumber(out.ColdResist) or 0,
-		lightningResist = tonumber(out.LightningResist) or 0, chaosResist = tonumber(out.ChaosResist) or 0,
-		str = tonumber(out.Str) or 0, dex = tonumber(out.Dex) or 0, int = tonumber(out.Int) or 0,
-	}
-end
-
-local function handle_eval_isolated_node(params)
-	params = type(params) == "table" and params or {}
-	local build = get_build()
-	local spec = build.spec
-	local nid = tonumber(params.id)
-	local node = nid and spec and spec.nodes and spec.nodes[nid]
-	if not node then error("no node " .. tostring(params.id), 0) end
-
-	local was_alloc = node.alloc and true or false
-	local req_action = tostring(params.action or "auto")
-	local op = (req_action == "add" or req_action == "remove") and req_action or (was_alloc and "remove" or "add")
-	if op == "add" and not was_alloc then
-		local unlocked, lock_info = U.is_node_unlocked(spec, node)
-		if not unlocked then error(U.format_lock_reason(spec, node, lock_info), 0) end
-	end
-	local calc_func, calc_base = get_misc_calc(build)
-	local use_full_dps = (calc_base.FullDPS or 0) > 0
-	local mod_req = (op == "remove") and { removeNodes = { [node] = true } } or { addNodes = { [node] = true } }
-	local after_out = calc_func(mod_req, use_full_dps) or {}
-
-	local before_s = extract_stat_snapshot(calc_base)
-	local after_s = extract_stat_snapshot(after_out)
-	local ddps = after_s.primaryDps - before_s.primaryDps
-	local dehp = after_s.totalEhp - before_s.totalEhp
-	local path_ids = {}
-	for _, pn in ipairs(node.path or {}) do
-		if type(pn) == "table" and type(pn.id) == "number" then path_ids[#path_ids + 1] = pn.id end
-	end
-	local is_reachable = was_alloc or (type(node.path) == "table" and #node.path > 0)
-	local path_dist = tonumber(node.pathDist)
-	if path_dist and path_dist >= 1000 then path_dist = nil end
-	return {
-		nodeId = nid, name = node.dn, nameZh = tr_zh(node.dn), type = node.type,
-		sd = node.sd or {}, allocated = was_alloc, op = op, isReachable = is_reachable,
-		connectedToStart = node.connectedToStart and true or false,
-		pathDist = path_dist, pathIds = path_ids, before = before_s, after = after_s,
-		delta = {
-			primaryDps = ddps,
-			primaryDpsPct = before_s.primaryDps > 1e-6 and (ddps / before_s.primaryDps * 100) or 0,
-			totalEhp = dehp,
-			totalEhpPct = before_s.totalEhp > 1e-6 and (dehp / before_s.totalEhp * 100) or 0,
-			life = after_s.life - before_s.life, energyShield = after_s.energyShield - before_s.energyShield,
-			spirit = after_s.spirit - before_s.spirit,
-		},
-	}
-end
-
-local function handle_toggle_isolated_node(params)
-	params = type(params) == "table" and params or {}
-	local build = get_build()
-	local spec = build.spec
-	local nid = tonumber(params.id)
-	local node = nid and spec and spec.nodes and spec.nodes[nid]
-	if not node then error("no node " .. tostring(params.id), 0) end
-	local was_alloc = node.alloc and true or false
-	local op = was_alloc and "remove" or "add"
-	if op == "add" then
-		local unlocked, lock_info = U.is_node_unlocked(spec, node)
-		if not unlocked then
-			error(U.format_lock_reason(spec, node, lock_info), 0)
-		end
-	end
-	if was_alloc then
-		node.alloc = false
-		node.allocMode = 0
-		spec.allocNodes[nid] = nil
-	else
-		node.alloc = true
-		node.allocMode = 0
-		spec.allocNodes[nid] = node
-	end
-	if type(wipeGlobalCache) == "function" then wipeGlobalCache() end
-	build.buildFlag = true
-	H.frame()
-	return {
-		ok = true, nodeId = nid, name = node.dn, nameZh = tr_zh(node.dn),
-		type = node.type, op = op, allocated = node.alloc and true or false,
-	}
-end
+local handle_eval_isolated_node = ISO.handle_eval_isolated_node
+local handle_toggle_isolated_node = ISO.handle_toggle_isolated_node
 
 local function power_cache_key(rj, nd)
 	local k = (nd.modKey or "") .. "|" .. tostring(nd.type or "")

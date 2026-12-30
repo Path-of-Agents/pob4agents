@@ -241,6 +241,8 @@ local function build_topology_payload(tree, tree_ver, is_active_tree, active_spe
 
 	local sockets = type(tree.sockets) == "table" and tree.sockets or {}
 	local spec_nodes = (type(active_spec) == "table" and type(active_spec.nodes) == "table") and active_spec.nodes or nil
+	local desecrated_nodes = (type(active_spec) == "table" and type(active_spec.desecratedNodes) == "table")
+		and active_spec.desecratedNodes or nil
 	local cur_class = (type(active_spec) == "table" and type(active_spec.curClassName) == "string") and active_spec.curClassName or ""
 	local cur_asc = (type(active_spec) == "table" and type(active_spec.curAscendClassName) == "string") and active_spec.curAscendClassName or ""
 	local nodes = {}
@@ -330,6 +332,25 @@ local function build_topology_payload(tree, tree_ver, is_active_tree, active_spe
 		end
 		if type(node.hash) == "string" and node.hash ~= "" then
 			entry.hash = node.hash
+		end
+		if type(spec_node) == "table" then
+			local conq_type = (type(spec_node.conquerorType) == "string" and spec_node.conquerorType ~= "" and spec_node.conquerorType)
+				or (type(spec_node.conqueredBy) == "table" and type(spec_node.conqueredBy.conqueror) == "table"
+					and type(spec_node.conqueredBy.conqueror.type) == "string" and spec_node.conqueredBy.conqueror.type ~= ""
+					and spec_node.conqueredBy.conqueror.type)
+				or nil
+			if conq_type ~= nil then
+				entry.conquerorType = conq_type
+			end
+			if desecrated_nodes ~= nil and desecrated_nodes[id] ~= nil then
+				entry.desecrated = true
+			end
+			if spec_node.conqueredBy ~= nil then
+				local orig_name = tostring(node.dn or node.name or "")
+				if orig_name ~= "" and (is_notable or is_keystone or orig_name ~= name) then
+					entry.originalName = orig_name
+				end
+			end
 		end
 		nodes[idx] = entry
 	end

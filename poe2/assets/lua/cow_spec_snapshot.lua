@@ -51,9 +51,14 @@ local function keys_eq(a, b)
 	return true
 end
 
-local function override_sig(nd)
+local LIM_NIL = {}
+
+local function override_sig(nd, strip_tribute)
 	if type(nd) ~= "table" then return "" end
 	local sd = type(nd.sd) == "table" and table.concat(nd.sd, "\n") or ""
+	if strip_tribute then
+		sd = sd:gsub("\n%s*\n%s*%+3 to Tribute%s*$", ""):gsub("\n%s*%+3 to Tribute%s*$", "")
+	end
 	return tostring(nd.dn or "") .. "|" .. sd
 end
 
@@ -73,7 +78,15 @@ local function overrides_differ(spec, snap)
 		local cur_nd = cur_ov[nid]
 		if cur_nd ~= saved_nd or override_sig(cur_nd) ~= snap.hashOvrSig[nid] then return true end
 		local live = spec.nodes and spec.nodes[nid]
-		if live and override_sig(live) ~= snap.hashOvrSig[nid] then return true end
+		if live then
+			local live_sig = override_sig(live)
+			local saved_live = snap.hashOvrLiveSig and snap.hashOvrLiveSig[nid]
+			if saved_live ~= nil then
+				if live_sig ~= saved_live then return true end
+			elseif live_sig ~= snap.hashOvrSig[nid] and override_sig(live, true) ~= snap.hashOvrSig[nid] then
+				return true
+			end
+		end
 	end
 	for nid, base_sig in pairs(snap.allocAttrSig) do
 		local live = spec.nodes and spec.nodes[nid]
@@ -128,6 +141,36 @@ local function sync_alloc_nodes_poe2(spec, snap)
 	spec.attributeIndex = snap.attrIndex
 end
 
+function M.capture_jewel_limits(items)
+	local out = {}
+	for id, o in pairs(items or {}) do
+		if type(o) == "table" and type(o.jewelData) == "table" then
+			if o.jewelData.limitDisabled == nil then
+				out[id] = LIM_NIL
+			else
+				out[id] = o.jewelData.limitDisabled
+			end
+		end
+	end
+	return out
+end
+
+function M.restore_jewel_limits(snap)
+	local changed = false
+	for id, saved in pairs(snap.jewelLim or {}) do
+		local o = snap.itemsRef and snap.itemsRef[id]
+		if type(o) == "table" and type(o.jewelData) == "table" then
+			local want = nil
+			if saved ~= LIM_NIL then want = saved end
+			if o.jewelData.limitDisabled ~= want then
+				o.jewelData.limitDisabled = want
+				changed = true
+			end
+		end
+	end
+	return changed
+end
+
 function M.capture_spec_into(snap, sp, j_ids)
 	local a_ids, n_modes, attr_sigs = {}, {}, {}
 	for nid, nd in pairs(sp.allocNodes or {}) do
@@ -135,10 +178,12 @@ function M.capture_spec_into(snap, sp, j_ids)
 		n_modes[nid] = (type(nd) == "table" and nd.allocMode) or 0
 		if type(nd) == "table" and nd.isAttribute then attr_sigs[nid] = override_sig(nd) end
 	end
-	local h_ovr, h_sig = {}, {}
+	local h_ovr, h_sig, h_live_sig = {}, {}, {}
 	for nid, ov in pairs(sp.hashOverrides or {}) do
 		h_ovr[nid] = ov
 		h_sig[nid] = override_sig(ov)
+		local live = sp.nodes and sp.nodes[nid]
+		if live then h_live_sig[nid] = override_sig(live) end
 	end
 	for _, iid in pairs(sp.jewels or {}) do
 		if iid and iid ~= 0 then j_ids[iid] = true end
@@ -159,6 +204,7 @@ function M.capture_spec_into(snap, sp, j_ids)
 	snap.masterySel = shallow_copy(sp.masterySelections)
 	snap.hashOvr = h_ovr
 	snap.hashOvrSig = h_sig
+	snap.hashOvrLiveSig = h_live_sig
 	snap.allocAttrSig = attr_sigs
 end
 

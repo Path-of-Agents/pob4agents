@@ -129,7 +129,8 @@ function detectOmittedVisualFeatures(ctx: DegradationContext): {
         else if (j.kind === "from_nothing") omitted.add("from_nothing_halo");
         else if (j.kind === "entwined_realities") omitted.add("entwined_realities_halo");
         else if (j.kind === "anoint" || j.kind === "megalomaniac") omitted.add("anoint_markers");
-        else if (j.kind === "undying_hate") omitted.add("undying_hate_r01_badge");
+        else if (j.kind === "undying_hate" && j.r01Disclaimer !== undefined)
+          omitted.add("undying_hate_r01_badge");
       }
       if (t.callouts.length > 0) omitted.add("callouts");
       if (t.paths.length > 0) omitted.add("paths");

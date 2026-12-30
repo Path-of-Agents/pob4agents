@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 43,
+    "lua": 49,
     "data": 31,
-    "total": 74
+    "total": 80
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -45,8 +45,8 @@
     },
     {
       "file": "lua/compare_slots_kernel.lua",
-      "bytes": 21660,
-      "sha256": "8b65e02e3a17dd61c2eb88dcb35d1cfbd9ec7e541fd8ba8452c925d5a7a47a3e"
+      "bytes": 22375,
+      "sha256": "b96526f32b010713d4503cccce69a6ea03436ee1dbd8d53dba2498934aa4713e"
     },
     {
       "file": "lua/cow_derived_cache.lua",
@@ -55,8 +55,8 @@
     },
     {
       "file": "lua/cow_spec_snapshot.lua",
-      "bytes": 17336,
-      "sha256": "eddb76d6410ed3e4f02e27a02c4f00ffd3ab09d2f683d40a71be452d49541636"
+      "bytes": 18617,
+      "sha256": "103df9182430d2c170caaa07dd4679015cd104bccf80d69629392cd624f3e84d"
     },
     {
       "file": "lua/deep_audit_probe.lua",
@@ -80,8 +80,8 @@
     },
     {
       "file": "lua/fast_calc_cow.lua",
-      "bytes": 23102,
-      "sha256": "98b0ef0beef9bfc9b88ed7d58043f58cab4691fb626b181bba01008d300c40c5"
+      "bytes": 23250,
+      "sha256": "7ba8f47ebe1c7563b3c23a68dd31b1add5d6b49672774777d85c117613c142ef"
     },
     {
       "file": "lua/headless_runner.lua",
@@ -89,14 +89,19 @@
       "sha256": "088df27a4b4b13a23ec6f1bc06fd0e3967b70d22942e8ae580c1adeaef110cdd"
     },
     {
+      "file": "lua/node_power_isolated.lua",
+      "bytes": 7277,
+      "sha256": "9297098ed34a870fdeee16c6ed619e92b0f4fba17d334c5c8bf1bcd8509876e0"
+    },
+    {
       "file": "lua/node_power_kernel.lua",
-      "bytes": 23342,
-      "sha256": "c65b2307962b65de3313ceae9dff38a22a826ddd633df7a10237626b9364e9db"
+      "bytes": 19759,
+      "sha256": "332e6e7515898c48e1c1bf86291d0f5478fe4e473207ce1ad97ce82a74aeec39"
     },
     {
       "file": "lua/notable_batch_eval.lua",
-      "bytes": 15931,
-      "sha256": "1cf63d1cef8e3efac6553d47e0b3d85aa1d96b05200b955ff454b60414e53692"
+      "bytes": 17153,
+      "sha256": "5747babd007ffe01a6d6ade01a9ac4389f85682b0077c708a752e67bae14888e"
     },
     {
       "file": "lua/pob_host.lua",
@@ -130,13 +135,38 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 22701,
-      "sha256": "4bb3954d15af395784ee4c029f0cacd62ec412322a1c0d1866c02e090fccef57"
+      "bytes": 23063,
+      "sha256": "9db56ccb7cdbef18a3a7abc0e150bb2c20b1eaa11b9c056a12985a36a63369c6"
     },
     {
       "file": "lua/poe2_split_personality_shield.lua",
       "bytes": 5524,
       "sha256": "7e587bdc9c4fefc1059b2ab4411fe6b903eb1d15a073e9a82c6b0def23e16faa"
+    },
+    {
+      "file": "lua/poe2_timeless_data.lua",
+      "bytes": 11615,
+      "sha256": "5a2b2a0f7f865b34064c799682c836421e72e6bcb6eb9fec9d79618a984ae591"
+    },
+    {
+      "file": "lua/poe2_timeless_diag.lua",
+      "bytes": 11724,
+      "sha256": "246b73c5b8ac883f88437bddca7901013b77a7d2f029b5b0843bf5ece84443bd"
+    },
+    {
+      "file": "lua/poe2_timeless_overrides.lua",
+      "bytes": 16139,
+      "sha256": "85ec3164822b41e840ccc152c4773bedae3d532e75066bcb92e59c6044603a6e"
+    },
+    {
+      "file": "lua/poe2_timeless_prng.lua",
+      "bytes": 5555,
+      "sha256": "6bf04fdb22a9951d5af8a88071b3294c136ab49444a0b4f10b2673f8a9b95f1f"
+    },
+    {
+      "file": "lua/poe2_timeless_shield.lua",
+      "bytes": 22004,
+      "sha256": "64a4e90193373f8a31f14bd34b3031cab1b9a0799d0cc4e3ce524bbdac0696f4"
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
@@ -195,8 +225,8 @@
     },
     {
       "file": "lua/tree_topology_kernel.lua",
-      "bytes": 13730,
-      "sha256": "c05710aa3aaec9b46186c00fa72ebbf6924c0d1b2fa01b40d731d4ccca9c0489"
+      "bytes": 14720,
+      "sha256": "3aadbf8833c9a9f7dcc674fb7f02fb45b736b775e3217e0600a724a9a31d2031"
     },
     {
       "file": "lua/tree_unlock_constraint.lua",
@@ -260,8 +290,8 @@
     },
     {
       "file": "data/CHANGELOG.md",
-      "bytes": 174939,
-      "sha256": "72b6dcd44d709b4373548d37665b2828087b0b7e5321cb981304644eb9090082"
+      "bytes": 182555,
+      "sha256": "7d896535053df7ec105a6851a0fa8af3b6c0411e9f75e5234e81774280ddc6d4"
     },
     {
       "file": "data/craft_jackpot_whitelist.json",
@@ -280,8 +310,8 @@
     },
     {
       "file": "data/han_fold.json",
-      "bytes": 50735,
-      "sha256": "29e2cdfed46bd17afebad07f44357b070c56d9b57e3ac914bb38fa935ea32a30"
+      "bytes": 50753,
+      "sha256": "da989316a3019c6c2ad1dc42a81f2c510c0e0f05529260d80673d7218b3dfaa8"
     },
     {
       "file": "data/live_currency_catalog.json",

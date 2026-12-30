@@ -155,12 +155,25 @@ export interface IsolatedStarOverlayInput {
   readonly color?: string | undefined;
 }
 
+export interface TreeConqueredNodeInfo {
+  readonly nodeId: number;
+  readonly name: string;
+  readonly nameZh?: string | undefined;
+  readonly originalName?: string | undefined;
+  readonly conquerorType?: string | undefined;
+  readonly desecrated?: boolean | undefined;
+}
+
 export interface UndyingHateOverlayInput {
   readonly kind: "undying_hate";
   readonly socketNodeId: number;
   readonly tier?: string | undefined;
   readonly label?: string | undefined;
   readonly color?: string | undefined;
+  readonly liveSimulated?: boolean | undefined;
+  readonly conquerorType?: string | undefined;
+  readonly guardWarning?: string | undefined;
+  readonly conqueredNotables?: readonly TreeConqueredNodeInfo[] | undefined;
 }
 
 export type TreeJewelOverlayInput =
@@ -239,7 +252,11 @@ export interface UndyingHateOverlay {
   readonly tier: string;
   readonly radius: number;
   readonly hitNodeIds: readonly number[];
-  readonly r01Disclaimer: typeof UNDYING_HATE_R01_DISCLAIMER;
+  readonly r01Disclaimer?: string | undefined;
+  readonly liveSimulated?: boolean | undefined;
+  readonly conquerorType?: string | undefined;
+  readonly guardWarning?: string | undefined;
+  readonly conqueredNotables?: readonly TreeConqueredNodeInfo[] | undefined;
   readonly label: string;
   readonly color: string;
 }

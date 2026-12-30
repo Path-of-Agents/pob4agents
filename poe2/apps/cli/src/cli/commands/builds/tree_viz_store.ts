@@ -103,6 +103,22 @@ const JewelOverlayInputSchema = z.discriminatedUnion("kind", [
     tier: z.string().optional(),
     label: z.string().optional(),
     color: z.string().optional(),
+    liveSimulated: z.boolean().optional(),
+    conquerorType: z.string().optional(),
+    guardWarning: z.string().optional(),
+    conqueredNotables: z
+      .array(
+        z.strictObject({
+          nodeId: PositiveIntSchema,
+          name: z.string().min(1),
+          nameZh: z.string().optional(),
+          originalName: z.string().optional(),
+          conquerorType: z.string().optional(),
+          desecrated: z.boolean().optional(),
+        }),
+      )
+      .readonly()
+      .optional(),
   }),
 ]);
 

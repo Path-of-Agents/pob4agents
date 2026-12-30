@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, ownValue, readOptionalNumber } from "@pob4agents/core";
+import {
+  foldHan,
+  isRecord,
+  ownValue,
+  readOptionalNumber,
+  readOptionalString,
+} from "@pob4agents/core";
 import { matchQuestRewardsFromStats, type QuestRewardSpecInput } from "./quest_config.js";
 import {
   matchChoiceQuestEffectId,
@@ -293,6 +299,82 @@ export interface ParsedWeGameTree {
   readonly questPassiveCount: number;
 }
 
+function matchAttrKindByLabel(raw: string): "str" | "dex" | "int" | null {
+  const norm = foldHan(raw).trim().toLowerCase();
+  if (norm.length === 0) return null;
+  const isStr = norm === "strength" || norm === "力量";
+  const isDex = norm === "dexterity" || norm === "敏捷";
+  const isInt = norm === "intelligence" || norm === "智慧" || norm === "智力";
+  if (isStr) return "str";
+  if (isDex) return "dex";
+  if (isInt) return "int";
+  return null;
+}
+
+function matchSingleAttrKindFromStats(stats: unknown): "str" | "dex" | "int" | null {
+  if (!Array.isArray(stats)) return null;
+  let found: "str" | "dex" | "int" | null = null;
+  for (const raw of stats) {
+    if (typeof raw !== "string") continue;
+    for (const part of raw.split(/\r?\n/)) {
+      const norm = foldHan(part).trim().toLowerCase();
+      if (norm.includes("all attributes") || norm.includes("全属性") || norm.includes("所有属性")) {
+        continue;
+      }
+      let kind: "str" | "dex" | "int" | null = null;
+      if (/\bto strength\b/.test(norm) || /(?:^|\s|\d)力量$/.test(norm)) kind = "str";
+      else if (/\bto dexterity\b/.test(norm) || /(?:^|\s|\d)敏捷$/.test(norm)) kind = "dex";
+      else if (/\bto intelligence\b/.test(norm) || /(?:^|\s|\d)(?:智慧|智力)$/.test(norm)) {
+        kind = "int";
+      }
+      if (kind !== null) {
+        if (found !== null && found !== kind) return null;
+        found = kind;
+      }
+    }
+  }
+  return found;
+}
+
+function classifyAttributeOverrideNode(
+  v: Readonly<Record<string, unknown>>,
+): "str" | "dex" | "int" | null {
+  const str = readOptionalNumber(v, "grantedStrength") ?? 0;
+  const dex = readOptionalNumber(v, "grantedDexterity") ?? 0;
+  const intVal = readOptionalNumber(v, "grantedIntelligence") ?? 0;
+  const posCount = (str > 0 ? 1 : 0) + (dex > 0 ? 1 : 0) + (intVal > 0 ? 1 : 0);
+  if (posCount === 0) return null;
+  if (posCount === 1) {
+    if (str > 0) return "str";
+    if (dex > 0) return "dex";
+    return "int";
+  }
+  // Multiple granted attributes > 0 (e.g. conquered attribute node with "+X to all Attributes"
+  // or a bonus attribute mod): prefer explicit node name, then unique strict maximum, then single-attr stat line.
+  const byName = matchAttrKindByLabel(readOptionalString(v, "name") ?? "");
+  if (
+    byName !== null &&
+    ((byName === "str" && str > 0) ||
+      (byName === "dex" && dex > 0) ||
+      (byName === "int" && intVal > 0))
+  ) {
+    return byName;
+  }
+  if (str > dex && str > intVal) return "str";
+  if (dex > str && dex > intVal) return "dex";
+  if (intVal > str && intVal > dex) return "int";
+  const byStat = matchSingleAttrKindFromStats(v.stats);
+  if (
+    byStat !== null &&
+    ((byStat === "str" && str > 0) ||
+      (byStat === "dex" && dex > 0) ||
+      (byStat === "int" && intVal > 0))
+  ) {
+    return byStat;
+  }
+  return null;
+}
+
 export function parseWeGameTreeSection(
   tree: Readonly<Record<string, unknown>>,
   translator: WeGameTranslator,
@@ -361,9 +443,10 @@ export function parseWeGameTreeSection(
         }
         continue;
       }
-      if ((readOptionalNumber(v, "grantedStrength") ?? 0) > 0) strSet.add(nid);
-      else if ((readOptionalNumber(v, "grantedDexterity") ?? 0) > 0) dexSet.add(nid);
-      else if ((readOptionalNumber(v, "grantedIntelligence") ?? 0) > 0) intSet.add(nid);
+      const attrKind = classifyAttributeOverrideNode(v);
+      if (attrKind === "str") strSet.add(nid);
+      else if (attrKind === "dex") dexSet.add(nid);
+      else if (attrKind === "int") intSet.add(nid);
     }
   }
   const variantOverrides: WeGameVariantOverride[] = [...mergedVariantOverrides.entries()]

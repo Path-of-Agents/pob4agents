@@ -342,4 +342,94 @@ describe("Tier 1 HTML, Tier 2 SVG, callout repulsion, security guards, and Tier 
     assert.ok(degraded.omittedVisualFeatures.includes("mastery_effects"));
     assert.ok(degraded.degradationNotes.some((n) => n.includes("variantOverrides")));
   });
+
+  it("defaults undying_hate radius tier to very_large while preserving the R-01 disclaimer", () => {
+    const baseMap = loadTreeVizBaseMap();
+    const defaultScene = buildTreeScene(baseMap, {
+      title: "Undying Hate Default Radius",
+      allocated: [45196],
+      jewels: [{ kind: "undying_hate", socketNodeId: 45196 }],
+    });
+    const largeScene = buildTreeScene(baseMap, {
+      title: "Undying Hate Large Radius",
+      allocated: [45196],
+      jewels: [{ kind: "undying_hate", socketNodeId: 45196, tier: "large" }],
+    });
+    const uhDefault = defaultScene.jewels.find((j) => j.kind === "undying_hate");
+    const uhLarge = largeScene.jewels.find((j) => j.kind === "undying_hate");
+    assert.ok(uhDefault !== undefined && uhLarge !== undefined);
+    assert.equal(uhDefault.tier, "very_large");
+    assert.ok(
+      uhDefault.radius > uhLarge.radius,
+      `expected very_large radius (${uhDefault.radius}) > large radius (${uhLarge.radius})`,
+    );
+    assert.equal(uhDefault.r01Disclaimer, UNDYING_HATE_R01_DISCLAIMER);
+  });
+
+  it("soft-retires blanket R-01 warning when liveSimulated is true and renders conquered/desecrated notable badges in SVG and HTML", () => {
+    const baseMap = loadTreeVizBaseMap();
+    const liveScene = buildTreeScene(baseMap, {
+      title: "Undying Hate Live Simulated",
+      allocated: [61834, 63659, 37688, 27417],
+      jewels: [
+        {
+          kind: "undying_hate",
+          socketNodeId: 61834,
+          liveSimulated: true,
+          conquerorType: "abyss",
+          conqueredNotables: [
+            {
+              nodeId: 63659,
+              name: "Grand Tribute",
+              originalName: "Clever Construction",
+              desecrated: true,
+            },
+            {
+              nodeId: 27417,
+              name: "Mystic Brew",
+              originalName: "Explosives Expert",
+            },
+          ],
+        },
+      ],
+    });
+    const uhLive = liveScene.jewels.find((j) => j.kind === "undying_hate");
+    assert.ok(uhLive !== undefined);
+    assert.equal(uhLive.liveSimulated, true);
+    assert.equal(uhLive.r01Disclaimer, undefined);
+    assert.equal(uhLive.conqueredNotables?.length, 2);
+
+    const svgLive = renderTreeSceneSvg(baseMap, liveScene, { width: 1080, height: 680 });
+    assert.equal(svgLive.svg.includes("R-01"), false);
+    assert.ok(svgLive.svg.includes("[亵渎]"));
+    assert.ok(svgLive.svg.includes("Grand Tribute"));
+    assert.ok(svgLive.svg.includes("Clever Construction"));
+    assert.ok(svgLive.svg.includes("[征服]"));
+    assert.ok(svgLive.svg.includes("Mystic Brew"));
+
+    const htmlLive = renderTreeSceneHtml(baseMap, liveScene);
+    assert.ok(htmlLive.html.includes("Grand Tribute"));
+    assert.ok(htmlLive.html.includes("Clever Construction"));
+    assert.equal(htmlLive.html.includes(UNDYING_HATE_R01_DISCLAIMER), false);
+
+    // Guard-warning degradation restores R-01 disclaimer even if liveSimulated was requested.
+    const guardScene = buildTreeScene(baseMap, {
+      title: "Undying Hate Guard Degraded",
+      allocated: [61834],
+      jewels: [
+        {
+          kind: "undying_hate",
+          socketNodeId: 61834,
+          liveSimulated: true,
+          guardWarning: "treeVersion 1_1 mismatch",
+        },
+      ],
+    });
+    const uhGuard = guardScene.jewels.find((j) => j.kind === "undying_hate");
+    assert.ok(uhGuard !== undefined);
+    assert.equal(uhGuard.liveSimulated, undefined);
+    assert.ok((uhGuard.r01Disclaimer ?? "").includes("R-01"));
+    const svgGuard = renderTreeSceneSvg(baseMap, guardScene, { width: 1080, height: 680 });
+    assert.ok(svgGuard.svg.includes("R-01"));
+  });
 });

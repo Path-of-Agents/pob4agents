@@ -26,6 +26,8 @@ describe("han fold table", () => {
     }
     assert.ok(fromAsset.size > 2000);
     assert.deepEqual(new Map([...HAN_FOLD_MAP].sort()), new Map([...fromAsset].sort()));
+    assert.equal(HAN_FOLD_MAP.get("昇"), "升");
+    assert.equal(HAN_FOLD_MAP.get("線"), "线");
   });
 
   it("hasCjk covers CJK Unified, Ext-A, Compatibility Ideographs, and Kana", () => {

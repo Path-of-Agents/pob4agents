@@ -320,6 +320,8 @@ describe("@pob4agents/analyzer — CoW what-if, #TG-TS3 POE2-NO-OP, #34-B4, #14 
     assert.equal(radar.discoveredSocketCount, 2);
     assert.deepEqual(radar.discoveredSocketIds, [77001, 77002]);
     assert.ok(radar.r01Disclosure.includes("R-01"));
+    assert.ok(radar.r01Disclosure.includes("Zero-LUT TinyMT32"));
+    assert.ok(radar.r01Disclosure.includes("NOT fabricated"));
     assert.ok(radar.warnings.some((w) => w.includes("R-01")));
 
     // Verify Megalomaniac uses STRICT `explicit` domain (`explicit.stat_2954116742|*`), NEVER `enchant`.

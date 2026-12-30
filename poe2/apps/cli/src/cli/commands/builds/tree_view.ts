@@ -21,6 +21,12 @@ import {
   resolveClassIdentity,
 } from "./tree_view_args.js";
 import {
+  baseFieldsFromLive,
+  buildLiveTimelessOverlays,
+  fetchLiveTreeContextBestEffort,
+  resolveLiveTimelessOverlay,
+} from "./tree_viz_live_context.js";
+import {
   ALLOWED_HTML_EXTENSIONS,
   ALLOWED_SVG_EXTENSIONS,
   openTargetInBrowser,
@@ -28,7 +34,6 @@ import {
   type TreeViewPoe2DbOutput,
   validateSafeVizFilePath,
 } from "./tree_viz_open.js";
-import { fetchLiveTreeContextBestEffort } from "./tree_viz_scenes.js";
 import {
   loadBaseMapForCli,
   loadLastTreeScene,
@@ -58,6 +63,7 @@ async function resolveTreeViewSceneInput(
     readonly explicitTitle?: string | undefined;
     readonly engineDir?: string | undefined;
     readonly targetSlot: string;
+    readonly explicitTarget: boolean;
   },
 ): Promise<ResolvedViewSource> {
   let source = "last_tree_scene";
@@ -124,11 +130,28 @@ async function resolveTreeViewSceneInput(
       }
     }
   } else if (opts.parsedJewels.length > 0 && !opts.wantDiff) {
+    let resolvedJewels: readonly TreeJewelOverlayInput[] = [...opts.parsedJewels];
+    let liveBase: Partial<SerializableTreeSceneInput> = {};
+    let jewelSource = "offline_jewels";
+    if (opts.explicitTarget && opts.parsedJewels.some((j) => j.kind === "undying_hate")) {
+      const daemonUp = await hasRunningDaemon({
+        runtimeDir: ctx.runtimeDir,
+        env: ctx.env,
+        platform: ctx.options.platform,
+      }).catch(() => false);
+      const live = daemonUp ? await fetchLiveTreeContextBestEffort(ctx, opts.targetSlot) : null;
+      if (live !== null) {
+        liveBase = baseFieldsFromLive(live);
+        resolvedJewels = opts.parsedJewels.map((j) => resolveLiveTimelessOverlay(live, j));
+        jewelSource = `live_jewels (${opts.targetSlot})`;
+      }
+    }
     sceneInput = {
+      ...liveBase,
       title: opts.explicitTitle ?? "PoE2 Jewel Overlay",
-      jewels: [...opts.parsedJewels],
+      jewels: [...resolvedJewels],
     };
-    source = "offline_jewels";
+    source = jewelSource;
   } else {
     const savedDoc = loadLastTreeScene(ctx.runtimeDir);
     if (savedDoc !== null) {
@@ -163,24 +186,11 @@ async function resolveTreeViewSceneInput(
           },
         );
       }
+      const liveTimeless = buildLiveTimelessOverlays(live);
       sceneInput = {
+        ...baseFieldsFromLive(live),
         title: opts.explicitTitle ?? `Live Tree (${opts.targetSlot})`,
-        ...(live.className !== undefined ? { className: live.className } : {}),
-        ...(live.ascendClassName !== undefined ? { ascendClassName: live.ascendClassName } : {}),
-        ...(live.classId !== undefined ? { classId: live.classId } : {}),
-        ...(live.ascendClassId !== undefined ? { ascendClassId: live.ascendClassId } : {}),
-        allocated: [...live.allocated],
-        ...(live.weaponSets !== undefined
-          ? {
-              weaponSets: {
-                ws1: [...live.weaponSets.ws1],
-                ws2: [...live.weaponSets.ws2],
-                ws3: [...live.weaponSets.ws3],
-              },
-            }
-          : {}),
-        ...(live.attrOverrides !== undefined ? { attrOverrides: live.attrOverrides } : {}),
-        ...(live.variantOverrides !== undefined ? { variantOverrides: live.variantOverrides } : {}),
+        ...(liveTimeless.length > 0 ? { jewels: liveTimeless } : {}),
       };
       source = `live_slot (${opts.targetSlot})`;
       allowOnlineFullBuild = true;
@@ -210,6 +220,7 @@ async function applyViewSceneOverrides(
     readonly explicitTitle?: string | undefined;
     readonly engineDir?: string | undefined;
     readonly targetSlot: string;
+    readonly explicitTarget: boolean;
   },
 ): Promise<SerializableTreeSceneInput> {
   let sceneInput = initial;
@@ -238,7 +249,11 @@ async function applyViewSceneOverrides(
     }
   }
 
-  if (opts.parsedJewels.length > 0 && source !== "offline_jewels") {
+  if (
+    opts.parsedJewels.length > 0 &&
+    source !== "offline_jewels" &&
+    !source.startsWith("live_jewels (")
+  ) {
     const nextTabs = sceneInput.tabs?.map((tab) => ({
       ...tab,
       jewels: [...(tab.jewels ?? []), ...opts.parsedJewels],
@@ -455,6 +470,7 @@ export async function handleTreeView(
     explicitTitle: parsed.strings.get("--title"),
     engineDir,
     targetSlot,
+    explicitTarget: explicitTargetFlag !== undefined,
   });
 
   const baseMap = loadBaseMapForCli(ctx, {

@@ -1,5 +1,40 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.3.2
+<!-- announce -->
+
+### 中文
+
+- **永恒珠宝 Zero-LUT 纯 LuaJIT 运行期护盾与 Slice 2 全链路闭环**：
+  - **Zero-LUT `TinyMT32` 运行期自动退位护盾与核心核联动**：新增纯 LuaJIT FFI `TinyMT32` 永恒珠宝运行期护盾（`poe2_timeless_*.lua` 与 `node_power_isolated.lua`，零 35 MiB LUT 体积膨胀），实时模拟「英雄的悲歌（`Heroic Tragedy`）」37 个大点与「不朽之恨（`Undying Hate`）」29 个大点 + 25 条深渊亵渎覆盖大点（`AbyssJewelHistoricOverrideNotable`）；自带 `1_0` 树指纹 fail-closed 守卫，未来上游 PoB2 PR #3194 到位后自动退位；联动 `notable_batch_eval` / `tree_topology_kernel` / `get_tree_state` / `node_power_isolated`；`tree_viz` 按插槽、征服者与种子严格隔离展示征服节点与 `[亵渎]` 徽章，并在护盾激活时软退役笼统 `R-01`（#510）。
+  - **永恒珠宝 Slice 0 前置修复（多语言导入、CoW 与可视化半径）**：补齐 25/25 深渊历史覆盖大点 EN/CN/TW 真源表；修复 WeGame 国服「被抑制」/ 台服「被征服」、富链接与 `Historic` 页脚及全属性节点解析；补齐 `d2core` 历史大点哈希映射与富链接剥离；修复 CoW `limitDisabled` 还原与 `compare_slots` Timeless 路由，并将 `tree_viz` 中 `undying_hate` 默认半径修正为 `very_large`（#504）。
+- **发版前全链路精度加固（Historic 限 1、可视化直出、多行插槽与繁中检索）**：
+  - **`Limited to: 1 Historic` 预同步**：在 `PassiveSpec:BuildAllDependsAndPaths` 执行前按 `CalcSetup.lua` `orderedSlots` 口径预同步 `item.jewelData.limitDisabled`（尊重 `ignoreJewelLimits`），杜绝双 Historic 珠宝在加载或 `what-if equip` 中叠加生效，且卸载前序珠宝后剩余合法永恒珠宝立即恢复征服与亵渎大点（#511）。
+  - **`tree_viz` 活引擎永恒珠宝覆盖层全路径可达**：在 `tree view`（`live_slot` 及 `--jewel <socket>:<family> --target <slot>`）、`tree jewel-radar --include-timeless|--families ... --viz` 与 `tree plan|prune --viz` 中直出已装备永恒珠宝实算征服大点与 `[亵渎]` 徽章（同时保持 `timelessSeedLutFabricated: false` 与未装备/跨家族 `[R-01]` 隔离）；新增 `--jewel` `heroic_tragedy` / `ht` 别名并修复 `From Nothing` 重复叠加（#511）。
+  - **多行 `Sockets: J` 累加与繁中 `ground` 回退**：同步修复 `item inspect`（`mod_matcher.ts`）与 `rune rank`（`socket_rules.ts`）对尾随 `Sockets: J` 的累加解析，不再清零工匠符文孔计数；在 `han_fold` 补充 `昇->升`、修正 `線->线`（U+7EBF），并放宽 `ground` 在直接检索命中参考条目但 `cards=0` 时仍走繁中运行时回退与去重合并（修复 `pob2 ground "心靈昇華"` 漏检全部 3 张机制卡）（#511）。
+- **社区贡献与依赖维护**：
+  - 感谢 @crazydb911 为 `pob2 instill lookup` 与 `pob2 ground` 支持接入本机 `zh-rTW` 繁体中文运行时索引（零污染简中真源）（#492）。
+  - 感谢 @lifan-builds 修复 Trade2 物品文本渲染以保留插槽与嵌符文头（`Sockets: S` / `Rune:` / `Sockets: J`）、修复尾随 `Sockets: J` 清零工匠孔计数，并补充 `ATTRIBUTION.md`（#502）。
+  - 感谢 @liuzhanhao-923 修复实验性 `blueflame.ts` 元素解放伤害在转换与「获得额外」前解析基础伤害（#503）。
+  - 升级 `/poe2` 2 项开发依赖补丁（`@biomejs/biome 2.6.12`、`@modelcontextprotocol/node 2.1.3`）（#499）。
+- 发布日期：`2026-12-30`；引擎、汉化包与 13 项发版资产布局不变：`PoB2 v0.28.1`（`60e8e7c4`，branch `master`），`PobTools-zh v1.8.17` / `data-30`。
+
+### English
+
+- **Zero-LUT LuaJIT Timeless Jewel Runtime Shield & Slice 2 End-to-End Support**:
+  - **Zero-LUT `TinyMT32` self-retiring runtime shield & kernel integration**: added a pure LuaJIT FFI `TinyMT32` Timeless Jewel runtime shield (`poe2_timeless_*.lua` and `node_power_isolated.lua`, zero 35 MiB LUT bloat) simulating 37 `Heroic Tragedy` notables, 29 `Undying Hate` notables, and 25 Abyss desecrated override notables (`AbyssJewelHistoricOverrideNotable`); includes a fail-closed `1_0` tree-fingerprint guard and automatic retirement once upstream PoB2 PR #3194 lands; integrated across `notable_batch_eval`, `tree_topology_kernel`, `get_tree_state`, and `node_power_isolated`; `tree_viz` scopes conquered notables and desecrated badges strictly by socket, conqueror, and seed while soft-retiring the blanket `R-01` warning when active (#510).
+  - **Timeless Jewel Slice 0 foundations (i18n, import, CoW & tree-viz radius)**: added the 25/25 Abyss historic notable EN/CN/TW source table; fixed WeGame CN (`被抑制`) / TW (`被征服`), rich-link stripping, `Historic` footer, and all-attribute node handling; added `d2core` historic notable hash mapping and rich-link stripping; fixed CoW `limitDisabled` restoration and `compare_slots` Timeless routing, and corrected the default `tree_viz` radius for `undying_hate` to `very_large` (#504).
+- **Pre-Release Precision Hardening (Historic Limit Sync, Live `tree_viz`, Multi-Line `Sockets: J` & `zh-TW` Grounding)**:
+  - **`Limited to: 1 Historic` pre-sync**: synchronized `item.jewelData.limitDisabled` ahead of `PassiveSpec:BuildAllDependsAndPaths` matching `CalcSetup.lua` `orderedSlots` and `ignoreJewelLimits` semantics, preventing dual Historic stacking across build loads and `what-if equip` while immediately restoring the sole remaining legal Timeless jewel when the earlier socket is removed (#511).
+  - **Reachable live Timeless `tree_viz` overlays & `heroic_tragedy` support**: wired live equipped Timeless conquered notables and `[亵渎]` badges into `tree view` (`live_slot` and `--jewel <socket>:<family> --target <slot>`), `tree jewel-radar --include-timeless|--families ... --viz`, and `tree plan|prune --viz` while keeping `timelessSeedLutFabricated: false` and strict `[R-01]` isolation for unequipped or cross-family overlays; added `heroic_tragedy`/`ht` aliases and fixed `From Nothing` keystone overlay deduplication (#511).
+  - **Multi-line `Sockets: J` accumulation & `zh-TW` `ground` fallback**: aligned `item inspect` (`mod_matcher.ts`) and `rune rank` (`socket_rules.ts`) to accumulate `Sockets:` headers so trailing `Sockets: J` lines never reset artificer rune socket counts; added `昇->升` and fixed `線->线` (U+7EBF) in `han_fold`, and allowed `runGroundZhTwFallback` whenever `direct.cards.length === 0` (even on partial reference hits) with deduplicated merging, restoring all 3 Mind Over Matter cards for `pob2 ground "心靈昇華"` (#511).
+- **Community Contributions & Maintenance**:
+  - Thanks to @crazydb911 for adding local `zh-rTW` runtime dictionary lookup to `pob2 instill lookup` and `pob2 ground` with zero contamination of the Simplified Chinese SSOT (#492).
+  - Thanks to @lifan-builds for preserving socket and socketed rune headers (`Sockets: S` / `Rune:` / `Sockets: J`) in Trade2 item text rendering, fixing trailing `Sockets: J` resetting artificer socket counts, and updating `ATTRIBUTION.md` (#502).
+  - Thanks to @liuzhanhao-923 for fixing experimental `blueflame.ts` Elemental Discharge damage resolution to resolve base damage sources before conversion and gain-as-extra (#503).
+  - Upgraded 2 `/poe2` dev/runtime patch dependencies (`@biomejs/biome 2.6.12`, `@modelcontextprotocol/node 2.1.3`) (#499).
+- Release date: `2026-12-30`; engine, Chinese pack, and 13-asset release layout are unchanged: `PoB2 v0.28.1` (`60e8e7c4`, branch `master`) and `PobTools-zh v1.8.17` / `data-30`.
+
 ## v0.3.1
 <!-- announce -->
 

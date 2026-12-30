@@ -5,10 +5,17 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { buildTreeScene, loadTreeVizBaseMap } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, isRecord, TOKEN_HEADER } from "@pob4agents/core";
 import { BridgeClient } from "@pob4agents/lua-bridge";
 import { DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
-import { fetchLiveTreeContextBestEffort } from "../src/cli/commands/builds/tree_viz_scenes.js";
+import { parseJewelOverlaySpec } from "../src/cli/commands/builds/tree_view_args.js";
+import {
+  buildSceneFromJewelRadar,
+  extractLiveTreeContext,
+  fetchLiveTreeContextBestEffort,
+} from "../src/cli/commands/builds/tree_viz_scenes.js";
+import { toTreeSceneInput } from "../src/cli/commands/builds/tree_viz_store.js";
 import type { CliCommandContext } from "../src/cli/types.js";
 import { CLI_VERSION, DaemonManager, writeDaemonState } from "../src/index.js";
 
@@ -229,5 +236,173 @@ describe("tree visualization full daemon context and bridge_rpc config whitespac
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("defaults undying_hate and heroic tragedy jewel radar & CLI specs to very_large radius", () => {
+    const { sceneInput } = buildSceneFromJewelRadar(
+      {
+        candidates: [
+          { jewelFamily: "Undying Hate", socketNodeId: 45196 },
+          { jewelFamily: "Heroic Tragedy", socketNodeId: 58953 },
+        ],
+      },
+      null,
+      null,
+    );
+    assert.deepEqual(sceneInput.jewels, [
+      { kind: "undying_hate", socketNodeId: 45196, tier: "very_large" },
+      { kind: "undying_hate", socketNodeId: 58953, tier: "very_large" },
+    ]);
+    assert.deepEqual(parseJewelOverlaySpec("45196:undying_hate"), {
+      kind: "undying_hate",
+      socketNodeId: 45196,
+      tier: "very_large",
+    });
+    assert.deepEqual(parseJewelOverlaySpec("uh:45196"), {
+      kind: "undying_hate",
+      socketNodeId: 45196,
+      tier: "very_large",
+    });
+    assert.deepEqual(parseJewelOverlaySpec("60735:heroic_tragedy"), {
+      kind: "undying_hate",
+      socketNodeId: 60735,
+      tier: "very_large",
+      conquerorType: "kalguur",
+    });
+    assert.deepEqual(parseJewelOverlaySpec("heroic_tragedy:60735"), {
+      kind: "undying_hate",
+      socketNodeId: 60735,
+      tier: "very_large",
+      conquerorType: "kalguur",
+    });
+    assert.deepEqual(parseJewelOverlaySpec("ht:60735:very_large"), {
+      kind: "undying_hate",
+      socketNodeId: 60735,
+      tier: "very_large",
+      conquerorType: "kalguur",
+    });
+    assert.throws(
+      () => parseJewelOverlaySpec("60735:bogus_tier"),
+      (err: unknown) => {
+        assert.ok(err instanceof AppError);
+        assert.match(err.message, /undying_hate/);
+        assert.match(err.message, /heroic_tragedy/);
+        return true;
+      },
+    );
+
+    // From Nothing candidates resolve by keystone anchorName (never colliding onto socketNodeId) and deduplicate.
+    const bm = loadTreeVizBaseMap();
+    const ksNames = [...bm.keystoneIds]
+      .map((id) => bm.nodes.get(id))
+      .filter((n) => n !== undefined && n.name.length > 0)
+      .slice(0, 2);
+    assert.equal(ksNames.length, 2);
+    const { sceneInput: fnScene } = buildSceneFromJewelRadar(
+      {
+        candidates: [
+          { jewelFamily: "From Nothing", socketNodeId: 61834, anchorName: ksNames[0]?.name },
+          { jewelFamily: "From Nothing", socketNodeId: 61834, anchorName: ksNames[1]?.name },
+          { jewelFamily: "From Nothing", socketNodeId: 61834, anchorName: ksNames[0]?.name },
+        ],
+      },
+      null,
+      bm,
+    );
+    assert.deepEqual(fnScene.jewels, [
+      { kind: "from_nothing", keystoneNodeId: ksNames[0]?.nodeId, tier: "small" },
+      { kind: "from_nothing", keystoneNodeId: ksNames[1]?.nodeId, tier: "small" },
+    ]);
+
+    const liveConquered = {
+      allocated: [61834, 63659],
+      conqueringSockets: {
+        "61834": { conquerorType: "abyss", jewelSeed: 8205 },
+      },
+      conqueredNodes: [
+        {
+          nodeId: 63659,
+          name: "Grand Tribute",
+          originalName: "Clever Construction",
+          conquerorType: "abyss",
+          desecrated: true,
+          socketId: 61834,
+        },
+      ],
+    };
+    const { sceneInput: liveScene } = buildSceneFromJewelRadar(
+      {
+        candidates: [
+          { jewelFamily: "Undying Hate", socketNodeId: 61834, seed: 8205 },
+          { jewelFamily: "Heroic Tragedy", socketNodeId: 58953 },
+          { jewelFamily: "Undying Hate", socketNodeId: 61834, seed: 9999 },
+          { jewelFamily: "Undying Hate", socketNodeId: 58953 },
+          { jewelFamily: "Heroic Tragedy", socketNodeId: 61834 },
+        ],
+      },
+      liveConquered,
+      null,
+    );
+    assert.deepEqual(liveScene.jewels, [
+      {
+        kind: "undying_hate",
+        socketNodeId: 61834,
+        tier: "very_large",
+        liveSimulated: true,
+        conquerorType: "abyss",
+        conqueredNotables: [
+          {
+            nodeId: 63659,
+            name: "Grand Tribute",
+            originalName: "Clever Construction",
+            conquerorType: "abyss",
+            desecrated: true,
+          },
+        ],
+      },
+      { kind: "undying_hate", socketNodeId: 58953, tier: "very_large" },
+      { kind: "undying_hate", socketNodeId: 61834, tier: "very_large" },
+      { kind: "undying_hate", socketNodeId: 58953, tier: "very_large" },
+      { kind: "undying_hate", socketNodeId: 61834, tier: "very_large" },
+    ]);
+
+    const baseMap = loadTreeVizBaseMap();
+    const builtDual = buildTreeScene(baseMap, toTreeSceneInput(liveScene));
+    const uhOverlays = builtDual.jewels.filter((j) => j.kind === "undying_hate");
+    assert.equal(uhOverlays.length, 5);
+    assert.equal(uhOverlays[0]?.liveSimulated, true);
+    assert.equal(uhOverlays[0]?.r01Disclaimer, undefined);
+    assert.equal(uhOverlays[0]?.conqueredNotables?.length, 1);
+    for (let idx = 1; idx < uhOverlays.length; idx += 1) {
+      assert.equal(uhOverlays[idx]?.liveSimulated, undefined);
+      assert.equal(uhOverlays[idx]?.conqueredNotables, undefined);
+      assert.ok((uhOverlays[idx]?.r01Disclaimer ?? "").includes("R-01"));
+    }
+
+    // Strict /^\d+$/ override keys: malformed trailing-garbage keys like "63659abc" must be ignored.
+    const strictCtx = extractLiveTreeContext({
+      allocatedNodes: [61834, 63659],
+      overrides: {
+        "63659abc": { why: "conquered", name: "GarbageKey", nodeType: "Notable" },
+        "61834xyz": { why: "conquered", nodeType: "Socket", conquerorType: "abyss" },
+      },
+    });
+    assert.ok(strictCtx !== null);
+    assert.equal(strictCtx.conqueredNodes, undefined);
+    assert.equal(strictCtx.conqueringSockets, undefined);
+
+    const { sceneInput: guardScene } = buildSceneFromJewelRadar(
+      { candidates: [{ jewelFamily: "Undying Hate", socketNodeId: 61834 }] },
+      { ...liveConquered, timelessGuardWarning: "treeVersion 1_1 mismatch" },
+      null,
+    );
+    assert.deepEqual(guardScene.jewels, [
+      {
+        kind: "undying_hate",
+        socketNodeId: 61834,
+        tier: "very_large",
+        guardWarning: "treeVersion 1_1 mismatch",
+      },
+    ]);
   });
 });
