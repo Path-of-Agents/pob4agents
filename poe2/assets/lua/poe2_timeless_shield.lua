@@ -43,25 +43,6 @@ local function has_native_lut_zips()
 		and file_exists("Data/TimelessJewelData/UndyingHateOverrides.zip")
 end
 
-local function clone_override_node(src)
-	local stats = {}
-	for k, v in pairs(src.stats or {}) do
-		stats[k] = { min = v.min, max = v.max, fmt = v.fmt }
-	end
-	local sd, sorted = {}, {}
-	for i = 1, #(src.sd or {}) do sd[i] = src.sd[i] end
-	for i = 1, #(src.sortedStats or {}) do sorted[i] = src.sortedStats[i] end
-	return {
-		id = src.id,
-		hash = src.hash,
-		dn = src.dn,
-		sd = sd,
-		stats = stats,
-		sortedStats = sorted,
-		type = "Notable",
-	}
-end
-
 local function resolve_class(global_cls, common_name, build_getter, field_name)
 	local cls = (common_name and type(common) == "table" and type(common.classes) == "table" and common.classes[common_name])
 		or (type(global_cls) == "table" and global_cls)
@@ -265,7 +246,7 @@ function M.create(resolve_tab_class, host)
 		if type(leg.overrides) ~= "table" or #leg.overrides == 0 then
 			leg.overrides = {}
 			for i = 1, #OVERRIDES do
-				leg.overrides[i] = clone_override_node(OVERRIDES[i])
+				leg.overrides[i] = DIAG.clone_override_node(OVERRIDES[i])
 			end
 			leg._pob2_timeless_overrides_injected = true
 		end
@@ -471,6 +452,7 @@ function M.create(resolve_tab_class, host)
 		local unpack_fn = unpack or table.unpack
 		cls.BuildAllDependsAndPaths = function(self, ...)
 			if state.layerB.retired then return orig_build(self, ...) end
+			DIAG.sync_jewel_limit_disabled(self)
 			self.desecratedNodes = {}
 			for _, nd in pairs(self.nodes or {}) do
 				if type(nd) == "table" then

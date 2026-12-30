@@ -198,9 +198,10 @@ function resolveJewelOverlay(
           ];
         },
       );
+      const familyNameZh = conqType === "kalguur" ? "英雄的悲歌" : "不朽之恨";
       const defLabel = isLive
-        ? `${conqType === "kalguur" ? "英雄的悲歌" : "不朽之恨"} #${sock.nodeId} (实时征服)`
-        : `不朽之恨 #${sock.nodeId} [R-01 仅影响圈]`;
+        ? `${familyNameZh} #${sock.nodeId} (实时征服)`
+        : `${familyNameZh} #${sock.nodeId} [R-01 仅影响圈]`;
       return {
         kind: "undying_hate",
         socketNodeId: sock.nodeId,

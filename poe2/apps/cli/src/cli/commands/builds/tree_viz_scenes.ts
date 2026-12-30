@@ -15,9 +15,11 @@ import {
 } from "@pob4agents/core";
 import {
   baseFieldsFromLive,
+  buildLiveTimelessOverlays,
   extractLiveTreeContext,
   fetchLiveTreeContextBestEffort,
   type LiveTreeContext,
+  parseTimelessConquerorFilter,
   readIntList,
 } from "./tree_viz_live_context.js";
 import type { SerializableTreeSceneInput } from "./tree_viz_store.js";
@@ -81,11 +83,14 @@ export function buildSceneFromTreePlan(
   }
 
   const kept = (live?.allocated ?? []).filter((id) => !removed.includes(id));
+  const liveTimeless = buildLiveTimelessOverlays(live);
+  for (const ov of liveTimeless) anchorNodeIds.push(ov.socketNodeId);
   const sceneInput: SerializableTreeSceneInput = {
     ...baseFieldsFromLive(live),
     title: `Tree Plan (${metric})`,
     subtitle: live?.ascendClassName ?? live?.className ?? "PoE2 1.0",
     ...(added.length > 0 || removed.length > 0 ? { diff: { added, removed, kept } } : {}),
+    ...(liveTimeless.length > 0 ? { jewels: liveTimeless } : {}),
     ...(callouts.length > 0 ? { callouts } : {}),
     ...(anchorNodeIds.length > 0 ? { focusNodeIds: anchorNodeIds } : {}),
   };
@@ -123,11 +128,14 @@ export function buildSceneFromTreePrune(
 
   const baseAlloc = live?.allocated ?? offlineAllocated ?? [];
   const kept = baseAlloc.filter((id) => !removed.includes(id));
+  const liveTimeless = buildLiveTimelessOverlays(live);
+  for (const ov of liveTimeless) anchorNodeIds.push(ov.socketNodeId);
   const sceneInput: SerializableTreeSceneInput = {
     ...baseFieldsFromLive(live),
     ...(live === null && baseAlloc.length > 0 ? { allocated: [...baseAlloc] } : {}),
     title: `Tree Prune (${metric})`,
     ...(removed.length > 0 ? { diff: { added: [], removed, kept } } : {}),
+    ...(liveTimeless.length > 0 ? { jewels: liveTimeless } : {}),
     ...(callouts.length > 0 ? { callouts } : {}),
     ...(anchorNodeIds.length > 0 ? { focusNodeIds: anchorNodeIds } : {}),
   };
@@ -152,11 +160,17 @@ export function buildSceneFromJewelRadar(
   res: Readonly<Record<string, unknown>>,
   live: LiveTreeContext | null,
   baseMap: TreeVizBaseMap | null,
+  opts?: {
+    readonly requestedFamilies?: readonly string[] | undefined;
+    readonly includeTimeless?: boolean | undefined;
+  },
 ): { readonly sceneInput: SerializableTreeSceneInput; readonly anchorNodeIds: readonly number[] } {
   const cands = readRecordList(res, "candidates");
   const jewels: TreeJewelOverlayInput[] = [];
   const callouts: TreeCallout[] = [];
   const anchorNodeIds: number[] = [];
+  const seenNonTimeless = new Set<string>();
+  const coveredTimelessSockets = new Set<number>();
 
   for (const cand of cands.slice(0, 6)) {
     const family = readStringOr(cand, "jewelFamily").trim();
@@ -169,32 +183,52 @@ export function buildSceneFromJewelRadar(
 
     if (famLow.includes("controlled metamorphosis") && sockId !== undefined) {
       const ringTier = tier?.startsWith("ring_") ? tier : "ring_large";
-      jewels.push({ kind: "controlled_metamorphosis", socketNodeId: sockId, tier: ringTier });
-      anchorNodeIds.push(sockId);
-      callouts.push({ nodeId: sockId, text: `受控的蜕变 (${ringTier})`, accent: "amber" });
+      const key = `cm:${sockId}:${ringTier}`;
+      if (!seenNonTimeless.has(key)) {
+        seenNonTimeless.add(key);
+        jewels.push({ kind: "controlled_metamorphosis", socketNodeId: sockId, tier: ringTier });
+        anchorNodeIds.push(sockId);
+        callouts.push({ nodeId: sockId, text: `受控的蜕变 (${ringTier})`, accent: "amber" });
+      }
     } else if (famLow.includes("against the darkness") && sockId !== undefined) {
-      jewels.push({ kind: "against_the_darkness", socketNodeId: sockId, tier: tier ?? "large" });
-      anchorNodeIds.push(sockId);
-      callouts.push({ nodeId: sockId, text: `对抗黑暗 (${tier ?? "large"})`, accent: "purple" });
+      const effTier = tier ?? "large";
+      const key = `atd:${sockId}:${effTier}`;
+      if (!seenNonTimeless.has(key)) {
+        seenNonTimeless.add(key);
+        jewels.push({ kind: "against_the_darkness", socketNodeId: sockId, tier: effTier });
+        anchorNodeIds.push(sockId);
+        callouts.push({ nodeId: sockId, text: `对抗黑暗 (${effTier})`, accent: "purple" });
+      }
     } else if (famLow.includes("time-lost") && sockId !== undefined) {
-      jewels.push({ kind: "time_lost", socketNodeId: sockId, tier: tier ?? "large" });
-      anchorNodeIds.push(sockId);
-      callouts.push({ nodeId: sockId, text: `失落珠宝 (${tier ?? "large"})`, accent: "cyan" });
+      const effTier = tier ?? "large";
+      const key = `tl:${sockId}:${effTier}`;
+      if (!seenNonTimeless.has(key)) {
+        seenNonTimeless.add(key);
+        jewels.push({ kind: "time_lost", socketNodeId: sockId, tier: effTier });
+        anchorNodeIds.push(sockId);
+        callouts.push({ nodeId: sockId, text: `失落珠宝 (${effTier})`, accent: "cyan" });
+      }
     } else if (famLow.includes("from nothing")) {
-      const ksId = sockId ?? findKeystoneIdByName(baseMap, anchorName);
+      const ksId = findKeystoneIdByName(baseMap, anchorName) ?? sockId;
       if (ksId !== undefined) {
-        jewels.push({ kind: "from_nothing", keystoneNodeId: ksId, tier: tier ?? "small" });
-        anchorNodeIds.push(ksId);
-        callouts.push({
-          nodeId: ksId,
-          text: `无中生有 ${anchorName || `#${ksId}`}`,
-          accent: "purple",
-        });
+        const effTier = tier ?? "small";
+        const key = `fn:${ksId}:${effTier}`;
+        if (!seenNonTimeless.has(key)) {
+          seenNonTimeless.add(key);
+          jewels.push({ kind: "from_nothing", keystoneNodeId: ksId, tier: effTier });
+          anchorNodeIds.push(ksId);
+          callouts.push({
+            nodeId: ksId,
+            text: `无中生有 ${anchorName || `#${ksId}`}`,
+            accent: "purple",
+          });
+        }
       }
     } else if (
       (famLow.includes("undying hate") || famLow.includes("heroic tragedy")) &&
       sockId !== undefined
     ) {
+      coveredTimelessSockets.add(sockId);
       const conqType = famLow.includes("heroic tragedy") ? "kalguur" : "abyss";
       const liveSock =
         live?.conqueringSockets !== undefined
@@ -242,6 +276,21 @@ export function buildSceneFromJewelRadar(
       anchorNodeIds.push(sockId);
     } else if (sockId !== undefined) {
       anchorNodeIds.push(sockId);
+    }
+  }
+
+  const reqFams = opts?.requestedFamilies ?? [];
+  const timelessFilter = parseTimelessConquerorFilter(reqFams);
+  const allowLiveTimeless =
+    reqFams.length === 0 || opts?.includeTimeless === true || timelessFilter.hasTimelessToken;
+  if (allowLiveTimeless && live !== null) {
+    const liveOverlays = buildLiveTimelessOverlays(live, {
+      conquerorTypes: timelessFilter.conquerorTypes,
+      excludeSocketIds: coveredTimelessSockets,
+    });
+    for (const ov of liveOverlays) {
+      jewels.push(ov);
+      anchorNodeIds.push(ov.socketNodeId);
     }
   }
 

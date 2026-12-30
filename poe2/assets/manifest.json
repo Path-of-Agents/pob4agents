@@ -150,8 +150,8 @@
     },
     {
       "file": "lua/poe2_timeless_diag.lua",
-      "bytes": 8778,
-      "sha256": "69240d79e8efa16681cb34bcfc192b6caf2a457faa4543eda830b29631f6443f"
+      "bytes": 11724,
+      "sha256": "246b73c5b8ac883f88437bddca7901013b77a7d2f029b5b0843bf5ece84443bd"
     },
     {
       "file": "lua/poe2_timeless_overrides.lua",
@@ -165,8 +165,8 @@
     },
     {
       "file": "lua/poe2_timeless_shield.lua",
-      "bytes": 22410,
-      "sha256": "a6c022d41b062125029bb2b7eb6b2fbb9d910b26475dc86df8c4609356c07ad3"
+      "bytes": 22004,
+      "sha256": "64a4e90193373f8a31f14bd34b3031cab1b9a0799d0cc4e3ce524bbdac0696f4"
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
@@ -310,8 +310,8 @@
     },
     {
       "file": "data/han_fold.json",
-      "bytes": 50735,
-      "sha256": "29e2cdfed46bd17afebad07f44357b070c56d9b57e3ac914bb38fa935ea32a30"
+      "bytes": 50753,
+      "sha256": "da989316a3019c6c2ad1dc42a81f2c510c0e0f05529260d80673d7218b3dfaa8"
     },
     {
       "file": "data/live_currency_catalog.json",

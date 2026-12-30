@@ -42,6 +42,7 @@ import {
 import { handleTreeRoute } from "./tree_route.js";
 import { handleTreeSteiner } from "./tree_steiner.js";
 import { handleTreeView } from "./tree_view.js";
+import { parseTimelessConquerorFilter } from "./tree_viz_live_context.js";
 import {
   buildSceneFromJewelRadar,
   buildSceneFromTreePlan,
@@ -499,6 +500,9 @@ async function handleTreeJewelRadar(
     ctx.env,
   );
   const families = parseCsvTokens(parsed.strings.get("--families"));
+  const timelessFilter = parseTimelessConquerorFilter(families);
+  const includeTimeless =
+    parsed.booleans.get("--include-timeless") === true || timelessFilter.hasTimelessToken;
   const topStage2 = parseIntFlag(parsed.strings.get("--top-stage2"), "--top-stage2", {
     min: 1,
     max: 50,
@@ -515,7 +519,7 @@ async function handleTreeJewelRadar(
         ? { radiusTier: parsed.strings.get("--radius") }
         : {}),
       topStage2,
-      includeTimelessQuery: parsed.booleans.get("--include-timeless") === true,
+      includeTimelessQuery: includeTimeless,
       ...(parsed.strings.get("--main-skill") !== undefined
         ? { mainSkillName: parsed.strings.get("--main-skill") }
         : {}),
@@ -576,7 +580,10 @@ async function handleTreeJewelRadar(
   } catch {
     baseMapForKeystones = null;
   }
-  const { sceneInput, anchorNodeIds } = buildSceneFromJewelRadar(res, live, baseMapForKeystones);
+  const { sceneInput, anchorNodeIds } = buildSceneFromJewelRadar(res, live, baseMapForKeystones, {
+    requestedFamilies: families,
+    includeTimeless,
+  });
   const vizOut = finalizeTreeCommandViz(ctx, {
     sourceCommand: "tree jewel-radar",
     targetSlot: target,

@@ -3,6 +3,8 @@ import { POB_COLOR_CODE_RE } from "../text.js";
 import { SIMP_CHARS, TRAD_CHARS } from "./han_fold_table.js";
 
 const POE_HAN_OVERRIDES: Readonly<Record<string, string>> = {
+  昇: "升",
+  線: "线",
   鍊: "链",
   裏: "里",
   檯: "台",

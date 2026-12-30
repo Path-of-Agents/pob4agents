@@ -77,7 +77,12 @@ function parsePositiveNodeId(raw: string, context: string): number {
 function validateKnownRadiusTier(rawTier: string, rawSpec: string): string {
   const norm = normalizeJewelRadiusTierKey(rawTier);
   if (!Object.hasOwn(JEWEL_RADIUS_SIZES, norm)) {
-    const allowed = Object.keys(JEWEL_RADIUS_SIZES).join(", ");
+    const allowed = [
+      ...Object.keys(JEWEL_RADIUS_SIZES),
+      "from_nothing",
+      "undying_hate",
+      "heroic_tragedy",
+    ].join(", ");
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
@@ -110,8 +115,16 @@ export function parseJewelOverlaySpec(rawSpec: string): TreeJewelOverlayInput {
       if (lowTier === "from_nothing") {
         return { kind: "from_nothing", keystoneNodeId: socketNodeId, tier: "small" };
       }
-      if (lowTier === "undying_hate") {
+      if (lowTier === "undying_hate" || lowTier === "uh") {
         return { kind: "undying_hate", socketNodeId, tier: "very_large" };
+      }
+      if (lowTier === "heroic_tragedy" || lowTier === "ht") {
+        return {
+          kind: "undying_hate",
+          socketNodeId,
+          tier: "very_large",
+          conquerorType: "kalguur",
+        };
       }
       const tier = validateKnownRadiusTier(second, rawSpec);
       if (tier.startsWith("ring_")) {
@@ -126,6 +139,14 @@ export function parseJewelOverlaySpec(rawSpec: string): TreeJewelOverlayInput {
     }
     if (kindLow === "undying_hate" || kindLow === "uh") {
       return { kind: "undying_hate", socketNodeId: targetId, tier: "very_large" };
+    }
+    if (kindLow === "heroic_tragedy" || kindLow === "ht") {
+      return {
+        kind: "undying_hate",
+        socketNodeId: targetId,
+        tier: "very_large",
+        conquerorType: "kalguur",
+      };
     }
     if (kindLow === "anoint") {
       return { kind: "anoint", targetNodeIds: [targetId] };
@@ -153,6 +174,9 @@ export function parseJewelOverlaySpec(rawSpec: string): TreeJewelOverlayInput {
     }
     if (kindLow === "undying_hate" || kindLow === "uh") {
       return { kind: "undying_hate", socketNodeId: nodeId, tier };
+    }
+    if (kindLow === "heroic_tragedy" || kindLow === "ht") {
+      return { kind: "undying_hate", socketNodeId: nodeId, tier, conquerorType: "kalguur" };
     }
   }
 

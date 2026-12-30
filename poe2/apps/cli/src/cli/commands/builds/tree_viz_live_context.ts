@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { TreeAttrOverrideKind, TreeConqueredNodeInfo } from "@pob4agents/analyzer";
+import type {
+  TreeAttrOverrideKind,
+  TreeConqueredNodeInfo,
+  TreeJewelOverlayInput,
+  UndyingHateOverlayInput,
+} from "@pob4agents/analyzer";
 import {
   isRecord,
   isUnknownArray,
@@ -275,5 +280,130 @@ export function baseFieldsFromLive(
       : {}),
     ...(live.attrOverrides !== undefined ? { attrOverrides: live.attrOverrides } : {}),
     ...(live.variantOverrides !== undefined ? { variantOverrides: live.variantOverrides } : {}),
+  };
+}
+
+export function parseTimelessConquerorFilter(families?: readonly string[]): {
+  readonly hasTimelessToken: boolean;
+  readonly conquerorTypes: ReadonlySet<string> | undefined;
+} {
+  if (families === undefined || families.length === 0) {
+    return { hasTimelessToken: false, conquerorTypes: undefined };
+  }
+  const types = new Set<string>();
+  let hasTimelessToken = false;
+  for (const raw of families) {
+    const low = raw.trim().toLowerCase().replaceAll("_", " ");
+    if (low === "timeless" || low === "timeless jewel") {
+      hasTimelessToken = true;
+      types.add("abyss");
+      types.add("kalguur");
+    } else if (low === "undying hate" || low === "uh") {
+      hasTimelessToken = true;
+      types.add("abyss");
+    } else if (low === "heroic tragedy" || low === "ht") {
+      hasTimelessToken = true;
+      types.add("kalguur");
+    }
+  }
+  return {
+    hasTimelessToken,
+    conquerorTypes: types.size > 0 ? types : undefined,
+  };
+}
+
+function collectScopedConqueredNotables(
+  live: LiveTreeContext,
+  socketId: number,
+  conqType: string,
+): TreeConqueredNodeInfo[] {
+  return (live.conqueredNodes ?? [])
+    .filter(
+      (n) =>
+        n.socketId === socketId &&
+        (n.conquerorType === undefined || n.conquerorType.toLowerCase() === conqType),
+    )
+    .map(({ socketId: _dropSocketId, ...info }) => info);
+}
+
+/**
+ * Build live-simulated Timeless Jewel overlays strictly for equipped, active conquering sockets.
+ * Never fabricates unequipped sockets; falls back to R-01 guard warning if the shield tripped.
+ */
+export function buildLiveTimelessOverlays(
+  live: LiveTreeContext | null,
+  filter?: {
+    readonly conquerorTypes?: ReadonlySet<string> | undefined;
+    readonly excludeSocketIds?: ReadonlySet<number> | undefined;
+  },
+): UndyingHateOverlayInput[] {
+  if (live === null || live.conqueringSockets === undefined) return [];
+  const entries = Object.entries(live.conqueringSockets)
+    .map(([k, info]) => ({ socketId: parsePositiveIntKey(k), info }))
+    .filter(
+      (item): item is { readonly socketId: number; readonly info: LiveConqueringSocketInfo } =>
+        item.socketId !== null,
+    )
+    .sort((a, b) => a.socketId - b.socketId);
+
+  const out: UndyingHateOverlayInput[] = [];
+  for (const { socketId, info } of entries) {
+    if (filter?.excludeSocketIds?.has(socketId)) continue;
+    const conqType = info.conquerorType.trim().toLowerCase();
+    if (conqType.length === 0) continue;
+    if (filter?.conquerorTypes !== undefined && !filter.conquerorTypes.has(conqType)) continue;
+    if (live.timelessGuardWarning !== undefined) {
+      out.push({
+        kind: "undying_hate",
+        socketNodeId: socketId,
+        tier: "very_large",
+        conquerorType: conqType,
+        guardWarning: live.timelessGuardWarning,
+      });
+      continue;
+    }
+    const conqueredNotables = collectScopedConqueredNotables(live, socketId, conqType);
+    out.push({
+      kind: "undying_hate",
+      socketNodeId: socketId,
+      tier: "very_large",
+      liveSimulated: true,
+      conquerorType: conqType,
+      ...(conqueredNotables.length > 0 ? { conqueredNotables } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * Upgrade a user-requested `--jewel <socket>:<family>` overlay to live-simulated mode ONLY when
+ * the live slot has an active conquering Timeless jewel at the exact same socket and family.
+ */
+export function resolveLiveTimelessOverlay(
+  live: LiveTreeContext | null,
+  input: TreeJewelOverlayInput,
+): TreeJewelOverlayInput {
+  if (live === null || input.kind !== "undying_hate") return input;
+  const expectedConq = input.conquerorType?.trim().toLowerCase() || "abyss";
+  const liveSock =
+    live.conqueringSockets !== undefined
+      ? ownValue(live.conqueringSockets, String(input.socketNodeId))
+      : undefined;
+  if (liveSock === undefined || liveSock.conquerorType.trim().toLowerCase() !== expectedConq) {
+    return input;
+  }
+  if (live.timelessGuardWarning !== undefined) {
+    return {
+      ...input,
+      conquerorType: expectedConq,
+      guardWarning: live.timelessGuardWarning,
+    };
+  }
+  const conqueredNotables = collectScopedConqueredNotables(live, input.socketNodeId, expectedConq);
+  return {
+    ...input,
+    liveSimulated: true,
+    conquerorType: expectedConq,
+    ...(conqueredNotables.length > 0 ? { conqueredNotables } : {}),
   };
 }

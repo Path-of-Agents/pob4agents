@@ -5,6 +5,96 @@ local M = {}
 
 local MAX_UNMAPPED_SOCKETS = 16
 
+function M.clone_override_node(src)
+	local stats = {}
+	for k, v in pairs(src.stats or {}) do
+		stats[k] = { min = v.min, max = v.max, fmt = v.fmt }
+	end
+	local sd, sorted = {}, {}
+	for i = 1, #(src.sd or {}) do sd[i] = src.sd[i] end
+	for i = 1, #(src.sortedStats or {}) do sorted[i] = src.sortedStats[i] end
+	return {
+		id = src.id,
+		hash = src.hash,
+		dn = src.dn,
+		sd = sd,
+		stats = stats,
+		sortedStats = sorted,
+		type = "Notable",
+	}
+end
+
+-- Synchronize item.jewelData.limitDisabled before PassiveSpec:BuildAllDependsAndPaths runs,
+-- using the exact same slot order, limitKey ("Historic" for Timeless), and ignoreJewelLimits
+-- rules as upstream PoB2 Modules/CalcSetup.lua:1342-1363.
+function M.sync_jewel_limit_disabled(spec)
+	if type(spec) ~= "table" then return end
+	local build = spec.build
+	local itab = type(build) == "table" and build.itemsTab or nil
+	local items = type(itab) == "table" and itab.items or nil
+	if type(items) ~= "table" then return end
+
+	for _, it in pairs(items) do
+		if type(it) == "table" and type(it.jewelData) == "table" then
+			it.jewelData.limitDisabled = nil
+		end
+	end
+
+	local ct = build.configTab
+	local cs = type(ct) == "table" and ct.configSets and ct.activeConfigSetId and ct.configSets[ct.activeConfigSetId] or nil
+	local cfg_in = (type(cs) == "table" and type(cs.input) == "table" and cs.input)
+		or (type(ct) == "table" and type(ct.input) == "table" and ct.input) or nil
+	if type(cfg_in) == "table" and cfg_in.ignoreJewelLimits == true then return end
+
+	local alloc = spec.allocNodes or {}
+	local jewels = spec.jewels or {}
+	local jewel_limits, seen_sockets = {}, {}
+
+	local function apply_socket(node_id, slot_name)
+		if not alloc[node_id] then return end
+		local iid = jewels[node_id]
+		local item = (iid and iid ~= 0) and items[iid] or nil
+		if type(item) ~= "table" then return end
+		if slot_name ~= nil and type(itab.IsItemValidForSlot) == "function"
+			and not itab:IsItemValidForSlot(item, slot_name) then
+			return
+		end
+		if item.limit then
+			local is_timeless = type(item.base) == "table" and item.base.subType == "Timeless"
+			local limit_key = is_timeless and "Historic" or item.title
+			if limit_key ~= nil then
+				if jewel_limits[limit_key] and jewel_limits[limit_key] >= item.limit then
+					if type(item.jewelData) == "table" then
+						item.jewelData.limitDisabled = true
+					end
+				else
+					jewel_limits[limit_key] = (jewel_limits[limit_key] or 0) + 1
+				end
+			end
+		end
+	end
+
+	if type(itab.orderedSlots) == "table" then
+		for _, slot in ipairs(itab.orderedSlots) do
+			if type(slot) == "table" and slot.nodeId ~= nil then
+				seen_sockets[slot.nodeId] = true
+				apply_socket(slot.nodeId, slot.slotName)
+			end
+		end
+	end
+
+	local extra = {}
+	for nid in pairs(jewels) do
+		if not seen_sockets[nid] and type(nid) == "number" then
+			extra[#extra + 1] = nid
+		end
+	end
+	if #extra > 0 then
+		table.sort(extra)
+		for i = 1, #extra do apply_socket(extra[i], nil) end
+	end
+end
+
 -- Includes treeVersion and full jewelSlots checksum so mutating treeVersion or
 -- jewelSlots in place on the same tree table immediately invalidates cache.
 function M.compute_tree_sig(tree)

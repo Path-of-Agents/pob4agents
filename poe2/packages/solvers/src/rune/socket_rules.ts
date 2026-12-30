@@ -254,8 +254,8 @@ export function resolveItemAugmentTypes(opts: ResolveAugmentTypesOptions): Socke
           .split(/[\s-]+/)
           .map((t) => t.trim().toUpperCase())
           .filter((t) => t.length > 0);
-        runeSockets = toks.filter((t) => t === "S").length;
-        jewelSockets = toks.filter((t) => t === "J").length;
+        runeSockets += toks.filter((t) => t === "S").length;
+        jewelSockets += toks.filter((t) => t === "J").length;
       }
       const rname = parseColonHeaderValue(st, "Rune");
       if (rname !== null && rname.toLowerCase() !== "none") {

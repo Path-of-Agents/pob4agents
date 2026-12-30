@@ -17,6 +17,7 @@ import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schem
 import { loadAffinityCatalogFromDir } from "./affinity_catalog.js";
 import {
   clampReferenceLimit,
+  mergeGroundCookbookEntries,
   mergeGroundReferenceEntries,
   mergeGroundWarnings,
 } from "./ground_match_helpers.js";
@@ -379,21 +380,20 @@ function runGroundQueryWithPatchContext(
   };
 
   const direct = runRaw(query);
+  const cardLimit = Math.max(1, options.limit ?? 5);
   const fallback =
-    direct.cards.length === 0 &&
-    direct.cookbookEntries.length === 0 &&
-    direct.referenceEntries.length === 0
-      ? runGroundZhTwFallback(
-          query,
-          store,
-          { cardLimit: Math.max(1, options.limit ?? 5), refLimit },
-          runRaw,
-        )
+    direct.cards.length === 0
+      ? runGroundZhTwFallback(query, store, { cardLimit, refLimit }, runRaw)
       : null;
-  const finalCards = fallback?.cards ?? direct.cards;
-  const finalCookbook = fallback?.cookbookEntries ?? direct.cookbookEntries;
-  const finalRefs = fallback?.referenceEntries ?? direct.referenceEntries;
-  const finalRelated = fallback?.relatedCandidates ?? direct.relatedCandidates;
+  const finalCards = fallback && fallback.cards.length > 0 ? fallback.cards : direct.cards;
+  const finalCookbook = fallback
+    ? mergeGroundCookbookEntries(direct.cookbookEntries, fallback.cookbookEntries, cardLimit)
+    : direct.cookbookEntries;
+  const finalRefs = fallback
+    ? mergeGroundReferenceEntries(direct.referenceEntries, fallback.referenceEntries, refLimit)
+    : direct.referenceEntries;
+  const finalRelated =
+    finalCards.length > 0 ? undefined : (fallback?.relatedCandidates ?? direct.relatedCandidates);
 
   const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
   return {

@@ -263,6 +263,56 @@ describe("tree visualization full daemon context and bridge_rpc config whitespac
       socketNodeId: 45196,
       tier: "very_large",
     });
+    assert.deepEqual(parseJewelOverlaySpec("60735:heroic_tragedy"), {
+      kind: "undying_hate",
+      socketNodeId: 60735,
+      tier: "very_large",
+      conquerorType: "kalguur",
+    });
+    assert.deepEqual(parseJewelOverlaySpec("heroic_tragedy:60735"), {
+      kind: "undying_hate",
+      socketNodeId: 60735,
+      tier: "very_large",
+      conquerorType: "kalguur",
+    });
+    assert.deepEqual(parseJewelOverlaySpec("ht:60735:very_large"), {
+      kind: "undying_hate",
+      socketNodeId: 60735,
+      tier: "very_large",
+      conquerorType: "kalguur",
+    });
+    assert.throws(
+      () => parseJewelOverlaySpec("60735:bogus_tier"),
+      (err: unknown) => {
+        assert.ok(err instanceof AppError);
+        assert.match(err.message, /undying_hate/);
+        assert.match(err.message, /heroic_tragedy/);
+        return true;
+      },
+    );
+
+    // From Nothing candidates resolve by keystone anchorName (never colliding onto socketNodeId) and deduplicate.
+    const bm = loadTreeVizBaseMap();
+    const ksNames = [...bm.keystoneIds]
+      .map((id) => bm.nodes.get(id))
+      .filter((n) => n !== undefined && n.name.length > 0)
+      .slice(0, 2);
+    assert.equal(ksNames.length, 2);
+    const { sceneInput: fnScene } = buildSceneFromJewelRadar(
+      {
+        candidates: [
+          { jewelFamily: "From Nothing", socketNodeId: 61834, anchorName: ksNames[0]?.name },
+          { jewelFamily: "From Nothing", socketNodeId: 61834, anchorName: ksNames[1]?.name },
+          { jewelFamily: "From Nothing", socketNodeId: 61834, anchorName: ksNames[0]?.name },
+        ],
+      },
+      null,
+      bm,
+    );
+    assert.deepEqual(fnScene.jewels, [
+      { kind: "from_nothing", keystoneNodeId: ksNames[0]?.nodeId, tier: "small" },
+      { kind: "from_nothing", keystoneNodeId: ksNames[1]?.nodeId, tier: "small" },
+    ]);
 
     const liveConquered = {
       allocated: [61834, 63659],

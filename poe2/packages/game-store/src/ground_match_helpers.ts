@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import type { GroundCookbookMatch } from "@pob4agents/game-data";
 import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schema";
 
 const MAX_GROUND_REFERENCE_LIMIT = 20 as const;
@@ -25,6 +26,26 @@ export function mergeGroundWarnings(
     }
   }
   return warnings;
+}
+
+export function mergeGroundCookbookEntries(
+  primary: readonly GroundCookbookMatch[],
+  extra: readonly GroundCookbookMatch[],
+  limit: number,
+): readonly GroundCookbookMatch[] {
+  if (extra.length === 0) {
+    return primary;
+  }
+  const merged: GroundCookbookMatch[] = [];
+  const seen = new Set<string>();
+  for (const entry of [...primary, ...extra]) {
+    const key = entry.slug.toLowerCase();
+    if (!seen.has(key) && merged.length < limit) {
+      seen.add(key);
+      merged.push(entry);
+    }
+  }
+  return merged;
 }
 
 export function mergeGroundReferenceEntries(
