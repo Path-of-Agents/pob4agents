@@ -9,6 +9,7 @@ export {
   type DischargeDamage,
   type DischargeSpend,
   dischargeDamage,
+  estimateDischargeHit,
   replayBlueflame,
 } from "./blueflame.js";
 export {
