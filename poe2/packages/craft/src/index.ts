@@ -59,29 +59,19 @@ export {
 export type {
   ActionEval,
   AffixSide,
-  AffixSlot,
   BaseItemEntry,
-  BaseResolutionResult,
   BuyVsCraftComparison,
   BuyVsCraftOption,
-  BuyVsCraftVerdict,
   CraftBoundaryDisclosure,
-  CraftCaseSpec,
   CraftingMod,
   CraftingState,
   CraftPlan,
   CraftPolicyStep,
-  CraftRealm,
-  CraftSolveResult,
   CraftSolver,
   CraftStructuredWarning,
-  CraftTargetMod,
-  ItemCategory,
   ItemRarity,
   LeverEntry,
-  ModDomain,
   ModEntry,
-  PolicyStep,
   StaleBaseWarning,
   TargetSpec,
   WeightConfidence,
@@ -93,20 +83,7 @@ export type {
 // Catalog Schemas, PRNG & Han Folding
 // ============================================================================
 
-export type {
-  CraftingDataCatalog,
-  CraftL10nRawData,
-  ModWeightOverride,
-  RawClassEntry,
-  RawClassPools,
-  RawModEntry,
-  RawModsViewData,
-  WeightsOverridesData,
-  WorkloadCraftCase,
-  WorkloadCraftCasesDoc,
-  WorkloadCraftTarget,
-  WorkloadSolveResult,
-} from "./catalog/schemas.js";
+export type { CraftingDataCatalog, WorkloadCraftCasesDoc } from "./catalog/schemas.js";
 export { parseCraftingDataCatalog, parseWorkloadCraftCasesDoc } from "./catalog/schemas.js";
 
 export { roundDecimals, Xorshift64Star } from "./prng.js";
@@ -115,19 +92,12 @@ export { roundDecimals, Xorshift64Star } from "./prng.js";
 // Base Catalog, Localization & Data Store
 // ============================================================================
 
-export type {
-  SpecialBaseSpec,
-  TriRealmBaseEntry,
-  UniqueTabletMeta,
-} from "./catalog/base_catalog.js";
-
 export {
   getLocalizedBaseName,
   RELIC_BASE_ENTRIES,
   TABLET_BASE_ENTRIES,
   UNIQUE_TABLET_REGISTRY,
 } from "./catalog/base_catalog.js";
-export type { InspectorSlugIndex } from "./catalog/data_store.js";
 export { CraftDataStore } from "./catalog/data_store.js";
 export { stripNumbersToPattern } from "./catalog/slug_compiler.js";
 export {
@@ -139,27 +109,17 @@ export {
 // Trilingual ItemDocument Clipboard Parser & Inspector (#12, #34-B1..B6)
 // ============================================================================
 
-export type { ItemDocument, ParsedModLine } from "./item/clipboard_parser.js";
+export type { ItemDocument } from "./item/clipboard_parser.js";
 export {
   parseItemDocument,
   parseItemDocuments,
   splitClipboardItems,
 } from "./item/clipboard_parser.js";
 
-export type {
-  DiscreteUniformRange,
-  DivineEvReport,
-  DivineHitProbFailure,
-  DivineHitProbResult,
-  DivineHitProbSuccess,
-  DivineRollDirection,
-  DivineRollTargetSpec,
-  EvaluateDivineEvOptions,
-} from "./item/divine_ev.js";
+export type { DivineEvReport } from "./item/divine_ev.js";
 export { computeDivineRollHitProb, evaluateItemDivineEv } from "./item/divine_ev.js";
 export type {
   BasePoolInspectionReport,
-  CraftedSlotSummary,
   InspectedMod,
   ItemInspectionReport,
 } from "./item/inspector.js";
@@ -170,15 +130,8 @@ export { inspectBasePool, inspectItemText, isOmenOfPutrefactionItem } from "./it
 // ============================================================================
 
 export { ModPoolEngine } from "./pool/engine.js";
-export type { ParsedOmens } from "./pool/math.js";
 export { bossOmenAllowedOnBaseSlug } from "./pool/omen_validation.js";
-export {
-  buildOmenCatalog,
-  OMEN_UNMODELLED_REASONS,
-  type OmenCatalogEntry,
-  type OmenCatalogSummary,
-  summarizeOmenCatalog,
-} from "./pool/omens.js";
+export { buildOmenCatalog, summarizeOmenCatalog } from "./pool/omens.js";
 export type {
   NextStepOutcomesReport,
   OutcomeFamilyEntry,
@@ -192,7 +145,6 @@ export {
   exactThreeChoiceUnveilProb,
   exactTwoDrawAddProb,
   filterPoolWithFamilyExemption,
-  validateAndParseOmens,
 } from "./pool/outcomes.js";
 export type { TargetQueryInput } from "./pool/target_resolver.js";
 
@@ -200,27 +152,14 @@ export type { TargetQueryInput } from "./pool/target_resolver.js";
 // Price Book, #23 Buy-vs-Craft, #17 Sweetspot & MDP Solvers (Workload S1 + Prod)
 // ============================================================================
 
-export type { BellmanSolution } from "./mdp/bellman.js";
-
-export type { AddProbSummary, MdpAction, MdpState } from "./mdp/cache.js";
+export type { MdpAction, MdpState } from "./mdp/cache.js";
 export { createFreshMdpState, PoolStatsCache, resolveBuiltInLever } from "./mdp/cache.js";
-export type { PlanCraftOptions } from "./mdp/solver.js";
 export { CraftMdpSolver } from "./mdp/solver.js";
 export { actionsForMdpState } from "./mdp/transitions.js";
 export { solveCraftWorkloadCase } from "./mdp/workload.js";
 
-export type {
-  SweetspotDilutionMod,
-  SweetspotIlvlPoint,
-  SweetspotOptions,
-  SweetspotReport,
-  SweetspotTargetSummary,
-} from "./pool/sweetspot.js";
+export type { SweetspotReport } from "./pool/sweetspot.js";
 export { computeIlvlSweetspot } from "./pool/sweetspot.js";
-export type {
-  BuyVsCraftInput,
-  PriceBookBuildOptions,
-} from "./price_book.js";
 export {
   compareBuyVsCraft,
   DEFAULT_CRAFTING_PRICES_EX,
@@ -234,19 +173,11 @@ export {
   CATALYSING_EXALT_WEIGHT_PER_QUALITY,
   CATALYSING_EXALT_WEIGHT_PER_QUALITY_ABOVE_CAP,
   CATALYSING_QUALITY_BASE_CAP,
-  CATALYST_REFILL_QUALITY,
   catalysingModWeight,
   catalysingWeightScalar,
   DEFAULT_CATALYST_REFILL_COST_EX,
 } from "./rules/catalyst_rules.js";
 export { readItemQualityField } from "./rules/item_quality.js";
-export type {
-  BoneLevelFloors,
-  CraftVersionRules,
-  DisabledCraftingCurrencyRule,
-  SingleItemModCaps,
-  TieredOrbFloors,
-} from "./rules/version_rules.js";
 export {
   AUGMENT_ORB_FLOORS,
   CHAOS_ORB_FLOORS,
@@ -263,11 +194,8 @@ export {
 // ============================================================================
 
 export {
-  type CraftEmulateActionInput,
-  type CraftEmulateHistoryEntry,
   type CraftEmulateHoverReport,
   type CraftEmulateSession,
-  type EmulateHoverRemovableMod,
   emulateApply,
   emulateDeserialize,
   emulateHover,
@@ -278,15 +206,12 @@ export {
   type CraftPlaybookSpec,
   type CraftPlaybookStepSpec,
   type CraftPlaybookVerifyReport,
-  type PlaybookLegalityIssue,
-  type PlaybookStepAttribution,
   verifyCraftPlaybook,
 } from "./playbook/playbook_verifier.js";
 export {
   type ParseJackpotWhitelistOptions,
   parseJackpotWhitelistDoc,
 } from "./ssp_v2/jackpot_whitelist.js";
-export { evaluateMagicSeedComparison, type MagicSeedEvalInput } from "./ssp_v2/magic_seed.js";
 export { CraftSspV2Solver } from "./ssp_v2/ssp_solver.js";
 export { resolveGoalSet } from "./ssp_v2/state_codec.js";
 export {
@@ -297,12 +222,9 @@ export {
   type GoalSetInput,
   type HumanGateConfig,
   type JackpotWhitelistDoc,
-  type MagicSeedComparisonInfo,
-  type SspV2MissBranch,
   type SspV2PlanReport,
   type SspV2ProfileId,
   type SspV2RejectedAlternative,
   type SspV2RoutePlan,
-  type SspV2SolveOptions,
   type StockDepthEntry,
 } from "./ssp_v2/types.js";
