@@ -5,6 +5,7 @@ import {
   type BlueflameEvent,
   type BlueflameRules,
   dischargeDamage,
+  estimateDischargeHit,
   replayBlueflame,
 } from "../src/blueflame.js";
 
@@ -136,7 +137,7 @@ test("reject invalid input and preserve caller order at equal times", () => {
   assert.equal(replayBlueflame([pulse(0), hit(0)], rules).at(-1)?.ignited, true);
 });
 
-test("a discharge reports what it spent and the state its own hit sees", () => {
+test("a discharge reports what it spent and the pre-event inventory", () => {
   const events: BlueflameEvent[] = [
     { at: 0, kind: "hit", triggered: false, durations: { ignite: 4000, shock: 4000 } },
     { at: 100, kind: "hit", triggered: false, durations: { shock: 4000, freeze: 4800 } },
@@ -229,6 +230,104 @@ test("independent elements keep the two-argument result and invalid damage is re
   assert.throws(() => dischargeDamage(damage, ignite, () => ({ ...damage, cold: -1 })), RangeError);
   assert.throws(
     () => dischargeDamage({ ...damage, cold: Number.MAX_VALUE }, { ...ignite, freeze: 3 }),
+    RangeError,
+  );
+});
+
+const rolls = { fire: 10, lightning: 20, cold: 50 };
+const inventory = { ignited: true, shocks: 1, freezeUses: 0 };
+
+test("a spent shock can qualify for increased damage independently of damage taken", () => {
+  const event = { before: inventory, spent: { ignite: 1, shock: 1, freeze: 0 } };
+  const support = estimateDischargeHit(rolls, event, "support", "before");
+  assert.equal(support?.shocksForTaken, 0);
+  assert.equal(support?.hasElementalAilment, true);
+  assert.equal(
+    estimateDischargeHit(rolls, event, "support", "remaining")?.hasElementalAilment,
+    false,
+  );
+  const weapon = estimateDischargeHit(rolls, event, "weapon", "remaining");
+  assert.equal(weapon?.shocksForTaken, 1);
+  assert.equal(weapon?.hasElementalAilment, true);
+  assert.equal(weapon?.damage.lightning, 0);
+  const two = { ...event, before: { ...inventory, shocks: 2 } };
+  assert.equal(estimateDischargeHit(rolls, two, "support", "remaining")?.shocksForTaken, 1);
+  const fireOnly = { before: { ...inventory, shocks: 0 }, spent: { ...event.spent, shock: 0 } };
+  assert.equal(
+    estimateDischargeHit(rolls, fireOnly, "weapon", "before")?.hasElementalAilment,
+    false,
+  );
+});
+
+test("scale all sources before conversion and gain, then gate elemental outputs", () => {
+  for (const freeze of [3, 4]) {
+    const event = {
+      before: { ...inventory, shocks: 0, freezeUses: freeze },
+      spent: { ignite: 1, shock: 0, freeze },
+    };
+    const support = estimateDischargeHit(
+      rolls,
+      event,
+      "support",
+      "remaining",
+      ({ fire, lightning, cold }) => ({
+        fire: (fire + lightning + cold) / 2,
+        lightning,
+        cold: cold + fire,
+      }),
+    );
+    assert.deepEqual(support, {
+      copies: freeze,
+      damage: { fire: 40 * freeze, cold: 60 * freeze, lightning: 0, chaos: 0 },
+      shocksForTaken: 0,
+      frozen: true,
+      hasElementalAilment: true,
+    });
+    assert.equal(estimateDischargeHit(rolls, event, "weapon", "remaining")?.copies, 1);
+  }
+});
+
+test("explicit conversion to chaos survives the experimental elemental gates", () => {
+  const event = { before: inventory, spent: { ignite: 0, shock: 1, freeze: 0 } };
+  const result = estimateDischargeHit(
+    { fire: 279, lightning: 279.5, cold: 698.5 },
+    event,
+    "support",
+    "before",
+    ({ fire, lightning, cold }) => ({
+      fire: 0,
+      lightning: 0,
+      cold: 0,
+      convertedChaos: fire + lightning + cold,
+    }),
+  );
+  assert.equal(result?.damage.chaos, 1257);
+  assert.equal(estimateDischargeHit(rolls, event, "weapon", "before"), null);
+  assert.equal(
+    estimateDischargeHit(
+      rolls,
+      { ...event, spent: { ...event.spent, shock: 0 } },
+      "support",
+      "before",
+    ),
+    null,
+  );
+  assert.throws(
+    () =>
+      estimateDischargeHit(
+        rolls,
+        { ...event, spent: { ...event.spent, shock: 2 } },
+        "support",
+        "before",
+      ),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      estimateDischargeHit(rolls, event, "support", "before", () => ({
+        ...rolls,
+        convertedChaos: -1,
+      })),
     RangeError,
   );
 });

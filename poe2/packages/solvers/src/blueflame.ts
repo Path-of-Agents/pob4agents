@@ -70,8 +70,7 @@ function count(value: number, minimum = 0) {
 
 /**
  * Experimental single-target trace. Energy is gross gain before threshold, refund or overflow.
- * `before` is the enemy state the event's own hit sees: a discharge still benefits from the Shock
- * and Freeze it consumes. `spent` is what that discharge removed.
+ * `before` records pre-event inventory. Hit conditions depend on the trigger.
  */
 export function replayBlueflame(events: readonly BlueflameEvent[], rules: BlueflameRules) {
   count(rules.maxShocks, 1);
@@ -155,4 +154,63 @@ export function replayBlueflame(events: readonly BlueflameEvent[], rules: Bluefl
       freezeUses: uses,
     };
   });
+}
+
+/**
+ * Experimental alternative to dischargeDamage. Call once per actual trigger, passing
+ * that trigger's own base rolls. The caller checks weapon cooldown and supplies any
+ * conversion and gain together, before output filtering. No target multipliers here.
+ * Only the three tracked ailments are considered. The shock condition for increased
+ * damage is independent of how many shocks still increase damage taken.
+ */
+export function estimateDischargeHit(
+  base: DischargeDamage,
+  event: {
+    before: { ignited: boolean; shocks: number; freezeUses: number };
+    spent: DischargeSpend;
+  },
+  source: "support" | "weapon",
+  shockCondition: "before" | "remaining",
+  resolveHit: (
+    scaled: Readonly<DischargeDamage>,
+  ) => DischargeDamage & { convertedChaos?: number } = (scaled) => scaled,
+) {
+  validateDamage(base);
+  const { before, spent } = event;
+  if (
+    count(spent.ignite) > Number(before.ignited) ||
+    count(spent.shock) > count(before.shocks) ||
+    count(spent.freeze) > count(before.freezeUses)
+  )
+    throw new RangeError("Cannot spend unavailable ailments");
+  const weapon = source === "weapon";
+  if (!spent.ignite && (weapon || (!spent.shock && !spent.freeze))) return null;
+
+  const copies = weapon ? 1 : Math.max(1, spent.freeze);
+  const scaled = {
+    fire: base.fire * copies,
+    lightning: base.lightning * copies,
+    cold: base.cold * copies,
+  };
+  validateDamage(scaled);
+  const hit = resolveHit(scaled);
+  validateDamage(hit);
+  const chaos = hit.convertedChaos ?? 0;
+  if (!Number.isFinite(chaos) || chaos < 0) throw new RangeError("Invalid converted chaos damage");
+
+  const shocksForTaken = weapon ? before.shocks : before.shocks - spent.shock;
+  const shocksForCondition = shockCondition === "before" ? before.shocks : shocksForTaken;
+  const frozen = before.freezeUses > 0;
+  return {
+    copies,
+    damage: {
+      fire: spent.ignite ? hit.fire : 0,
+      lightning: !weapon && spent.shock ? hit.lightning : 0,
+      cold: !weapon && spent.freeze ? hit.cold : 0,
+      chaos,
+    },
+    shocksForTaken,
+    frozen,
+    hasElementalAilment: frozen || shocksForCondition > 0 || (before.ignited && !spent.ignite),
+  };
 }
