@@ -486,6 +486,9 @@ function M.get_diagnostics()
 	for _, w in ipairs(timeless_shield.get_warnings()) do
 		warnings[#warnings + 1] = w
 	end
+	for _, w in ipairs(entwined_realities.get_warnings()) do
+		warnings[#warnings + 1] = w
+	end
 	local ward_ok, ward_diag, ward_warning = pcall(ward_probe.inspect)
 	if not ward_ok then
 		ward_diag, ward_warning = ward_probe.make_error_fallback(ward_diag)
@@ -537,7 +540,6 @@ function M.attach_diagnostics(method, result)
 	if type(result) ~= "table" then return result end
 	split_personality.attach_diagnostics(method, result)
 	points_shield.attach_diagnostics(method, result)
-	entwined_realities.attach_diagnostics(method, result)
 	timeless_shield.attach_diagnostics(method, result)
 	if type(UC) == "table" and type(UC.attach_tree_state_variants) == "function" then
 		UC.attach_tree_state_variants(H, method, result)

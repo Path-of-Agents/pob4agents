@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { type BridgeTransport, GAME_ID, readOptionalString, readStringOr } from "@pob4agents/core";
-import {
-  formatEntwinedRealitiesOverrideNotice,
-  hasEntwinedRealitiesAllocated,
-  resolveLocalizedPoe2ClassName,
-  resolvePoe2ClassLocale,
-} from "@pob4agents/game-data";
+import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
 import { cleanPointsRecord } from "@pob4agents/lua-bridge";
 import type {
   ActiveSkillDetail,
@@ -98,8 +93,6 @@ export interface AllocatedTreeResult extends VersionStampMeta {
   readonly weaponSetState: Readonly<Record<string, unknown>>;
   readonly activeSpecId: number | null;
   readonly specs: readonly TreeSpecEntry[];
-  readonly entwinedRealitiesOverrideActive?: boolean | undefined;
-  readonly entwinedRealitiesNotice?: string | undefined;
   readonly treeHealthHints?: TreeHealthHints | undefined;
   readonly engineWarnings?: readonly Readonly<Record<string, unknown>>[] | undefined;
 }
@@ -301,11 +294,6 @@ export async function inspectAllocatedTree(
           treeLuaText: options.treeLuaText,
           graphOverride: options.graphOverride,
         });
-  const resolvedTreeVersion = readStringOr(info, "treeVersion").trim();
-  const erOverrideActive =
-    resolvedTreeVersion === "1_0" &&
-    state.entwinedRealitiesOverrideActive === true &&
-    hasEntwinedRealitiesAllocated(allocatedNodes);
   const full = options.full !== false;
   const effectiveWeaponSetState = full
     ? ws
@@ -340,12 +328,6 @@ export async function inspectAllocatedTree(
       weaponSetState: effectiveWeaponSetState,
       activeSpecId,
       specs,
-      ...(erOverrideActive
-        ? {
-            entwinedRealitiesOverrideActive: true,
-            entwinedRealitiesNotice: formatEntwinedRealitiesOverrideNotice(effectiveLang),
-          }
-        : {}),
       ...(treeHealthHints?.hasIssues === true ? { treeHealthHints } : {}),
       ...(engineWarnings.length > 0 ? { engineWarnings } : {}),
     },

@@ -115,8 +115,8 @@
     },
     {
       "file": "lua/poe2_entwined_realities_shield.lua",
-      "bytes": 20349,
-      "sha256": "f109a60a07a35bdce8daa0cfc296f1b57a1d59a597586e6882d47d79ba488955"
+      "bytes": 9265,
+      "sha256": "6df1bdb72a53a3312e20efcf4862e96059997b16f22273ed2e76fa7e549a1ac6"
     },
     {
       "file": "lua/poe2_item_skill_carry_shield.lua",
@@ -135,8 +135,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 23063,
-      "sha256": "9db56ccb7cdbef18a3a7abc0e150bb2c20b1eaa11b9c056a12985a36a63369c6"
+      "bytes": 23101,
+      "sha256": "329509f252d7cfd1e70a62041215d5d10ad989819cec1c623ddb974103181fb1"
     },
     {
       "file": "lua/poe2_split_personality_shield.lua",

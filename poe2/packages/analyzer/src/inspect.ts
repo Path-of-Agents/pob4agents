@@ -10,7 +10,6 @@ import {
   stripPobColorCodes,
 } from "@pob4agents/core";
 import {
-  formatEntwinedRealitiesOverrideNotice,
   isSquireItemSetTitle,
   normalizePoe2EquipmentSlot,
   normalizeSquireEquipmentSlot,
@@ -89,8 +88,6 @@ export interface BuildSummaryResult extends VersionStampMeta {
   readonly coreStats: Readonly<Record<string, number | string | null>>;
   readonly warnings: readonly string[];
   readonly attrDeficits?: Readonly<Record<string, AttrDeficitEntry>> | undefined;
-  readonly entwinedRealitiesOverrideActive?: boolean | undefined;
-  readonly entwinedRealitiesNotice?: string | undefined;
   readonly engineDiagnostics?: EngineDiagnostics | undefined;
   readonly weaponSetState?: Readonly<Record<string, unknown>> | undefined;
   readonly squire?: SquireSummary | undefined;
@@ -290,12 +287,6 @@ export async function buildSummary(
       ? await inspectSquireWithLivePayloads(worker, { buildInfo: info }).catch(() => undefined)
       : undefined;
 
-  const erShield = engineDiagnostics?.entwinedRealitiesShield;
-  const erOverrideActive =
-    treeVersion.trim() === "1_0" &&
-    erShield?.overrideActive === true &&
-    erShield.allocatedInBuild === true;
-
   const life = readFiniteNumber(compact, "life", 0);
   const defence = toNullableFiniteRecord(compact.defence);
   const coreStats = toCoreStatsRecord(compact.coreStats);
@@ -324,12 +315,6 @@ export async function buildSummary(
     coreStats,
     warnings,
     ...(attrDeficits !== undefined ? { attrDeficits } : {}),
-    ...(erOverrideActive
-      ? {
-          entwinedRealitiesOverrideActive: true,
-          entwinedRealitiesNotice: formatEntwinedRealitiesOverrideNotice(workerLang),
-        }
-      : {}),
     ...(effectiveDiagnostics !== undefined ? { engineDiagnostics: effectiveDiagnostics } : {}),
     ...(effectiveWeaponSetState !== undefined ? { weaponSetState: effectiveWeaponSetState } : {}),
     ...(squire !== undefined ? { squire } : {}),

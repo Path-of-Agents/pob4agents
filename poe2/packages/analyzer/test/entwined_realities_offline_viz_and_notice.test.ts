@@ -63,21 +63,52 @@ function withVizEntwinedStat(
 
 function makeMockWorker(opts: {
   readonly allocatedNodes: readonly number[];
-  readonly overrideActive: boolean;
+  readonly upstreamRadiusIndex: number | null;
   readonly allocatedInBuild: boolean;
   readonly treeVersion?: string | undefined;
   readonly lang?: string | undefined;
+  readonly includeEngineWarning?: boolean | undefined;
 }): AnalyzerWorker {
+  const is10 = (opts.treeVersion ?? "1_0") === "1_0";
+  const retired = is10 && opts.upstreamRadiusIndex !== null && opts.upstreamRadiusIndex >= 4;
+  const reason = !is10
+    ? "non_1_0_tree_version"
+    : opts.upstreamRadiusIndex === null
+      ? "upstream_radius_unreadable"
+      : opts.upstreamRadiusIndex < 4
+        ? "upstream_below_very_large"
+        : "upstream_very_large";
+  const warningMsg =
+    reason === "upstream_below_very_large"
+      ? `Loaded PoB2 engine reports Entwined Realities (#32905) radiusIndex=${String(opts.upstreamRadiusIndex)} (<4, Very Large 1260) on treeVersion=1_0; PoB2 <0.28.0 drops jump-allocated nodes outside Medium radius. Run \`pob2 update\` to upgrade to PoB2 >= 0.28.0.`
+      : reason === "upstream_radius_unreadable"
+        ? "Unable to verify Entwined Realities (#32905) radiusIndex on treeVersion=1_0; PoB2 <0.28.0 may drop jump-allocated nodes outside Medium radius. Run `pob2 update` to upgrade to PoB2 >= 0.28.0."
+        : undefined;
   const erDiag = {
     installed: true,
-    overrideActive: opts.overrideActive,
-    entwined_realities_override_active: opts.overrideActive,
-    retired: !opts.overrideActive,
-    upstreamRadiusIndex: opts.overrideActive ? 2 : 4,
-    effectiveRadiusIndex: 4,
+    overrideActive: false,
+    entwined_realities_override_active: false,
+    retired,
+    upstreamRadiusIndex: opts.upstreamRadiusIndex,
+    effectiveRadiusIndex: opts.upstreamRadiusIndex,
     allocatedInBuild: opts.allocatedInBuild,
-    reason: opts.overrideActive ? "active_1_0_1_very_large" : "upstream_very_large",
+    reason,
+    ...(warningMsg !== undefined ? { warning: warningMsg } : {}),
   };
+  const engineWarnings =
+    warningMsg !== undefined && opts.includeEngineWarning !== false
+      ? [
+          {
+            issue: "#32905",
+            code:
+              reason === "upstream_below_very_large"
+                ? "entwined_realities_radius_below_very_large"
+                : "entwined_realities_radius_unreadable",
+            severity: "warning" as const,
+            message: warningMsg,
+          },
+        ]
+      : [];
   const transport: BridgeTransport = {
     async start() {
       return ok(undefined);
@@ -110,9 +141,7 @@ function makeMockWorker(opts: {
         return wrap({
           allocatedNodes: [...opts.allocatedNodes],
           overrides: {},
-          ...(opts.overrideActive && opts.allocatedInBuild
-            ? { entwinedRealitiesOverrideActive: true }
-            : {}),
+          ...(engineWarnings.length > 0 ? { engineWarnings } : {}),
         });
       }
       if (method === "list_specs") {
@@ -123,7 +152,7 @@ function makeMockWorker(opts: {
           ok: true,
           game: "poe2",
           entwinedRealitiesShield: erDiag,
-          engineWarnings: [],
+          engineWarnings,
         });
       }
       return wrap({});
@@ -131,13 +160,13 @@ function makeMockWorker(opts: {
     close: async () => {},
   };
   return {
-    ...ensureAnalyzerWorker(transport, { pobVersion: "0.27.0" }),
+    ...ensureAnalyzerWorker(transport, { pobVersion: retired ? "0.28.1" : "0.27.0" }),
     getLocale: () => opts.lang ?? "zh",
     getEngineDiagnostics: async () => ({
       ok: true,
       game: "poe2",
       entwinedRealitiesShield: erDiag,
-      engineWarnings: [],
+      engineWarnings,
     }),
   };
 }
@@ -310,69 +339,64 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
     assert.equal(htmlNoEr.html.includes("Entwined Realities"), false);
   });
 
-  it("emits targeted 1-line notice on summary/tree ONLY when #32905 is allocated AND override is active", async () => {
-    const activeWorker = makeMockWorker({
+  it("surfaces #32905 <0.28.0 engine diagnostics on summary/tree while omitting healthy v0.28.1 diagnostics", async () => {
+    // Legacy <0.28.0 engine reporting Medium (radiusIndex=2) on 1_0 -> non-silent diagnostics & warning
+    const legacyMedWorker = makeMockWorker({
       allocatedNodes: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
-      overrideActive: true,
+      upstreamRadiusIndex: 2,
       allocatedInBuild: true,
       lang: "zh",
     });
-    const activeSummary = await buildSummary(activeWorker);
-    assert.equal(activeSummary.entwinedRealitiesOverrideActive, true);
-    assert.ok(
-      typeof activeSummary.entwinedRealitiesNotice === "string" &&
-        activeSummary.entwinedRealitiesNotice.includes("1.0.1") &&
-        activeSummary.entwinedRealitiesNotice.includes("Very Large"),
+    const legacySummary = await buildSummary(legacyMedWorker, { full: false });
+    assert.ok(legacySummary.engineDiagnostics !== undefined);
+    assert.equal(legacySummary.engineDiagnostics.entwinedRealitiesShield?.retired, false);
+    assert.equal(
+      legacySummary.engineDiagnostics.entwinedRealitiesShield?.reason,
+      "upstream_below_very_large",
     );
-    const activeTree = await inspectAllocatedTree(activeWorker, { includeHealthHints: false });
-    assert.equal(activeTree.entwinedRealitiesOverrideActive, true);
-    assert.ok(
-      typeof activeTree.entwinedRealitiesNotice === "string" &&
-        activeTree.entwinedRealitiesNotice.includes("Very Large"),
-    );
+    assert.equal(legacySummary.engineDiagnostics.engineWarnings?.length, 1);
+    const legacyTree = await inspectAllocatedTree(legacyMedWorker, { includeHealthHints: false });
+    assert.equal(legacyTree.engineWarnings?.length, 1);
 
-    // Non-Entwined build: ZERO notice, ZERO extra flag
-    const nonErWorker = makeMockWorker({
-      allocatedNodes: [...DRUID_TO_MOM_PATH],
-      overrideActive: true,
-      allocatedInBuild: false,
-      lang: "zh",
-    });
-    const nonErSummary = await buildSummary(nonErWorker);
-    assert.equal(nonErSummary.entwinedRealitiesOverrideActive, undefined);
-    assert.equal(nonErSummary.entwinedRealitiesNotice, undefined);
-    const nonErTree = await inspectAllocatedTree(nonErWorker, { includeHealthHints: false });
-    assert.equal(nonErTree.entwinedRealitiesOverrideActive, undefined);
-    assert.equal(nonErTree.entwinedRealitiesNotice, undefined);
-
-    // Auto-retired shield (upstream already Very Large): ZERO notice even when #32905 is allocated
-    const retiredWorker = makeMockWorker({
+    // Unreadable radius (nil) on 1_0 even without engineWarnings -> still retained by hasEngineDiagnosticIssues
+    const unreadableWorker = makeMockWorker({
       allocatedNodes: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
-      overrideActive: false,
+      upstreamRadiusIndex: null,
+      allocatedInBuild: true,
+      includeEngineWarning: false,
+    });
+    const unreadableSummary = await buildSummary(unreadableWorker, { full: false });
+    assert.ok(unreadableSummary.engineDiagnostics !== undefined);
+    assert.equal(unreadableSummary.engineDiagnostics.entwinedRealitiesShield?.retired, false);
+    assert.equal(
+      unreadableSummary.engineDiagnostics.entwinedRealitiesShield?.reason,
+      "upstream_radius_unreadable",
+    );
+
+    // Healthy v0.28.1 (radiusIndex=4, retired=true): slim summary omits healthy engineDiagnostics, zero warnings
+    const healthyWorker = makeMockWorker({
+      allocatedNodes: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
+      upstreamRadiusIndex: 4,
       allocatedInBuild: true,
       lang: "en",
     });
-    const retiredSummary = await buildSummary(retiredWorker);
-    assert.equal(retiredSummary.entwinedRealitiesOverrideActive, undefined);
-    assert.equal(retiredSummary.entwinedRealitiesNotice, undefined);
-    const retiredTree = await inspectAllocatedTree(retiredWorker, { includeHealthHints: false });
-    assert.equal(retiredTree.entwinedRealitiesOverrideActive, undefined);
-    assert.equal(retiredTree.entwinedRealitiesNotice, undefined);
+    const healthySummary = await buildSummary(healthyWorker, { full: false });
+    assert.equal(healthySummary.engineDiagnostics, undefined);
+    const healthyTree = await inspectAllocatedTree(healthyWorker, { includeHealthHints: false });
+    assert.equal(healthyTree.engineWarnings, undefined);
 
-    // Historical tree version (0_5): NEVER emits 1.0.1 notice even if stale flag were present
+    // Historical tree version (0_5, Medium=2): healthy, zero spurious warnings
     const legacy05Worker = makeMockWorker({
       allocatedNodes: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH],
-      overrideActive: true,
+      upstreamRadiusIndex: 2,
       allocatedInBuild: true,
       treeVersion: "0_5",
       lang: "zh",
     });
-    const legacy05Summary = await buildSummary(legacy05Worker);
-    assert.equal(legacy05Summary.entwinedRealitiesOverrideActive, undefined);
-    assert.equal(legacy05Summary.entwinedRealitiesNotice, undefined);
+    const legacy05Summary = await buildSummary(legacy05Worker, { full: false });
+    assert.equal(legacy05Summary.engineDiagnostics, undefined);
     const legacy05Tree = await inspectAllocatedTree(legacy05Worker, { includeHealthHints: false });
-    assert.equal(legacy05Tree.entwinedRealitiesOverrideActive, undefined);
-    assert.equal(legacy05Tree.entwinedRealitiesNotice, undefined);
+    assert.equal(legacy05Tree.engineWarnings, undefined);
   });
 
   it("gates tree_viz Entwined Realities overlay by treeVersion (0_5 stays Medium 966) and protects legend against 14-row cap", () => {
@@ -556,13 +580,12 @@ describe("offline Entwined Realities (1.0.1 Very Large) routing, pruning, viz, a
 
     const retiredNativeVlWorker = makeMockWorker({
       allocatedNodes: [...DRUID_TO_MOM_PATH, ...ORACLE_ENTWINED_PATH, NODE_971],
-      overrideActive: false,
+      upstreamRadiusIndex: 4,
       allocatedInBuild: true,
       lang: "zh",
     });
-    const sumNativeVl = await buildSummary(retiredNativeVlWorker);
-    assert.equal(sumNativeVl.entwinedRealitiesOverrideActive, undefined);
-    assert.equal(sumNativeVl.entwinedRealitiesNotice, undefined);
+    const sumNativeVl = await buildSummary(retiredNativeVlWorker, { full: false });
+    assert.equal(sumNativeVl.engineDiagnostics, undefined);
 
     // Quadrant 3 & 4: Native Medium (v0.27.0) x env DISABLED (966, rejects d=971) vs ENABLED (1260, accepts d=971)
     const gMedDis = topologyToTreeGraph(nativeMedTopology, [], undefined, envDisabled).graph;

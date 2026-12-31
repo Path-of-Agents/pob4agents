@@ -144,6 +144,7 @@ export const EntwinedRealitiesShieldDiagnosticSchema = z.looseObject({
   unallocKeystoneOrphansPruned: z.number().int().nonnegative().optional(),
   orphanPruneGuardActive: z.boolean().optional(),
   reason: z.string().optional(),
+  warning: z.string().min(1).optional(),
 });
 
 export const EngineDiagnosticsSchema = z.looseObject({
@@ -191,8 +192,6 @@ export const SummaryOutputSchema = z.object({
   offence: z.record(z.string(), z.number().finite().nullable()),
   defence: z.record(z.string(), z.number().finite().nullable()),
   warnings: z.array(z.string()),
-  entwinedRealitiesOverrideActive: z.literal(true).exactOptional(),
-  entwinedRealitiesNotice: z.string().min(1).exactOptional(),
   engineDiagnostics: EngineDiagnosticsSchema.exactOptional(),
   squire: SquireSummarySchema.exactOptional(),
 });

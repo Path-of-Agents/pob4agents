@@ -10,7 +10,6 @@ import {
   ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
   ENTWINED_REALITIES_VIZ_LABEL,
   findEntwinedRealitiesNativeStats,
-  formatEntwinedRealitiesOverrideNotice,
   isEntwinedRealitiesTargetEligible,
   resolveEntwinedRealitiesRadius,
 } from "@pob4agents/game-data";
@@ -167,16 +166,5 @@ describe("Entwined Realities (#32905) version-gated radius resolver, eligibility
         `node ${nd.id} (${nd.kind}) must be ineligible for Entwined Realities jump`,
       );
     }
-  });
-
-  it("formats distinct zh-CN, zh-TW, and en 1.0.1 preview notices", () => {
-    const zhCn = formatEntwinedRealitiesOverrideNotice("zh-CN");
-    const zhTw = formatEntwinedRealitiesOverrideNotice("zh-TW");
-    const en = formatEntwinedRealitiesOverrideNotice("en");
-
-    assert.ok(zhCn.includes("神谕者") && zhCn.includes("纠缠实相") && zhCn.includes("1260"));
-    assert.ok(zhTw.includes("先知") && zhTw.includes("虛實交織") && zhTw.includes("1260"));
-    assert.notEqual(zhTw, zhCn);
-    assert.ok(en.includes("Entwined Realities") && en.includes("1260"));
   });
 });

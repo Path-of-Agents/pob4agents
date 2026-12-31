@@ -12,6 +12,7 @@ import {
   pickLocalizedField,
   pickLocalizedNameList,
 } from "../../display_lang.js";
+import { formatEngineWarningText } from "./engine_warnings_format.js";
 
 const MAX_RANK_WHEELS_MD_ROWS = 20;
 
@@ -177,9 +178,14 @@ export function formatTreeInspectMarkdown(
   if (allocIds.length > 0) {
     lines.push(`- Allocated node IDs (${allocIds.length}): ${allocIds.join(", ")}`);
   }
-  const erNotice = readStringOr(res, "entwinedRealitiesNotice").trim();
-  if (erNotice.length > 0) {
-    lines.push(`- [1.0.1 preview] ${erNotice}`);
+  const engWarns: readonly unknown[] = isUnknownArray(res.engineWarnings) ? res.engineWarnings : [];
+  const seenEngWarns = new Set<string>();
+  for (const w of engWarns) {
+    const text = formatEngineWarningText(w);
+    if (text !== null && !seenEngWarns.has(text)) {
+      seenEngWarns.add(text);
+      lines.push(`- [engine] ${text}`);
+    }
   }
   if (isRecord(res.treeHealthHints) && res.treeHealthHints.hasIssues === true) {
     const hintLines = readStringArray(res.treeHealthHints, "summaryLines");

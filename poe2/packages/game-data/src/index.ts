@@ -327,7 +327,6 @@ export {
   ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS,
   ENTWINED_REALITIES_VIZ_LABEL,
   findEntwinedRealitiesNativeStats,
-  formatEntwinedRealitiesOverrideNotice,
   hasEntwinedRealitiesAllocated,
   isEntwinedRealitiesTargetEligible,
   resolveEntwinedRealitiesRadius,

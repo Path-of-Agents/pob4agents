@@ -200,22 +200,24 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
       assert.ok(isRecord(erDiag), "engine diagnostics must include entwinedRealitiesShield");
       assert.equal(ownValue(erDiag, "installed"), true);
       assert.equal(ownValue(erDiag, "allocatedInBuild"), true);
+      assert.equal(ownValue(erDiag, "retired"), true);
+      assert.equal(ownValue(erDiag, "reason"), "upstream_very_large");
+      assert.equal(ownValue(erDiag, "upstreamRadiusIndex"), 4);
       assert.equal(ownValue(erDiag, "effectiveRadiusIndex"), 4);
-
-      const upstreamNativeVl = ownValue(erDiag, "retired") === true;
+      assert.equal(ownValue(erDiag, "overrideActive"), false);
+      assert.equal(ownValue(erDiag, "entwined_realities_override_active"), false);
+      assert.equal(ownValue(erDiag, "unallocKeystoneOrphansPruned"), 0);
+      assert.equal(ownValue(erDiag, "warning"), undefined);
+      const baseWarnings = ownValue(diagBase, "engineWarnings");
+      assert.equal(
+        Array.isArray(baseWarnings)
+          ? baseWarnings.some((w) => isRecord(w) && ownValue(w, "issue") === "#32905")
+          : false,
+        false,
+        "v0.28.1 native Very Large (radiusIndex=4) must emit zero #32905 warnings",
+      );
       const baseTreeState = await client.call("get_tree_state", {}, 15_000);
-      if (upstreamNativeVl) {
-        assert.equal(ownValue(erDiag, "reason"), "upstream_very_large");
-        assert.equal(ownValue(erDiag, "upstreamRadiusIndex"), 4);
-        assert.equal(ownValue(erDiag, "effectiveRadiusIndex"), 4);
-        assert.equal(ownValue(erDiag, "overrideActive"), false);
-        assert.equal(ownValue(erDiag, "entwined_realities_override_active"), false);
-        assert.equal(ownValue(erDiag, "unallocKeystoneOrphansPruned"), 0);
-        assert.equal(ownValue(baseTreeState, "entwinedRealitiesOverrideActive"), undefined);
-      } else {
-        assert.equal(ownValue(erDiag, "overrideActive"), true);
-        assert.equal(ownValue(baseTreeState, "entwinedRealitiesOverrideActive"), true);
-      }
+      assert.equal(ownValue(baseTreeState, "entwinedRealitiesOverrideActive"), undefined);
 
       // 2. Bilateral boundary check:
       //    - #34248 (d=1243.41) & #31925 (d=1108.32) in (966, 1260] MUST stay allocated & apply stats
@@ -252,16 +254,14 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
       const erDiagAfterJump = ownValue(diagAfterJump, "entwinedRealitiesShield");
       assert.ok(isRecord(erDiagAfterJump));
       assert.equal(ownValue(erDiagAfterJump, "orphanPruneGuardActive"), true);
-      if (upstreamNativeVl) {
-        assert.equal(ownValue(erDiagAfterJump, "overrideActive"), false);
-        assert.equal(ownValue(erDiagAfterJump, "retired"), true);
-        assert.equal(ownValue(jumpTreeState, "entwinedRealitiesOverrideActive"), undefined);
-        assert.ok(
-          typeof ownValue(erDiagAfterJump, "unallocKeystoneOrphansPruned") === "number" &&
-            Number(ownValue(erDiagAfterJump, "unallocKeystoneOrphansPruned")) >= 1,
-          "v0.28.0 decoupled orphan guard must record pruning #38596",
-        );
-      }
+      assert.equal(ownValue(erDiagAfterJump, "overrideActive"), false);
+      assert.equal(ownValue(erDiagAfterJump, "retired"), true);
+      assert.equal(ownValue(jumpTreeState, "entwinedRealitiesOverrideActive"), undefined);
+      assert.ok(
+        typeof ownValue(erDiagAfterJump, "unallocKeystoneOrphansPruned") === "number" &&
+          Number(ownValue(erDiagAfterJump, "unallocKeystoneOrphansPruned")) >= 1,
+        "v0.28.1 decoupled orphan guard must record pruning #38596",
+      );
 
       const jumpStats = await client.call("get_stats", {}, 15_000);
       const jumpManaRegen = readNumberStat(jumpStats, "ManaRegenRecovery");
@@ -357,21 +357,12 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
       const NODE_04_1327 = 5088;
       const NODE_1409 = 48618;
 
-      const tree10Text = fs.readFileSync(
-        path.join(LIVE_ENGINE_DIR, "PoE2", "TreeData", "1_0", "tree.lua"),
-        "utf8",
-      );
-      const engine10NativeVl = tree10Text.includes(
-        "Non-Keystone Passive Skills in Very Large Radius of allocated Keystone Passive Skills",
-      );
-
       const checkVersion = async (opts: {
         readonly ver: "0_4" | "0_5" | "1_0";
         readonly probeNodes: readonly number[];
         readonly expectKept: readonly number[];
         readonly expectDropped: readonly number[];
-        readonly expectOverride: boolean;
-        readonly expectRetired?: boolean;
+        readonly expectRetired: boolean;
       }) => {
         const reqNodes = [...baseNodes, ...opts.probeNodes];
         await client.call(
@@ -389,22 +380,22 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         assert.ok(isRecord(erDiag), `ver=${opts.ver}: missing entwinedRealitiesShield`);
         assert.equal(
           ownValue(erDiag, "overrideActive"),
-          opts.expectOverride,
-          `ver=${opts.ver}: unexpected overrideActive`,
+          false,
+          `ver=${opts.ver}: overrideActive must remain false`,
         );
-        if (opts.expectRetired !== undefined) {
-          assert.equal(ownValue(erDiag, "retired"), opts.expectRetired, `ver=${opts.ver}: retired`);
-          if (opts.expectRetired) {
-            assert.equal(ownValue(erDiag, "reason"), "upstream_very_large");
-            assert.equal(ownValue(erDiag, "upstreamRadiusIndex"), 4);
-            assert.equal(ownValue(erDiag, "effectiveRadiusIndex"), 4);
-            assert.equal(ownValue(erDiag, "overrideActive"), false);
-            assert.equal(ownValue(erDiag, "orphanPruneGuardActive"), true);
-          }
+        assert.equal(ownValue(erDiag, "retired"), opts.expectRetired, `ver=${opts.ver}: retired`);
+        if (opts.expectRetired) {
+          assert.equal(ownValue(erDiag, "reason"), "upstream_very_large");
+          assert.equal(ownValue(erDiag, "upstreamRadiusIndex"), 4);
+          assert.equal(ownValue(erDiag, "effectiveRadiusIndex"), 4);
+          assert.equal(ownValue(erDiag, "orphanPruneGuardActive"), true);
+        } else {
+          assert.equal(ownValue(erDiag, "reason"), "non_1_0_tree_version");
+          assert.equal(ownValue(erDiag, "orphanPruneGuardActive"), false);
         }
         assert.equal(
           ownValue(ts, "entwinedRealitiesOverrideActive"),
-          opts.expectOverride ? true : undefined,
+          undefined,
           `ver=${opts.ver}: unexpected treeState notice flag`,
         );
 
@@ -434,7 +425,7 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         );
       };
 
-      // 1. Live 1_0 -> Very Large (1260) active (override on <=0.27, retired native on >=0.28)
+      // 1. Live 1_0 -> native Very Large (1260) on v0.28.1 with decoupled orphan guard active
       await checkVersion({
         ver: "1_0",
         probeNodes: [
@@ -446,8 +437,7 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         ],
         expectKept: [NODE_MED_877, NODE_971, NODE_IN_VERY_LARGE_REGEN],
         expectDropped: [NODE_OUTSIDE_VERY_LARGE_PRE_1_0, NODE_1409],
-        expectOverride: !engine10NativeVl,
-        expectRetired: engine10NativeVl,
+        expectRetired: true,
       });
 
       // 2. Same worker switches 1_0 -> 0_5 -> native Medium (966), zero leakage
@@ -456,7 +446,7 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         probeNodes: [NODE_MED_877, NODE_971, NODE_OUTSIDE_VERY_LARGE_PRE_1_0, NODE_1409],
         expectKept: [NODE_MED_877],
         expectDropped: [NODE_971, NODE_OUTSIDE_VERY_LARGE_PRE_1_0, NODE_1409],
-        expectOverride: false,
+        expectRetired: false,
       });
 
       // 3. Same worker checks 0_4 -> native Medium (966), zero leakage
@@ -465,10 +455,10 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         probeNodes: [NODE_MED_877, NODE_971, NODE_04_1327, NODE_1409],
         expectKept: [NODE_MED_877],
         expectDropped: [NODE_971, NODE_04_1327, NODE_1409],
-        expectOverride: false,
+        expectRetired: false,
       });
 
-      // 4. Same worker switches back 0_4 -> 1_0 -> Very Large (1260) cleanly re-activates/retires
+      // 4. Same worker switches back 0_4 -> 1_0 -> native Very Large (1260) + orphan guard cleanly active
       await checkVersion({
         ver: "1_0",
         probeNodes: [
@@ -480,8 +470,7 @@ describe("live PoB2 1.0.1 Entwined Realities Very Large jump shield", () => {
         ],
         expectKept: [NODE_MED_877, NODE_971, NODE_IN_VERY_LARGE_REGEN],
         expectDropped: [NODE_OUTSIDE_VERY_LARGE_PRE_1_0, NODE_1409],
-        expectOverride: !engine10NativeVl,
-        expectRetired: engine10NativeVl,
+        expectRetired: true,
       });
     } finally {
       await client.close();
