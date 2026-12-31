@@ -183,7 +183,10 @@ function buildVariantGearAndJewels(
 
   for (const [nodeId, rawJewel] of passives.jewels.entries()) {
     const rendered = renderD2CoreItem(rawJewel, tables, warnings);
-    if (rendered === null) continue;
+    if (rendered === null) {
+      warnings.add(`d2core passive jewel at node ${nodeId} skipped (missing item base).`);
+      continue;
+    }
     const itemId = nextItemIdBox.value;
     nextItemIdBox.value += 1;
     allItems.push([itemId, rendered.text]);
@@ -347,6 +350,9 @@ export function convertD2CorePlanToPob2Xml(
       tables.classSpecs,
       tables.variantNodes,
     );
+    for (const w of passives.warnings) {
+      warnings.add(w);
+    }
     const spec = passives.classSpec ?? defaultFallbackSpec;
     if (passives.classSpec === null) {
       warnings.add(
