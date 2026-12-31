@@ -550,7 +550,7 @@ describe("ReadOnlyResultCache engine/tree version scoping and invalidation", () 
     }
   });
 
-  it("validates PersistedBuildFileSchema strictly while preserving legacy default revision and version trimming", () => {
+  it("validates PersistedBuildFileSchema with forward-compat extra fields, legacy default revision, and version trimming", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-persisted-schema-"));
     try {
       const nowMs = Date.now();
@@ -578,24 +578,28 @@ describe("ReadOnlyResultCache engine/tree version scoping and invalidation", () 
         },
       );
 
-      // 2. Extra unknown field is strictly rejected and purged during hydration.
-      const extraFieldFile = writeRawBuildDiskFile(dir, "extra_field.json", {
-        version: 1,
-        engineVersion: "1.0.0",
-        treeVersion: "1_0",
-        userId: TENANT_A_ID,
-        buildId: "bld_extra",
-        revision: 1,
-        code,
-        xml: BUILD_A_XML,
-        buildInfo: {},
-        sourceKind: "xml",
-        sourceLabel: "extra",
-        xmlBytes,
-        createdAtMs: nowMs,
-        lastAccessMs: nowMs,
-        unexpectedField: true,
-      });
+      // 2. Additive unknown field from a newer release is preserved and hydrated cleanly on rollback.
+      const forwardCompatFile = writeRawBuildDiskFile(
+        dir,
+        `${createHash("sha256").update(`${TENANT_A_ID}\0bld_forward_compat`).digest("hex")}.json`,
+        {
+          version: 1,
+          engineVersion: "1.0.0",
+          treeVersion: "1_0",
+          userId: TENANT_A_ID,
+          buildId: "bld_forward_compat",
+          revision: 2,
+          code,
+          xml: BUILD_A_XML,
+          buildInfo: { level: 95 },
+          sourceKind: "xml",
+          sourceLabel: "forward",
+          xmlBytes,
+          createdAtMs: nowMs,
+          lastAccessMs: nowMs,
+          futureAdditiveMetadata: { schemaHint: "v2" },
+        },
+      );
 
       // 3. Invalid revision (0 or float) is rejected by PersistedBuildFileSchema.
       assert.equal(
@@ -626,13 +630,17 @@ describe("ReadOnlyResultCache engine/tree version scoping and invalidation", () 
         engineVersion: "1.0.0",
         treeVersion: "1_0",
       });
-      assert.equal(store.stats().entries, 1);
+      assert.equal(store.stats().entries, 2);
       const loaded = store.get(TENANT_A_ID, "bld_no_rev");
       assert.equal(loaded.revision, 1);
       assert.equal(loaded.engineVersion, "1.0.0");
       assert.equal(loaded.treeVersion, "1_0");
       assert.equal(fs.existsSync(legacyNoRev), true);
-      assert.equal(fs.existsSync(extraFieldFile), false);
+
+      const forwardLoaded = store.get(TENANT_A_ID, "bld_forward_compat");
+      assert.equal(forwardLoaded.revision, 2);
+      assert.equal(forwardLoaded.xml, BUILD_A_XML);
+      assert.equal(fs.existsSync(forwardCompatFile), true);
 
       // Result cache delegates blank/whitespace engineVersion/treeVersion/payloadVersion to cache_version helpers.
       assert.deepEqual(

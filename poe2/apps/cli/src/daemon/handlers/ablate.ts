@@ -17,7 +17,7 @@ import {
   runAblate,
   validateConfigOverridesRecord,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES, nonBlankString } from "@pob4agents/core";
 import type { DaemonRpcHost } from "../types.js";
 
 export type AblateHandlerHost = Pick<DaemonRpcHost, "registerRpcHandler">;
@@ -38,13 +38,9 @@ export type AblateGatedRunner = (
   run: (worker: AnalyzerWorker) => Promise<Record<string, unknown>>,
 ) => Promise<Record<string, unknown>>;
 
-function nonBlank(val: string | null | undefined): string | undefined {
-  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
-}
-
 export function registerAblateHandler(host: AblateHandlerHost, runGated: AblateGatedRunner): void {
   host.registerRpcHandler("ablate", async (params) => {
-    const rawKind = (nonBlank(params.kind) ?? "node").trim().toLowerCase();
+    const rawKind = (nonBlankString(params.kind) ?? "node").trim().toLowerCase();
     if (rawKind !== "all" && !isAblateKind(rawKind)) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -53,7 +49,7 @@ export function registerAblateHandler(host: AblateHandlerHost, runGated: AblateG
         { exitCode: EXIT_CODES.INVALID_ARGS, details: { kind: rawKind } },
       );
     }
-    const rawMetric = (nonBlank(params.metric) ?? "dps").trim().toLowerCase();
+    const rawMetric = (nonBlankString(params.metric) ?? "dps").trim().toLowerCase();
     if (!isAblateMetric(rawMetric)) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -70,9 +66,9 @@ export function registerAblateHandler(host: AblateHandlerHost, runGated: AblateG
     });
     const kind: AblateKind | "all" = rawKind === "all" ? "all" : rawKind;
     return runGated(
-      nonBlank(params.target),
+      nonBlankString(params.target),
       {
-        ack: nonBlank(params.red_text_ack),
+        ack: nonBlankString(params.red_text_ack),
         autonomous: params.autonomous === true,
       },
       async (worker) =>

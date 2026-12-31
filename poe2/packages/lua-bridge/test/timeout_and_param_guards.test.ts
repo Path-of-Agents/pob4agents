@@ -30,13 +30,14 @@ import { maybeClassifyAddItemError } from "../src/item_base_guard.js";
 import { callBatchOrSequential } from "../src/snapshot/helpers.js";
 
 describe("lua-bridge timeout SSOT and prototype-safe param guards", () => {
-  it("exports unified timeout constants and removes stale gem_search while keeping ping read-only", async () => {
+  it("exports unified timeout constants and keeps gem_search long timeout and ping read-only", async () => {
     assert.equal(DEFAULT_STARTUP_TIMEOUT_MS, 30_000);
     assert.equal(DEFAULT_REQUEST_TIMEOUT_MS, 20_000);
     assert.equal(SNAPSHOT_BATCH_RPC_TIMEOUT_MS, 30_000);
     assert.equal(LONG_RPC_TIMEOUT_MS, 35_000);
     assert.equal(EVAL_BATCH_RPC_TIMEOUT_MS, 60_000);
-    assert.equal(LONG_RPC_METHODS.has("gem_search"), false);
+    assert.equal(LONG_RPC_METHODS.has("gem_search"), true);
+    assert.equal(resolveRpcTimeoutMs("gem_search", undefined, 20_000), LONG_RPC_TIMEOUT_MS);
     assert.equal(resolveRpcTimeoutMs("import_code", undefined, 20_000), LONG_RPC_TIMEOUT_MS);
     assert.equal(resolveRpcTimeoutMs("get_stats", undefined, 20_000), DEFAULT_REQUEST_TIMEOUT_MS);
 

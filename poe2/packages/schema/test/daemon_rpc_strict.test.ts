@@ -107,4 +107,35 @@ describe("DAEMON_RPC_PARAMS strict schema contract", () => {
     }
     assert.equal(safeParseDaemonRpcParams("what_if", { apply: "nope" }).success, false);
   });
+
+  it("rejects own prototype-pollution keys inside config_overrides parsed from raw JSON", () => {
+    for (const action of ["ablate", "skills_supports"] as const) {
+      for (const rawJson of [
+        '{"target":"main","config_overrides":{"__proto__":{"a":1}}}',
+        '{"target":"main","config_overrides":{"__proto__":"polluted"}}',
+        '{"target":"main","config_overrides":{"constructor":"bad"}}',
+        '{"target":"main","config_overrides":{"prototype":true}}',
+      ]) {
+        const parsedInput: unknown = JSON.parse(rawJson);
+        assert.ok(
+          typeof parsedInput === "object" && parsedInput !== null && !Array.isArray(parsedInput),
+        );
+        const res = DAEMON_RPC_PARAMS[action].safeParse(parsedInput);
+        assert.equal(res.success, false, `Expected ${action} to reject ${rawJson}`);
+      }
+
+      const cleanInput: unknown = JSON.parse(
+        '{"target":"main","config_overrides":{"enemyIsBoss":"Pinnacle","shockValue":20,"usePowerCharges":true}}',
+      );
+      const okRes = DAEMON_RPC_PARAMS[action].safeParse(cleanInput);
+      assert.equal(okRes.success, true);
+      if (okRes.success) {
+        assert.deepEqual(okRes.data.config_overrides, {
+          enemyIsBoss: "Pinnacle",
+          shockValue: 20,
+          usePowerCharges: true,
+        });
+      }
+    }
+  });
 });

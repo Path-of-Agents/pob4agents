@@ -6,7 +6,7 @@ import {
   diffBuilds,
   ensureCodeAndXml,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES, nonBlankString } from "@pob4agents/core";
 import { type BridgeClient, normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
@@ -16,10 +16,6 @@ export type RunAnalyzerOnSlotFn = <T extends object>(
   rawTarget: string | undefined,
   fn: (worker: AnalyzerWorker, client: BridgeClient) => Promise<T>,
 ) => Promise<Record<string, unknown>>;
-
-function nonBlank(val: string | null | undefined): string | undefined {
-  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
-}
 
 export function registerCompareDiffRpcHandlers(
   host: DaemonRpcHost,
@@ -34,10 +30,10 @@ export function registerCompareDiffRpcHandlers(
     });
 
   host.registerRpcHandler("compare", async (params) => {
-    const target = normalizeSlotName(nonBlank(params.target));
-    const refSource = nonBlank(params.ref_source);
-    const refXml = nonBlank(params.ref_xml);
-    const refTarget = nonBlank(params.ref_target);
+    const target = normalizeSlotName(nonBlankString(params.target));
+    const refSource = nonBlankString(params.ref_source);
+    const refXml = nonBlankString(params.ref_xml);
+    const refTarget = nonBlankString(params.ref_target);
     const normalizeConfig = params.normalize_config === true;
     const includeSlotGaps = params.slot_gaps === true;
     host.requireLoadedSlot(target);
@@ -83,10 +79,10 @@ export function registerCompareDiffRpcHandlers(
 
   host.registerRpcHandler("diff", async (params) => {
     const offline = params.offline ?? (host.offline ? true : undefined);
-    return runAnalyzerOnSlot(host, nonBlank(params.target), (worker) =>
+    return runAnalyzerOnSlot(host, nonBlankString(params.target), (worker) =>
       diffBuilds(worker, {
-        source: nonBlank(params.source),
-        xml: nonBlank(params.xml),
+        source: nonBlankString(params.source),
+        xml: nonBlankString(params.xml),
         sourceResolver: buildResolver(offline),
         engineDir: host.engineDir,
       }),

@@ -25,6 +25,7 @@ import {
   AppError,
   EXIT_CODES,
   GAME_ID,
+  nonBlankString,
   readNonBlankString,
   readOptionalNumber,
   readStringOr,
@@ -41,10 +42,6 @@ import type { DaemonRpcHost } from "../types.js";
 import { handleLivePruneMode, readRecordList } from "./tree_prune_live.js";
 import { handleTreeWeaponSetClearRpc } from "./tree_weapon_set_clear.js";
 import { handleLiveWeaponSetMode } from "./tree_weapon_set_live.js";
-
-function nonBlank(val: string | null | undefined): string | undefined {
-  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
-}
 
 type DiscoveredTopology = Awaited<ReturnType<typeof discoverRuntimeTreeTopology>>;
 
@@ -362,7 +359,7 @@ export async function handleTreeOptimizeRpc(
   if (mode === "weapon-set-clear") {
     return handleTreeWeaponSetClearRpc(host, params);
   }
-  const target = nonBlank(params.target);
+  const target = nonBlankString(params.target);
   const metric = normalizeTreeOptimizeMetric(params.metric ?? undefined);
   const limit = params.limit ?? 20;
   const isGatedMode =
@@ -374,7 +371,7 @@ export async function handleTreeOptimizeRpc(
       const rec = host.requireLoadedSlot(target);
       const gate = await ensureSlotRedTextGate(rec, worker);
       gateDecision = enforceSlotRedTextGate(rec, gate, {
-        ack: nonBlank(params.red_text_ack),
+        ack: nonBlankString(params.red_text_ack),
         autonomous: params.autonomous === true,
       });
     }

@@ -12,7 +12,7 @@ import {
   stampRedTextGateDecision,
   stripWeaponSetFromBuildXml,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, GAME_ID, xmlToShareCode } from "@pob4agents/core";
+import { AppError, EXIT_CODES, GAME_ID, nonBlankString, xmlToShareCode } from "@pob4agents/core";
 import { validateBuildXml } from "@pob4agents/game-data";
 import { cleanPointsRecord, normalizeSlotName, pushUndoEntry } from "@pob4agents/lua-bridge";
 import type { DaemonRpcParsedParams, RedTextGateSummary } from "@pob4agents/schema";
@@ -26,15 +26,11 @@ const DEGRADED_FALLBACK_RED_TEXT_GATE: RedTextGateSummary = {
   gateKey: null,
 };
 
-function nonBlank(val: string | null | undefined): string | undefined {
-  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
-}
-
 export async function handleTreeWeaponSetClearRpc(
   host: DaemonRpcHost,
   params: Readonly<DaemonRpcParsedParams<"tree_optimize">>,
 ): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(nonBlank(params.target));
+  const target = normalizeSlotName(nonBlankString(params.target));
   const weaponSet = params.weaponSet;
   if (weaponSet === undefined || weaponSet === null) {
     throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", "weaponSet must be 1, 2, or 3.", {
@@ -42,7 +38,7 @@ export async function handleTreeWeaponSetClearRpc(
     });
   }
   const apply = params.apply === true;
-  const ack = nonBlank(params.red_text_ack);
+  const ack = nonBlankString(params.red_text_ack);
   const autonomous = params.autonomous === true;
 
   const rec = host.requireLoadedSlot(target);

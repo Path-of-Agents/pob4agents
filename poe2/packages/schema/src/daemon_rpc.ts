@@ -55,8 +55,41 @@ const idVal = z
   ])
   .nullish();
 const record = z.record(z.string(), z.unknown()).nullish();
+
+type ConfigOverridesRecord = Record<string, boolean | number | string>;
+
+const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+function hasOwnForbiddenProtoKey(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Validate own prototype-pollution keys before z.record runs, because Zod's record
+// iteration can silently skip an own "__proto__" property parsed by JSON.parse.
 const configOverrides = z
-  .record(z.string(), z.union([z.boolean(), z.number().finite(), z.string()]))
+  .custom<ConfigOverridesRecord>(
+    (val) =>
+      typeof val === "object" &&
+      val !== null &&
+      !Array.isArray(val) &&
+      !hasOwnForbiddenProtoKey(val),
+    {
+      message: "config_overrides must be a plain object without prototype-pollution keys.",
+    },
+  )
+  .pipe(z.record(z.string(), z.union([z.boolean(), z.number().finite(), z.string()])))
   .nullish();
 
 /** The slot an action works on; the daemon normalises the name. */

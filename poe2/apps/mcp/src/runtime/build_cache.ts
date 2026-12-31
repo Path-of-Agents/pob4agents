@@ -59,7 +59,9 @@ export interface BuildCacheStats {
   readonly maxTotalBytes: number;
 }
 
-export const PersistedBuildFileSchema = z.strictObject({
+// Keep z.object (non-strict) so builds persisted by a newer version with additive fields
+// remain readable on rollback instead of being purged during disk hydration.
+export const PersistedBuildFileSchema = z.object({
   version: z.literal(1),
   engineVersion: z.string().trim().min(1),
   treeVersion: z.string().trim().min(1),

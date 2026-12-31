@@ -14,7 +14,7 @@ import {
   resolveNodePowerStatsForMetric,
   stampRedTextGateDecision,
 } from "@pob4agents/analyzer";
-import { GAME_ID, isRecord, ownValue, readOptionalNumber } from "@pob4agents/core";
+import { GAME_ID, isRecord, nonBlankString, ownValue, readOptionalNumber } from "@pob4agents/core";
 import type { DaemonRpcParsedParams, TreeOptimizeMetric } from "@pob4agents/schema";
 import {
   computeConcreteMetricDelta,
@@ -137,10 +137,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     const rec = host.requireLoadedSlot(target);
     const gate = await ensureSlotRedTextGate(rec, worker);
     decision = enforceSlotRedTextGate(rec, gate, {
-      ack:
-        typeof params.red_text_ack === "string" && params.red_text_ack.trim().length > 0
-          ? params.red_text_ack
-          : undefined,
+      ack: nonBlankString(params.red_text_ack),
       autonomous: params.autonomous === true,
     });
   }

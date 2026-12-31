@@ -2,16 +2,12 @@
 import crypto from "node:crypto";
 import { runExtremePipeline } from "@pob4agents/analyzer";
 import type { Poe2DbPageLang } from "@pob4agents/build-import";
-import { AppError, EXIT_CODES, parseChangelogLang } from "@pob4agents/core";
+import { AppError, EXIT_CODES, nonBlankString, parseChangelogLang } from "@pob4agents/core";
 import { normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { ExtremeExportFormat } from "@pob4agents/schema";
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
 import { runKeepingRev, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
-
-function nonBlank(val: string | null | undefined): string | undefined {
-  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
-}
 
 function filterNonBlankStrings(
   raw: readonly string[] | null | undefined,
@@ -47,8 +43,8 @@ function parseOptionalLang(raw: string | null | undefined): Poe2DbPageLang | und
 
 export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
   host.registerRpcHandler("extreme", async (params) => {
-    const directSource = nonBlank(params.source);
-    const directSourceLabel = nonBlank(params.source_label);
+    const directSource = nonBlankString(params.source);
+    const directSourceLabel = nonBlankString(params.source_label);
     const apply = params.apply === true;
     const applyTier = params.apply_tier ?? undefined;
     const exportFormats = dedupeExportFormats(params.export_formats);
@@ -65,7 +61,7 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
       );
     }
 
-    const explicitTarget = nonBlank(params.target);
+    const explicitTarget = nonBlankString(params.target);
     const ephemeralRequested = params.ephemeral_slot === true;
     if (explicitTarget !== undefined && ephemeralRequested) {
       throw new AppError(
@@ -130,7 +126,7 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
             injectAllocates: filterNonBlankStrings(params.inject_allocates),
             userOverrides,
             allowInGameUnverified: params.allow_in_game_unverified ?? undefined,
-            outDir: nonBlank(params.out_dir),
+            outDir: nonBlankString(params.out_dir),
             exportFormats,
             full: params.full === true,
             apply,
@@ -139,7 +135,7 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
             lang,
             env: host.getEnv(),
             offline,
-            redTextAck: nonBlank(params.red_text_ack),
+            redTextAck: nonBlankString(params.red_text_ack),
             autonomous: params.autonomous === true,
             slotState: rec,
             engineDir: host.engineDir,

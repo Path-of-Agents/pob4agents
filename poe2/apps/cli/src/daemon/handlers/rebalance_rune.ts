@@ -19,6 +19,7 @@ import {
   EXIT_CODES,
   GAME_ID,
   isRecord,
+  nonBlankString,
   readNonBlankString,
   readOptionalBoolean,
   readOptionalNumber,
@@ -71,10 +72,6 @@ async function runOnSlot<T extends object>(
   });
 }
 
-function nonBlank(val: string | null | undefined): string | undefined {
-  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
-}
-
 function parseCandidateBundles(
   raw: DaemonRpcParsedParams<"craft_for_slot">["candidates"],
 ): CraftSlotCandidateBundle[] {
@@ -83,13 +80,13 @@ function parseCandidateBundles(
   }
   const out: CraftSlotCandidateBundle[] = [];
   for (const item of raw) {
-    const baseName = nonBlank(item.baseName);
+    const baseName = nonBlankString(item.baseName);
     const rawTargets = item.targets.filter((t) => t.trim().length > 0);
     if (baseName === undefined || rawTargets.length === 0) {
       continue;
     }
     out.push({
-      label: nonBlank(item.label) ?? `${baseName} (${rawTargets.join(", ")})`,
+      label: nonBlankString(item.label) ?? `${baseName} (${rawTargets.join(", ")})`,
       baseName,
       ilvl: item.ilvl ?? 82,
       targets: rawTargets,
@@ -361,9 +358,9 @@ async function handleLiveSpiritRpc(
   host: DaemonRpcHost,
   params: Readonly<DaemonRpcParsedParams<"spirit">>,
 ): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(nonBlank(params.target));
+  const target = normalizeSlotName(nonBlankString(params.target));
   host.requireLoadedSlot(target);
-  const metric = nonBlank(params.metric) ?? "CombinedDPS";
+  const metric = nonBlankString(params.metric) ?? "CombinedDPS";
   const fullRepack = params.full_repack === true;
   const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
   return runOnSlot(host, target, (worker) =>
@@ -385,9 +382,9 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("rune_rank", async (params) => {
-    const target = nonBlank(params.target);
+    const target = nonBlankString(params.target);
     const rec = host.requireLoadedSlot(target);
-    const ack = nonBlank(params.red_text_ack);
+    const ack = nonBlankString(params.red_text_ack);
     const autonomous = params.autonomous === true;
     const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
     const report = await runOnSlot(host, target, async (worker) => {
@@ -395,12 +392,12 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
       const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous });
       const out = await evaluateRunesLive(worker, {
         catalog,
-        slot: nonBlank(params.slot),
-        itemType: nonBlank(params.item_type),
-        baseName: nonBlank(params.base_name),
+        slot: nonBlankString(params.slot),
+        itemType: nonBlankString(params.item_type),
+        baseName: nonBlankString(params.base_name),
         charLevel: params.level ?? undefined,
         isShaman: params.shaman ?? undefined,
-        metric: nonBlank(params.metric),
+        metric: nonBlankString(params.metric),
         maxBudgetEx: params.budget ?? undefined,
         limit: params.limit ?? 12,
         topLiveEval: params.top_live_eval ?? undefined,
@@ -419,9 +416,9 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("rank_instill", async (params) => {
-    const target = nonBlank(params.target);
+    const target = nonBlankString(params.target);
     const rec = host.requireLoadedSlot(target);
-    const ack = nonBlank(params.red_text_ack);
+    const ack = nonBlankString(params.red_text_ack);
     const autonomous = params.autonomous === true;
     const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
     return runOnSlot(host, target, async (worker) => {
@@ -429,7 +426,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
       const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous });
       const out = await evaluateInstillsLive(worker, {
         catalog,
-        metric: nonBlank(params.metric) ?? "CombinedDPS",
+        metric: nonBlankString(params.metric) ?? "CombinedDPS",
         maxBudgetEx: params.budget ?? undefined,
         limit: params.limit ?? 15,
         topLiveEval: params.top_live_eval ?? 20,
@@ -449,9 +446,9 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("fix_gaps", async (params) => {
-    const target = nonBlank(params.target);
+    const target = nonBlankString(params.target);
     const rec = host.requireLoadedSlot(target);
-    const ack = nonBlank(params.red_text_ack);
+    const ack = nonBlankString(params.red_text_ack);
     const autonomous = params.autonomous === true;
     const overcapTarget = params.overcap ?? 20;
     const chaosTarget = params.chaos_target ?? params.chaos_floor ?? 75;
@@ -475,11 +472,11 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
   host.registerRpcHandler("spirit", (params) => handleLiveSpiritRpc(host, params));
 
   host.registerRpcHandler("craft_for_slot", async (params) => {
-    const target = nonBlank(params.target);
+    const target = nonBlankString(params.target);
     const rec = host.requireLoadedSlot(target);
-    const ack = nonBlank(params.red_text_ack);
+    const ack = nonBlankString(params.red_text_ack);
     const autonomous = params.autonomous === true;
-    const slot = nonBlank(params.slot);
+    const slot = nonBlankString(params.slot);
     const budgetEx = params.budgetEx ?? undefined;
     if (slot === undefined || budgetEx === undefined || budgetEx <= 0) {
       throw new AppError(
@@ -491,7 +488,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
     }
     const candidates = parseCandidateBundles(params.candidates);
     const engine = loadCraftEngine({ assetsDir: host.assetsDir, env: host.getEnv() });
-    const rawRealm = nonBlank(params.realm);
+    const rawRealm = nonBlankString(params.realm);
     const realm = rawRealm === "tw" || rawRealm === "cn" ? rawRealm : "intl";
 
     return runOnSlot(host, target, async (worker) => {

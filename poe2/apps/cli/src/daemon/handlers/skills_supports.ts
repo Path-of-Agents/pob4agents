@@ -4,7 +4,7 @@ import {
   rankBuildSupports,
   validateConfigOverridesRecord,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES, nonBlankString } from "@pob4agents/core";
 import type { AblateGatedRunner, AblateHandlerHost } from "./ablate.js";
 
 function trimmedOptional(val: string | null | undefined): string | undefined {
@@ -57,10 +57,7 @@ export function registerSkillsSupportsHandler(
     const configOverrides = validateConfigOverridesRecord(params.config_overrides, "--config", {
       allowCustomMods: false,
     });
-    const target =
-      typeof params.target === "string" && params.target.trim().length > 0
-        ? params.target
-        : undefined;
+    const target = nonBlankString(params.target);
     const includeUnobtainable = params.include_unobtainable === true;
     const includeRage = params.include_rage === true;
 

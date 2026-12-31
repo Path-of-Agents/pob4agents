@@ -13,9 +13,12 @@ import {
 import { SquireSummarySchema } from "./squire.js";
 
 /**
- * Version of the CLI <-> daemon RPC. Bump it whenever an action, its params or
- * its result change shape: a CLI only talks to a daemon with the same
- * protocol and CLI version, and restarts any other.
+ * Version of the CLI <-> daemon RPC. Bump it whenever a breaking change alters
+ * existing caller contracts (removed/renamed actions or params, incompatible
+ * param types, or breaking result shape changes); additive optional params or
+ * tightening validation to reject undeclared keys on existing actions do not
+ * require a bump. A CLI only talks to a daemon with the same protocol and CLI
+ * version, and restarts any other.
  */
 export const DAEMON_PROTOCOL_VERSION = 5;
 

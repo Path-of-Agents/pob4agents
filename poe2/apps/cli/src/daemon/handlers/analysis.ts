@@ -32,7 +32,7 @@ import {
   stampRedTextGateDecision,
   updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, GAME_ID, isRecord } from "@pob4agents/core";
+import { AppError, EXIT_CODES, GAME_ID, isRecord, nonBlankString } from "@pob4agents/core";
 import { type BridgeClient, normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcParsedParams } from "@pob4agents/schema";
 import type { DaemonRpcHost } from "../types.js";
@@ -123,16 +123,12 @@ export function parseRadiusTier(
   );
 }
 
-function nonBlank(val: string | null | undefined): string | undefined {
-  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
-}
-
 async function handleExportRpc(
   host: DaemonRpcHost,
   params: Readonly<DaemonRpcParsedParams<"export">>,
 ): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(nonBlank(params.target));
-  const includeXml = params.include_xml === true || nonBlank(params.format) === "xml";
+  const target = normalizeSlotName(nonBlankString(params.target));
+  const includeXml = params.include_xml === true || nonBlankString(params.format) === "xml";
   const rec = host.requireLoadedSlot(target);
   const pool = host.getBridgePool();
 
@@ -186,13 +182,13 @@ function normalizeRpcSetId(val: number | string | null | undefined): number | st
 
 function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
   host.registerRpcHandler("sets", async (params) =>
-    runAnalyzerOnSlot(host, nonBlank(params.target), (worker) => inspectBuildSets(worker)),
+    runAnalyzerOnSlot(host, nonBlankString(params.target), (worker) => inspectBuildSets(worker)),
   );
 
   host.registerRpcHandler("switch_set", async (params) => {
-    const target = normalizeSlotName(nonBlank(params.target));
+    const target = normalizeSlotName(nonBlankString(params.target));
     const commit = params.commit === true || params.apply === true;
-    const ack = nonBlank(params.red_text_ack);
+    const ack = nonBlankString(params.red_text_ack);
     const autonomous = params.autonomous === true;
     const rec = host.requireLoadedSlot(target);
     const itemSetId = normalizeRpcSetId(params.item_set_id);
@@ -224,10 +220,10 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("what_if", async (params) => {
-    const target = normalizeSlotName(nonBlank(params.target));
+    const target = normalizeSlotName(nonBlankString(params.target));
     const apply = params.apply === true;
     const full = params.full === true;
-    const ack = nonBlank(params.red_text_ack);
+    const ack = nonBlankString(params.red_text_ack);
     const autonomous = params.autonomous === true;
     const rec = host.requireLoadedSlot(target);
     const rawVariants = params.variants;
@@ -294,9 +290,9 @@ function registerInspectAndTreeRpcHandlers(
   ) => Promise<Record<string, unknown>>,
 ): void {
   host.registerRpcHandler("items", async (params) =>
-    runAnalyzerOnSlot(host, nonBlank(params.target), (worker) =>
+    runAnalyzerOnSlot(host, nonBlankString(params.target), (worker) =>
       inspectEquippedItems(worker, {
-        slot: nonBlank(params.slot),
+        slot: nonBlankString(params.slot),
         includeRaw: params.include_raw ?? undefined,
         full: params.full === true,
         squire: params.squire === true,
@@ -305,7 +301,7 @@ function registerInspectAndTreeRpcHandlers(
   );
 
   host.registerRpcHandler("skills", async (params) =>
-    runAnalyzerOnSlot(host, nonBlank(params.target), (worker) =>
+    runAnalyzerOnSlot(host, nonBlankString(params.target), (worker) =>
       inspectSkillGroups(worker, {
         full: params.full === true,
       }),
@@ -315,7 +311,7 @@ function registerInspectAndTreeRpcHandlers(
   const configHandler = async (
     params: Readonly<DaemonRpcParsedParams<"config">>,
   ): Promise<Record<string, unknown>> => {
-    const target = normalizeSlotName(nonBlank(params.target));
+    const target = normalizeSlotName(nonBlankString(params.target));
     const rec = host.requireLoadedSlot(target);
     const full = params.full === true;
     const res = await runAnalyzerOnSlot(host, target, (worker) =>
@@ -331,7 +327,7 @@ function registerInspectAndTreeRpcHandlers(
   host.registerRpcHandler("config_list", configHandler);
 
   host.registerRpcHandler("tree", async (params) =>
-    runAnalyzerOnSlot(host, nonBlank(params.target), (worker) =>
+    runAnalyzerOnSlot(host, nonBlankString(params.target), (worker) =>
       inspectAllocatedTree(worker, {
         full: params.full === true,
       }),
@@ -340,9 +336,9 @@ function registerInspectAndTreeRpcHandlers(
 
   host.registerRpcHandler("tree_jewel_radar", async (params) =>
     runGated(
-      nonBlank(params.target),
+      nonBlankString(params.target),
       {
-        ack: nonBlank(params.red_text_ack),
+        ack: nonBlankString(params.red_text_ack),
         autonomous: params.autonomous === true,
       },
       async (worker) =>
@@ -350,10 +346,10 @@ function registerInspectAndTreeRpcHandlers(
           Object.entries(
             await scanSpecialJewelRadar(worker, {
               families: parseJewelFamilies(params.families),
-              radiusTier: parseRadiusTier(nonBlank(params.radiusTier)),
+              radiusTier: parseRadiusTier(nonBlankString(params.radiusTier)),
               topStage2: params.topStage2 ?? undefined,
               includeTimelessQuery: params.includeTimelessQuery ?? undefined,
-              mainSkillName: nonBlank(params.mainSkillName),
+              mainSkillName: nonBlankString(params.mainSkillName),
               engineDir: host.engineDir,
             }),
           ),
@@ -371,7 +367,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
   host.registerRpcHandler("export", (params) => handleExportRpc(host, params));
 
   host.registerRpcHandler("notes", async (params) => {
-    const target = normalizeSlotName(nonBlank(params.target));
+    const target = normalizeSlotName(nonBlankString(params.target));
     const rec = host.requireLoadedSlot(target);
     const pool = host.getBridgePool();
     if (pool !== null) {
@@ -382,7 +378,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("summary", async (params) => {
-    const target = normalizeSlotName(nonBlank(params.target));
+    const target = normalizeSlotName(nonBlankString(params.target));
     const rec = host.requireLoadedSlot(target);
     const full = params.full === true;
     const res = await runAnalyzerOnSlot(host, target, (worker) => buildSummary(worker, { full }));
@@ -390,8 +386,8 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("audit", async (params) => {
-    const target = normalizeSlotName(nonBlank(params.target));
-    const ack = nonBlank(params.red_text_ack);
+    const target = normalizeSlotName(nonBlankString(params.target));
+    const ack = nonBlankString(params.red_text_ack);
     const autonomous = params.autonomous === true;
     const rec = host.requireLoadedSlot(target);
     return runAnalyzerOnSlot(host, target, async (worker) => {
@@ -422,14 +418,15 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("diagnose", async (params) => {
-    const target = normalizeSlotName(nonBlank(params.target));
-    const source = nonBlank(params.source) ?? nonBlank(params.xml) ?? nonBlank(params.code);
+    const target = normalizeSlotName(nonBlankString(params.target));
+    const source =
+      nonBlankString(params.source) ?? nonBlankString(params.xml) ?? nonBlankString(params.code);
     if (source !== undefined) {
       const offline = params.offline ?? (host.offline ? true : undefined);
       await host.loadIntoSlot({
         target,
         source,
-        sourceLabel: nonBlank(params.sourceLabel),
+        sourceLabel: nonBlankString(params.sourceLabel),
         ...(offline !== undefined ? { offline } : {}),
       });
     }
@@ -439,7 +436,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
       params.include !== undefined && params.include !== null
         ? [...new Set(params.include)]
         : undefined;
-    const ack = nonBlank(params.red_text_ack);
+    const ack = nonBlankString(params.red_text_ack);
     const autonomous = params.autonomous === true;
     return runAnalyzerOnSlot(host, target, async (worker) => {
       const res = await diagnoseBuild(worker, {

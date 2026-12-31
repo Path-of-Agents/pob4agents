@@ -17,7 +17,7 @@ import {
   stampRedTextGateDecision,
 } from "@pob4agents/analyzer";
 import { buildTreeDisconnectedWsContext, extractActiveSpecNodeIds } from "@pob4agents/build-import";
-import { AppError, EXIT_CODES, GAME_ID, xmlToShareCode } from "@pob4agents/core";
+import { AppError, EXIT_CODES, GAME_ID, nonBlankString, xmlToShareCode } from "@pob4agents/core";
 import { normalizeAscendancyIdentity, validateBuildXml } from "@pob4agents/game-data";
 import { cleanPointsRecord, normalizeSlotName, pushUndoEntry } from "@pob4agents/lua-bridge";
 import {
@@ -38,10 +38,6 @@ const DEGRADED_FALLBACK_RED_TEXT_GATE: RedTextGateSummary = {
   gateKey: null,
 };
 
-function nonBlank(val: string | null | undefined): string | undefined {
-  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
-}
-
 function parseSpecsFromRpcParams(
   params: Readonly<DaemonRpcParsedParams<"tree_apply">>,
 ): readonly TreeApplySpecEntry[] {
@@ -61,10 +57,10 @@ function parseSpecsFromRpcParams(
   const ws1 = params.ws1 !== undefined && params.ws1 !== null ? [...params.ws1] : [];
   const ws2 = params.ws2 !== undefined && params.ws2 !== null ? [...params.ws2] : [];
   const ws3 = params.ws3 !== undefined && params.ws3 !== null ? [...params.ws3] : [];
-  const specTitle = nonBlank(params.specTitle);
+  const specTitle = nonBlankString(params.specTitle);
   const classId = params.classId ?? undefined;
   const ascendClassId = params.ascendClassId ?? undefined;
-  const ascendancyInternalId = nonBlank(params.ascendancyInternalId);
+  const ascendancyInternalId = nonBlankString(params.ascendancyInternalId);
   return [
     {
       ...(specTitle !== undefined ? { title: specTitle } : {}),
@@ -220,7 +216,7 @@ export async function handleTreeApplyRpc(
   host: DaemonRpcHost,
   params: Readonly<DaemonRpcParsedParams<"tree_apply">>,
 ): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(nonBlank(params.target));
+  const target = normalizeSlotName(nonBlankString(params.target));
   const specs = parseSpecsFromRpcParams(params);
   const specIndex = params.specIndex ?? undefined;
   const createSpec = params.createSpec === true;
@@ -229,7 +225,7 @@ export async function handleTreeApplyRpc(
   const useEngineTree = params.useEngineTree === true;
   const apply = params.apply === true;
   const force = params.force === true;
-  const ack = nonBlank(params.red_text_ack);
+  const ack = nonBlankString(params.red_text_ack);
   const autonomous = params.autonomous === true;
 
   const rec = host.requireLoadedSlot(target);
