@@ -8,16 +8,15 @@ import {
   RED_TEXT_PROBE_DEGRADED_PREFIX,
   updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
-import { readOptionalBoolean, readOptionalNumber, readOptionalString } from "@pob4agents/core";
 import type { BridgeClient } from "@pob4agents/lua-bridge";
-import { DIAGNOSE_INCLUDE_SECTIONS } from "@pob4agents/schema";
+import { type DaemonRpcParsedParams, DIAGNOSE_INCLUDE_SECTIONS } from "@pob4agents/schema";
 import type { DaemonSlotRecord } from "../types.js";
 import { wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
 
 export interface LoadIntakeRunOptions {
   readonly target: string;
   readonly engineDir: string;
-  readonly params: Readonly<Record<string, unknown>>;
+  readonly params: Readonly<DaemonRpcParsedParams<"load">>;
   readonly loadResult: Readonly<Record<string, unknown>>;
   readonly preloadedStats?: Readonly<Record<string, unknown>> | undefined;
   readonly preloadedBuildInfo?: Readonly<Record<string, unknown>> | undefined;
@@ -44,12 +43,12 @@ export async function runLoadIntakeOnClient(
 ): Promise<Record<string, unknown>> {
   const { target, engineDir, params, loadResult, persistSlotsRecovery } = options;
   const worker = wrapBridgeClientAsAnalyzerWorker(client, rec, engineDir, persistSlotsRecovery);
-  const ack = readOptionalString(params, "red_text_ack");
-  const autonomous = readOptionalBoolean(params, "autonomous") === true;
+  const ack = params.red_text_ack ?? undefined;
+  const autonomous = params.autonomous === true;
 
   const diag = await diagnoseBuild(worker, {
-    overcapTarget: readOptionalNumber(params, "overcap"),
-    chaosFloor: readOptionalNumber(params, "chaos_floor"),
+    overcapTarget: params.overcap ?? undefined,
+    chaosFloor: params.chaos_floor ?? undefined,
     engineDir,
     target,
     full: true,
@@ -71,7 +70,7 @@ export async function runLoadIntakeOnClient(
   }
 
   const decision = evaluateRedTextGate(rec, diag.redTextGate, { ack, autonomous });
-  const consumeSoftBanner = readOptionalBoolean(params, "consume_soft_banner") !== false;
+  const consumeSoftBanner = params.consume_soft_banner !== false;
   const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode, {
     consumeSoftBanner,
   });

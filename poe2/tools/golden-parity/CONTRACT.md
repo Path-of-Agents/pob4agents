@@ -84,6 +84,7 @@ or different-patch-family packs are ignored; no network access or runtime writes
 - Bind `127.0.0.1:0`, authenticate `POST /rpc` via `X-PoB2-Token`, persist `<runtime-dir>/daemon_poe2.json`:
   `{"game":"poe2","pid":1234,"host":"127.0.0.1","port":54321,"token":"...","started_at":"...","pob_dir":"..."}`.
   The TS daemon adds `"protocol":5,"cli_version":"..."` (`DAEMON_PROTOCOL_VERSION = 5`); a TS CLI that would start a daemon sends `stop` to, and replaces, a live daemon whose pair differs from its own (an oracle daemon has neither, so it is replaced too); a look-only call (`status --no-start`) leaves it running and reports `compatible: false`.
+- **Strict RPC parameter validation (`DAEMON_RPC_PARAMS`)**: Before running any handler, the daemon validates `params` against `DAEMON_RPC_PARAMS[action]` and delivers the parsed `checked.data` to the handler. Ordinary actions use `z.strictObject(...)` and reject undeclared keys with `POE2-INVALID-ARGS` (HTTP `400`, exit `1`); `what_if` remains `z.looseObject(...)` so dynamic mutation-spec keys pass through to the analyzer.
 
 ### 3.3 Core Daemon Subcommands
 - `status [--no-start] --json`:

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, isUnknownArray, ownValue, POB_COLOR_CODE_RE } from "@pob4agents/core";
 import type { EngineCall } from "../bridge/methods.js";
+import { SNAPSHOT_BATCH_RPC_TIMEOUT_MS } from "../bridge/protocol.js";
 
 import type { SnapshotWorker } from "./types.js";
 
@@ -366,7 +367,7 @@ export function extractPointsUsed(info?: unknown, stats?: unknown, pts?: unknown
 export async function callBatchOrSequential(
   worker: SnapshotWorker,
   calls: readonly EngineCall[],
-  timeoutMs = 30_000,
+  timeoutMs = SNAPSHOT_BATCH_RPC_TIMEOUT_MS,
 ): Promise<Array<Record<string, unknown>>> {
   if (calls.length === 0) {
     return [];

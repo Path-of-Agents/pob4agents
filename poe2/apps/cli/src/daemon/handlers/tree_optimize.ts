@@ -25,17 +25,21 @@ import {
   AppError,
   EXIT_CODES,
   GAME_ID,
+  nonBlankString,
   readNonBlankString,
-  readOptionalBoolean,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
 import { buildUnlockContextFromInfo, type NodeUnlockContext } from "@pob4agents/game-data";
-import { MAX_CHARACTER_LEVEL, type TreeOptimizeMetric } from "@pob4agents/schema";
+import {
+  type DaemonRpcParsedParams,
+  MAX_CHARACTER_LEVEL,
+  type TreeOptimizeMetric,
+} from "@pob4agents/schema";
 import { buildTreeGraph, rankWheels, steinerShortestPath } from "@pob4agents/solvers";
 import { loadRuneInstillCatalog } from "../../assets/data_loader.js";
 import type { DaemonRpcHost } from "../types.js";
-import { handleLivePruneMode, readNumList, readRecordList } from "./tree_prune_live.js";
+import { handleLivePruneMode, readRecordList } from "./tree_prune_live.js";
 import { handleTreeWeaponSetClearRpc } from "./tree_weapon_set_clear.js";
 import { handleLiveWeaponSetMode } from "./tree_weapon_set_live.js";
 
@@ -179,7 +183,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
   readonly host: DaemonRpcHost;
   readonly worker: AnalyzerWorker;
   readonly treeState: AllocatedTreeResult;
-  readonly params: Readonly<Record<string, unknown>>;
+  readonly params: Readonly<DaemonRpcParsedParams<"tree_optimize">>;
   readonly mode: string;
   readonly target: string | undefined;
   readonly metric: TreeOptimizeMetric;
@@ -231,7 +235,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
       allocatedIds: ctx.allocatedIds,
       metricName: ctx.metric,
       nodeMetricGain: gainMap,
-      maxPointsNeeded: readOptionalNumber(ctx.params, "maxPoints") ?? 12,
+      maxPointsNeeded: ctx.params.maxPoints ?? 12,
       limit: ctx.limit,
       unlockContext: ctx.unlockContext,
     });
@@ -275,7 +279,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
   }
 
   if (ctx.mode === "steiner") {
-    const targetNodeIds = readNumList(ctx.params, "targetNodeIds");
+    const targetNodeIds = ctx.params.targetNodeIds ?? [];
     if (targetNodeIds.length === 0) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -284,7 +288,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
-    const forbidNodeIds = readNumList(ctx.params, "forbidNodeIds");
+    const forbidNodeIds = ctx.params.forbidNodeIds ?? [];
     const weaponSetEligibleOnly = ctx.params.weaponSetEligibleOnly === true;
     const independentRootIds = await discoverIndependentJumpRoots(
       ctx.worker,
@@ -326,7 +330,7 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
         (await fetchNodePowerSignals(ctx.worker, ctx.metric, ctx.allocSet, 0)).gainMap,
       metric: ctx.metric,
       charLevel: ctx.charLevel,
-      explicitMaxPts: readOptionalNumber(ctx.params, "maxWeaponSetPoints"),
+      explicitMaxPts: ctx.params.maxWeaponSetPoints ?? undefined,
       topologySource: ctx.topology.source,
     });
     return ctx.gateDecision !== undefined
@@ -344,20 +348,20 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
 
 export async function handleTreeOptimizeRpc(
   host: DaemonRpcHost,
-  params: Readonly<Record<string, unknown>>,
+  params: Readonly<DaemonRpcParsedParams<"tree_optimize">>,
   runAnalyzerOnSlot: <T extends object>(
     host: DaemonRpcHost,
     rawTarget: string | undefined,
     fn: (worker: AnalyzerWorker) => Promise<T>,
   ) => Promise<Record<string, unknown>>,
 ): Promise<Record<string, unknown>> {
-  const mode = readNonBlankString(params, "mode") ?? "rank-wheels";
+  const mode = params.mode ?? "rank-wheels";
   if (mode === "weapon-set-clear") {
     return handleTreeWeaponSetClearRpc(host, params);
   }
-  const target = readNonBlankString(params, "target");
-  const metric = normalizeTreeOptimizeMetric(readNonBlankString(params, "metric"));
-  const limit = readOptionalNumber(params, "limit") ?? 20;
+  const target = nonBlankString(params.target);
+  const metric = normalizeTreeOptimizeMetric(params.metric ?? undefined);
+  const limit = params.limit ?? 20;
   const isGatedMode =
     mode === "plan" || mode === "rank-wheels" || mode === "prune" || mode === "weapon-set";
 
@@ -367,8 +371,8 @@ export async function handleTreeOptimizeRpc(
       const rec = host.requireLoadedSlot(target);
       const gate = await ensureSlotRedTextGate(rec, worker);
       gateDecision = enforceSlotRedTextGate(rec, gate, {
-        ack: readNonBlankString(params, "red_text_ack"),
-        autonomous: readOptionalBoolean(params, "autonomous") === true,
+        ack: nonBlankString(params.red_text_ack),
+        autonomous: params.autonomous === true,
       });
     }
     const treeState = await inspectAllocatedTree(worker, { includeHealthHints: false });
@@ -421,12 +425,12 @@ export async function handleTreeOptimizeRpc(
         allocatedIds,
         lockedNodeIds,
       );
-      const protectedNodeIds = readNumList(params, "protectedNodeIds");
+      const protectedNodeIds = params.protectedNodeIds ?? [];
       const plan = await buildTreePlan(worker, {
         metric,
-        maxPoints: readOptionalNumber(params, "maxPoints") ?? 12,
-        limit: readOptionalNumber(params, "limit") ?? 8,
-        maxClusterSize: readOptionalNumber(params, "maxClusterSize"),
+        maxPoints: params.maxPoints ?? 12,
+        limit: params.limit ?? 8,
+        maxClusterSize: params.maxClusterSize ?? undefined,
         ...(protectedNodeIds.length > 0 ? { protectedNodeIds } : {}),
         engineDir: host.engineDir,
         goldRespecPrices: goldPrices,
@@ -445,7 +449,7 @@ export async function handleTreeOptimizeRpc(
     if (mode === "rank-wheels" && worker.getCaps().evalNodePaths === true) {
       const ranked = await rankTreeWheelsLive(worker, {
         metric,
-        maxPoints: readOptionalNumber(params, "maxPoints") ?? 12,
+        maxPoints: params.maxPoints ?? 12,
         limit,
         engineDir: host.engineDir,
         goldRespecPrices: goldPrices,

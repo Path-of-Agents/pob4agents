@@ -325,8 +325,12 @@ describe("daemon slot history", () => {
         manager.dispatch(`x${"y".repeat(100)}`, {}),
         invalid(/^Unknown daemon RPC action: '<101-char argument>'\.$/),
       );
-      // A key the table does not name still reaches the handler unread, as before.
-      const pong = await manager.dispatch("ping", { extra: 1 });
+      // Ordinary actions reject unknown keys strictly; empty params still succeed.
+      await assert.rejects(
+        manager.dispatch("ping", { extra: 1 }),
+        invalid(/^Invalid params for daemon RPC action 'ping': /),
+      );
+      const pong = await manager.dispatch("ping", {});
       assert.equal(pong.pong, true);
     } finally {
       await manager.dispatch("stop", {}).catch(() => undefined);

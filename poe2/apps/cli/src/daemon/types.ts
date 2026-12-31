@@ -4,6 +4,7 @@ import type { BridgeClient, BridgeClientFactory, BridgePool } from "@pob4agents/
 import type { WorkerRssReader } from "@pob4agents/platform";
 import type {
   DaemonRpcAction,
+  DaemonRpcParsedParams,
   DaemonStateFile,
   RedTextGateCoreItem,
   RedTextGateSummary,
@@ -115,8 +116,8 @@ export interface DaemonServerOptions {
   readonly announceStderr?: ((text: string) => void) | undefined;
 }
 
-export type DaemonRpcHandler = (
-  params: Readonly<Record<string, unknown>>,
+export type DaemonRpcHandler<A extends DaemonRpcAction = DaemonRpcAction> = (
+  params: Readonly<DaemonRpcParsedParams<A>>,
 ) => Promise<Record<string, unknown>> | Record<string, unknown>;
 
 export interface DaemonRpcHost {
@@ -137,9 +138,11 @@ export interface DaemonRpcHost {
   ensureSlotRehydrated(rawSlot: string, client: BridgeClient): Promise<void>;
   persistSlotsRecovery(): void;
   dropSlot?(rawSlot: string): Promise<void>;
-  loadIntoSlot(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;
-  runBridgeRpc(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;
-  registerRpcHandler(action: DaemonRpcAction, handler: DaemonRpcHandler): void;
+  loadIntoSlot(params: Readonly<DaemonRpcParsedParams<"load">>): Promise<Record<string, unknown>>;
+  runBridgeRpc(
+    params: Readonly<DaemonRpcParsedParams<"bridge_rpc">>,
+  ): Promise<Record<string, unknown>>;
+  registerRpcHandler<A extends DaemonRpcAction>(action: A, handler: DaemonRpcHandler<A>): void;
 }
 
 export interface RunningDaemonServer {

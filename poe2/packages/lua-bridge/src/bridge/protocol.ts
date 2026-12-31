@@ -9,7 +9,9 @@ import { validatePoe2XmlRoot, validateRpcMethod } from "../guards.js";
 
 export const DEFAULT_STARTUP_TIMEOUT_MS = 30_000;
 export const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
+export const SNAPSHOT_BATCH_RPC_TIMEOUT_MS = 30_000;
 export const LONG_RPC_TIMEOUT_MS = 35_000;
+export const EVAL_BATCH_RPC_TIMEOUT_MS = 60_000;
 export const CHILD_EXIT_WAIT_TIMEOUT_MS = 2_000;
 export const MAX_STDERR_TAIL = 100;
 
@@ -27,6 +29,21 @@ export const LONG_RPC_METHODS: ReadonlySet<string> = new Set([
   "trade_eval_items",
   "eval_compare_slots",
 ]);
+
+export function normalizeBridgeRequestParams(raw: unknown): Readonly<Record<string, unknown>> {
+  if (raw === undefined) {
+    return {};
+  }
+  if (!isRecord(raw)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Bridge request 'params' must be a plain JSON object.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return raw;
+}
 
 export function resolveRpcTimeoutMs(
   method: string,

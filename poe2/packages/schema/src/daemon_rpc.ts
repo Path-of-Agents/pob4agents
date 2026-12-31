@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /**
  * The daemon RPC actions and the params each accepts: the one list both the
- * client (compile-time types) and the daemon (validation before a handler
- * runs) use. Handlers still receive the raw params, so a key a schema does not
- * name passes through unread, as before; a named key of the wrong type is
- * refused. `null` counts as absent, as the handlers' readers treat it.
+ * client (compile-time types) and the daemon (strict validation before a
+ * handler runs) use. Handlers receive the parsed `checked.data` output; unknown
+ * keys are rejected on ordinary actions (`what_if` stays loose for dynamic
+ * mutation specs), and a named key of the wrong type is refused. `null` counts
+ * as absent, as the handlers' readers treat it.
  */
 import { z } from "zod";
 import {
@@ -19,10 +20,10 @@ import { TreeOptimizeMetricSchema } from "./tree_eval.js";
 import { TreeApplySpecEntrySchema } from "./tree_route.js";
 
 const str = z.string().nullish();
-const nonBlankStr = z
+const nonBlankRequiredStr = z
   .string()
-  .refine((v) => v.trim().length > 0, { message: "Value must be a non-empty string." })
-  .nullish();
+  .refine((v) => v.trim().length > 0, { message: "Value must be a non-empty string." });
+const nonBlankStr = nonBlankRequiredStr.nullish();
 const num = z.number().nullish();
 const posInt = z.number().int().positive().nullish();
 const bool = z.boolean().nullish();
@@ -54,21 +55,54 @@ const idVal = z
   ])
   .nullish();
 const record = z.record(z.string(), z.unknown()).nullish();
+
+type ConfigOverridesRecord = Record<string, boolean | number | string>;
+
+const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+function hasOwnForbiddenProtoKey(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Validate own prototype-pollution keys before z.record runs, because Zod's record
+// iteration can silently skip an own "__proto__" property parsed by JSON.parse.
 const configOverrides = z
-  .record(z.string(), z.union([z.boolean(), z.number().finite(), z.string()]))
+  .custom<ConfigOverridesRecord>(
+    (val) =>
+      typeof val === "object" &&
+      val !== null &&
+      !Array.isArray(val) &&
+      !hasOwnForbiddenProtoKey(val),
+    {
+      message: "config_overrides must be a plain object without prototype-pollution keys.",
+    },
+  )
+  .pipe(z.record(z.string(), z.union([z.boolean(), z.number().finite(), z.string()])))
   .nullish();
 
 /** The slot an action works on; the daemon normalises the name. */
 const target = { target: str };
 
-const NoParams = z.object({});
-const TargetOnly = z.object(target);
+const NoParams = z.strictObject({});
+const TargetOnly = z.strictObject(target);
 
 export const DIAGNOSE_INCLUDE_SECTIONS = ["items", "skills", "spirit"] as const;
 export const DiagnoseIncludeSectionSchema = z.enum(DIAGNOSE_INCLUDE_SECTIONS);
 export type DiagnoseIncludeSection = z.infer<typeof DiagnoseIncludeSectionSchema>;
 
-const LoadParams = z.object({
+const LoadParams = z.strictObject({
   ...target,
   // The first string of code, xml, xml_code, source is the build to load.
   code: str,
@@ -80,6 +114,7 @@ const LoadParams = z.object({
   proxy: str,
   offline: bool,
   force: bool,
+  strict: bool,
   intake: bool,
   overcap: num,
   chaos_floor: num,
@@ -92,7 +127,7 @@ const LoadParams = z.object({
 export const MIN_BRIDGE_RPC_TIMEOUT_MS = 1;
 export const MAX_BRIDGE_RPC_TIMEOUT_MS = 300_000;
 
-const EngineRpcParams = z.object({
+const EngineRpcParams = z.strictObject({
   ...target,
   method: z.string(),
   params: record,
@@ -106,13 +141,24 @@ const EngineRpcParams = z.object({
     .nullish(),
 });
 
-const CraftCandidate = z.object({
+const CraftCandidate = z.strictObject({
   baseName: z.string(),
   targets: z.array(z.string()).readonly(),
   label: str,
   ilvl: num,
   estimatedDpsGainPct: num,
   estimatedEhpGainPct: num,
+});
+
+const UniquesParams = z.strictObject({
+  ...target,
+  slot: nonBlankRequiredStr,
+  stat: str,
+  search: str,
+  top: num,
+  eval_sanctified: bool,
+  include_raw: bool,
+  max_scan: num,
 });
 
 export const DAEMON_RPC_PARAMS = {
@@ -126,7 +172,7 @@ export const DAEMON_RPC_PARAMS = {
   redo: TargetOnly,
   slot_redo: TargetOnly,
 
-  update: z.object({
+  update: z.strictObject({
     check_only: bool,
     offline: bool,
     force: bool,
@@ -135,14 +181,14 @@ export const DAEMON_RPC_PARAMS = {
     source: str,
     engine_ref: str,
   }),
-  lang: z.object({ lang: str }),
+  lang: z.strictObject({ lang: str }),
   bridge_rpc: EngineRpcParams,
   rpc: EngineRpcParams,
 
-  export: z.object({ ...target, include_xml: bool, format: str }),
+  export: z.strictObject({ ...target, include_xml: bool, format: str }),
   notes: TargetOnly,
-  summary: z.object({ ...target, full: bool }),
-  audit: z.object({
+  summary: z.strictObject({ ...target, full: bool }),
+  audit: z.strictObject({
     ...target,
     overcap: num,
     chaos_floor: num,
@@ -151,8 +197,8 @@ export const DAEMON_RPC_PARAMS = {
     autonomous: bool,
     consume_soft_banner: bool,
   }),
-  slot_red_text_gate: z.object({ ...target, red_text_ack: str, autonomous: bool }),
-  diagnose: z.object({
+  slot_red_text_gate: z.strictObject({ ...target, red_text_ack: str, autonomous: bool }),
+  diagnose: z.strictObject({
     ...target,
     source: str,
     xml: str,
@@ -169,7 +215,7 @@ export const DAEMON_RPC_PARAMS = {
     autonomous: bool,
     consume_soft_banner: bool,
   }),
-  compare: z.object({
+  compare: z.strictObject({
     ...target,
     ref_source: str,
     ref_xml: str,
@@ -178,10 +224,10 @@ export const DAEMON_RPC_PARAMS = {
     normalize_config: bool,
     slot_gaps: bool,
   }),
-  diff: z.object({ ...target, source: str, xml: str, offline: bool }),
-  items: z.object({ ...target, slot: str, include_raw: bool, full: bool, squire: bool }),
-  skills: z.object({ ...target, full: bool }),
-  skills_supports: z.object({
+  diff: z.strictObject({ ...target, source: str, xml: str, offline: bool }),
+  items: z.strictObject({ ...target, slot: str, include_raw: bool, full: bool, squire: bool }),
+  skills: z.strictObject({ ...target, full: bool }),
+  skills_supports: z.strictObject({
     ...target,
     group: posInt,
     part: nonBlankStr,
@@ -207,11 +253,11 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: nonBlankStr,
     autonomous: bool,
   }),
-  config: z.object({ ...target, full: bool }),
-  config_list: z.object({ ...target, full: bool }),
-  tree: z.object({ ...target, full: bool }),
+  config: z.strictObject({ ...target, full: bool }),
+  config_list: z.strictObject({ ...target, full: bool }),
+  tree: z.strictObject({ ...target, full: bool }),
   sets: TargetOnly,
-  switch_set: z.object({
+  switch_set: z.strictObject({
     ...target,
     item_set_id: idVal,
     skill_set_id: idVal,
@@ -222,7 +268,7 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
     autonomous: bool,
   }),
-  tree_jewel_radar: z.object({
+  tree_jewel_radar: z.strictObject({
     ...target,
     families: z.array(z.string()).readonly().nullish(),
     radiusTier: str,
@@ -232,7 +278,7 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
     autonomous: bool,
   }),
-  tree_optimize: z.object({
+  tree_optimize: z.strictObject({
     ...target,
     mode: z
       .enum(["plan", "rank-wheels", "prune", "steiner", "weapon-set", "weapon-set-clear"])
@@ -253,7 +299,7 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
     autonomous: bool,
   }),
-  tree_apply: z.object({
+  tree_apply: z.strictObject({
     ...target,
     shared: z.array(z.number().int().positive()).readonly().nullish(),
     ws1: z.array(z.number().int().positive()).readonly().nullish(),
@@ -283,8 +329,13 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
     autonomous: bool,
   }),
-  item_ablate: z.object({ ...target, slot: str, raw_item_text: str, include_implicits: bool }),
-  ablate: z.object({
+  item_ablate: z.strictObject({
+    ...target,
+    slot: str,
+    raw_item_text: str,
+    include_implicits: bool,
+  }),
+  ablate: z.strictObject({
     ...target,
     kind: str,
     metric: str,
@@ -297,24 +348,10 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
     autonomous: bool,
   }),
-  uniques: z.object({
-    ...target,
-    slot: str,
-    stat: str,
-    top: num,
-    eval_sanctified: bool,
-    max_scan: num,
-  }),
-  item_db: z.object({
-    ...target,
-    slot: str,
-    stat: str,
-    top: num,
-    eval_sanctified: bool,
-    max_scan: num,
-  }),
+  uniques: UniquesParams,
+  item_db: UniquesParams,
 
-  rune_rank: z.object({
+  rune_rank: z.strictObject({
     ...target,
     slot: str,
     item_type: str,
@@ -328,7 +365,7 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
     autonomous: bool,
   }),
-  rank_instill: z.object({
+  rank_instill: z.strictObject({
     ...target,
     metric: str,
     budget: num,
@@ -338,7 +375,7 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
     autonomous: bool,
   }),
-  fix_gaps: z.object({
+  fix_gaps: z.strictObject({
     ...target,
     overcap: num,
     chaos_target: num,
@@ -348,8 +385,8 @@ export const DAEMON_RPC_PARAMS = {
     autonomous: bool,
   }),
   // Keep `apply` for RPC compatibility. Spirit planning is read-only and the CLI rejects --apply.
-  spirit: z.object({ ...target, metric: str, full_repack: bool, apply: bool }),
-  craft_for_slot: z.object({
+  spirit: z.strictObject({ ...target, metric: str, full_repack: bool, apply: bool }),
+  craft_for_slot: z.strictObject({
     ...target,
     slot: str,
     budgetEx: num,
@@ -360,7 +397,7 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
     autonomous: bool,
   }),
-  extreme: z.object({
+  extreme: z.strictObject({
     ...target,
     source: str,
     source_label: str,
@@ -376,6 +413,7 @@ export const DAEMON_RPC_PARAMS = {
     allow_in_game_unverified: bool,
     out_dir: str,
     export_formats: z.array(ExtremeExportFormatSchema).readonly().nullish(),
+    full: bool,
     apply: bool,
     apply_tier: ExtremeTierNameSchema.nullish(),
     realm: Trade2RealmSchema.nullish(),
@@ -391,6 +429,24 @@ export type DaemonRpcAction = keyof typeof DAEMON_RPC_PARAMS;
 /** What a client may send for `action`. */
 export type DaemonRpcParams<A extends DaemonRpcAction> = z.input<(typeof DAEMON_RPC_PARAMS)[A]>;
 
+/** Validated params delivered by the daemon to the handler for `action`. */
+export type DaemonRpcParsedParams<A extends DaemonRpcAction> = z.output<
+  (typeof DAEMON_RPC_PARAMS)[A]
+>;
+
 export function isDaemonRpcAction(name: string): name is DaemonRpcAction {
   return Object.hasOwn(DAEMON_RPC_PARAMS, name);
+}
+
+type DaemonRpcSchemaMap = {
+  readonly [A in DaemonRpcAction]: z.ZodType<DaemonRpcParsedParams<A>>;
+};
+
+const DAEMON_RPC_SCHEMA_MAP: DaemonRpcSchemaMap = DAEMON_RPC_PARAMS;
+
+export function safeParseDaemonRpcParams<A extends DaemonRpcAction>(
+  action: A,
+  params: Readonly<Record<string, unknown>>,
+): z.ZodSafeParseResult<DaemonRpcParsedParams<A>> {
+  return DAEMON_RPC_SCHEMA_MAP[action].safeParse(params);
 }

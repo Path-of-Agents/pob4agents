@@ -2,63 +2,39 @@
 import crypto from "node:crypto";
 import { runExtremePipeline } from "@pob4agents/analyzer";
 import type { Poe2DbPageLang } from "@pob4agents/build-import";
-import {
-  AppError,
-  EXIT_CODES,
-  isUnknownArray,
-  parseChangelogLang,
-  readNonBlankString,
-  readOptionalBoolean,
-  readOptionalNumber,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES, nonBlankString, parseChangelogLang } from "@pob4agents/core";
 import { normalizeSlotName } from "@pob4agents/lua-bridge";
-import {
-  type ExtremeExportFormat,
-  ExtremeExportFormatSchema,
-  ExtremeProfileSchema,
-  type ExtremeTierName,
-  ExtremeTierNameSchema,
-  ExtremeUserOverridesSchema,
-  type Trade2Realm,
-  Trade2RealmSchema,
-} from "@pob4agents/schema";
+import type { ExtremeExportFormat } from "@pob4agents/schema";
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
 import { runKeepingRev, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
 
-function parseOptionalStringArray(raw: unknown): readonly string[] | undefined {
-  if (!isUnknownArray(raw)) {
+function filterNonBlankStrings(
+  raw: readonly string[] | null | undefined,
+): readonly string[] | undefined {
+  if (raw === undefined || raw === null) {
     return undefined;
   }
-  const items = raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+  const items = raw.filter((v) => v.trim().length > 0);
   return items.length > 0 ? items : undefined;
 }
 
-function parseOptionalExportFormats(raw: unknown): readonly ExtremeExportFormat[] | undefined {
-  if (!isUnknownArray(raw)) {
+function dedupeExportFormats(
+  raw: readonly ExtremeExportFormat[] | null | undefined,
+): readonly ExtremeExportFormat[] | undefined {
+  if (raw === undefined || raw === null || raw.length === 0) {
     return undefined;
   }
   const out: ExtremeExportFormat[] = [];
   for (const entry of raw) {
-    const checked = ExtremeExportFormatSchema.safeParse(entry);
-    if (checked.success && !out.includes(checked.data)) {
-      out.push(checked.data);
+    if (!out.includes(entry)) {
+      out.push(entry);
     }
   }
   return out.length > 0 ? out : undefined;
 }
 
-function parseOptionalTier(raw: unknown): ExtremeTierName | undefined {
-  const parsed = ExtremeTierNameSchema.safeParse(raw);
-  return parsed.success ? parsed.data : undefined;
-}
-
-function parseOptionalRealm(raw: unknown): Trade2Realm | undefined {
-  const parsed = Trade2RealmSchema.safeParse(raw);
-  return parsed.success ? parsed.data : undefined;
-}
-
-function parseOptionalLang(raw: unknown): Poe2DbPageLang | undefined {
+function parseOptionalLang(raw: string | null | undefined): Poe2DbPageLang | undefined {
   if (typeof raw !== "string") {
     return undefined;
   }
@@ -67,13 +43,13 @@ function parseOptionalLang(raw: unknown): Poe2DbPageLang | undefined {
 
 export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
   host.registerRpcHandler("extreme", async (params) => {
-    const directSource = readNonBlankString(params, "source");
-    const directSourceLabel = readNonBlankString(params, "source_label");
-    const apply = readOptionalBoolean(params, "apply") === true;
-    const applyTier = parseOptionalTier(params.apply_tier);
-    const exportFormats = parseOptionalExportFormats(params.export_formats);
-    const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
-    const realm = parseOptionalRealm(params.realm);
+    const directSource = nonBlankString(params.source);
+    const directSourceLabel = nonBlankString(params.source_label);
+    const apply = params.apply === true;
+    const applyTier = params.apply_tier ?? undefined;
+    const exportFormats = dedupeExportFormats(params.export_formats);
+    const offline = params.offline ?? (host.offline ? true : undefined);
+    const realm = params.realm ?? undefined;
     const lang = parseOptionalLang(params.lang);
 
     if (offline === true && exportFormats !== undefined && exportFormats.includes("poe2db")) {
@@ -85,8 +61,8 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
       );
     }
 
-    const explicitTarget = readNonBlankString(params, "target");
-    const ephemeralRequested = readOptionalBoolean(params, "ephemeral_slot") === true;
+    const explicitTarget = nonBlankString(params.target);
+    const ephemeralRequested = params.ephemeral_slot === true;
     if (explicitTarget !== undefined && ephemeralRequested) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -113,16 +89,8 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
       ? normalizeSlotName(`extreme-tmp-${crypto.randomBytes(4).toString("hex")}`)
       : normalizeSlotName(explicitTarget);
 
-    const rawProfile = readNonBlankString(params, "profile");
-    const parsedProfile =
-      rawProfile !== undefined ? ExtremeProfileSchema.safeParse(rawProfile) : null;
-    const profile = parsedProfile?.success ? parsedProfile.data : undefined;
-
-    const parsedOverrides =
-      params.user_overrides !== undefined && params.user_overrides !== null
-        ? ExtremeUserOverridesSchema.safeParse(params.user_overrides)
-        : null;
-    const userOverrides = parsedOverrides?.success ? parsedOverrides.data : undefined;
+    const profile = params.profile ?? undefined;
+    const userOverrides = params.user_overrides ?? undefined;
 
     try {
       if (directSource !== undefined) {
@@ -150,25 +118,25 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
           runExtremePipeline(worker, {
             targetSlot: target,
             profile,
-            budgetDiv: readOptionalNumber(params, "budget_div"),
-            overcap: readOptionalNumber(params, "overcap"),
-            chaosFloor: readOptionalNumber(params, "chaos_floor"),
-            maxRounds: readOptionalNumber(params, "max_rounds"),
-            maxSeconds: readOptionalNumber(params, "max_seconds"),
-            injectAllocates: parseOptionalStringArray(params.inject_allocates),
+            budgetDiv: params.budget_div ?? undefined,
+            overcap: params.overcap ?? undefined,
+            chaosFloor: params.chaos_floor ?? undefined,
+            maxRounds: params.max_rounds ?? undefined,
+            maxSeconds: params.max_seconds ?? undefined,
+            injectAllocates: filterNonBlankStrings(params.inject_allocates),
             userOverrides,
-            allowInGameUnverified: readOptionalBoolean(params, "allow_in_game_unverified"),
-            outDir: readNonBlankString(params, "out_dir"),
+            allowInGameUnverified: params.allow_in_game_unverified ?? undefined,
+            outDir: nonBlankString(params.out_dir),
             exportFormats,
-            full: readOptionalBoolean(params, "full") === true,
+            full: params.full === true,
             apply,
             applyTier,
             realm,
             lang,
             env: host.getEnv(),
             offline,
-            redTextAck: readNonBlankString(params, "red_text_ack"),
-            autonomous: readOptionalBoolean(params, "autonomous") === true,
+            redTextAck: nonBlankString(params.red_text_ack),
+            autonomous: params.autonomous === true,
             slotState: rec,
             engineDir: host.engineDir,
             assetsDir: host.assetsDir,

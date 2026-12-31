@@ -3,8 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { RedTextGateSlotState } from "@pob4agents/analyzer";
-import { isRecord, ownValue } from "@pob4agents/core";
 import { atomicWriteFile } from "@pob4agents/platform";
+import { z } from "zod";
 import { McpGuardError } from "../security.js";
 import { normalizeRuntimeCacheVersion, type RuntimeCacheVersion } from "./cache_version.js";
 
@@ -59,22 +59,26 @@ export interface BuildCacheStats {
   readonly maxTotalBytes: number;
 }
 
-interface PersistedBuildFile {
-  readonly version: 1;
-  readonly engineVersion: string;
-  readonly treeVersion: string;
-  readonly userId: string;
-  readonly buildId: string;
-  readonly revision: number;
-  readonly code: string;
-  readonly xml: string;
-  readonly buildInfo: Readonly<Record<string, unknown>>;
-  readonly sourceKind: string;
-  readonly sourceLabel: string;
-  readonly xmlBytes: number;
-  readonly createdAtMs: number;
-  readonly lastAccessMs: number;
-}
+// Keep z.object (non-strict) so builds persisted by a newer version with additive fields
+// remain readable on rollback instead of being purged during disk hydration.
+export const PersistedBuildFileSchema = z.object({
+  version: z.literal(1),
+  engineVersion: z.string().trim().min(1),
+  treeVersion: z.string().trim().min(1),
+  userId: z.string().min(1),
+  buildId: z.string().min(1),
+  revision: z.number().int().min(1).optional().default(1),
+  code: z.string().min(1),
+  xml: z.string().min(1),
+  buildInfo: z.record(z.string(), z.unknown()),
+  sourceKind: z.string(),
+  sourceLabel: z.string(),
+  xmlBytes: z.number().finite().min(0).max(MAX_BUILD_XML_BYTES),
+  createdAtMs: z.number().finite(),
+  lastAccessMs: z.number().finite(),
+});
+
+type PersistedBuildFile = z.output<typeof PersistedBuildFileSchema>;
 
 function sha256Digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -96,69 +100,9 @@ function safeUnlink(filePath: string): void {
   }
 }
 
-function readOwnString(obj: Readonly<Record<string, unknown>>, key: string): string | undefined {
-  const val = ownValue(obj, key);
-  return typeof val === "string" ? val : undefined;
-}
-
-function readOwnNumber(obj: Readonly<Record<string, unknown>>, key: string): number | undefined {
-  const val = ownValue(obj, key);
-  return typeof val === "number" && Number.isFinite(val) ? val : undefined;
-}
-
 function parsePersistedFile(raw: unknown): PersistedBuildFile | null {
-  if (!isRecord(raw) || ownValue(raw, "version") !== 1) {
-    return null;
-  }
-  const engineVersion = readOwnString(raw, "engineVersion")?.trim();
-  const treeVersion = readOwnString(raw, "treeVersion")?.trim();
-  const userId = readOwnString(raw, "userId");
-  const buildId = readOwnString(raw, "buildId");
-  const code = readOwnString(raw, "code");
-  const xml = readOwnString(raw, "xml");
-  const sourceKind = readOwnString(raw, "sourceKind");
-  const sourceLabel = readOwnString(raw, "sourceLabel");
-  const xmlBytes = readOwnNumber(raw, "xmlBytes");
-  const createdAtMs = readOwnNumber(raw, "createdAtMs");
-  const lastAccessMs = readOwnNumber(raw, "lastAccessMs");
-  const rawRevision = readOwnNumber(raw, "revision");
-  const buildInfo = ownValue(raw, "buildInfo");
-  if (
-    !engineVersion ||
-    !treeVersion ||
-    !userId ||
-    !buildId ||
-    !code ||
-    !xml ||
-    sourceKind === undefined ||
-    sourceLabel === undefined ||
-    xmlBytes === undefined ||
-    createdAtMs === undefined ||
-    lastAccessMs === undefined ||
-    (rawRevision !== undefined && (!Number.isInteger(rawRevision) || rawRevision < 1)) ||
-    !isRecord(buildInfo)
-  ) {
-    return null;
-  }
-  if (xmlBytes < 0 || xmlBytes > MAX_BUILD_XML_BYTES) {
-    return null;
-  }
-  return {
-    version: 1,
-    engineVersion,
-    treeVersion,
-    userId,
-    buildId,
-    revision: rawRevision ?? 1,
-    code,
-    xml,
-    buildInfo,
-    sourceKind,
-    sourceLabel,
-    xmlBytes,
-    createdAtMs,
-    lastAccessMs,
-  };
+  const checked = PersistedBuildFileSchema.safeParse(raw);
+  return checked.success ? checked.data : null;
 }
 
 /**

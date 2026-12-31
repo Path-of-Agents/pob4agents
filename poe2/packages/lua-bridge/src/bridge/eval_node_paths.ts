@@ -11,6 +11,7 @@ import {
   EvalUnallocatedNotablesResponseSchema,
 } from "@pob4agents/schema";
 import type { EngineMethod, EngineMethodParams } from "./methods.js";
+import { EVAL_BATCH_RPC_TIMEOUT_MS } from "./protocol.js";
 
 export interface EvalNodePathsCaller {
   call<M extends EngineMethod>(
@@ -23,7 +24,7 @@ export interface EvalNodePathsCaller {
 export async function callEvalNodePaths(
   caller: EvalNodePathsCaller,
   request: EvalNodePathsRequest,
-  timeoutMs = 60_000,
+  timeoutMs = EVAL_BATCH_RPC_TIMEOUT_MS,
 ): Promise<EvalNodePathsResponse> {
   const checkedReq = EvalNodePathsRequestSchema.safeParse(request);
   if (!checkedReq.success) {
@@ -50,7 +51,7 @@ export async function callEvalNodePaths(
 export async function callEvalUnallocatedNotables(
   caller: EvalNodePathsCaller,
   request: EvalUnallocatedNotablesRequest = {},
-  timeoutMs = 60_000,
+  timeoutMs = EVAL_BATCH_RPC_TIMEOUT_MS,
 ): Promise<EvalUnallocatedNotablesResponse> {
   const checkedReq = EvalUnallocatedNotablesRequestSchema.safeParse(request);
   if (!checkedReq.success) {

@@ -55,6 +55,7 @@ export {
   isPrototypePollutionKey,
   isRecord,
   isUnknownArray,
+  nonBlankString,
   ownValue,
   readBooleanOr,
   readNonBlankString,

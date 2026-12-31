@@ -19,9 +19,7 @@ import {
   AppError,
   EXIT_CODES,
   GAME_ID,
-  isRecord,
   POB2_ENV_KEYS,
-  readOptionalBoolean,
   readOptionalString,
   xmlToShareCode,
 } from "@pob4agents/core";
@@ -39,6 +37,7 @@ import {
   pushUndoEntry,
   stepHistory,
 } from "@pob4agents/lua-bridge";
+import type { DaemonRpcParsedParams } from "@pob4agents/schema";
 import { runLoadIntakeOnClient } from "./handlers/load_intake.js";
 import { slotHistoryEntry } from "./handlers/worker_bridge.js";
 import type { DaemonSlotRecord } from "./types.js";
@@ -77,7 +76,7 @@ async function runIntakeWithGateFallback(
   rec: DaemonSlotRecord,
   input: {
     readonly target: string;
-    readonly params: Readonly<Record<string, unknown>>;
+    readonly params: Readonly<DaemonRpcParsedParams<"load">>;
     readonly reused: boolean;
     readonly sourceKind: string;
     readonly sourceLabel: string;
@@ -149,10 +148,10 @@ async function runIntakeWithGateFallback(
         markSlotRedTextProbeDegraded(rec);
       }
     }
-    const ack = readOptionalString(input.params, "red_text_ack");
-    const autonomous = readOptionalBoolean(input.params, "autonomous") === true;
+    const ack = input.params.red_text_ack ?? undefined;
+    const autonomous = input.params.autonomous === true;
     const decision = evaluateRedTextGate(rec, gateSummary, { ack, autonomous });
-    const consumeSoftBanner = readOptionalBoolean(input.params, "consume_soft_banner") !== false;
+    const consumeSoftBanner = input.params.consume_soft_banner !== false;
     const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode, {
       consumeSoftBanner,
     });
@@ -249,15 +248,11 @@ function canReuseLoadedSlotSnapshot(
 
 export async function executeDaemonSlotLoad(
   host: DaemonSlotOpsHost,
-  params: Readonly<Record<string, unknown>>,
+  params: Readonly<DaemonRpcParsedParams<"load">>,
 ): Promise<Record<string, unknown>> {
   const env = host.getEnv();
-  const target = normalizeSlotName(readOptionalString(params, "target") ?? env[POB2_ENV_KEYS.SLOT]);
-  const rawInput =
-    readOptionalString(params, "code") ??
-    readOptionalString(params, "xml") ??
-    readOptionalString(params, "xml_code") ??
-    readOptionalString(params, "source");
+  const target = normalizeSlotName(params.target ?? env[POB2_ENV_KEYS.SLOT]);
+  const rawInput = params.code ?? params.xml ?? params.xml_code ?? params.source ?? undefined;
   if (rawInput === undefined || rawInput.trim().length === 0) {
     throw new AppError(
       "POE2-INVALID-ARGS",
@@ -268,7 +263,7 @@ export async function executeDaemonSlotLoad(
   }
 
   const trimmedInput = rawInput.trim();
-  const explicitSourceLabel = readOptionalString(params, "sourceLabel");
+  const explicitSourceLabel = params.sourceLabel ?? undefined;
   validateUrl(trimmedInput, { expectedGame: "poe2", cliSubcommand: "load" });
   if (trimmedInput.startsWith("<")) {
     validateBuildXml(trimmedInput, {
@@ -285,10 +280,10 @@ export async function executeDaemonSlotLoad(
     host.scheduleSlotPrewarm(target);
   }
 
-  const buildsDir = readOptionalString(params, "builds_dir");
-  const proxy = readOptionalString(params, "proxy");
-  const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
-  const strict = readOptionalBoolean(params, "strict");
+  const buildsDir = params.builds_dir ?? undefined;
+  const proxy = params.proxy ?? undefined;
+  const offline = params.offline ?? (host.offline ? true : undefined);
+  const strict = params.strict ?? undefined;
   const resolved = await resolveFullPoe2BuildSource(rawInput, {
     engineDir: host.engineDir,
     buildsDirs: buildsDir !== undefined ? [buildsDir] : undefined,
@@ -307,9 +302,9 @@ export async function executeDaemonSlotLoad(
     skeleton.changed || escapedXml !== resolved.xml ? xmlToShareCode(loadXml) : resolved.code;
   const rec = host.getSlotRecord(target);
 
-  const forceReload = readOptionalBoolean(params, "force") === true;
-  const intakeRequested = readOptionalBoolean(params, "intake") === true;
-  const explicitBuildInfo = isRecord(params.buildInfo) ? params.buildInfo : null;
+  const forceReload = params.force === true;
+  const intakeRequested = params.intake === true;
+  const explicitBuildInfo = params.buildInfo ?? null;
   let buildInfo: Record<string, unknown> =
     explicitBuildInfo !== null ? { ...explicitBuildInfo } : { ...parseBuildInfoFromXml(loadXml) };
   let notes: Record<string, unknown> = { ...extractNotesFromXmlFallback(loadXml) };
@@ -451,11 +446,9 @@ export async function executeDaemonSlotLoad(
 export async function executeDaemonSlotUndoRedo(
   host: DaemonSlotOpsHost,
   direction: "undo" | "redo",
-  params: Readonly<Record<string, unknown>>,
+  params: Readonly<DaemonRpcParsedParams<"undo">>,
 ): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(
-    readOptionalString(params, "target") ?? host.getEnv()[POB2_ENV_KEYS.SLOT],
-  );
+  const target = normalizeSlotName(params.target ?? host.getEnv()[POB2_ENV_KEYS.SLOT]);
   // Runs under the slot lock, and the stacks move only after the engine has
   // accepted the restored build, so a failed import leaves history intact.
   const apply = async (client: BridgeClient | null): Promise<Record<string, unknown>> => {

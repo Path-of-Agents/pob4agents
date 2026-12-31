@@ -29,18 +29,32 @@ function nonEmptyToken(value: string | null | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export function normalizePayloadSchemaVersion(
+  value: string | null | undefined,
+  fallback: string = MCP_RESULT_PAYLOAD_SCHEMA_VERSION,
+): string {
+  return nonEmptyToken(value) ?? nonEmptyToken(fallback) ?? MCP_RESULT_PAYLOAD_SCHEMA_VERSION;
+}
+
 /**
  * Normalize an explicit or partial engine/tree version pair using `@pob4agents/analyzer`'s
  * authoritative `buildVersionStamp` defaults (zero hardcoded version strings in `apps/mcp`).
+ * When `fallback` is supplied, blank/omitted tokens inherit from `fallback` before falling
+ * back to `buildVersionStamp`.
  */
 export function normalizeRuntimeCacheVersion(
   input: {
     readonly engineVersion?: string | undefined;
     readonly treeVersion?: string | undefined;
   } = {},
+  fallback?: RuntimeCacheVersion | undefined,
 ): RuntimeCacheVersion {
-  const explicitEngine = nonEmptyToken(input.engineVersion);
-  const explicitTree = nonEmptyToken(input.treeVersion);
+  const explicitEngine =
+    nonEmptyToken(input.engineVersion) ?? nonEmptyToken(fallback?.engineVersion);
+  const explicitTree = nonEmptyToken(input.treeVersion) ?? nonEmptyToken(fallback?.treeVersion);
+  if (explicitEngine !== undefined && explicitTree !== undefined) {
+    return { engineVersion: explicitEngine, treeVersion: explicitTree };
+  }
   const stamp = buildVersionStamp({
     ...(explicitEngine !== undefined ? { pob2Version: explicitEngine } : {}),
     ...(explicitTree !== undefined ? { treeVersion: explicitTree } : {}),

@@ -18,7 +18,13 @@ import {
   resolveEngineRoot,
 } from "@pob4agents/lua-bridge";
 import { DEFAULT_MAX_IDLE_WORKER_RSS_BYTES, readProcessRssBytes } from "@pob4agents/platform";
-import { DAEMON_RPC_PARAMS, type DaemonRpcAction, isDaemonRpcAction } from "@pob4agents/schema";
+import {
+  DAEMON_RPC_PARAMS,
+  type DaemonRpcAction,
+  type DaemonRpcParsedParams,
+  isDaemonRpcAction,
+  safeParseDaemonRpcParams,
+} from "@pob4agents/schema";
 import type { HttpFetcher } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../assets/ssot_assets.js";
 import { getActiveLang } from "../locale/locale_cfg.js";
@@ -59,6 +65,28 @@ const BUILT_IN_ACTIONS: ReadonlySet<DaemonRpcAction> = new Set<DaemonRpcAction>(
   "slot_redo",
 ]);
 
+function parseValidatedRpcParams<A extends DaemonRpcAction>(
+  action: A,
+  params: Readonly<Record<string, unknown>>,
+): DaemonRpcParsedParams<A> {
+  const checked = safeParseDaemonRpcParams(action, params);
+  if (!checked.success) {
+    const issue = checked.error.issues[0];
+    const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Invalid params for daemon RPC action '${action}': ${where}${issue?.message ?? "invalid"}.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return checked.data;
+}
+
+type ValidatedRpcDispatcher = (
+  params: Readonly<Record<string, unknown>>,
+) => Promise<Record<string, unknown>> | Record<string, unknown>;
+
 function resolveMaxLiveSlots(
   override: number | undefined,
   env: Readonly<NodeJS.ProcessEnv>,
@@ -92,7 +120,7 @@ export class DaemonManager implements DaemonRpcHost {
   private readonly platform: NodeJS.Platform;
   private readonly updateEngineDir: string;
   private readonly slots = new Map<string, DaemonSlotRecord>();
-  private readonly customHandlers = new Map<DaemonRpcAction, DaemonRpcHandler>();
+  private readonly customHandlers = new Map<DaemonRpcAction, ValidatedRpcDispatcher>();
   private readonly bridgePool: BridgePool | null;
   private readonly prewarmTasks = new Map<string, Promise<void>>();
   private readonly warmMainWorker: boolean;
@@ -195,8 +223,10 @@ export class DaemonManager implements DaemonRpcHost {
   /**
    * Extensibility hook for Stage 2B (`market` / `analyzer` RPC handlers).
    */
-  registerRpcHandler(action: DaemonRpcAction, handler: DaemonRpcHandler): void {
-    this.customHandlers.set(action, handler);
+  registerRpcHandler<A extends DaemonRpcAction>(action: A, handler: DaemonRpcHandler<A>): void {
+    this.customHandlers.set(action, (rawParams) =>
+      handler(parseValidatedRpcParams(action, rawParams)),
+    );
   }
 
   getUpdateEngineDir(): string {
@@ -270,11 +300,13 @@ export class DaemonManager implements DaemonRpcHost {
     return rec ?? this.ensureSlotRecord(slotName);
   }
 
-  loadIntoSlot(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
+  loadIntoSlot(params: Readonly<DaemonRpcParsedParams<"load">>): Promise<Record<string, unknown>> {
     return this.handleLoad(params);
   }
 
-  runBridgeRpc(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
+  runBridgeRpc(
+    params: Readonly<DaemonRpcParsedParams<"bridge_rpc">>,
+  ): Promise<Record<string, unknown>> {
     return handleBridgeRpc(this, params);
   }
 
@@ -398,13 +430,15 @@ export class DaemonManager implements DaemonRpcHost {
     };
   }
 
-  private handleLoad(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
+  private handleLoad(
+    params: Readonly<DaemonRpcParsedParams<"load">>,
+  ): Promise<Record<string, unknown>> {
     return executeDaemonSlotLoad(this, params);
   }
 
   private handleUndoOrRedo(
     direction: "undo" | "redo",
-    params: Readonly<Record<string, unknown>>,
+    params: Readonly<DaemonRpcParsedParams<"undo">>,
   ): Promise<Record<string, unknown>> {
     return executeDaemonSlotUndoRedo(this, direction, params);
   }
@@ -422,18 +456,6 @@ export class DaemonManager implements DaemonRpcHost {
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
-    const checked = DAEMON_RPC_PARAMS[action].safeParse(params);
-    if (!checked.success) {
-      const issue = checked.error.issues[0];
-      const where =
-        issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Invalid params for daemon RPC action '${action}': ${where}${issue?.message ?? "invalid"}.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
     const custom = this.customHandlers.get(action);
     if (custom !== undefined) {
       return custom(params);
@@ -441,10 +463,13 @@ export class DaemonManager implements DaemonRpcHost {
 
     switch (action) {
       case "ping":
+        parseValidatedRpcParams("ping", params);
         return { ok: true, game: GAME_ID, pong: true, pid: process.pid };
       case "status":
+        parseValidatedRpcParams("status", params);
         return this.buildStatusPayload();
       case "stop": {
+        parseValidatedRpcParams("stop", params);
         const pid = process.pid;
         setImmediate(() => {
           void this.shutdownAll();
@@ -453,13 +478,13 @@ export class DaemonManager implements DaemonRpcHost {
       }
       case "load":
       case "slot_load":
-        return this.handleLoad(params);
+        return this.handleLoad(parseValidatedRpcParams(action, params));
       case "undo":
       case "slot_undo":
-        return this.handleUndoOrRedo("undo", params);
+        return this.handleUndoOrRedo("undo", parseValidatedRpcParams(action, params));
       case "redo":
       case "slot_redo":
-        return this.handleUndoOrRedo("redo", params);
+        return this.handleUndoOrRedo("redo", parseValidatedRpcParams(action, params));
       default:
         // In the table but not registered: a wiring fault, not the caller's.
         throw new Error(`Daemon RPC action '${action}' has no handler.`);

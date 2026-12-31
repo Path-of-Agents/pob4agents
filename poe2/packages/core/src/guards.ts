@@ -24,6 +24,11 @@ export function readStringOr(obj: Fields, key: string, fallback = ""): string {
   return typeof val === "string" ? val : fallback;
 }
 
+/** `value` (untrimmed) if it is a string with non-whitespace content. */
+export function nonBlankString(value: string | null | undefined): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+}
+
 /** `obj[key]` (untrimmed) if it is a string with non-whitespace content. */
 export function readNonBlankString(obj: Fields, key: string): string | undefined {
   const val = obj[key];

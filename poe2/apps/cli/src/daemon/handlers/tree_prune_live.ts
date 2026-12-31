@@ -14,15 +14,8 @@ import {
   resolveNodePowerStatsForMetric,
   stampRedTextGateDecision,
 } from "@pob4agents/analyzer";
-import {
-  GAME_ID,
-  isRecord,
-  ownValue,
-  readNonBlankString,
-  readOptionalBoolean,
-  readOptionalNumber,
-} from "@pob4agents/core";
-import type { TreeOptimizeMetric } from "@pob4agents/schema";
+import { GAME_ID, isRecord, nonBlankString, ownValue, readOptionalNumber } from "@pob4agents/core";
+import type { DaemonRpcParsedParams, TreeOptimizeMetric } from "@pob4agents/schema";
 import {
   computeConcreteMetricDelta,
   DEFAULT_PRUNE_EVAL_CAP,
@@ -36,20 +29,6 @@ import {
 import type { DaemonRpcHost } from "../types.js";
 
 type DiscoveredTopology = Awaited<ReturnType<typeof discoverRuntimeTreeTopology>>;
-
-export function readNumList(obj: Readonly<Record<string, unknown>>, key: string): number[] {
-  const raw = ownValue(obj, key);
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  const out: number[] = [];
-  for (const item of raw) {
-    if (typeof item === "number" && Number.isFinite(item)) {
-      out.push(Math.trunc(item));
-    }
-  }
-  return out;
-}
 
 export function readRecordList(
   obj: Readonly<Record<string, unknown>>,
@@ -123,7 +102,7 @@ export interface LivePruneContext {
         readonly weaponSetState?: Readonly<Record<string, unknown>> | undefined;
       })
     | undefined;
-  readonly params: Readonly<Record<string, unknown>>;
+  readonly params: Readonly<DaemonRpcParsedParams<"tree_optimize">>;
   readonly target: string | undefined;
   readonly metric: TreeOptimizeMetric;
   readonly limit: number;
@@ -158,11 +137,11 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     const rec = host.requireLoadedSlot(target);
     const gate = await ensureSlotRedTextGate(rec, worker);
     decision = enforceSlotRedTextGate(rec, gate, {
-      ack: readNonBlankString(params, "red_text_ack"),
-      autonomous: readOptionalBoolean(params, "autonomous") === true,
+      ack: nonBlankString(params.red_text_ack),
+      autonomous: params.autonomous === true,
     });
   }
-  const rawProtectedIds = readNumList(params, "protectedNodeIds");
+  const rawProtectedIds = params.protectedNodeIds ?? [];
   const validatedProtect = validateProtectedNodeIds(rawProtectedIds, graph, allocatedIds);
   const protectedIds = new Set(validatedProtect.validIds);
   const protectWarnings = validatedProtect.warnings;
@@ -170,11 +149,11 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     1,
     Math.min(
       MAX_PRUNE_CLUSTER_SIZE,
-      Math.trunc(readOptionalNumber(params, "maxClusterSize") ?? DEFAULT_PRUNE_MAX_CLUSTER_SIZE),
+      Math.trunc(params.maxClusterSize ?? DEFAULT_PRUNE_MAX_CLUSTER_SIZE),
     ),
   );
-  const includeUnsafe = readOptionalBoolean(params, "includeUnsafe") === true;
-  const includeOccupiedSockets = readOptionalBoolean(params, "includeOccupiedSockets") === true;
+  const includeUnsafe = params.includeUnsafe === true;
+  const includeOccupiedSockets = params.includeOccupiedSockets === true;
   const itemsRes =
     ctx.itemsRes !== undefined
       ? ctx.itemsRes

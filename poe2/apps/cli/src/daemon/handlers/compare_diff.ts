@@ -6,7 +6,7 @@ import {
   diffBuilds,
   ensureCodeAndXml,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, readNonBlankString, readOptionalBoolean } from "@pob4agents/core";
+import { AppError, EXIT_CODES, nonBlankString } from "@pob4agents/core";
 import { type BridgeClient, normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
@@ -30,14 +30,14 @@ export function registerCompareDiffRpcHandlers(
     });
 
   host.registerRpcHandler("compare", async (params) => {
-    const target = normalizeSlotName(readNonBlankString(params, "target"));
-    const refSource = readNonBlankString(params, "ref_source");
-    const refXml = readNonBlankString(params, "ref_xml");
-    const refTarget = readNonBlankString(params, "ref_target");
-    const normalizeConfig = readOptionalBoolean(params, "normalize_config") === true;
-    const includeSlotGaps = readOptionalBoolean(params, "slot_gaps") === true;
+    const target = normalizeSlotName(nonBlankString(params.target));
+    const refSource = nonBlankString(params.ref_source);
+    const refXml = nonBlankString(params.ref_xml);
+    const refTarget = nonBlankString(params.ref_target);
+    const normalizeConfig = params.normalize_config === true;
+    const includeSlotGaps = params.slot_gaps === true;
     host.requireLoadedSlot(target);
-    const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
+    const offline = params.offline ?? (host.offline ? true : undefined);
     const sourceResolver = buildResolver(offline);
     requireBridgePool(host);
 
@@ -78,11 +78,11 @@ export function registerCompareDiffRpcHandlers(
   });
 
   host.registerRpcHandler("diff", async (params) => {
-    const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
-    return runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
+    const offline = params.offline ?? (host.offline ? true : undefined);
+    return runAnalyzerOnSlot(host, nonBlankString(params.target), (worker) =>
       diffBuilds(worker, {
-        source: readNonBlankString(params, "source"),
-        xml: readNonBlankString(params, "xml"),
+        source: nonBlankString(params.source),
+        xml: nonBlankString(params.xml),
         sourceResolver: buildResolver(offline),
         engineDir: host.engineDir,
       }),
