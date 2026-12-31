@@ -19,7 +19,7 @@ import {
   resolveEntwinedRealitiesRadius,
 } from "@pob4agents/game-data";
 import { resolveCacheDir } from "@pob4agents/platform";
-import { buildTreeGraphFromParsedParts, type TreeGraphData } from "./graph.js";
+import { buildTreeGraphFromParsedParts, clearTreeGraphCache, type TreeGraphData } from "./graph.js";
 import { readTreeLuaNodes, type TreeLuaNode } from "./nodes.js";
 import {
   parseClassSpecsFromLua,
@@ -93,6 +93,12 @@ interface MemoryCacheEntry {
 }
 
 const parsedTreeMemoryCache = new Map<string, MemoryCacheEntry>();
+const treeMemoryCacheClearListeners: Array<() => void> = [];
+
+/** Register a module-local tree cache clear hook invoked by `clearTreeGraphMemoryCache()`. */
+export function registerTreeMemoryCacheClearListener(listener: () => void): void {
+  treeMemoryCacheClearListeners.push(listener);
+}
 
 function sanitizeKeySegment(raw: string): string {
   const cleaned = raw.trim().replace(/[^A-Za-z0-9._-]+/g, "_");
@@ -141,6 +147,10 @@ export function resolveTreeGraphCachePath(
 
 export function clearTreeGraphMemoryCache(): void {
   parsedTreeMemoryCache.clear();
+  clearTreeGraphCache();
+  for (const listener of treeMemoryCacheClearListeners) {
+    listener();
+  }
 }
 
 function pauseSyncMs(ms: number): void {

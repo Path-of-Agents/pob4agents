@@ -9,6 +9,7 @@ import { findTreeLua } from "./runtime.js";
 import {
   type LoadParsedTreeResult,
   loadParsedTreeFromSource,
+  registerTreeMemoryCacheClearListener,
   type TreeGraphCacheLocationOptions,
 } from "./tree_graph_cache.js";
 
@@ -48,6 +49,9 @@ interface CachedTreeLuaEntry {
 }
 
 const treeLuaTextCache = new Map<string, CachedTreeLuaEntry>();
+registerTreeMemoryCacheClearListener(() => {
+  treeLuaTextCache.clear();
+});
 
 function readCachedText(
   filePath: string,

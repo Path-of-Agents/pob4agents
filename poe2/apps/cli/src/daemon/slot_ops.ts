@@ -126,7 +126,11 @@ async function runIntakeWithGateFallback(
       ...(input.baselineStats !== undefined ? { preloadedStats: input.baselineStats } : {}),
       preloadedBuildInfo: input.buildInfo,
       ...(preloadedNotes !== undefined ? { preloadedNotes } : {}),
-      persistSlotsRecovery: () => host.persistSlotsRecovery(),
+      persistSlotsRecovery: () => {
+        if (rec.ephemeral !== true) {
+          host.persistSlotsRecovery();
+        }
+      },
     });
   } catch (err) {
     if (
@@ -325,7 +329,9 @@ export async function executeDaemonSlotLoad(
     rec.lastLoadSnapshot = undefined;
     clearSlotRedTextGate(rec);
     host.getBridgePool()?.getElasticReadonlyPool()?.invalidateSlot(target);
-    host.persistSlotsRecovery();
+    if (rec.ephemeral !== true) {
+      host.persistSlotsRecovery();
+    }
   };
 
   const bridgePool = host.getBridgePool();
@@ -361,7 +367,9 @@ export async function executeDaemonSlotLoad(
         loadExtras = { ...snap.loadExtras };
         if (rec.sourceLabel !== sourceLabel) {
           rec.sourceLabel = sourceLabel;
-          host.persistSlotsRecovery();
+          if (rec.ephemeral !== true) {
+            host.persistSlotsRecovery();
+          }
         }
       } else {
         const res = await runBridgeLoadWithFixups(client, loadCode, loadXml);
@@ -480,7 +488,9 @@ export async function executeDaemonSlotUndoRedo(
     rec.lastLoadSnapshot = undefined;
     clearSlotRedTextGate(rec);
     host.getBridgePool()?.getElasticReadonlyPool()?.invalidateSlot(target);
-    host.persistSlotsRecovery();
+    if (rec.ephemeral !== true) {
+      host.persistSlotsRecovery();
+    }
     if (client !== null) {
       await refreshSlotRedTextGate(rec, client).catch(() => markSlotRedTextProbeDegraded(rec));
     }

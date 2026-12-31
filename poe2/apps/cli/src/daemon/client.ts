@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import http from "node:http";
-import { AppError, EXIT_CODES, GAME_ID, isRecord, TOKEN_HEADER } from "@pob4agents/core";
+import { AppError, EXIT_CODES, GAME_ID, isRecord } from "@pob4agents/core";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { resolveRuntimeDir } from "@pob4agents/platform";
 import {
-  DAEMON_MAX_RPC_BODY_BYTES,
   DAEMON_PROTOCOL_VERSION,
   type DaemonRpcAction,
   type DaemonRpcParams,
   type DaemonStateFile,
-  ErrorCategorySchema,
-  ErrorCodeSchema,
 } from "@pob4agents/schema";
 import { CLI_VERSION } from "../version.js";
+import {
+  daemonTransportError,
+  type HttpRpcReply,
+  httpPostRpc,
+  isConnectionRefused,
+  sleep,
+  unwrapRpcReply,
+} from "./client_http.js";
 import {
   acquireDaemonStartLock,
   clearDaemonBootError,
@@ -28,99 +32,7 @@ import {
 import { removeSlotRecoveryFile } from "./slot_recovery.js";
 import type { DaemonClientOptions } from "./types.js";
 
-export interface HttpRpcReply {
-  readonly statusCode: number;
-  readonly body: Record<string, unknown>;
-}
-
-export function httpPostRpc(
-  host: string,
-  port: number,
-  token: string,
-  payload: Readonly<Record<string, unknown>>,
-  timeoutMs = 30_000,
-): Promise<HttpRpcReply> {
-  return new Promise<HttpRpcReply>((resolve, reject) => {
-    const encoded = Buffer.from(JSON.stringify(payload), "utf8");
-    // The daemon drops a larger body unread; refusing it here keeps that from
-    // looking like a lost connection mid-action.
-    if (encoded.length > DAEMON_MAX_RPC_BODY_BYTES) {
-      reject(
-        new AppError(
-          "POE2-INPUT-TOO-LARGE",
-          "InvalidArgs",
-          `The '${String(payload.action)}' request is ${encoded.length} bytes; the PoB2 daemon accepts at most ${DAEMON_MAX_RPC_BODY_BYTES}.`,
-          { exitCode: EXIT_CODES.INVALID_ARGS },
-        ),
-      );
-      return;
-    }
-    const req = http.request(
-      {
-        hostname: host,
-        port,
-        path: "/rpc",
-        method: "POST",
-        timeout: timeoutMs,
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "Content-Length": String(encoded.length),
-          [TOKEN_HEADER]: token,
-        },
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on("data", (chunk: Buffer | string) => {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8"));
-        });
-        res.on("error", (err) => {
-          reject(err);
-        });
-        res.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          const statusCode = res.statusCode ?? 0;
-          try {
-            const parsed: unknown = text.trim().length > 0 ? JSON.parse(text) : {};
-            resolve({
-              statusCode,
-              body: isRecord(parsed) ? parsed : { ok: false, error: `HTTP ${statusCode}` },
-            });
-          } catch {
-            resolve({
-              statusCode,
-              body: { ok: false, error: `Invalid JSON response (HTTP ${statusCode})` },
-            });
-          }
-        });
-      },
-    );
-
-    req.on("timeout", () => {
-      req.destroy(
-        new AppError(
-          "POE2-DAEMON-ERROR",
-          "DaemonError",
-          `Daemon RPC timed out after ${timeoutMs}ms`,
-          {
-            exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-            hint: "The daemon may still be running the action; check with 'pob2 status' before retrying.",
-          },
-        ),
-      );
-    });
-    req.on("error", (err) => {
-      reject(err);
-    });
-    req.write(encoded);
-    req.end();
-  });
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+export { type HttpRpcReply, httpPostRpc };
 
 async function probeDaemon(
   state: DaemonStateFile,
@@ -240,54 +152,6 @@ function handshakeOf(state: DaemonStateFile): Record<string, unknown> {
   };
 }
 
-function unwrapRpcReply(reply: HttpRpcReply): Record<string, unknown> {
-  if (reply.statusCode === 200 && reply.body.ok === true && isRecord(reply.body.result)) {
-    return reply.body.result;
-  }
-  const msg =
-    typeof reply.body.error === "string" && reply.body.error.length > 0
-      ? reply.body.error
-      : `PoB2 daemon RPC failed (HTTP ${reply.statusCode}).`;
-  const parsedCode = ErrorCodeSchema.safeParse(reply.body.code);
-  const parsedKind = ErrorCategorySchema.safeParse(reply.body.errorKind);
-  const isGateErr = parsedCode.success && parsedCode.data === "RED_TEXT_GATE_REQUIRED";
-  const isRequestErr =
-    reply.statusCode === 400 ||
-    reply.statusCode === 403 ||
-    (parsedCode.success && parsedCode.data === "POE2-CROSS-GAME-BLOCK");
-  const code = parsedCode.success
-    ? parsedCode.data
-    : isRequestErr
-      ? "POE2-INVALID-ARGS"
-      : "POE2-DAEMON-ERROR";
-  const category = parsedKind.success
-    ? parsedKind.data
-    : isGateErr
-      ? "RedTextGateRequired"
-      : isRequestErr
-        ? "InvalidArgs"
-        : "DaemonError";
-  const hint = typeof reply.body.hint === "string" ? reply.body.hint : undefined;
-  const remediation =
-    typeof reply.body.remediation === "string" ? reply.body.remediation : undefined;
-  const equivalentCommand =
-    typeof reply.body.equivalentCommand === "string" ? reply.body.equivalentCommand : undefined;
-  const ruleId = typeof reply.body.ruleId === "string" ? reply.body.ruleId : undefined;
-  const details = isRecord(reply.body.details) ? reply.body.details : undefined;
-  throw new AppError(code, category, msg, {
-    exitCode: isGateErr
-      ? EXIT_CODES.RED_TEXT_GATE_REQUIRED
-      : isRequestErr
-        ? EXIT_CODES.INVALID_ARGS
-        : EXIT_CODES.ENGINE_UNAVAILABLE,
-    ...(hint !== undefined ? { hint } : {}),
-    ...(remediation !== undefined ? { remediation } : {}),
-    ...(equivalentCommand !== undefined ? { equivalentCommand } : {}),
-    ...(ruleId !== undefined ? { ruleId } : {}),
-    ...(details !== undefined ? { details } : {}),
-  });
-}
-
 function isFreshDaemonBootError(
   bootErr: DaemonBootErrorSnapshot,
   waitStartedAtMs: number,
@@ -314,36 +178,67 @@ function isFreshDaemonBootError(
   return true;
 }
 
+function throwBootError(bootErr: DaemonBootErrorSnapshot): never {
+  const msg =
+    typeof bootErr.data.error === "string"
+      ? bootErr.data.error
+      : "PoB2 daemon failed during startup.";
+  throw new AppError("POE2-DAEMON-ERROR", "DaemonError", msg, {
+    exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+  });
+}
+
+async function probeCompatibleDaemon(runtimeDir: string): Promise<{
+  readonly state: DaemonStateFile;
+  readonly statusResult: Record<string, unknown>;
+} | null> {
+  const state = readDaemonState(runtimeDir);
+  if (state === null || !isCompatibleDaemon(state)) {
+    return null;
+  }
+  const probed = await probeDaemon(state, 3_000);
+  return probed !== null ? { state, statusResult: probed } : null;
+}
+
 async function ensureDaemonStarted(
   runtimeDir: string,
   options: DaemonClientOptions,
 ): Promise<{ readonly state: DaemonStateFile; readonly statusResult: Record<string, unknown> }> {
   const waitStartedAtMs = Date.now();
   let initialBootErr = readDaemonBootErrorSnapshot(runtimeDir);
-  const lockToken = acquireDaemonStartLock(runtimeDir);
+  let lockToken = acquireDaemonStartLock(runtimeDir);
   const startupTimeoutMs = options.startupTimeoutMs ?? 20_000;
+
+  const spawnUnderHeldLock = async (): Promise<{
+    readonly state: DaemonStateFile;
+    readonly statusResult: Record<string, unknown>;
+  } | null> => {
+    // Another CLI may have started one between our look and the lock.
+    const existing = await probeCompatibleDaemon(runtimeDir);
+    if (existing !== null) {
+      return existing;
+    }
+    initialBootErr = null;
+    clearDaemonBootError(runtimeDir);
+    spawnHiddenDaemon({
+      runtimeDir,
+      engineDir: options.engineDir,
+      luaDir: options.luaDir,
+      dataDir: options.dataDir,
+      env: options.env,
+      platform: options.platform,
+      execPath: options.execPath,
+      cliScriptPath: options.cliScriptPath,
+    });
+    return null;
+  };
+
   try {
     if (lockToken !== null) {
-      initialBootErr = null;
-      // Another CLI may have started one between our look and the lock.
-      const current = readDaemonState(runtimeDir);
-      if (current !== null && isCompatibleDaemon(current)) {
-        const probed = await probeDaemon(current, 3_000);
-        if (probed !== null) {
-          return { state: current, statusResult: probed };
-        }
+      const existing = await spawnUnderHeldLock();
+      if (existing !== null) {
+        return existing;
       }
-      clearDaemonBootError(runtimeDir);
-      spawnHiddenDaemon({
-        runtimeDir,
-        engineDir: options.engineDir,
-        luaDir: options.luaDir,
-        dataDir: options.dataDir,
-        env: options.env,
-        platform: options.platform,
-        execPath: options.execPath,
-        cliScriptPath: options.cliScriptPath,
-      });
     }
 
     const deadline = Date.now() + startupTimeoutMs;
@@ -355,24 +250,39 @@ async function ensureDaemonStarted(
       } else if (
         isFreshDaemonBootError(bootErr, waitStartedAtMs, initialBootErr, lockToken !== null)
       ) {
-        const msg =
-          typeof bootErr.data.error === "string"
-            ? bootErr.data.error
-            : "PoB2 daemon failed during startup.";
-        throw new AppError("POE2-DAEMON-ERROR", "DaemonError", msg, {
-          exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-        });
+        throwBootError(bootErr);
       }
-      const state = readDaemonState(runtimeDir);
-      if (state !== null && isCompatibleDaemon(state)) {
-        const probed = await probeDaemon(state, 3_000);
-        if (probed !== null) {
-          return { state, statusResult: probed };
+
+      const ready = await probeCompatibleDaemon(runtimeDir);
+      if (ready !== null) {
+        return ready;
+      }
+
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        break;
+      }
+      await sleep(Math.min(pollDelayMs, remainingMs));
+
+      if (lockToken === null && Date.now() < deadline) {
+        pollDelayMs = Math.min(200, pollDelayMs * 2);
+        const retryToken = acquireDaemonStartLock(runtimeDir);
+        if (retryToken !== null) {
+          lockToken = retryToken;
+          // Double-check for a fresh boot error or healthy daemon written right before release.
+          const postLockBootErr = readDaemonBootErrorSnapshot(runtimeDir);
+          if (
+            postLockBootErr !== null &&
+            isFreshDaemonBootError(postLockBootErr, waitStartedAtMs, initialBootErr, false)
+          ) {
+            throwBootError(postLockBootErr);
+          }
+          const existing = await spawnUnderHeldLock();
+          if (existing !== null) {
+            return existing;
+          }
+          pollDelayMs = 25;
         }
-      }
-      await sleep(pollDelayMs);
-      if (lockToken === null) {
-        pollDelayMs = Math.min(100, pollDelayMs + 25);
       }
     }
 
@@ -458,34 +368,6 @@ export async function callDaemon<A extends DaemonRpcAction>(
   return unwrapRpcReply(reply);
 }
 
-function isConnectionRefused(err: unknown): boolean {
-  return err instanceof Error && Reflect.get(err, "code") === "ECONNREFUSED";
-}
-
-function daemonTransportError(action: string, err: unknown): AppError {
-  const detail = err instanceof Error ? err.message : String(err);
-  if (isConnectionRefused(err)) {
-    return new AppError(
-      "POE2-DAEMON-ERROR",
-      "DaemonError",
-      `The PoB2 daemon refused the connection for '${action}' (${detail}); it did not run it and may have exited.`,
-      {
-        exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-        hint: "Check daemon_poe2.log in the runtime dir, then retry.",
-      },
-    );
-  }
-  return new AppError(
-    "POE2-DAEMON-ERROR",
-    "DaemonError",
-    `Lost the connection to the PoB2 daemon during '${action}' (${detail}). The daemon may still be running it.`,
-    {
-      exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-      hint: "Run 'pob2 status' to check the daemon before retrying.",
-    },
-  );
-}
-
 export async function getDaemonStatus(
   options: DaemonClientOptions = {},
 ): Promise<Record<string, unknown>> {
@@ -568,14 +450,15 @@ export async function stopDaemon(
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const runtimeDir = resolveRuntimeDir(options.runtimeDir, { env, platform });
-  removeSlotRecoveryFile(runtimeDir);
   const state = readDaemonState(runtimeDir);
   if (state === null) {
+    removeSlotRecoveryFile(runtimeDir);
     return { ok: true, game: GAME_ID, stopped: false, pid: null };
   }
 
   if (!isPidAlive(state.pid)) {
     removeDaemonStateIfOwned(runtimeDir, state.pid);
+    removeSlotRecoveryFile(runtimeDir);
     return { ok: true, game: GAME_ID, stopped: false, pid: null, staleCleaned: true };
   }
 
@@ -594,12 +477,14 @@ export async function stopDaemon(
           await sleep(30);
         }
       }
+      removeSlotRecoveryFile(runtimeDir);
       return { ok: true, game: GAME_ID, stopped: true, pid: state.pid };
     }
     // Our daemon always answers with game "poe2", even with its token
     // rejected (401/403); anything else means another server took the port.
     if (reply.body.game !== GAME_ID || reply.statusCode === 401 || reply.statusCode === 403) {
       removeDaemonStateIfOwned(runtimeDir, state.pid);
+      removeSlotRecoveryFile(runtimeDir);
       return { ok: true, game: GAME_ID, stopped: false, pid: null, staleCleaned: true };
     }
     throw new AppError(
@@ -621,6 +506,7 @@ export async function stopDaemon(
       throw daemonTransportError("stop", err);
     }
     removeDaemonStateIfOwned(runtimeDir, state.pid);
+    removeSlotRecoveryFile(runtimeDir);
     return { ok: true, game: GAME_ID, stopped: false, pid: null, staleCleaned: true };
   }
 }

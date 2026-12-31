@@ -126,6 +126,7 @@ export class DaemonManager implements DaemonRpcHost {
   private readonly warmMainWorker: boolean;
   private lastActiveMs: number;
   private stopping = false;
+  private shutdownPromise: Promise<void> | null = null;
   private onShutdownCallback: (() => Promise<void> | void) | null = null;
 
   constructor(options: DaemonManagerOptions) {
@@ -260,11 +261,14 @@ export class DaemonManager implements DaemonRpcHost {
     if (slotName === "main" || slotName === "compare") {
       return;
     }
+    const rec = this.slots.get(slotName);
     if (this.bridgePool !== null) {
       await this.bridgePool.closeSlot(slotName);
     }
     this.slots.delete(slotName);
-    this.persistSlotsRecovery();
+    if (rec?.ephemeral !== true) {
+      this.persistSlotsRecovery();
+    }
   }
 
   hasLoadedSlot(rawSlot?: string | null): boolean {
@@ -366,6 +370,7 @@ export class DaemonManager implements DaemonRpcHost {
     const slotName = normalizeSlotName(rawSlot);
     let rec = this.slots.get(slotName);
     if (rec === undefined) {
+      const isEphemeral = slotName.startsWith("extreme-tmp-");
       rec = {
         slotName,
         committedCode: null,
@@ -374,6 +379,7 @@ export class DaemonManager implements DaemonRpcHost {
         rev: 0,
         undoStack: [],
         redoStack: [],
+        ...(isEphemeral ? { ephemeral: true } : {}),
       };
       this.slots.set(slotName, rec);
     }
@@ -491,22 +497,31 @@ export class DaemonManager implements DaemonRpcHost {
     }
   }
 
-  async shutdownAll(): Promise<void> {
-    if (this.stopping) {
-      return;
+  shutdownAll(options?: { readonly preserveSlotRecovery?: boolean | undefined }): Promise<void> {
+    if (this.shutdownPromise !== null) {
+      return this.shutdownPromise;
     }
     this.stopping = true;
-    removeSlotRecoveryFile(this.runtimeDir);
-    removeDaemonStateIfOwned(this.runtimeDir, process.pid);
-    if (this.bridgePool !== null) {
-      await this.bridgePool.closeAll();
-    }
-    if (this.prewarmTasks.size > 0) {
-      await Promise.allSettled([...this.prewarmTasks.values()]);
-    }
-    if (this.onShutdownCallback !== null) {
-      await this.onShutdownCallback();
-    }
+    const preserveSlotRecovery = options?.preserveSlotRecovery === true;
+    this.shutdownPromise = (async () => {
+      try {
+        if (this.onShutdownCallback !== null) {
+          await this.onShutdownCallback();
+        }
+        if (this.bridgePool !== null) {
+          await this.bridgePool.closeAll();
+        }
+        if (this.prewarmTasks.size > 0) {
+          await Promise.allSettled([...this.prewarmTasks.values()]);
+        }
+      } finally {
+        if (!preserveSlotRecovery) {
+          removeSlotRecoveryFile(this.runtimeDir);
+        }
+        removeDaemonStateIfOwned(this.runtimeDir, process.pid);
+      }
+    })();
+    return this.shutdownPromise;
   }
 }
 

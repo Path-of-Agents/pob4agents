@@ -227,6 +227,10 @@ interface CachedByIdRegions {
 
 let cachedByIdRegions: CachedByIdRegions | null = null;
 
+export function clearByIdRegionsCache(): void {
+  cachedByIdRegions = null;
+}
+
 export function getByIdRegions(
   filePath: string,
   luaText: string,

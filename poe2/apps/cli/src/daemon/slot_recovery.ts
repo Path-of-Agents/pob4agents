@@ -70,6 +70,9 @@ export function persistSlotsToRecoveryFile(
   const payloadSlots: Record<string, SlotRecoveryEntry> = {};
   const nowIso = new Date().toISOString();
   for (const [slotName, rec] of slots.entries()) {
+    if (rec.ephemeral === true) {
+      continue;
+    }
     if (rec.committedCode !== null && rec.committedCode.trim().length > 0) {
       payloadSlots[slotName] = {
         committedCode: rec.committedCode,
