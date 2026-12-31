@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { mergeVerifiedCnBaseEnToCn } from "../common/cn_base_overrides.js";
 import type { PobToolsZhPack } from "../common/pobtools_zh.js";
 import { type WegameCnStatPatchDoc, WegameCnStatPatchDocSchema } from "../common/schemas.js";
 import { parseJsonSafely } from "../guards.js";
@@ -196,6 +197,7 @@ export function loadTrade2CnOverlayDir(
 }
 
 export interface BuildWegameCnStatPatchOptions {
+  readonly canonicalBases?: ReadonlySet<string> | undefined;
   readonly craftZhToBase?: Readonly<Record<string, string>> | undefined;
   readonly coveredStaticEnToCn?: ReadonlyMap<string, string> | undefined;
   readonly tradChars?: ReadonlySet<string> | undefined;
@@ -266,10 +268,16 @@ export function buildWegameCnStatPatchDoc(
       : fullStaticEnToCn;
   const staticEnToCn = compactStaticMap.size > 0 ? Object.fromEntries(compactStaticMap) : undefined;
 
+  const validCanonicalBases =
+    compactOptions.canonicalBases ?? new Set(Object.values(compactOptions.craftZhToBase ?? {}));
+  const alignedBasesWithOverrides = mergeVerifiedCnBaseEnToCn(
+    overlay.itemsCn?.baseEnToCn ?? new Map<string, string>(),
+    validCanonicalBases,
+  );
   const minimalBaseOverlay =
-    overlay.itemsCn !== undefined && overlay.itemsCn.baseEnToCn.size > 0
+    alignedBasesWithOverrides.size > 0
       ? buildMinimalCnBaseOverlay(
-          overlay.itemsCn.baseEnToCn,
+          alignedBasesWithOverrides,
           overlay.nonGemIntlBases ?? new Set<string>(),
           fullStaticEnToCn,
           compactOptions.craftZhToBase ?? {},

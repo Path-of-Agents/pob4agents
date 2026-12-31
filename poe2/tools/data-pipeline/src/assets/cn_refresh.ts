@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
 import {
+  mergeVerifiedCnBaseEnToCn,
+  VERIFIED_CN_TW_BASE_OVERRIDES,
+} from "../common/cn_base_overrides.js";
+import {
   EMPTY_POBTOOLS_ZH_PACK,
   loadPobToolsZhDir,
   type PobToolsZhPack,
@@ -433,11 +437,19 @@ export function applyCnTrade2L10nRefresh(
   };
   for (const [en, cn] of itemsCn.baseEnToCn) registerBaseZh(en, cn);
   for (const [en, cn] of staticCn.enToCn) registerBaseZh(en, cn);
+  for (const entry of VERIFIED_CN_TW_BASE_OVERRIDES) {
+    registerBaseZh(entry.canonicalEn, entry.tw);
+    registerBaseZh(entry.canonicalEn, entry.cn);
+  }
   const nextZhToBaseRecord = Object.fromEntries(
     [...nextZhToBase.keys()].sort().map((k) => [k, nextZhToBase.get(k) ?? ""]),
   );
-  const baseEnToCnMap = buildMinimalCnBaseOverlay(
+  const alignedBasesWithOverrides = mergeVerifiedCnBaseEnToCn(
     itemsCn.baseEnToCn,
+    new Set(Object.keys(curCraft.base_to_slug)),
+  );
+  const baseEnToCnMap = buildMinimalCnBaseOverlay(
+    alignedBasesWithOverrides,
     nonGemIntlBases,
     staticCn.enToCn,
     nextZhToBaseRecord,

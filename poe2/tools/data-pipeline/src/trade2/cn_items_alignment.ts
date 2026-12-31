@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { VERIFIED_CN_TW_BASE_OVERRIDES } from "../common/cn_base_overrides.js";
 import { TRI_REALM_TABLET_RELIC_DICT } from "../common/tablet_relic_dict.js";
 import { isDntItem } from "../guards.js";
 import {
@@ -386,6 +387,9 @@ export function alignTrade2ItemsCnNames(
   }
   for (const tu of TRI_REALM_TABLET_RELIC_DICT.tabletUniques) {
     addCandidate(uniqueCandidates, tu.canonicalEn, tu.realmNames.cn);
+  }
+  for (const entry of VERIFIED_CN_TW_BASE_OVERRIDES) {
+    addCandidate(baseCandidates, entry.canonicalEn, entry.cn);
   }
 
   const rawBaseEnToCn = new Map<string, string>();
