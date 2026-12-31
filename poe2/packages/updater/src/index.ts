@@ -34,7 +34,6 @@ export { verifyPobSha1 } from "./engine/manifest.js";
 export {
   checkPosixRuntimeHealth,
   POSIX_RUNTIME_STAMP,
-  type PosixRuntimeHealth,
   resolveBundledPosixRuntimeDir,
   runtimePin,
 } from "./engine/posix_runtime.js";
@@ -42,8 +41,6 @@ export { detectLocalVersions, loadUpdateState, loadUpdateStateForEngine } from "
 export { BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING, EngineBusyError } from "./errors.js";
 export {
   createGitCodeWaiter,
-  GITCODE_WAIT_BUDGET_MS,
-  GITCODE_WAIT_POLL_MS,
   type GitCodeWaitEvent,
   type GitCodeWaiter,
   gitCodeNotReadyUrl,
