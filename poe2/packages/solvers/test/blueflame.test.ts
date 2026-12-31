@@ -259,7 +259,7 @@ test("a spent shock can qualify for increased damage independently of damage tak
   );
 });
 
-test("scale all sources before conversion and gain, then gate elemental outputs", () => {
+test("resolve one full roll, then gate repeated Freeze hits independently", () => {
   for (const freeze of [3, 4]) {
     const event = {
       before: { ...inventory, shocks: 0, freezeUses: freeze },
@@ -276,13 +276,18 @@ test("scale all sources before conversion and gain, then gate elemental outputs"
         cold: cold + fire,
       }),
     );
-    assert.deepEqual(support, {
-      copies: freeze,
-      damage: { fire: 40 * freeze, cold: 60 * freeze, lightning: 0, chaos: 0 },
-      shocksForTaken: 0,
-      frozen: true,
-      hasElementalAilment: true,
-    });
+    assert.ok(support);
+    assert.equal(support.copies, freeze);
+    assert.deepEqual(support.damage, { fire: 40, cold: 60 * freeze, lightning: 0, chaos: 0 });
+    assert.equal(support.shocksForTaken, 0);
+    assert.deepEqual(
+      support.groups.map((g) => [g.count, g.frozen, g.hasElementalAilment, g.damage.fire]),
+      [
+        [1, true, true, 40],
+        [freeze - 2, true, true, 0],
+        [1, false, false, 0],
+      ],
+    );
     assert.equal(estimateDischargeHit(rolls, event, "weapon", "remaining")?.copies, 1);
   }
 });
@@ -330,4 +335,55 @@ test("explicit conversion to chaos survives the experimental elemental gates", (
       })),
     RangeError,
   );
+});
+
+test("Mana Tempest contributes Lightning once, while converted Cold and Chaos repeat", () => {
+  const event = {
+    before: { ...inventory, freezeUses: 3 },
+    spent: { ignite: 1, shock: 1, freeze: 3 },
+  };
+  const run = (gain: number) =>
+    estimateDischargeHit(rolls, event, "support", "remaining", ({ fire, lightning, cold }) => ({
+      fire: 0,
+      lightning: lightning + gain,
+      cold: cold + fire,
+      convertedChaos: 5,
+    }));
+  assert.deepEqual(run(0)?.damage, { fire: 0, lightning: 20, cold: 180, chaos: 15 });
+  const result = run(17);
+  assert.ok(result);
+  assert.deepEqual(result.damage, { fire: 0, lightning: 37, cold: 180, chaos: 15 });
+  assert.deepEqual(
+    result.groups.map((g) => g.damage.lightning),
+    [37, 0, 0],
+  );
+  const weapon = estimateDischargeHit(rolls, event, "weapon", "before");
+  assert.deepEqual(weapon?.damage, { fire: 10, lightning: 0, cold: 0, chaos: 0 });
+  assert.equal(weapon?.groups.length, 1);
+  assert.throws(
+    () => estimateDischargeHit({ ...rolls, cold: Number.MAX_VALUE }, event, "support", "remaining"),
+    RangeError,
+  );
+});
+
+test("partial Freeze and remaining Shock determine conditions after each spend", () => {
+  const event = {
+    before: { ...inventory, freezeUses: 3 },
+    spent: { ignite: 1, shock: 1, freeze: 2 },
+  };
+  const partial = estimateDischargeHit(rolls, event, "support", "remaining");
+  assert.deepEqual(
+    partial?.groups.map((g) => g.frozen),
+    [true, true],
+  );
+  for (const shocks of [1, 2]) {
+    const last = estimateDischargeHit(
+      rolls,
+      { before: { ...inventory, shocks, freezeUses: 1 }, spent: { ...event.spent, freeze: 1 } },
+      "support",
+      "remaining",
+    );
+    assert.equal(last?.frozen, false);
+    assert.equal(last?.hasElementalAilment, shocks === 2);
+  }
 });
