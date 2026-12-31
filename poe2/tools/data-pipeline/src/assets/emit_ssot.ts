@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { applyVerifiedCnBaseOverridesToRecord } from "../common/cn_base_overrides.js";
 import { EMPTY_POBTOOLS_ZH_PACK, type PobToolsZhPack } from "../common/pobtools_zh.js";
 import {
   type CraftL10nDoc,
@@ -224,6 +225,7 @@ function buildEnBasesAndCraftL10n(
       zhToBase[tradeCnName] = base.name;
     }
   }
+  applyVerifiedCnBaseOverridesToRecord(zhToBase, new Set(Object.keys(enBases)));
 
   const modsviewKeys = collectModsviewTemplateKeys(input.modsviewDoc);
   const zhStatTemplates: Record<string, string> = {};
@@ -450,6 +452,7 @@ export function compileSsotArtifacts(input: SsotCompileInput): CompiledSsotArtif
           input.uniques ?? [],
           new Set(Object.keys(craftL10n.zh_stat_templates)),
           {
+            canonicalBases: new Set(Object.keys(enBases)),
             craftZhToBase: craftL10n.zh_to_base,
             coveredStaticEnToCn: collectCatalogCoveredStaticCn(runeInstillCatalog),
             tradChars: loadTraditionalHanCharSet(resolveDefaultSsotDataDir()),

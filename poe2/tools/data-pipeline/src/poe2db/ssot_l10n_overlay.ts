@@ -4,6 +4,7 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { POE2_VERY_LARGE_JEWEL_RADIUS_EFFECTIVE } from "@pob4agents/core";
 import { sortRecordEntries } from "../assets/zh_pack_merge.js";
+import { VERIFIED_CN_TW_BASE_OVERRIDES } from "../common/cn_base_overrides.js";
 import { buildHanScriptSets, hasStrictTraditionalHan } from "../common/han_script.js";
 import {
   type CraftL10nDoc,
@@ -146,6 +147,7 @@ export function applyPoe2dbOverlayToCraftAndPatch(params: {
   const alignedBases = new Map<string, string>(Object.entries(params.patch.base_en_to_cn ?? {}));
   let basesFilledCn = 0;
 
+  const missingSet = new Set(missingBefore.map((m) => m.base));
   for (const { base } of missingBefore) {
     const cand = params.baseCnBySlugKey.get(normalizePoe2dbSlugKey(base));
     if (cand === undefined || !isValidPoe2dbZhName(cand)) continue;
@@ -156,6 +158,42 @@ export function applyPoe2dbOverlayToCraftAndPatch(params: {
     }
     alignedBases.set(base, cleanCn);
     basesFilledCn += 1;
+  }
+
+  // Reconcile bases without an explicit CN patch entry when poe2db.tw/cn supplies a distinct
+  // clean Simplified CN name (catches TW-only bases containing zero strict-Traditional Han chars).
+  for (const base of Object.keys(params.enBases).sort()) {
+    if (missingSet.has(base)) continue;
+    const hasExplicitCn =
+      (params.patch.base_en_to_cn !== undefined &&
+        Object.hasOwn(params.patch.base_en_to_cn, base)) ||
+      (params.patch.static_en_to_cn !== undefined &&
+        Object.hasOwn(params.patch.static_en_to_cn, base));
+    if (hasExplicitCn) continue;
+    const cand = params.baseCnBySlugKey.get(normalizePoe2dbSlugKey(base));
+    if (cand === undefined || !isValidPoe2dbZhName(cand)) continue;
+    const cleanCn = assertCleanCnName(`base:${base}`, cand);
+    if (hasStrictTraditionalHan(cleanCn, scriptSets)) continue;
+    if (!nextZhToBase.has(cleanCn)) {
+      nextZhToBase.set(cleanCn, base);
+      alignedBases.set(base, cleanCn);
+      basesFilledCn += 1;
+    }
+  }
+
+  // Preserve verified CN/TW base overrides whose TW name lacks strict-Traditional Han chars.
+  for (const entry of VERIFIED_CN_TW_BASE_OVERRIDES) {
+    if (!Object.hasOwn(params.enBases, entry.canonicalEn)) continue;
+    if (!nextZhToBase.has(entry.tw)) {
+      nextZhToBase.set(entry.tw, entry.canonicalEn);
+    }
+    if (!nextZhToBase.has(entry.cn)) {
+      nextZhToBase.set(entry.cn, entry.canonicalEn);
+      basesFilledCn += 1;
+    }
+    if (!alignedBases.has(entry.canonicalEn)) {
+      alignedBases.set(entry.canonicalEn, entry.cn);
+    }
   }
 
   const sortedZhToBase = sortRecordEntries(nextZhToBase);

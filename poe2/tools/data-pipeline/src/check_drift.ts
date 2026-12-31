@@ -24,6 +24,10 @@ import {
   type VerifyLiveCurrencyResult,
   verifyLiveCurrencyCatalogOffline,
 } from "./audit_live_currencies.js";
+import {
+  type VerifyCnBaseOverridesResult,
+  verifyCnBaseOverridesInSsot,
+} from "./common/cn_base_overrides.js";
 import { RuneInstillCatalogDocSchema } from "./common/schemas.js";
 import { parseWithSchema } from "./schemas.js";
 import { compareSnapshots, computeSnapshotFingerprint } from "./trade2/fingerprint.js";
@@ -143,6 +147,23 @@ function checkDefaultLiveCurrencyCatalog(): VerifyLiveCurrencyResult | null {
   return verifyLiveCurrencyCatalogOffline(dataDir);
 }
 
+function checkDefaultCnBaseOverrides(): VerifyCnBaseOverridesResult | null {
+  let dataDir: string;
+  try {
+    dataDir = resolveDefaultSsotDataDir();
+  } catch {
+    return null;
+  }
+  if (
+    !fs.existsSync(path.join(dataDir, "poe2_en_bases.json.gz")) ||
+    !fs.existsSync(path.join(dataDir, "poe2_craft_l10n.json.gz")) ||
+    !fs.existsSync(path.join(dataDir, "wegame_cn_stat_patch.json.gz"))
+  ) {
+    return null;
+  }
+  return verifyCnBaseOverridesInSsot(dataDir);
+}
+
 export function runDriftCli(argv: readonly string[]): number {
   let args: DriftCliArgs;
   try {
@@ -178,6 +199,7 @@ export function runDriftCli(argv: readonly string[]): number {
         ? checkDefaultAffinityLuaCrossCheck()
         : null;
     const liveCurrencyCheck = checkDefaultLiveCurrencyCatalog();
+    const cnBaseOverridesCheck = checkDefaultCnBaseOverrides();
     if (args.json) {
       console.log(
         JSON.stringify(
@@ -187,6 +209,7 @@ export function runDriftCli(argv: readonly string[]): number {
             ...(affinityCheck !== null ? { affinityCatalog: affinityCheck } : {}),
             ...(affinityLuaCheck !== null ? { affinityLuaCrossCheck: affinityLuaCheck } : {}),
             ...(liveCurrencyCheck !== null ? { liveCurrencyCatalog: liveCurrencyCheck } : {}),
+            ...(cnBaseOverridesCheck !== null ? { cnBaseOverrides: cnBaseOverridesCheck } : {}),
           },
           null,
           2,
@@ -221,6 +244,11 @@ export function runDriftCli(argv: readonly string[]): number {
           `  liveCurrencyCatalog: ${liveCurrencyCheck.liveCount} live / ${liveCurrencyCheck.retiredCount} retired (pending=${liveCurrencyCheck.pendingCleanupCount}) ok=${liveCurrencyCheck.ok}`,
         );
       }
+      if (cnBaseOverridesCheck !== null) {
+        console.log(
+          `  cnBaseOverrides: ${cnBaseOverridesCheck.checkedCount}/${cnBaseOverridesCheck.totalCount} ok=${cnBaseOverridesCheck.ok}`,
+        );
+      }
     }
     if (soulCoreCheck !== null && !soulCoreCheck.ok) {
       for (const v of soulCoreCheck.violations) {
@@ -246,6 +274,12 @@ export function runDriftCli(argv: readonly string[]): number {
     if (liveCurrencyCheck !== null && !liveCurrencyCheck.ok) {
       for (const v of liveCurrencyCheck.violations) {
         console.error(`liveCurrencyCatalog drift violation: ${v}`);
+      }
+      return 1;
+    }
+    if (cnBaseOverridesCheck !== null && !cnBaseOverridesCheck.ok) {
+      for (const v of cnBaseOverridesCheck.violations) {
+        console.error(`cnBaseOverrides drift violation: ${v}`);
       }
       return 1;
     }
