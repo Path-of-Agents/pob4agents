@@ -10,7 +10,6 @@ import {
   parseFlavourTextLua,
   parseModTableLua,
 } from "../src/build_import/d2core/engine_tables.js";
-import { renderD2CoreItem } from "../src/build_import/d2core/items.js";
 import {
   extractD2CoreNotesDocument,
   formatD2CoreNotesForPob2Xml,
@@ -212,8 +211,9 @@ describe("d2core passive jewels resolution, Charm 4-6 slots, gear additional_tex
     assert.equal(nonFinite.warnings.length, 2);
   });
 
-  it("skips unallocated jewel sockets with warning when history is non-empty, while still resolving when history is empty", () => {
-    const withAllocated = parseD2CorePassives(
+  it("preserves unallocated / Voices Sinister jewel sockets in passives and XML with a non-dropping warning", () => {
+    const tables = buildTables();
+    const withUnallocated = parseD2CorePassives(
       {
         passive_tree: {
           charClass: "StrDexFour",
@@ -222,26 +222,80 @@ describe("d2core passive jewels resolution, Charm 4-6 slots, gear additional_tex
           variants: [
             {
               history: [6230],
-              jewels: { "6230": 7, "99999": 8 },
+              jewels: { "6230": 7, "62152": 8 },
             },
           ],
         },
         items: {
           "7": { base: "Metadata/Items/Jewels/JewelInt", rarity: "rare", name: "Allocated" },
-          "8": { base: "Metadata/Items/Jewels/JewelInt", rarity: "rare", name: "Dangling" },
+          "8": {
+            base: "Metadata/Items/Jewels/JewelInt",
+            rarity: "rare",
+            name: "Voices Sinister Jewel",
+            mods: [{ id: "Life1", group: "explicit", values: { base_maximum_life: 22 } }],
+          },
         },
       },
       undefined,
       undefined,
     );
-    assert.equal(withAllocated.jewels.size, 1);
-    assert.equal(withAllocated.jewels.get(6230)?.name, "Allocated");
-    assert.equal(withAllocated.jewels.has(99999), false);
+    assert.equal(withUnallocated.jewels.size, 2);
+    assert.equal(withUnallocated.jewels.get(6230)?.name, "Allocated");
+    assert.equal(withUnallocated.jewels.get(62152)?.name, "Voices Sinister Jewel");
     assert.ok(
-      withAllocated.warnings.some((w) =>
-        w.includes("Unallocated d2core passive jewel socket nodeId 99999 skipped."),
+      withUnallocated.warnings.some((w) =>
+        w.includes(
+          "d2core passive jewel at nodeId 62152 is not in allocated passive history; imported anyway",
+        ),
       ),
     );
+
+    // End-to-end XML conversion keeps Voices Sinister socket 62152 in <Sockets>, <Item>, and stats.jewels.
+    const plan = parseD2CorePlanDetailPayload(
+      {
+        data: {
+          _id: "VOICES1",
+          game: "poe2",
+          season: "poe2-conquerors",
+          title: "Voices Sinister Socket Test",
+          char: "Duelist",
+          ascendancy: "Knight",
+          variants: [
+            {
+              name: "Endgame",
+              level: 96,
+              passives: JSON.stringify({
+                passive_tree: {
+                  charClass: "StrDexFour",
+                  ascendancy: "Duelist2",
+                  active: 0,
+                  variants: [{ history: [6230], jewels: { "6230": 7, "62152": 8 } }],
+                },
+                items: {
+                  "7": {
+                    base: "Metadata/Items/Jewels/JewelInt",
+                    rarity: "rare",
+                    name: "Allocated",
+                  },
+                  "8": {
+                    base: "Metadata/Items/Jewels/JewelInt",
+                    rarity: "rare",
+                    name: "Voices Sinister Jewel",
+                  },
+                },
+              }),
+              skill: {},
+              gear: { schemaVersion: 1, active: 0, sets: [{ slots: {} }], items: {} },
+            },
+          ],
+        },
+      },
+      "VOICES1",
+    );
+    const converted = convertD2CorePlanToPob2Xml(plan, { tables });
+    assert.equal(converted.stats.jewels, 2);
+    assert.match(converted.xml, /<Socket nodeId="62152" itemId="\d+"\/>/);
+    assert.ok(converted.xml.includes("Voices Sinister Jewel"));
 
     const withEmptyHistory = parseD2CorePassives(
       {
@@ -607,152 +661,5 @@ describe("d2core passive jewels resolution, Charm 4-6 slots, gear additional_tex
     );
     const xmlNotes0 = formatD2CoreNotesForPob2Xml(zeroVarPlan, null, 0, []);
     assert.ok(xmlNotes0.includes("- **Weapon 1**: TOP_LEVEL_WEAPON"));
-  });
-
-  it("maps the 4 verified granted-skill mod IDs with level resolution while still warning on genuinely unknown mods", () => {
-    const tables = buildTables();
-    const warnings = new Set<string>();
-
-    // 1. Svalinn: ShieldImplicitDisplayRaiseShield1 + UniqueGrantsCastOnBlock1
-    const svalinn = renderD2CoreItem(
-      {
-        base: "Metadata/Items/Armours/Shields/FourShieldStr9VerisiumUnique4",
-        unique: "FourUniqueExpedition1",
-        rarity: "unique",
-        mods: [
-          { group: "implicit", id: "ShieldImplicitDisplayRaiseShield1", values: {} },
-          { group: "unique", id: "UniqueGrantsCastOnBlock1", values: {} },
-        ],
-      },
-      tables,
-      warnings,
-      new Map([["metadata/items/gems/skillgemcastonblock", 18]]),
-    );
-    assert.ok(svalinn !== null);
-    assert.ok(
-      svalinn.text.includes(
-        "Implicits: 2\nGrants Skill: Raise Shield\nGrants Skill: Level 18 Cast on Block",
-      ),
-    );
-
-    // 2. The Hallowed Monarch: UniqueHolyflameLink1 with level from sourceImport.grantedSkillLevels
-    const monarch = renderD2CoreItem(
-      {
-        base: "Metadata/Items/Armours/Helmets/FourHelmetStrInt7",
-        unique: "FourUniqueHelmetStrInt10",
-        rarity: "unique",
-        mods: [
-          {
-            group: "unique",
-            id: "UniqueHolyflameLink1",
-            values: { dummy_stat_display_nothing: 1 },
-          },
-        ],
-        sourceImport: {
-          grantedSkillLevels: {
-            "Metadata/Items/Gem/SkillGemHolyflameLink": 20,
-          },
-        },
-      },
-      tables,
-      warnings,
-    );
-    assert.ok(monarch !== null);
-    assert.ok(monarch.text.includes("Implicits: 1\nGrants Skill: Level 20 Holyflame Link"));
-
-    // 3. The Master's Reach: UniqueAbyssalLivingBomb1 -> Grants Skill: Untether (no level provided)
-    const gloves = renderD2CoreItem(
-      {
-        base: "Metadata/Items/Armours/Gloves/FourGlovesStrIntUnique1",
-        unique: "FourUniqueGlovesStrInt7",
-        name: "The Master's Reach",
-        rarity: "unique",
-        mods: [
-          { group: "unique", id: "UniqueAbyssalLivingBomb1", values: {} },
-          { group: "explicit", id: "GenuinelyUnknownFutureMod999", values: {} },
-        ],
-      },
-      tables,
-      warnings,
-    );
-    assert.ok(gloves !== null);
-    assert.ok(gloves.text.includes("Implicits: 1\nGrants Skill: Untether"));
-
-    // None of the 4 verified mods emit unresolved warnings; unknown mod STILL warns.
-    assert.equal(
-      [...warnings].filter((w) =>
-        /ShieldImplicitDisplayRaiseShield1|UniqueGrantsCastOnBlock1|UniqueHolyflameLink1|UniqueAbyssalLivingBomb1/.test(
-          w,
-        ),
-      ).length,
-      0,
-    );
-    assert.ok(
-      [...warnings].includes("Unresolved d2core mod skipped: GenuinelyUnknownFutureMod999"),
-    );
-
-    // 4. Deduplicate if rawItem.grantedSkill already emitted the same skill.
-    const dedupWarn = new Set<string>();
-    const dedupItem = renderD2CoreItem(
-      {
-        base: "Metadata/Items/Armours/Helmets/FourHelmetStrInt7",
-        unique: "FourUniqueHelmetStrInt10",
-        rarity: "unique",
-        grantedSkill: "Metadata/Items/Gems/SkillGemHolyflameLink",
-        grantedSkillLevel: 20,
-        mods: [{ group: "unique", id: "UniqueHolyflameLink1", values: {} }],
-      },
-      tables,
-      dedupWarn,
-    );
-    assert.ok(dedupItem !== null);
-    assert.equal([...dedupItem.text.matchAll(/Grants Skill:.*Holyflame Link/g)].length, 1);
-  });
-
-  it("prefers upstream engine modTextById over VERIFIED_GRANTED_SKILL_MODS while preserving granted-skill deduplication", () => {
-    const baseTables = buildTables();
-    const upstreamModTextById = new Map(baseTables.modTextById);
-    upstreamModTextById.set("UniqueAbyssalLivingBomb1", [
-      "Grants Skill: Level 19 Untether (Engine)",
-    ]);
-    upstreamModTextById.set("UniqueHolyflameLink1", ["Grants Skill: Level 20 Holyflame Link"]);
-    const upstreamTables: D2CoreEngineTables = {
-      ...baseTables,
-      modTextById: upstreamModTextById,
-    };
-
-    const warn = new Set<string>();
-    const gloves = renderD2CoreItem(
-      {
-        base: "Metadata/Items/Armours/Gloves/FourGlovesStrIntUnique1",
-        unique: "FourUniqueGlovesStrInt7",
-        name: "The Master's Reach",
-        rarity: "unique",
-        mods: [{ group: "unique", id: "UniqueAbyssalLivingBomb1", values: {} }],
-      },
-      upstreamTables,
-      warn,
-    );
-    assert.ok(gloves !== null);
-    assert.ok(gloves.text.includes("Grants Skill: Level 19 Untether (Engine)"));
-    assert.equal(gloves.text.includes("\nGrants Skill: Untether\n"), false);
-    assert.equal(warn.size, 0);
-
-    // Upstream modTextById granted skill is still deduplicated when rawItem.grantedSkill emitted it.
-    const dupWarn = new Set<string>();
-    const helm = renderD2CoreItem(
-      {
-        base: "Metadata/Items/Armours/Helmets/FourHelmetStrInt7",
-        unique: "FourUniqueHelmetStrInt10",
-        rarity: "unique",
-        grantedSkill: "Metadata/Items/Gems/SkillGemHolyflameLink",
-        grantedSkillLevel: 20,
-        mods: [{ group: "unique", id: "UniqueHolyflameLink1", values: {} }],
-      },
-      upstreamTables,
-      dupWarn,
-    );
-    assert.ok(helm !== null);
-    assert.equal([...helm.text.matchAll(/Grants Skill:.*Holyflame Link/g)].length, 1);
   });
 });

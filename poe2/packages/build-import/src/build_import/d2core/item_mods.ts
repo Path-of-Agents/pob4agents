@@ -12,7 +12,7 @@ import {
   extractMetadataTail,
   normalizeGemMetadataKey,
 } from "./engine_tables.js";
-import { describeD2CoreStats } from "./stat_describer.js";
+import { type D2CoreAffinityLookups, describeD2CoreStats } from "./stat_describer.js";
 
 const CONTROLLED_METAMORPHOSIS_RINGS: Readonly<Record<number, string>> = {
   1: "Very Small Ring",
@@ -248,6 +248,36 @@ function dedupGrantedSkillLines(
   return out;
 }
 
+const AFFINITY_STAT_SPECS: readonly (readonly [string, keyof D2CoreAffinityLookups, string])[] = [
+  ["unique_jewel_conquerors_demand_lesser_affinity_selection", "lesserById", "lesser_affinity"],
+  ["unique_jewel_conquerors_demand_medium_affinity_selection", "moderateById", "medium_affinity"],
+  ["unique_jewel_conquerors_demand_greater_affinity_selection", "greaterById", "greater_affinity"],
+];
+
+function renderAffinitySelectionFallback(
+  mod: ParsedRawMod,
+  tables: D2CoreEngineTables,
+  warnings: Set<string>,
+): { readonly matched: boolean; readonly lines: readonly string[] } {
+  const lines: string[] = [];
+  let matched = false;
+  for (const [statKey, mapKey, label] of AFFINITY_STAT_SPECS) {
+    const rawVal = mod.values.get(statKey);
+    if (rawVal === undefined) continue;
+    matched = true;
+    const id = Math.trunc(rawVal);
+    const name = tables.affinityLookups?.[mapKey].get(id);
+    if (name !== undefined) {
+      lines.push(`Grants ${name}`);
+    } else {
+      warnings.add(
+        `Unmapped d2core ${label} selection ID '${id}' skipped (${mod.id || "unknown mod"}).`,
+      );
+    }
+  }
+  return { matched, lines };
+}
+
 export function renderSingleD2CoreMod(
   mod: ParsedRawMod,
   tables: D2CoreEngineTables,
@@ -268,9 +298,17 @@ export function renderSingleD2CoreMod(
     };
   }
 
+  let unresolvedFormatterWarned = false;
   const fromStatDesc = describeD2CoreStats(mod.values, tables.statDescIndex, {
     nodeNameByHash: tables.nodeNameByHash,
     specificSkillById: tables.specificSkillById,
+    affinityLookups: tables.affinityLookups,
+    onUnresolvedFormatter: (formatterKey, value) => {
+      unresolvedFormatterWarned = true;
+      warnings.add(
+        `Unmapped d2core ${formatterKey} selection ID '${value}' skipped (${mod.id || "unknown mod"}).`,
+      );
+    },
   });
   if (fromStatDesc.length > 0) {
     return {
@@ -279,6 +317,9 @@ export function renderSingleD2CoreMod(
         emittedGrantedSkills,
       ),
     };
+  }
+  if (unresolvedFormatterWarned) {
+    return { lines: [] };
   }
 
   const fromModTable = tables.modTextById.get(mod.id);
@@ -292,6 +333,11 @@ export function renderSingleD2CoreMod(
         emittedGrantedSkills,
       ),
     };
+  }
+
+  const affinityFallback = renderAffinitySelectionFallback(mod, tables, warnings);
+  if (affinityFallback.matched) {
+    return { lines: affinityFallback.lines };
   }
 
   const verifiedGrant = ownValue(VERIFIED_GRANTED_SKILL_MODS, mod.id);
@@ -315,6 +361,11 @@ export function renderSingleD2CoreMod(
         }
       }
       level = lookupSkillLevelFromMaps(keys, sourceImportSkillLevels, fromItemSkillLevels);
+      if (level === null) {
+        warnings.add(
+          `d2core granted skill "${verifiedGrant.skillName}" level unknown; exported without level (PoB2 defaults to Level 1).`,
+        );
+      }
     }
     return {
       lines: [

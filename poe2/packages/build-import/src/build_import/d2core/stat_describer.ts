@@ -34,9 +34,17 @@ export interface D2CoreStatDescIndex {
   readonly byStat: ReadonlyMap<string, readonly StatDescEntry[]>;
 }
 
+export interface D2CoreAffinityLookups {
+  readonly lesserById: ReadonlyMap<number, string>;
+  readonly moderateById: ReadonlyMap<number, string>;
+  readonly greaterById: ReadonlyMap<number, string>;
+}
+
 export interface StatDescribeResolvers {
   readonly nodeNameByHash?: ReadonlyMap<number, string> | undefined;
   readonly specificSkillById?: ReadonlyMap<number, string> | undefined;
+  readonly affinityLookups?: D2CoreAffinityLookups | undefined;
+  readonly onUnresolvedFormatter?: ((formatterKey: string, value: number) => void) | undefined;
 }
 
 const ENTRY_START_RE = /^\t\[(\d+)\]=\{$/gm;
@@ -208,6 +216,7 @@ interface FormattedStatValue {
   num: number;
   str?: string | undefined;
   fixedDp?: number | undefined;
+  unresolved?: boolean | undefined;
 }
 
 function roundTo(val: number, dp: number): number {
@@ -382,6 +391,40 @@ function applyFormatter(
       if (skillName !== undefined) slot.str = skillName;
       return;
     }
+    case "lesser_affinity": {
+      const id = Math.trunc(slot.num);
+      const name = resolvers.affinityLookups?.lesserById.get(id);
+      if (name !== undefined) {
+        slot.str = name;
+      } else {
+        slot.unresolved = true;
+        resolvers.onUnresolvedFormatter?.(spec.k, id);
+      }
+      return;
+    }
+    case "medium_affinity":
+    case "moderate_affinity": {
+      const id = Math.trunc(slot.num);
+      const name = resolvers.affinityLookups?.moderateById.get(id);
+      if (name !== undefined) {
+        slot.str = name;
+      } else {
+        slot.unresolved = true;
+        resolvers.onUnresolvedFormatter?.(spec.k, id);
+      }
+      return;
+    }
+    case "greater_affinity": {
+      const id = Math.trunc(slot.num);
+      const name = resolvers.affinityLookups?.greaterById.get(id);
+      if (name !== undefined) {
+        slot.str = name;
+      } else {
+        slot.unresolved = true;
+        resolvers.onUnresolvedFormatter?.(spec.k, id);
+      }
+      return;
+    }
     default:
       return;
   }
@@ -484,6 +527,9 @@ export function describeD2CoreStats(
     const formatted: FormattedStatValue[] = rawVals.map((num) => ({ num }));
     for (const spec of variant.formatters) {
       applyFormatter(formatted, spec, resolvers);
+    }
+    if (formatted.some((slot) => slot.unresolved === true)) {
+      continue;
     }
     const rendered = stripRichLinks(renderTemplateText(variant.text, formatted), {
       strictPipe: true,

@@ -200,7 +200,7 @@ describe("d2core passive replay, special jewels, gear & multi-variant conversion
           active: 0,
           variants: [
             {
-              history: [10, 20, 30, 26725],
+              history: [10, 20, 30],
               attributes: { "10": 0, "20": 1, "30": 2, "999": 0 },
               jewels: { "26725": { base: "Metadata/Items/Jewels/JewelDiamond" } },
             },

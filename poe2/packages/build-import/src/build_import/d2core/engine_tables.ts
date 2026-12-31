@@ -2,7 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ownValue } from "@pob4agents/core";
-import { type GameDataStore, getGameDataStore } from "@pob4agents/game-store";
+import {
+  type GameDataStore,
+  getGameDataStore,
+  loadAffinityCatalogFromDir,
+} from "@pob4agents/game-store";
 import {
   discoverLatestTreeVersion,
   findTreeLua,
@@ -26,6 +30,7 @@ import {
   parseTreeNodeLookupsLua,
 } from "./engine_lua_parsers.js";
 import {
+  type D2CoreAffinityLookups,
   type D2CoreStatDescIndex,
   mergeStatDescIndices,
   parseStatDescriptionsLua,
@@ -66,6 +71,7 @@ export interface D2CoreEngineTables extends D2CoreSoulCoreLookup {
   readonly uniqueNameById: ReadonlyMap<string, string>;
   readonly modTextById: ReadonlyMap<string, readonly string[]>;
   readonly jewelRadiusNodeTypeByModId?: ReadonlyMap<string, 1 | 2> | undefined;
+  readonly affinityLookups?: D2CoreAffinityLookups | undefined;
   readonly statDescIndex: D2CoreStatDescIndex;
   readonly specificSkillById: ReadonlyMap<number, string>;
   readonly notableByStringId: ReadonlyMap<string, string>;
@@ -298,6 +304,29 @@ function populateGemIndices(store: GameDataStore): {
   return { gemByGameId, gemByTailLower, gemByVariantLower, gemByNameLower };
 }
 
+function loadAffinityLookupsFromStoreDir(dataDir: string): D2CoreAffinityLookups {
+  const lesserById = new Map<number, string>();
+  const moderateById = new Map<number, string>();
+  const greaterById = new Map<number, string>();
+  try {
+    const catalogIndex = loadAffinityCatalogFromDir(dataDir);
+    for (const entry of catalogIndex.catalog.entries) {
+      const pipeIdx = entry.statId.lastIndexOf("|");
+      if (pipeIdx < 0) continue;
+      const rawOpt = entry.statId.slice(pipeIdx + 1);
+      if (!/^\d+$/.test(rawOpt)) continue;
+      const optId = Number.parseInt(rawOpt, 10);
+      if (!Number.isSafeInteger(optId)) continue;
+      if (entry.tier === "lesser") lesserById.set(optId, entry.nameEn);
+      else if (entry.tier === "moderate") moderateById.set(optId, entry.nameEn);
+      else if (entry.tier === "greater") greaterById.set(optId, entry.nameEn);
+    }
+  } catch {
+    // Catalog absent in isolated test fixtures; unmapped affinity selections will emit warnings.
+  }
+  return { lesserById, moderateById, greaterById };
+}
+
 export function createEmptyD2CoreEngineTables(
   overrides: Partial<Omit<D2CoreEngineTables, "resolveSoulCoreMetadata">> & {
     readonly soulCoreMetadataToEn?: ReadonlyMap<string, string> | undefined;
@@ -310,6 +339,9 @@ export function createEmptyD2CoreEngineTables(
     uniqueNameById: overrides.uniqueNameById ?? new Map<string, string>(),
     modTextById: overrides.modTextById ?? new Map<string, readonly string[]>(),
     jewelRadiusNodeTypeByModId: overrides.jewelRadiusNodeTypeByModId ?? new Map<string, 1 | 2>(),
+    ...(overrides.affinityLookups !== undefined
+      ? { affinityLookups: overrides.affinityLookups }
+      : {}),
     statDescIndex: overrides.statDescIndex ?? { byStat: new Map() },
     specificSkillById: overrides.specificSkillById ?? new Map<number, string>(),
     notableByStringId: overrides.notableByStringId ?? new Map<string, string>(),
@@ -459,12 +491,14 @@ export function loadD2CoreEngineTables(
 
   const gemIndices = populateGemIndices(store);
   const storeSoulCoreMap = store.getRuneInstillData().soulCoreMetadataToEn;
+  const affinityLookups = loadAffinityLookupsFromStoreDir(store.dataDir);
   const tables: D2CoreEngineTables = {
     treeVersion: resolvedTreeVer,
     baseByMetadata,
     uniqueNameById,
     modTextById,
     jewelRadiusNodeTypeByModId,
+    affinityLookups,
     statDescIndex: mergeStatDescIndices(statIndices),
     specificSkillById,
     notableByStringId,

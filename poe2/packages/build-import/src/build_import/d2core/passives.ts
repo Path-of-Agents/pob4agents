@@ -332,12 +332,13 @@ export function parseD2CorePassives(
         warnings.push(`Invalid d2core passive jewel nodeId skipped: ${echoArg(rawNodeId)}`);
         continue;
       }
-      if (allocated.size > 0 && !allocated.has(nodeId)) {
-        warnings.push(`Unallocated d2core passive jewel socket nodeId ${nodeId} skipped.`);
-        continue;
-      }
       if (isRecord(rawJewel)) {
         jewels.set(nodeId, rawJewel);
+        if (allocated.size > 0 && !allocated.has(nodeId)) {
+          warnings.push(
+            `d2core passive jewel at nodeId ${nodeId} is not in allocated passive history; imported anyway (may be a cluster/Sinister socket).`,
+          );
+        }
         continue;
       }
       let itemIdKey: string | null = null;
@@ -368,6 +369,11 @@ export function parseD2CorePassives(
         continue;
       }
       jewels.set(nodeId, resolved);
+      if (allocated.size > 0 && !allocated.has(nodeId)) {
+        warnings.push(
+          `d2core passive jewel at nodeId ${nodeId} is not in allocated passive history; imported anyway (may be a cluster/Sinister socket).`,
+        );
+      }
     }
   }
 
