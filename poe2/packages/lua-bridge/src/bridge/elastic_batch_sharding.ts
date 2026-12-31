@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, readOptionalNumber } from "@pob4agents/core";
+import { isRecord, ownValue } from "@pob4agents/core";
+import type { EngineMethod } from "./methods.js";
 
 export const DEFAULT_MIN_PARALLEL_CANDIDATES = 24;
 export const DEFAULT_MIN_FREE_MEM_BYTES = Math.trunc(2.5 * 1024 * 1024 * 1024);
 export const HARD_MAX_TOTAL_LANES = 3;
 
-export type ElasticBatchMethod =
+export type ElasticBatchMethod = Extract<
+  EngineMethod,
   | "eval_unallocated_notables"
   | "eval_node_paths"
   | "node_power"
   | "eval_compare_slots"
-  | "rank_supports";
+  | "rank_supports"
+>;
 
 const ELASTIC_BATCH_METHODS: ReadonlySet<string> = new Set<ElasticBatchMethod>([
   "eval_unallocated_notables",
@@ -147,9 +150,48 @@ function reassembleByIndex(
   return merged;
 }
 
+function readOwnOptionalNum(
+  obj: Readonly<Record<string, unknown>>,
+  key: string,
+): number | undefined {
+  const val = ownValue(obj, key);
+  return typeof val === "number" && Number.isFinite(val) ? val : undefined;
+}
+
 function readNum(obj: Readonly<Record<string, unknown>>, key: string, fallback = 0): number {
-  const n = readOptionalNumber(obj, key);
-  return n !== undefined && Number.isFinite(n) ? n : fallback;
+  return readOwnOptionalNum(obj, key) ?? fallback;
+}
+
+function readOwnArray(
+  obj: Readonly<Record<string, unknown>>,
+  key: string,
+): readonly unknown[] | null {
+  const val = ownValue(obj, key);
+  return Array.isArray(val) ? val : null;
+}
+
+function omitOwnKeys(
+  obj: Readonly<Record<string, unknown>>,
+  omit: ReadonlySet<string>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(obj)) {
+    if (omit.has(key) || !isSafeDynamicKey(key)) {
+      continue;
+    }
+    Object.defineProperty(out, key, {
+      value: ownValue(obj, key),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return out;
+}
+
+function hasExplicitSharding(params: Readonly<Record<string, unknown>>): boolean {
+  const shardCount = readOwnOptionalNum(params, "shardCount");
+  return shardCount !== undefined && shardCount > 1;
 }
 
 function maxElapsed(responses: readonly Record<string, unknown>[]): number {
@@ -165,39 +207,36 @@ export function estimateBatchCandidateCount(
   method: ElasticBatchMethod,
   params: Readonly<Record<string, unknown>>,
 ): number {
-  if (typeof params.shardCount === "number" && params.shardCount > 1) {
+  if (hasExplicitSharding(params)) {
     return 0;
   }
   switch (method) {
     case "eval_unallocated_notables": {
-      if (Array.isArray(params.nodeIds) && params.nodeIds.length > 0) {
-        return params.nodeIds.length;
+      const nodeIds = readOwnArray(params, "nodeIds");
+      if (nodeIds !== null && nodeIds.length > 0) {
+        return nodeIds.length;
       }
       // Full tree scan covers ~800+ unallocated notables/keystones.
       return 800;
     }
     case "eval_node_paths":
-      return Array.isArray(params.candidates) ? params.candidates.length : 0;
+      return readOwnArray(params, "candidates")?.length ?? 0;
     case "node_power": {
-      const ids = Array.isArray(params.nodeIds)
-        ? params.nodeIds
-        : Array.isArray(params.node_ids)
-          ? params.node_ids
-          : null;
+      const ids = readOwnArray(params, "nodeIds") ?? readOwnArray(params, "node_ids");
       if (ids !== null && ids.length > 0) {
         return ids.length;
       }
       const depth =
-        readOptionalNumber(params, "maxDepth") ?? readOptionalNumber(params, "max_depth");
+        readOwnOptionalNum(params, "maxDepth") ?? readOwnOptionalNum(params, "max_depth");
       if (depth !== undefined && depth > 0 && depth < 2) {
         return 12;
       }
       return 200;
     }
     case "eval_compare_slots":
-      return Array.isArray(params.entries) ? params.entries.length : 0;
+      return readOwnArray(params, "entries")?.length ?? 0;
     case "rank_supports":
-      return Array.isArray(params.candidates) ? params.candidates.length : 0;
+      return readOwnArray(params, "candidates")?.length ?? 0;
   }
 }
 
@@ -212,8 +251,9 @@ function mergeNotableResponses(
   let totalSkippedLocked = sumSkippedLocked ? 0 : readNum(primary, "skippedLockedCount", 0);
 
   for (const res of responses) {
-    if (Array.isArray(res.nodes)) {
-      for (const item of res.nodes) {
+    const nodes = readOwnArray(res, "nodes");
+    if (nodes !== null) {
+      for (const item of nodes) {
         if (isRecord(item)) {
           mergedNodes.push(item);
         }
@@ -237,19 +277,28 @@ function mergeNotableResponses(
   };
 }
 
+const SHARD_META_KEYS: ReadonlySet<string> = new Set(["shardIndex", "shardCount"]);
+const NODE_POWER_STRIP_KEYS: ReadonlySet<string> = new Set([
+  "nodeIds",
+  "node_ids",
+  "shardIndex",
+  "shardCount",
+]);
+
 function planEvalUnallocatedNotables(
   params: Readonly<Record<string, unknown>>,
   laneCount: number,
 ): BatchShardPlan | null {
-  if (Array.isArray(params.nodeIds) && params.nodeIds.length > 0) {
-    const effectiveLanes = Math.min(laneCount, params.nodeIds.length);
+  const nodeIds = readOwnArray(params, "nodeIds");
+  if (nodeIds !== null && nodeIds.length > 0) {
+    const effectiveLanes = Math.min(laneCount, nodeIds.length);
     if (effectiveLanes <= 1) return null;
-    const { buckets } = splitInterleaved(params.nodeIds, effectiveLanes);
-    const { shardIndex: _si, shardCount: _sc, ...rest } = params;
-    const shards = buckets.map((nodeIds) => ({ ...rest, nodeIds }));
+    const { buckets } = splitInterleaved(nodeIds, effectiveLanes);
+    const rest = omitOwnKeys(params, SHARD_META_KEYS);
+    const shards = buckets.map((slice) => ({ ...rest, nodeIds: slice }));
     return {
       method: "eval_unallocated_notables",
-      candidateCount: params.nodeIds.length,
+      candidateCount: nodeIds.length,
       shards,
       merge: (responses) => mergeNotableResponses(responses, true),
     };
@@ -272,7 +321,7 @@ function planEvalNodePaths(
   params: Readonly<Record<string, unknown>>,
   laneCount: number,
 ): BatchShardPlan | null {
-  const candidates = Array.isArray(params.candidates) ? params.candidates : [];
+  const candidates = readOwnArray(params, "candidates") ?? [];
   const effectiveLanes = Math.min(laneCount, candidates.length);
   if (effectiveLanes <= 1) return null;
   const { buckets, origIndices } = splitInterleaved(candidates, effectiveLanes);
@@ -286,7 +335,7 @@ function planEvalNodePaths(
       const merged = reassembleByIndex(
         candidates.length,
         origIndices,
-        responses.map((r) => (Array.isArray(r.results) ? r.results : [])),
+        responses.map((r) => readOwnArray(r, "results") ?? []),
       );
       return {
         ...primary,
@@ -312,17 +361,13 @@ function planNodePower(
   params: Readonly<Record<string, unknown>>,
   laneCount: number,
 ): BatchShardPlan | null {
-  const explicitIds = Array.isArray(params.nodeIds)
-    ? params.nodeIds
-    : Array.isArray(params.node_ids)
-      ? params.node_ids
-      : null;
+  const explicitIds = readOwnArray(params, "nodeIds") ?? readOwnArray(params, "node_ids");
 
   if (explicitIds !== null && explicitIds.length > 0) {
     const effectiveLanes = Math.min(laneCount, explicitIds.length);
     if (effectiveLanes <= 1) return null;
     const { buckets } = splitInterleaved(explicitIds, effectiveLanes);
-    const { nodeIds: _n1, node_ids: _n2, shardIndex: _si, shardCount: _sc, ...rest } = params;
+    const rest = omitOwnKeys(params, NODE_POWER_STRIP_KEYS);
     const shards = buckets.map((slice) => ({ ...rest, nodeIds: slice }));
     return {
       method: "node_power",
@@ -334,15 +379,18 @@ function planNodePower(
         const missingIds: unknown[] = [];
         const lockedIds: unknown[] = [];
         for (const res of responses) {
-          if (Array.isArray(res.report)) {
-            for (const row of res.report) {
+          const rows = readOwnArray(res, "report");
+          if (rows !== null) {
+            for (const row of rows) {
               if (isRecord(row)) report.push(row);
             }
           }
-          if (Array.isArray(res.missingNodeIds)) missingIds.push(...res.missingNodeIds);
-          if (Array.isArray(res.lockedNodeIds)) lockedIds.push(...res.lockedNodeIds);
+          const missing = readOwnArray(res, "missingNodeIds");
+          if (missing !== null) missingIds.push(...missing);
+          const locked = readOwnArray(res, "lockedNodeIds");
+          if (locked !== null) lockedIds.push(...locked);
         }
-        sortNodePowerReport(report, primary.lowerIsBetter === true);
+        sortNodePowerReport(report, ownValue(primary, "lowerIsBetter") === true);
         const out: Record<string, unknown> = {
           ...primary,
           report,
@@ -372,13 +420,14 @@ function planNodePower(
       const primary = responses[0] ?? {};
       const report: Array<Record<string, unknown>> = [];
       for (const res of responses) {
-        if (Array.isArray(res.report)) {
-          for (const row of res.report) {
+        const rows = readOwnArray(res, "report");
+        if (rows !== null) {
+          for (const row of rows) {
             if (isRecord(row)) report.push(row);
           }
         }
       }
-      sortNodePowerReport(report, primary.lowerIsBetter === true);
+      sortNodePowerReport(report, ownValue(primary, "lowerIsBetter") === true);
       return {
         ...primary,
         report,
@@ -392,7 +441,7 @@ function planEvalCompareSlots(
   params: Readonly<Record<string, unknown>>,
   laneCount: number,
 ): BatchShardPlan | null {
-  const entries = Array.isArray(params.entries) ? params.entries : [];
+  const entries = readOwnArray(params, "entries") ?? [];
   const effectiveLanes = Math.min(laneCount, entries.length);
   if (effectiveLanes <= 1) return null;
   const { buckets, origIndices } = splitInterleaved(entries, effectiveLanes);
@@ -406,7 +455,7 @@ function planEvalCompareSlots(
       const merged = reassembleByIndex(
         entries.length,
         origIndices,
-        responses.map((r) => (Array.isArray(r.results) ? r.results : [])),
+        responses.map((r) => readOwnArray(r, "results") ?? []),
       );
       return {
         ...primary,
@@ -421,7 +470,7 @@ function planRankSupports(
   params: Readonly<Record<string, unknown>>,
   laneCount: number,
 ): BatchShardPlan | null {
-  const candidates = Array.isArray(params.candidates) ? params.candidates : [];
+  const candidates = readOwnArray(params, "candidates") ?? [];
   const effectiveLanes = Math.min(laneCount, candidates.length);
   if (effectiveLanes <= 1) return null;
   const { buckets, origIndices } = splitInterleaved(candidates, effectiveLanes);
@@ -435,14 +484,15 @@ function planRankSupports(
       const mergedResults = reassembleByIndex(
         candidates.length,
         origIndices,
-        responses.map((r) => (Array.isArray(r.results) ? r.results : [])),
+        responses.map((r) => readOwnArray(r, "results") ?? []),
       );
       const drift: string[] = [];
       let allVerified = true;
       for (const res of responses) {
-        if (res.verified !== true) allVerified = false;
-        if (Array.isArray(res.drift)) {
-          for (const d of res.drift) {
+        if (ownValue(res, "verified") !== true) allVerified = false;
+        const resDrift = readOwnArray(res, "drift");
+        if (resDrift !== null) {
+          for (const d of resDrift) {
             if (typeof d === "string") drift.push(d);
           }
         }
@@ -455,20 +505,21 @@ function planRankSupports(
         drift,
         elapsedMs: maxElapsed(responses),
       };
-      if (isRecord(primary.shadowResults)) {
+      const primaryShadowResults = ownValue(primary, "shadowResults");
+      if (isRecord(primaryShadowResults)) {
         const mergedShadows: Record<string, unknown> = {};
-        for (const shadowName of Object.keys(primary.shadowResults)) {
+        for (const shadowName of Object.keys(primaryShadowResults)) {
           if (!isSafeDynamicKey(shadowName)) continue;
-          const primaryShadow = primary.shadowResults[shadowName];
+          const primaryShadow = ownValue(primaryShadowResults, shadowName);
           if (!isRecord(primaryShadow)) continue;
           const mergedShadowRows = reassembleByIndex(
             candidates.length,
             origIndices,
             responses.map((r) => {
-              const srMap = isRecord(r.shadowResults) ? r.shadowResults : null;
-              const sr =
-                srMap !== null && Object.hasOwn(srMap, shadowName) ? srMap[shadowName] : undefined;
-              return isRecord(sr) && Array.isArray(sr.results) ? sr.results : [];
+              const rawShadowMap = ownValue(r, "shadowResults");
+              const srMap = isRecord(rawShadowMap) ? rawShadowMap : null;
+              const sr = srMap !== null ? ownValue(srMap, shadowName) : undefined;
+              return isRecord(sr) ? (readOwnArray(sr, "results") ?? []) : [];
             }),
           );
           Object.defineProperty(mergedShadows, shadowName, {
@@ -493,10 +544,7 @@ export function planBatchShards(
   params: Readonly<Record<string, unknown>>,
   laneCount: number,
 ): BatchShardPlan | null {
-  if (laneCount <= 1) {
-    return null;
-  }
-  if (typeof params.shardCount === "number" && params.shardCount > 1) {
+  if (laneCount <= 1 || hasExplicitSharding(params)) {
     return null;
   }
   switch (method) {

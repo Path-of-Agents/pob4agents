@@ -4,66 +4,15 @@ import {
   rankBuildSupports,
   validateConfigOverridesRecord,
 } from "@pob4agents/analyzer";
-import {
-  AppError,
-  EXIT_CODES,
-  echoArg,
-  readNonBlankString,
-  readOptionalBoolean,
-  readOptionalNumber,
-} from "@pob4agents/core";
-import type { Trade2Realm } from "@pob4agents/schema";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
 import type { AblateGatedRunner, AblateHandlerHost } from "./ablate.js";
 
-function parseRankMetric(raw: string | undefined): RankSupportsMetric {
-  if (raw === undefined) {
-    return "dps";
-  }
-  const low = raw.trim().toLowerCase();
-  if (low === "dps" || low === "ehp") {
-    return low;
-  }
-  throw new AppError(
-    "POE2-INVALID-ARGS",
-    "InvalidArgs",
-    `skills supports --rank must be 'dps' or 'ehp' (got '${echoArg(raw)}').`,
-    { exitCode: EXIT_CODES.INVALID_ARGS },
-  );
-}
-
-function parseRealm(raw: string | undefined): Trade2Realm | undefined {
-  if (raw === undefined) {
+function trimmedOptional(val: string | null | undefined): string | undefined {
+  if (typeof val !== "string") {
     return undefined;
   }
-  const low = raw.trim().toLowerCase();
-  if (low === "intl" || low === "tw" || low === "cn") {
-    return low;
-  }
-  throw new AppError(
-    "POE2-INVALID-ARGS",
-    "InvalidArgs",
-    `skills supports --realm must be intl, tw, or cn (got '${echoArg(raw)}').`,
-    { exitCode: EXIT_CODES.INVALID_ARGS },
-  );
-}
-
-function readOptionalNonBlankParam(
-  params: Readonly<Record<string, unknown>>,
-  key: string,
-): string | undefined {
-  const val = params[key];
-  if (val === undefined || val === null) {
-    return undefined;
-  }
-  if (typeof val !== "string" || val.trim().length === 0) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Parameter '${key}' must be a non-empty string.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  return val.trim();
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function registerSkillsSupportsHandler(
@@ -75,8 +24,8 @@ export function registerSkillsSupportsHandler(
   } = {},
 ): void {
   host.registerRpcHandler("skills_supports", async (params) => {
-    const lineage = readOptionalBoolean(params, "lineage") === true;
-    const noLineage = readOptionalBoolean(params, "no_lineage") === true;
+    const lineage = params.lineage === true;
+    const noLineage = params.no_lineage === true;
     if (lineage && noLineage) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -85,13 +34,13 @@ export function registerSkillsSupportsHandler(
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
-    const part = readOptionalNonBlankParam(params, "part");
-    const onlyPart = readOptionalNonBlankParam(params, "only_part");
-    const excludePart = readOptionalNonBlankParam(params, "exclude_part");
-    const requireType = readOptionalNonBlankParam(params, "require_type");
-    const onlyRequire = readOptionalNonBlankParam(params, "only_require");
-    const family = readOptionalNonBlankParam(params, "family");
-    const allParts = readOptionalBoolean(params, "all_parts") === true;
+    const part = trimmedOptional(params.part);
+    const onlyPart = trimmedOptional(params.only_part);
+    const excludePart = trimmedOptional(params.exclude_part);
+    const requireType = trimmedOptional(params.require_type);
+    const onlyRequire = trimmedOptional(params.only_require);
+    const family = trimmedOptional(params.family);
+    const allParts = params.all_parts === true;
     if (onlyPart !== undefined && allParts) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -101,30 +50,26 @@ export function registerSkillsSupportsHandler(
       );
     }
 
-    const rank = parseRankMetric(readOptionalNonBlankParam(params, "rank"));
-    const realm = parseRealm(readOptionalNonBlankParam(params, "realm"));
-    const ack = readOptionalNonBlankParam(params, "red_text_ack");
-    const autonomous = readOptionalBoolean(params, "autonomous") === true;
+    const rank: RankSupportsMetric = params.rank ?? "dps";
+    const realm = params.realm ?? undefined;
+    const ack = trimmedOptional(params.red_text_ack);
+    const autonomous = params.autonomous === true;
     const configOverrides = validateConfigOverridesRecord(params.config_overrides, "--config", {
       allowCustomMods: false,
     });
-    const target = readNonBlankString(params, "target");
-    const group = readOptionalNumber(params, "group");
-    const replace = readOptionalNumber(params, "replace");
-    const tier = readOptionalNumber(params, "tier");
-    const top = readOptionalNumber(params, "top");
-    const maxCandidates = readOptionalNumber(params, "max_candidates");
-    const gemLevel = readOptionalNumber(params, "gem_level");
-    const gemQuality = readOptionalNumber(params, "gem_quality");
-    const includeUnobtainable = readOptionalBoolean(params, "include_unobtainable") === true;
-    const includeRage = readOptionalBoolean(params, "include_rage") === true;
+    const target =
+      typeof params.target === "string" && params.target.trim().length > 0
+        ? params.target
+        : undefined;
+    const includeUnobtainable = params.include_unobtainable === true;
+    const includeRage = params.include_rage === true;
 
     return runGated(target, { ack, autonomous }, async (worker) =>
       Object.fromEntries(
         Object.entries(
           await rankBuildSupports(worker, {
-            group,
-            replace,
+            group: params.group ?? undefined,
+            replace: params.replace ?? undefined,
             part,
             onlyPart,
             allParts,
@@ -132,15 +77,15 @@ export function registerSkillsSupportsHandler(
             requireType,
             onlyRequire,
             lineage: lineage ? true : noLineage ? false : undefined,
-            tier,
+            tier: params.tier ?? undefined,
             family,
             includeUnobtainable,
             ...(includeRage ? { includeRage: true } : {}),
             rank,
-            top,
-            maxCandidates,
-            gemLevel,
-            gemQuality,
+            top: params.top ?? undefined,
+            maxCandidates: params.max_candidates ?? undefined,
+            gemLevel: params.gem_level ?? undefined,
+            gemQuality: params.gem_quality ?? undefined,
             realm,
             ...(configOverrides !== undefined ? { configOverrides } : {}),
             engineDir: options.engineDir,

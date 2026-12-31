@@ -8,15 +8,7 @@ import {
   recordSlotRedTextAck,
   validateConfigVarFromEngine,
 } from "@pob4agents/analyzer";
-import {
-  AppError,
-  EXIT_CODES,
-  GAME_ID,
-  isRecord,
-  POB2_ENV_KEYS,
-  readOptionalBoolean,
-  readOptionalString,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES, GAME_ID, ownValue, POB2_ENV_KEYS } from "@pob4agents/core";
 import { clearGameDataStoreCache } from "@pob4agents/game-store";
 import {
   type BridgePool,
@@ -24,11 +16,7 @@ import {
   normalizeSlotName,
   validateRpcMethod,
 } from "@pob4agents/lua-bridge";
-import {
-  MAX_BRIDGE_RPC_TIMEOUT_MS,
-  MIN_BRIDGE_RPC_TIMEOUT_MS,
-  type RedTextGateSummary,
-} from "@pob4agents/schema";
+import type { DaemonRpcParsedParams, RedTextGateSummary } from "@pob4agents/schema";
 import { checkAndApplyUpdates } from "@pob4agents/updater";
 import { getActiveLang, setActiveLang } from "../../locale/locale_cfg.js";
 import type { DaemonRpcHost } from "../types.js";
@@ -116,20 +104,20 @@ function withEnginesStopped<T>(pool: BridgePool, fn: () => Promise<T>): Promise<
 
 async function handleUpdate(
   host: DaemonRpcHost,
-  params: Readonly<Record<string, unknown>>,
+  params: Readonly<DaemonRpcParsedParams<"update">>,
 ): Promise<Record<string, unknown>> {
-  const checkOnly = readOptionalBoolean(params, "check_only") ?? false;
-  const engineRef = readOptionalString(params, "engine_ref");
+  const checkOnly = params.check_only ?? false;
+  const engineRef = params.engine_ref ?? undefined;
   const run = () =>
     checkAndApplyUpdates({
       engineDir: host.getUpdateEngineDir(),
       runtimeDir: host.runtimeDir,
-      offline: readOptionalBoolean(params, "offline") ?? host.offline,
+      offline: params.offline ?? host.offline,
       checkOnly,
-      force: readOptionalBoolean(params, "force") ?? false,
-      proxy: readOptionalString(params, "proxy"),
-      mirror: readOptionalString(params, "mirror"),
-      source: readOptionalString(params, "source"),
+      force: params.force ?? false,
+      proxy: params.proxy ?? undefined,
+      mirror: params.mirror ?? undefined,
+      source: params.source ?? undefined,
       engineRef,
       useReleaseBundles: engineRef === undefined,
       fetcher: host.fetcher,
@@ -150,10 +138,10 @@ async function handleUpdate(
 
 async function handleLang(
   host: DaemonRpcHost,
-  params: Readonly<Record<string, unknown>>,
+  params: Readonly<DaemonRpcParsedParams<"lang">>,
 ): Promise<Record<string, unknown>> {
   const env = host.getEnv();
-  const rawLang = readOptionalString(params, "lang");
+  const rawLang = params.lang ?? undefined;
   if (rawLang === undefined || rawLang.trim().length === 0) {
     const active = getActiveLang(host.runtimeDir, env);
     return { ok: true, game: GAME_ID, lang: active.lang, source: active.source };
@@ -191,56 +179,29 @@ export function requireBridgePool(host: DaemonRpcHost): BridgePool {
   return pool;
 }
 
-function parseOptionalBridgeTimeoutMs(
-  params: Readonly<Record<string, unknown>>,
-): number | undefined {
-  if (!Object.hasOwn(params, "timeoutMs")) {
-    return undefined;
-  }
-  const raw = params.timeoutMs;
-  if (raw === undefined || raw === null) {
-    return undefined;
-  }
-  if (
-    typeof raw !== "number" ||
-    !Number.isSafeInteger(raw) ||
-    raw < MIN_BRIDGE_RPC_TIMEOUT_MS ||
-    raw > MAX_BRIDGE_RPC_TIMEOUT_MS
-  ) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `bridge_rpc 'timeoutMs' must be an integer between ${MIN_BRIDGE_RPC_TIMEOUT_MS} and ${MAX_BRIDGE_RPC_TIMEOUT_MS}.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  return raw;
-}
-
 /** One raw bridge method on a slot's engine (the `bridge_rpc` action). */
 export async function handleBridgeRpc(
   host: DaemonRpcHost,
-  params: Readonly<Record<string, unknown>>,
+  params: Readonly<DaemonRpcParsedParams<"bridge_rpc">>,
 ): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(
-    readOptionalString(params, "target") ?? host.getEnv()[POB2_ENV_KEYS.SLOT],
-  );
-  const method = readOptionalString(params, "method");
-  if (method === undefined || method.trim().length === 0) {
+  const target = normalizeSlotName(params.target ?? host.getEnv()[POB2_ENV_KEYS.SLOT]);
+  const method = params.method;
+  if (method.trim().length === 0) {
     throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", "bridge_rpc requires 'method'.", {
       exitCode: EXIT_CODES.INVALID_ARGS,
     });
   }
   validateRpcMethod(method);
-  const timeoutMs = parseOptionalBridgeTimeoutMs(params);
+  const timeoutMs = params.timeoutMs ?? undefined;
   const exempt = BRIDGE_RPC_SLOT_EXEMPT_METHODS.has(method);
   const rec = exempt ? undefined : host.requireLoadedSlot(target);
-  const ack = readOptionalString(params, "red_text_ack");
-  const autonomous = readOptionalBoolean(params, "autonomous") === true;
+  const ack = params.red_text_ack ?? undefined;
+  const autonomous = params.autonomous === true;
   const pool = requireBridgePool(host);
-  const rpcParams = isRecord(params.params) ? params.params : {};
+  const rpcParams = params.params ?? {};
   if (method === "set_config" || method === "reset_config") {
-    const rawVar = typeof rpcParams.var === "string" ? rpcParams.var : "";
+    const rawVarVal = ownValue(rpcParams, "var");
+    const rawVar = typeof rawVarVal === "string" ? rawVarVal : "";
     validateConfigVarFromEngine(rawVar, {
       engineDir: host.engineDir,
       dataDir: host.dataDir,
@@ -299,13 +260,11 @@ export async function handleBridgeRpc(
 
 async function handleSlotRedTextGate(
   host: DaemonRpcHost,
-  params: Readonly<Record<string, unknown>>,
+  params: Readonly<DaemonRpcParsedParams<"slot_red_text_gate">>,
 ): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(
-    readOptionalString(params, "target") ?? host.getEnv()[POB2_ENV_KEYS.SLOT],
-  );
-  const ack = readOptionalString(params, "red_text_ack");
-  const autonomous = readOptionalBoolean(params, "autonomous") === true;
+  const target = normalizeSlotName(params.target ?? host.getEnv()[POB2_ENV_KEYS.SLOT]);
+  const ack = params.red_text_ack ?? undefined;
+  const autonomous = params.autonomous === true;
   if (!host.hasLoadedSlot(target)) {
     return {
       ok: true,

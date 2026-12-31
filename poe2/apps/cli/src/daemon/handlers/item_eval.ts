@@ -6,22 +6,13 @@
  * caller supplies the slot runner, so nothing here reaches into the host.
  */
 import { type AnalyzerWorker, ablateItemAffixes, rankUniquesForBuild } from "@pob4agents/analyzer";
-import {
-  AppError,
-  EXIT_CODES,
-  readNonBlankString,
-  readOptionalBoolean,
-  readOptionalNumber,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
 import type { ModPoolEngine } from "@pob4agents/craft";
+import type { DaemonRpcParsedParams } from "@pob4agents/schema";
 import { loadCraftEngine } from "../../assets/data_loader.js";
+import type { DaemonRpcHost } from "../types.js";
 
-export interface ItemEvalHost {
-  registerRpcHandler(
-    action: string,
-    handler: (params: Readonly<Record<string, unknown>>) => Promise<Record<string, unknown>>,
-  ): void;
-}
+export type ItemEvalHost = Pick<DaemonRpcHost, "registerRpcHandler">;
 
 export interface ItemEvalHandlerOptions {
   readonly assetsDir?: string | undefined;
@@ -33,6 +24,10 @@ export type ItemEvalSlotRunner = (
   rawTarget: string | undefined,
   run: (worker: AnalyzerWorker) => Promise<Record<string, unknown>>,
 ) => Promise<Record<string, unknown>>;
+
+function nonBlank(val: string | null | undefined): string | undefined {
+  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
+}
 
 export function registerItemEvalHandlers(
   host: ItemEvalHost,
@@ -59,7 +54,7 @@ export function registerItemEvalHandlers(
   };
 
   host.registerRpcHandler("item_ablate", async (params) => {
-    const slot = readNonBlankString(params, "slot");
+    const slot = nonBlank(params.slot);
     if (slot === undefined) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -69,13 +64,13 @@ export function registerItemEvalHandlers(
       );
     }
     const craftEngine = resolveCraftEngine();
-    return runOnSlot(readNonBlankString(params, "target"), async (worker) =>
+    return runOnSlot(nonBlank(params.target), async (worker) =>
       Object.fromEntries(
         Object.entries(
           await ablateItemAffixes(worker, {
             slot,
-            rawItemText: readNonBlankString(params, "raw_item_text"),
-            includeImplicits: readOptionalBoolean(params, "include_implicits"),
+            rawItemText: nonBlank(params.raw_item_text),
+            includeImplicits: params.include_implicits ?? undefined,
             ...(craftEngine !== undefined ? { craftEngine } : {}),
           }),
         ),
@@ -84,9 +79,9 @@ export function registerItemEvalHandlers(
   });
 
   const uniquesHandler = async (
-    params: Readonly<Record<string, unknown>>,
+    params: Readonly<DaemonRpcParsedParams<"uniques">>,
   ): Promise<Record<string, unknown>> => {
-    const slot = readNonBlankString(params, "slot");
+    const slot = nonBlank(params.slot);
     if (slot === undefined) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -95,17 +90,17 @@ export function registerItemEvalHandlers(
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
-    return runOnSlot(readNonBlankString(params, "target"), async (worker) =>
+    return runOnSlot(nonBlank(params.target), async (worker) =>
       Object.fromEntries(
         Object.entries(
           await rankUniquesForBuild(worker, {
             slot,
-            stat: readNonBlankString(params, "stat"),
-            search: readNonBlankString(params, "search"),
-            top: readOptionalNumber(params, "top"),
-            evalSanctified: readOptionalBoolean(params, "eval_sanctified"),
-            includeRaw: readOptionalBoolean(params, "include_raw"),
-            maxScan: readOptionalNumber(params, "max_scan"),
+            stat: nonBlank(params.stat),
+            search: nonBlank(params.search),
+            top: params.top ?? undefined,
+            evalSanctified: params.eval_sanctified ?? undefined,
+            includeRaw: params.include_raw ?? undefined,
+            maxScan: params.max_scan ?? undefined,
           }),
         ),
       ),

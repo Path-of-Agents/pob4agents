@@ -17,20 +17,10 @@ import {
   runAblate,
   validateConfigOverridesRecord,
 } from "@pob4agents/analyzer";
-import {
-  AppError,
-  EXIT_CODES,
-  readNonBlankString,
-  readOptionalBoolean,
-  readOptionalNumber,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
+import type { DaemonRpcHost } from "../types.js";
 
-export interface AblateHandlerHost {
-  registerRpcHandler(
-    action: string,
-    handler: (params: Readonly<Record<string, unknown>>) => Promise<Record<string, unknown>>,
-  ): void;
-}
+export type AblateHandlerHost = Pick<DaemonRpcHost, "registerRpcHandler">;
 
 export interface GatedRunnerOptions {
   readonly ack?: string | undefined;
@@ -48,9 +38,13 @@ export type AblateGatedRunner = (
   run: (worker: AnalyzerWorker) => Promise<Record<string, unknown>>,
 ) => Promise<Record<string, unknown>>;
 
+function nonBlank(val: string | null | undefined): string | undefined {
+  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
+}
+
 export function registerAblateHandler(host: AblateHandlerHost, runGated: AblateGatedRunner): void {
   host.registerRpcHandler("ablate", async (params) => {
-    const rawKind = (readNonBlankString(params, "kind") ?? "node").trim().toLowerCase();
+    const rawKind = (nonBlank(params.kind) ?? "node").trim().toLowerCase();
     if (rawKind !== "all" && !isAblateKind(rawKind)) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -59,7 +53,7 @@ export function registerAblateHandler(host: AblateHandlerHost, runGated: AblateG
         { exitCode: EXIT_CODES.INVALID_ARGS, details: { kind: rawKind } },
       );
     }
-    const rawMetric = (readNonBlankString(params, "metric") ?? "dps").trim().toLowerCase();
+    const rawMetric = (nonBlank(params.metric) ?? "dps").trim().toLowerCase();
     if (!isAblateMetric(rawMetric)) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -76,10 +70,10 @@ export function registerAblateHandler(host: AblateHandlerHost, runGated: AblateG
     });
     const kind: AblateKind | "all" = rawKind === "all" ? "all" : rawKind;
     return runGated(
-      readNonBlankString(params, "target"),
+      nonBlank(params.target),
       {
-        ack: readNonBlankString(params, "red_text_ack"),
-        autonomous: readOptionalBoolean(params, "autonomous") === true,
+        ack: nonBlank(params.red_text_ack),
+        autonomous: params.autonomous === true,
       },
       async (worker) =>
         Object.fromEntries(
@@ -87,11 +81,11 @@ export function registerAblateHandler(host: AblateHandlerHost, runGated: AblateG
             await runAblate(worker, {
               kind,
               metric: rawMetric,
-              top: readOptionalNumber(params, "top"),
-              pairs: readOptionalNumber(params, "pairs"),
-              maxSingles: readOptionalNumber(params, "max_singles"),
-              pairPool: readOptionalNumber(params, "pair_pool"),
-              dryRun: readOptionalBoolean(params, "dry_run"),
+              top: params.top ?? undefined,
+              pairs: params.pairs ?? undefined,
+              maxSingles: params.max_singles ?? undefined,
+              pairPool: params.pair_pool ?? undefined,
+              dryRun: params.dry_run ?? undefined,
               ...(configOverrides !== undefined ? { configOverrides } : {}),
             }),
           ),

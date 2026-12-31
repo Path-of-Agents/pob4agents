@@ -6,7 +6,7 @@ import {
   diffBuilds,
   ensureCodeAndXml,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, readNonBlankString, readOptionalBoolean } from "@pob4agents/core";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
 import { type BridgeClient, normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
@@ -16,6 +16,10 @@ export type RunAnalyzerOnSlotFn = <T extends object>(
   rawTarget: string | undefined,
   fn: (worker: AnalyzerWorker, client: BridgeClient) => Promise<T>,
 ) => Promise<Record<string, unknown>>;
+
+function nonBlank(val: string | null | undefined): string | undefined {
+  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
+}
 
 export function registerCompareDiffRpcHandlers(
   host: DaemonRpcHost,
@@ -30,14 +34,14 @@ export function registerCompareDiffRpcHandlers(
     });
 
   host.registerRpcHandler("compare", async (params) => {
-    const target = normalizeSlotName(readNonBlankString(params, "target"));
-    const refSource = readNonBlankString(params, "ref_source");
-    const refXml = readNonBlankString(params, "ref_xml");
-    const refTarget = readNonBlankString(params, "ref_target");
-    const normalizeConfig = readOptionalBoolean(params, "normalize_config") === true;
-    const includeSlotGaps = readOptionalBoolean(params, "slot_gaps") === true;
+    const target = normalizeSlotName(nonBlank(params.target));
+    const refSource = nonBlank(params.ref_source);
+    const refXml = nonBlank(params.ref_xml);
+    const refTarget = nonBlank(params.ref_target);
+    const normalizeConfig = params.normalize_config === true;
+    const includeSlotGaps = params.slot_gaps === true;
     host.requireLoadedSlot(target);
-    const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
+    const offline = params.offline ?? (host.offline ? true : undefined);
     const sourceResolver = buildResolver(offline);
     requireBridgePool(host);
 
@@ -78,11 +82,11 @@ export function registerCompareDiffRpcHandlers(
   });
 
   host.registerRpcHandler("diff", async (params) => {
-    const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
-    return runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
+    const offline = params.offline ?? (host.offline ? true : undefined);
+    return runAnalyzerOnSlot(host, nonBlank(params.target), (worker) =>
       diffBuilds(worker, {
-        source: readNonBlankString(params, "source"),
-        xml: readNonBlankString(params, "xml"),
+        source: nonBlank(params.source),
+        xml: nonBlank(params.xml),
         sourceResolver: buildResolver(offline),
         engineDir: host.engineDir,
       }),

@@ -2,8 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { AppError, EXIT_CODES, echoArg, isRecord } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, isRecord, ownValue } from "@pob4agents/core";
 import { locatePoe2Assets } from "./asset_locator.js";
+import type { EngineMethodParams } from "./bridge/methods.js";
+
+const ADD_ITEM_RAW_KEY: keyof EngineMethodParams["add_item"] = "raw";
 
 const MAX_BASE_QUERY_CHARS = 120;
 const ITEM_BASE_NOT_RECOGNISED_RE = /item base not recognised/i;
@@ -289,8 +292,12 @@ export function maybeClassifyAddItemError(
   error: unknown,
   assetsDir?: string | undefined,
 ): AppError | null {
-  if (method !== "add_item" || typeof params.raw !== "string") {
+  if (method !== "add_item") {
     return null;
   }
-  return classifyInvalidItemBaseError(error, params.raw, { assetsDir });
+  const raw = ownValue(params, ADD_ITEM_RAW_KEY);
+  if (typeof raw !== "string") {
+    return null;
+  }
+  return classifyInvalidItemBaseError(error, raw, { assetsDir });
 }

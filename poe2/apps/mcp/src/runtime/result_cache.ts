@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord } from "@pob4agents/core";
 import {
-  MCP_RESULT_PAYLOAD_SCHEMA_VERSION,
+  normalizePayloadSchemaVersion,
   normalizeRuntimeCacheVersion,
   type RuntimeCacheVersion,
 } from "./cache_version.js";
@@ -110,7 +110,7 @@ export function buildResultCacheKey(input: ResultCacheKeyInput): string {
     engineVersion: input.engineVersion,
     treeVersion: input.treeVersion,
   });
-  const payloadVersion = input.payloadVersion?.trim() || MCP_RESULT_PAYLOAD_SCHEMA_VERSION;
+  const payloadVersion = normalizePayloadSchemaVersion(input.payloadVersion);
   return JSON.stringify([
     payloadVersion,
     version.engineVersion,
@@ -155,7 +155,7 @@ export class ReadOnlyResultCache {
     );
     this.ttlMs = Math.max(1, Math.trunc(options.ttlMs ?? DEFAULT_RESULT_CACHE_TTL_MS));
     this.now = options.now ?? (() => Date.now());
-    this.payloadVersion = options.payloadVersion?.trim() || MCP_RESULT_PAYLOAD_SCHEMA_VERSION;
+    this.payloadVersion = normalizePayloadSchemaVersion(options.payloadVersion);
     this.currentVersion = normalizeRuntimeCacheVersion({
       engineVersion: options.engineVersion,
       treeVersion: options.treeVersion,
@@ -170,10 +170,7 @@ export class ReadOnlyResultCache {
     readonly engineVersion?: string | undefined;
     readonly treeVersion?: string | undefined;
   }): boolean {
-    const resolved = normalizeRuntimeCacheVersion({
-      engineVersion: next.engineVersion ?? this.currentVersion.engineVersion,
-      treeVersion: next.treeVersion ?? this.currentVersion.treeVersion,
-    });
+    const resolved = normalizeRuntimeCacheVersion(next, this.currentVersion);
     if (
       resolved.engineVersion === this.currentVersion.engineVersion &&
       resolved.treeVersion === this.currentVersion.treeVersion
@@ -186,23 +183,15 @@ export class ReadOnlyResultCache {
   }
 
   private resolveKey(keyInput: ResultCacheKeyInput): string {
-    const engineVersion = keyInput.engineVersion?.trim();
-    const treeVersion = keyInput.treeVersion?.trim();
-    const payloadVersion = keyInput.payloadVersion?.trim();
+    const version = normalizeRuntimeCacheVersion(
+      { engineVersion: keyInput.engineVersion, treeVersion: keyInput.treeVersion },
+      this.currentVersion,
+    );
     return buildResultCacheKey({
       ...keyInput,
-      payloadVersion:
-        payloadVersion !== undefined && payloadVersion.length > 0
-          ? payloadVersion
-          : this.payloadVersion,
-      engineVersion:
-        engineVersion !== undefined && engineVersion.length > 0
-          ? engineVersion
-          : this.currentVersion.engineVersion,
-      treeVersion:
-        treeVersion !== undefined && treeVersion.length > 0
-          ? treeVersion
-          : this.currentVersion.treeVersion,
+      payloadVersion: normalizePayloadSchemaVersion(keyInput.payloadVersion, this.payloadVersion),
+      engineVersion: version.engineVersion,
+      treeVersion: version.treeVersion,
     });
   }
 

@@ -25,6 +25,7 @@ import {
 } from "@pob4agents/core";
 import { parseTreeVersionTuple } from "@pob4agents/game-data";
 import { loadQuestRewardsDualAbi, normalizeSlotName, resolveGameDir } from "@pob4agents/lua-bridge";
+import type { DaemonRpcParsedParams } from "@pob4agents/schema";
 import {
   buildDeficitOptionsFromReservations,
   buildOfflineSpiritPackOptions,
@@ -70,29 +71,30 @@ async function runOnSlot<T extends object>(
   });
 }
 
-function parseCandidateBundles(raw: unknown): CraftSlotCandidateBundle[] {
-  if (!isUnknownArray(raw)) {
+function nonBlank(val: string | null | undefined): string | undefined {
+  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
+}
+
+function parseCandidateBundles(
+  raw: DaemonRpcParsedParams<"craft_for_slot">["candidates"],
+): CraftSlotCandidateBundle[] {
+  if (raw === undefined || raw === null) {
     return [];
   }
   const out: CraftSlotCandidateBundle[] = [];
   for (const item of raw) {
-    if (!isRecord(item)) {
-      continue;
-    }
-    const baseName = readNonBlankString(item, "baseName");
-    const rawTargets = isUnknownArray(item.targets)
-      ? item.targets.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
-      : [];
+    const baseName = nonBlank(item.baseName);
+    const rawTargets = item.targets.filter((t) => t.trim().length > 0);
     if (baseName === undefined || rawTargets.length === 0) {
       continue;
     }
     out.push({
-      label: readNonBlankString(item, "label") ?? `${baseName} (${rawTargets.join(", ")})`,
+      label: nonBlank(item.label) ?? `${baseName} (${rawTargets.join(", ")})`,
       baseName,
-      ilvl: readOptionalNumber(item, "ilvl") ?? 82,
+      ilvl: item.ilvl ?? 82,
       targets: rawTargets,
-      estimatedDpsGainPct: readOptionalNumber(item, "estimatedDpsGainPct"),
-      estimatedEhpGainPct: readOptionalNumber(item, "estimatedEhpGainPct"),
+      estimatedDpsGainPct: item.estimatedDpsGainPct ?? undefined,
+      estimatedEhpGainPct: item.estimatedEhpGainPct ?? undefined,
     });
   }
   return out;
@@ -357,12 +359,12 @@ export async function runLiveSpiritAudit(
 
 async function handleLiveSpiritRpc(
   host: DaemonRpcHost,
-  params: Readonly<Record<string, unknown>>,
+  params: Readonly<DaemonRpcParsedParams<"spirit">>,
 ): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(readNonBlankString(params, "target"));
+  const target = normalizeSlotName(nonBlank(params.target));
   host.requireLoadedSlot(target);
-  const metric = readNonBlankString(params, "metric") ?? "CombinedDPS";
-  const fullRepack = readOptionalBoolean(params, "full_repack") === true;
+  const metric = nonBlank(params.metric) ?? "CombinedDPS";
+  const fullRepack = params.full_repack === true;
   const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
   return runOnSlot(host, target, (worker) =>
     runLiveSpiritAudit(worker, {
@@ -383,25 +385,25 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("rune_rank", async (params) => {
-    const target = readNonBlankString(params, "target");
+    const target = nonBlank(params.target);
     const rec = host.requireLoadedSlot(target);
-    const ack = readNonBlankString(params, "red_text_ack");
-    const autonomous = readOptionalBoolean(params, "autonomous") === true;
+    const ack = nonBlank(params.red_text_ack);
+    const autonomous = params.autonomous === true;
     const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
     const report = await runOnSlot(host, target, async (worker) => {
       const gate = await ensureSlotRedTextGate(rec, worker);
       const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous });
       const out = await evaluateRunesLive(worker, {
         catalog,
-        slot: readNonBlankString(params, "slot"),
-        itemType: readNonBlankString(params, "item_type"),
-        baseName: readNonBlankString(params, "base_name"),
-        charLevel: readOptionalNumber(params, "level"),
-        isShaman: readOptionalBoolean(params, "shaman"),
-        metric: readNonBlankString(params, "metric"),
-        maxBudgetEx: readOptionalNumber(params, "budget"),
-        limit: readOptionalNumber(params, "limit") ?? 12,
-        topLiveEval: readOptionalNumber(params, "top_live_eval"),
+        slot: nonBlank(params.slot),
+        itemType: nonBlank(params.item_type),
+        baseName: nonBlank(params.base_name),
+        charLevel: params.level ?? undefined,
+        isShaman: params.shaman ?? undefined,
+        metric: nonBlank(params.metric),
+        maxBudgetEx: params.budget ?? undefined,
+        limit: params.limit ?? 12,
+        topLiveEval: params.top_live_eval ?? undefined,
       });
       return stampRedTextGateDecision(
         {
@@ -417,21 +419,21 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("rank_instill", async (params) => {
-    const target = readNonBlankString(params, "target");
+    const target = nonBlank(params.target);
     const rec = host.requireLoadedSlot(target);
-    const ack = readNonBlankString(params, "red_text_ack");
-    const autonomous = readOptionalBoolean(params, "autonomous") === true;
+    const ack = nonBlank(params.red_text_ack);
+    const autonomous = params.autonomous === true;
     const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
     return runOnSlot(host, target, async (worker) => {
       const gate = await ensureSlotRedTextGate(rec, worker);
       const decision = enforceSlotRedTextGate(rec, gate, { ack, autonomous });
       const out = await evaluateInstillsLive(worker, {
         catalog,
-        metric: readNonBlankString(params, "metric") ?? "CombinedDPS",
-        maxBudgetEx: readOptionalNumber(params, "budget"),
-        limit: readOptionalNumber(params, "limit") ?? 15,
-        topLiveEval: readOptionalNumber(params, "top_live_eval") ?? 20,
-        ignoreCorrupted: readOptionalBoolean(params, "ignore_corrupted") === true,
+        metric: nonBlank(params.metric) ?? "CombinedDPS",
+        maxBudgetEx: params.budget ?? undefined,
+        limit: params.limit ?? 15,
+        topLiveEval: params.top_live_eval ?? 20,
+        ignoreCorrupted: params.ignore_corrupted === true,
         engineDir: host.engineDir,
       });
       return stampRedTextGateDecision(
@@ -447,14 +449,13 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("fix_gaps", async (params) => {
-    const target = readNonBlankString(params, "target");
+    const target = nonBlank(params.target);
     const rec = host.requireLoadedSlot(target);
-    const ack = readNonBlankString(params, "red_text_ack");
-    const autonomous = readOptionalBoolean(params, "autonomous") === true;
-    const overcapTarget = readOptionalNumber(params, "overcap") ?? 20;
-    const chaosTarget =
-      readOptionalNumber(params, "chaos_target") ?? readOptionalNumber(params, "chaos_floor") ?? 75;
-    const apply = readOptionalBoolean(params, "apply") === true;
+    const ack = nonBlank(params.red_text_ack);
+    const autonomous = params.autonomous === true;
+    const overcapTarget = params.overcap ?? 20;
+    const chaosTarget = params.chaos_target ?? params.chaos_floor ?? 75;
+    const apply = params.apply === true;
     const catalog = loadRuneInstillCatalog({ assetsDir: host.assetsDir, env: host.getEnv() });
 
     return runOnSlot(host, target, async (worker) => {
@@ -474,12 +475,12 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
   host.registerRpcHandler("spirit", (params) => handleLiveSpiritRpc(host, params));
 
   host.registerRpcHandler("craft_for_slot", async (params) => {
-    const target = readNonBlankString(params, "target");
+    const target = nonBlank(params.target);
     const rec = host.requireLoadedSlot(target);
-    const ack = readNonBlankString(params, "red_text_ack");
-    const autonomous = readOptionalBoolean(params, "autonomous") === true;
-    const slot = readNonBlankString(params, "slot");
-    const budgetEx = readOptionalNumber(params, "budgetEx");
+    const ack = nonBlank(params.red_text_ack);
+    const autonomous = params.autonomous === true;
+    const slot = nonBlank(params.slot);
+    const budgetEx = params.budgetEx ?? undefined;
     if (slot === undefined || budgetEx === undefined || budgetEx <= 0) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -490,7 +491,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
     }
     const candidates = parseCandidateBundles(params.candidates);
     const engine = loadCraftEngine({ assetsDir: host.assetsDir, env: host.getEnv() });
-    const rawRealm = readNonBlankString(params, "realm");
+    const rawRealm = nonBlank(params.realm);
     const realm = rawRealm === "tw" || rawRealm === "cn" ? rawRealm : "intl";
 
     return runOnSlot(host, target, async (worker) => {
@@ -503,8 +504,8 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
         candidates,
         worker,
         realm,
-        nSims: readOptionalNumber(params, "nSims"),
-        seed: readOptionalNumber(params, "seed"),
+        nSims: params.nSims ?? undefined,
+        seed: params.seed ?? undefined,
       });
       return stampRedTextGateDecision({ ...out }, decision);
     });

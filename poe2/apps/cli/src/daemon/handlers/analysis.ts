@@ -21,7 +21,6 @@ import {
   JEWEL_RADIUS_SIZES,
   markSlotRedTextProbeDegraded,
   normalizeJewelRadiusTierKey,
-  parseDiagnoseIncludeSections,
   RED_TEXT_PROBE_DEGRADED_PREFIX,
   refreshSlotRedTextGate,
   runDeepAudit,
@@ -33,17 +32,9 @@ import {
   stampRedTextGateDecision,
   updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
-import {
-  AppError,
-  EXIT_CODES,
-  echoArg,
-  GAME_ID,
-  isRecord,
-  readNonBlankString,
-  readOptionalBoolean,
-  readOptionalNumber,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES, GAME_ID, isRecord } from "@pob4agents/core";
 import { type BridgeClient, normalizeSlotName } from "@pob4agents/lua-bridge";
+import type { DaemonRpcParsedParams } from "@pob4agents/schema";
 import type { DaemonRpcHost } from "../types.js";
 import { registerAblateHandler } from "./ablate.js";
 import { registerCompareDiffRpcHandlers } from "./compare_diff.js";
@@ -132,14 +123,16 @@ export function parseRadiusTier(
   );
 }
 
+function nonBlank(val: string | null | undefined): string | undefined {
+  return typeof val === "string" && val.trim().length > 0 ? val : undefined;
+}
+
 async function handleExportRpc(
   host: DaemonRpcHost,
-  params: Readonly<Record<string, unknown>>,
+  params: Readonly<DaemonRpcParsedParams<"export">>,
 ): Promise<Record<string, unknown>> {
-  const target = normalizeSlotName(readNonBlankString(params, "target"));
-  const includeXml =
-    readOptionalBoolean(params, "include_xml") === true ||
-    readNonBlankString(params, "format") === "xml";
+  const target = normalizeSlotName(nonBlank(params.target));
+  const includeXml = params.include_xml === true || nonBlank(params.format) === "xml";
   const rec = host.requireLoadedSlot(target);
   const pool = host.getBridgePool();
 
@@ -178,106 +171,34 @@ async function handleExportRpc(
   };
 }
 
-const NUMERIC_SET_ID_RE = /^-?\d+(?:\.\d+)?$/;
 const POSITIVE_INT_SET_ID_RE = /^[1-9]\d*$/;
 
-function readOptionalSetId(
-  params: Readonly<Record<string, unknown>>,
-  key: string,
-): number | string | undefined {
-  const val = params[key];
+function normalizeRpcSetId(val: number | string | null | undefined): number | string | undefined {
   if (val === undefined || val === null) {
     return undefined;
   }
   if (typeof val === "number") {
-    if (!Number.isSafeInteger(val) || val < 1) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Invalid ${key} '${echoArg(String(val))}'; expected a positive safe integer or non-empty identifier.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
     return val;
   }
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (trimmed.length === 0) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Invalid ${key}: expected a non-empty set identifier.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    if (NUMERIC_SET_ID_RE.test(trimmed)) {
-      if (!POSITIVE_INT_SET_ID_RE.test(trimmed)) {
-        throw new AppError(
-          "POE2-INVALID-ARGS",
-          "InvalidArgs",
-          `Invalid ${key} '${echoArg(val)}'; numeric set IDs must be positive integers.`,
-          { exitCode: EXIT_CODES.INVALID_ARGS },
-        );
-      }
-      const parsed = Number(trimmed);
-      if (!Number.isSafeInteger(parsed) || String(parsed) !== trimmed) {
-        throw new AppError(
-          "POE2-INVALID-ARGS",
-          "InvalidArgs",
-          `Invalid ${key} '${echoArg(val)}'; numeric set ID exceeds safe integer range.`,
-          { exitCode: EXIT_CODES.INVALID_ARGS },
-        );
-      }
-      return parsed;
-    }
-    return trimmed;
-  }
-  throw new AppError(
-    "POE2-INVALID-ARGS",
-    "InvalidArgs",
-    `Invalid ${key}: expected a positive safe integer or non-empty string.`,
-    { exitCode: EXIT_CODES.INVALID_ARGS },
-  );
-}
-
-function readOptionalSpecId(
-  params: Readonly<Record<string, unknown>>,
-  key: string,
-): number | undefined {
-  const val = params[key];
-  if (val === undefined || val === null) {
-    return undefined;
-  }
-  if (typeof val !== "number" || !Number.isSafeInteger(val) || val < 1) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Invalid ${key} '${echoArg(String(val))}'; expected a positive safe integer.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  return val;
+  const trimmed = val.trim();
+  return POSITIVE_INT_SET_ID_RE.test(trimmed) ? Number(trimmed) : trimmed;
 }
 
 function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
   host.registerRpcHandler("sets", async (params) =>
-    runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
-      inspectBuildSets(worker),
-    ),
+    runAnalyzerOnSlot(host, nonBlank(params.target), (worker) => inspectBuildSets(worker)),
   );
 
   host.registerRpcHandler("switch_set", async (params) => {
-    const target = normalizeSlotName(readNonBlankString(params, "target"));
-    const commit =
-      readOptionalBoolean(params, "commit") === true ||
-      readOptionalBoolean(params, "apply") === true;
-    const ack = readNonBlankString(params, "red_text_ack");
-    const autonomous = readOptionalBoolean(params, "autonomous") === true;
+    const target = normalizeSlotName(nonBlank(params.target));
+    const commit = params.commit === true || params.apply === true;
+    const ack = nonBlank(params.red_text_ack);
+    const autonomous = params.autonomous === true;
     const rec = host.requireLoadedSlot(target);
-    const itemSetId = readOptionalSetId(params, "item_set_id");
-    const skillSetId = readOptionalSetId(params, "skill_set_id");
-    const specId = readOptionalSpecId(params, "spec_id");
-    const configSetId = readOptionalSetId(params, "config_set_id");
+    const itemSetId = normalizeRpcSetId(params.item_set_id);
+    const skillSetId = normalizeRpcSetId(params.skill_set_id);
+    const specId = params.spec_id ?? undefined;
+    const configSetId = normalizeRpcSetId(params.config_set_id);
     return runAnalyzerOnSlot(host, target, async (worker) => {
       const gateRev = rec.rev;
       const gate = await ensureSlotRedTextGate(rec, worker);
@@ -303,11 +224,11 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("what_if", async (params) => {
-    const target = normalizeSlotName(readNonBlankString(params, "target"));
-    const apply = readOptionalBoolean(params, "apply") === true;
-    const full = readOptionalBoolean(params, "full") === true;
-    const ack = readNonBlankString(params, "red_text_ack");
-    const autonomous = readOptionalBoolean(params, "autonomous") === true;
+    const target = normalizeSlotName(nonBlank(params.target));
+    const apply = params.apply === true;
+    const full = params.full === true;
+    const ack = nonBlank(params.red_text_ack);
+    const autonomous = params.autonomous === true;
     const rec = host.requireLoadedSlot(target);
     const rawVariants = params.variants;
     if (Array.isArray(rawVariants)) {
@@ -373,30 +294,30 @@ function registerInspectAndTreeRpcHandlers(
   ) => Promise<Record<string, unknown>>,
 ): void {
   host.registerRpcHandler("items", async (params) =>
-    runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
+    runAnalyzerOnSlot(host, nonBlank(params.target), (worker) =>
       inspectEquippedItems(worker, {
-        slot: readNonBlankString(params, "slot"),
-        includeRaw: readOptionalBoolean(params, "include_raw"),
-        full: readOptionalBoolean(params, "full") === true,
-        squire: readOptionalBoolean(params, "squire") === true,
+        slot: nonBlank(params.slot),
+        includeRaw: params.include_raw ?? undefined,
+        full: params.full === true,
+        squire: params.squire === true,
       }),
     ),
   );
 
   host.registerRpcHandler("skills", async (params) =>
-    runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
+    runAnalyzerOnSlot(host, nonBlank(params.target), (worker) =>
       inspectSkillGroups(worker, {
-        full: readOptionalBoolean(params, "full") === true,
+        full: params.full === true,
       }),
     ),
   );
 
   const configHandler = async (
-    params: Readonly<Record<string, unknown>>,
+    params: Readonly<DaemonRpcParsedParams<"config">>,
   ): Promise<Record<string, unknown>> => {
-    const target = normalizeSlotName(readNonBlankString(params, "target"));
+    const target = normalizeSlotName(nonBlank(params.target));
     const rec = host.requireLoadedSlot(target);
-    const full = readOptionalBoolean(params, "full") === true;
+    const full = params.full === true;
     const res = await runAnalyzerOnSlot(host, target, (worker) =>
       inspectBuildConfig(worker, { full }),
     );
@@ -410,29 +331,29 @@ function registerInspectAndTreeRpcHandlers(
   host.registerRpcHandler("config_list", configHandler);
 
   host.registerRpcHandler("tree", async (params) =>
-    runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
+    runAnalyzerOnSlot(host, nonBlank(params.target), (worker) =>
       inspectAllocatedTree(worker, {
-        full: readOptionalBoolean(params, "full") === true,
+        full: params.full === true,
       }),
     ),
   );
 
   host.registerRpcHandler("tree_jewel_radar", async (params) =>
     runGated(
-      readNonBlankString(params, "target"),
+      nonBlank(params.target),
       {
-        ack: readNonBlankString(params, "red_text_ack"),
-        autonomous: readOptionalBoolean(params, "autonomous") === true,
+        ack: nonBlank(params.red_text_ack),
+        autonomous: params.autonomous === true,
       },
       async (worker) =>
         Object.fromEntries(
           Object.entries(
             await scanSpecialJewelRadar(worker, {
               families: parseJewelFamilies(params.families),
-              radiusTier: parseRadiusTier(readNonBlankString(params, "radiusTier")),
-              topStage2: readOptionalNumber(params, "topStage2"),
-              includeTimelessQuery: readOptionalBoolean(params, "includeTimelessQuery"),
-              mainSkillName: readNonBlankString(params, "mainSkillName"),
+              radiusTier: parseRadiusTier(nonBlank(params.radiusTier)),
+              topStage2: params.topStage2 ?? undefined,
+              includeTimelessQuery: params.includeTimelessQuery ?? undefined,
+              mainSkillName: nonBlank(params.mainSkillName),
               engineDir: host.engineDir,
             }),
           ),
@@ -450,7 +371,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
   host.registerRpcHandler("export", (params) => handleExportRpc(host, params));
 
   host.registerRpcHandler("notes", async (params) => {
-    const target = normalizeSlotName(readNonBlankString(params, "target"));
+    const target = normalizeSlotName(nonBlank(params.target));
     const rec = host.requireLoadedSlot(target);
     const pool = host.getBridgePool();
     if (pool !== null) {
@@ -461,24 +382,24 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("summary", async (params) => {
-    const target = normalizeSlotName(readNonBlankString(params, "target"));
+    const target = normalizeSlotName(nonBlank(params.target));
     const rec = host.requireLoadedSlot(target);
-    const full = readOptionalBoolean(params, "full") === true;
+    const full = params.full === true;
     const res = await runAnalyzerOnSlot(host, target, (worker) => buildSummary(worker, { full }));
     return { ...res, rev: rec.rev };
   });
 
   host.registerRpcHandler("audit", async (params) => {
-    const target = normalizeSlotName(readNonBlankString(params, "target"));
-    const ack = readNonBlankString(params, "red_text_ack");
-    const autonomous = readOptionalBoolean(params, "autonomous") === true;
+    const target = normalizeSlotName(nonBlank(params.target));
+    const ack = nonBlank(params.red_text_ack);
+    const autonomous = params.autonomous === true;
     const rec = host.requireLoadedSlot(target);
     return runAnalyzerOnSlot(host, target, async (worker) => {
       const res = await runDeepAudit(worker, {
-        overcapTarget: readOptionalNumber(params, "overcap"),
-        chaosFloor: readOptionalNumber(params, "chaos_floor"),
+        overcapTarget: params.overcap ?? undefined,
+        chaosFloor: params.chaos_floor ?? undefined,
         engineDir: host.engineDir,
-        allRed: readOptionalBoolean(params, "all_red"),
+        allRed: params.all_red ?? undefined,
         target,
       });
       const probeDegraded = res.warnings.some((w) => w.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX));
@@ -488,7 +409,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         updateSlotRedTextGate(rec, res.redTextGate, res.unsupportedMods.coreSuspects);
       }
       const decision = evaluateRedTextGate(rec, res.redTextGate, { ack, autonomous });
-      const consumeSoftBanner = readOptionalBoolean(params, "consume_soft_banner") !== false;
+      const consumeSoftBanner = params.consume_soft_banner !== false;
       const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode, {
         consumeSoftBanner,
       });
@@ -501,36 +422,33 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
   });
 
   host.registerRpcHandler("diagnose", async (params) => {
-    const target = normalizeSlotName(readNonBlankString(params, "target"));
-    const source =
-      readNonBlankString(params, "source") ??
-      readNonBlankString(params, "xml") ??
-      readNonBlankString(params, "code");
+    const target = normalizeSlotName(nonBlank(params.target));
+    const source = nonBlank(params.source) ?? nonBlank(params.xml) ?? nonBlank(params.code);
     if (source !== undefined) {
-      const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
+      const offline = params.offline ?? (host.offline ? true : undefined);
       await host.loadIntoSlot({
         target,
         source,
-        sourceLabel: readNonBlankString(params, "sourceLabel"),
+        sourceLabel: nonBlank(params.sourceLabel),
         ...(offline !== undefined ? { offline } : {}),
       });
     }
     const rec = host.requireLoadedSlot(target);
-    const includeNodePower = readOptionalBoolean(params, "node_power");
-    const includeRaw = Array.isArray(params.include)
-      ? params.include.filter((s): s is string => typeof s === "string")
-      : undefined;
-    const include = includeRaw !== undefined ? parseDiagnoseIncludeSections(includeRaw) : undefined;
-    const ack = readNonBlankString(params, "red_text_ack");
-    const autonomous = readOptionalBoolean(params, "autonomous") === true;
+    const includeNodePower = params.node_power ?? undefined;
+    const include =
+      params.include !== undefined && params.include !== null
+        ? [...new Set(params.include)]
+        : undefined;
+    const ack = nonBlank(params.red_text_ack);
+    const autonomous = params.autonomous === true;
     return runAnalyzerOnSlot(host, target, async (worker) => {
       const res = await diagnoseBuild(worker, {
-        overcapTarget: readOptionalNumber(params, "overcap"),
-        chaosFloor: readOptionalNumber(params, "chaos_floor"),
+        overcapTarget: params.overcap ?? undefined,
+        chaosFloor: params.chaos_floor ?? undefined,
         includeNodePower,
         engineDir: host.engineDir,
-        allRed: readOptionalBoolean(params, "all_red"),
-        full: readOptionalBoolean(params, "full") === true,
+        allRed: params.all_red ?? undefined,
+        full: params.full === true,
         ...(include !== undefined && include.length > 0 ? { include } : {}),
         target,
       });
@@ -543,7 +461,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         updateSlotRedTextGate(rec, res.redTextGate, res.audit.unsupportedMods.coreSuspects);
       }
       const decision = evaluateRedTextGate(rec, res.redTextGate, { ack, autonomous });
-      const consumeSoftBanner = readOptionalBoolean(params, "consume_soft_banner") !== false;
+      const consumeSoftBanner = params.consume_soft_banner !== false;
       const foldedSummary = applySlotSoftBannerFolding(rec, decision.summary, rec.committedCode, {
         consumeSoftBanner,
       });

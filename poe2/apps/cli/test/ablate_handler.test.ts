@@ -8,24 +8,36 @@ import { type AnalyzerWorker, createTransportWorkerAdapter } from "@pob4agents/a
 import { AppError, isRecord, ok } from "@pob4agents/core";
 import { computeDivineRollHitProb } from "@pob4agents/craft";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { type DaemonRpcAction, safeParseDaemonRpcParams } from "@pob4agents/schema";
 import { formatAblationMarkdown } from "../src/cli/commands/craft/format.js";
 import { handleCraftInspect } from "../src/cli/commands/craft/inspect_cmd.js";
 import type { CliCommandContext, CliCommandRegistry } from "../src/cli/types.js";
 import { registerAblateHandler } from "../src/daemon/handlers/ablate.js";
 import { registerItemEvalHandlers } from "../src/daemon/handlers/item_eval.js";
+import type { DaemonRpcHost } from "../src/daemon/types.js";
 
 type Handler = (params: Readonly<Record<string, unknown>>) => Promise<Record<string, unknown>>;
 
 function fakeHost(): {
-  handlers: Map<string, Handler>;
-  host: { registerRpcHandler: (a: string, h: Handler) => void };
+  handlers: Map<DaemonRpcAction, Handler>;
+  host: Pick<DaemonRpcHost, "registerRpcHandler">;
 } {
-  const handlers = new Map<string, Handler>();
+  const handlers = new Map<DaemonRpcAction, Handler>();
   return {
     handlers,
     host: {
-      registerRpcHandler: (action: string, handler: Handler) => {
-        handlers.set(action, handler);
+      registerRpcHandler: (action, handler) => {
+        handlers.set(action, async (rawParams) => {
+          const checked = safeParseDaemonRpcParams(action, rawParams);
+          if (!checked.success) {
+            throw new AppError(
+              "POE2-INVALID-ARGS",
+              "InvalidArgs",
+              checked.error.issues[0]?.message ?? "invalid",
+            );
+          }
+          return await handler(checked.data);
+        });
       },
     },
   };

@@ -573,7 +573,10 @@ describe("Stage 3 P2-1 Multi-Chunk >64KB UTF-8 Safety Across Daemon HTTP", () =>
       });
       try {
         const reqBuf = Buffer.from(
-          JSON.stringify({ action: "ping", params: { cjk: phrase.repeat(2200) } }),
+          JSON.stringify({
+            action: "slot_red_text_gate",
+            params: { red_text_ack: phrase.repeat(2200) },
+          }),
           "utf8",
         );
         assert.ok(reqBuf.length > 70_000);

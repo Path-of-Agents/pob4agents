@@ -14,8 +14,11 @@ import {
   McpGuardError,
   startMcpHttpServer,
 } from "../src/index.js";
+import { PersistedBuildFileSchema } from "../src/runtime/build_cache.js";
 import {
   MCP_RESULT_PAYLOAD_SCHEMA_VERSION,
+  normalizePayloadSchemaVersion,
+  normalizeRuntimeCacheVersion,
   resolveRuntimeCacheVersion,
 } from "../src/runtime/cache_version.js";
 import { buildResultCacheKey, ReadOnlyResultCache } from "../src/runtime/result_cache.js";
@@ -544,6 +547,136 @@ describe("ReadOnlyResultCache engine/tree version scoping and invalidation", () 
       }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("validates PersistedBuildFileSchema strictly while preserving legacy default revision and version trimming", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-persisted-schema-"));
+    try {
+      const nowMs = Date.now();
+      const code = xmlToShareCode(BUILD_A_XML);
+      const xmlBytes = Buffer.byteLength(BUILD_A_XML, "utf8");
+
+      // 1. Legacy file without revision defaults to revision=1, and padded versions trim cleanly.
+      const legacyNoRev = writeRawBuildDiskFile(
+        dir,
+        `${createHash("sha256").update(`${TENANT_A_ID}\0bld_no_rev`).digest("hex")}.json`,
+        {
+          version: 1,
+          engineVersion: " 1.0.0 ",
+          treeVersion: " 1_0 ",
+          userId: TENANT_A_ID,
+          buildId: "bld_no_rev",
+          code,
+          xml: BUILD_A_XML,
+          buildInfo: { level: 94 },
+          sourceKind: "xml",
+          sourceLabel: "",
+          xmlBytes,
+          createdAtMs: nowMs,
+          lastAccessMs: nowMs,
+        },
+      );
+
+      // 2. Extra unknown field is strictly rejected and purged during hydration.
+      const extraFieldFile = writeRawBuildDiskFile(dir, "extra_field.json", {
+        version: 1,
+        engineVersion: "1.0.0",
+        treeVersion: "1_0",
+        userId: TENANT_A_ID,
+        buildId: "bld_extra",
+        revision: 1,
+        code,
+        xml: BUILD_A_XML,
+        buildInfo: {},
+        sourceKind: "xml",
+        sourceLabel: "extra",
+        xmlBytes,
+        createdAtMs: nowMs,
+        lastAccessMs: nowMs,
+        unexpectedField: true,
+      });
+
+      // 3. Invalid revision (0 or float) is rejected by PersistedBuildFileSchema.
+      assert.equal(
+        PersistedBuildFileSchema.safeParse({
+          version: 1,
+          engineVersion: "1.0.0",
+          treeVersion: "1_0",
+          userId: TENANT_A_ID,
+          buildId: "bld_bad_rev",
+          revision: 0,
+          code,
+          xml: BUILD_A_XML,
+          buildInfo: {},
+          sourceKind: "xml",
+          sourceLabel: "bad-rev",
+          xmlBytes,
+          createdAtMs: nowMs,
+          lastAccessMs: nowMs,
+        }).success,
+        false,
+      );
+
+      const store = new BuildCacheStore({
+        dataDir: dir,
+        maxEntries: 8,
+        maxTotalBytes: 2 * 1024 * 1024,
+        ttlMs: 60_000,
+        engineVersion: "1.0.0",
+        treeVersion: "1_0",
+      });
+      assert.equal(store.stats().entries, 1);
+      const loaded = store.get(TENANT_A_ID, "bld_no_rev");
+      assert.equal(loaded.revision, 1);
+      assert.equal(loaded.engineVersion, "1.0.0");
+      assert.equal(loaded.treeVersion, "1_0");
+      assert.equal(fs.existsSync(legacyNoRev), true);
+      assert.equal(fs.existsSync(extraFieldFile), false);
+
+      // Result cache delegates blank/whitespace engineVersion/treeVersion/payloadVersion to cache_version helpers.
+      assert.deepEqual(
+        normalizeRuntimeCacheVersion(
+          { engineVersion: "   ", treeVersion: undefined },
+          { engineVersion: "1.0.0", treeVersion: "1_0" },
+        ),
+        { engineVersion: "1.0.0", treeVersion: "1_0" },
+      );
+      assert.equal(normalizePayloadSchemaVersion("  ", "7"), "7");
+      const resultCache = new ReadOnlyResultCache({
+        engineVersion: " 1.0.0 ",
+        treeVersion: " 1_0 ",
+        payloadVersion: " 9 ",
+      });
+      const baseInput = {
+        userId: TENANT_A_ID,
+        buildId: "bld_no_rev",
+        revision: 1,
+        contentHash: "hash-1",
+        toolName: "poe2_diagnose_build",
+        params: {},
+      };
+      const kDefault = buildResultCacheKey({
+        ...baseInput,
+        engineVersion: "1.0.0",
+        treeVersion: "1_0",
+        payloadVersion: "9",
+      });
+      assert.equal(
+        kDefault,
+        buildResultCacheKey({
+          ...baseInput,
+          engineVersion: " 1.0.0 ",
+          treeVersion: " 1_0 ",
+          payloadVersion: " 9 ",
+        }),
+      );
+      assert.equal(
+        resultCache.setCacheVersion({ engineVersion: "   ", treeVersion: "   " }),
+        false,
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

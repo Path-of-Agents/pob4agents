@@ -34,8 +34,11 @@ import {
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_STARTUP_TIMEOUT_MS,
   defaultSpawnChild,
+  EVAL_BATCH_RPC_TIMEOUT_MS,
+  LONG_RPC_TIMEOUT_MS,
   makeBridgeUnavailableError,
   makePipeBridgeError,
+  normalizeBridgeRequestParams,
   resolveBlockingBridgeGateFailures,
   resolveRpcTimeoutMs,
   toBridgeAppError,
@@ -191,7 +194,8 @@ export class BridgeClient implements BridgeTransport {
   async request(req: BridgeRequest): Promise<Result<BridgeResponse>> {
     const started = Date.now();
     try {
-      const result = await this.callRaw(req.method, req.params ?? {}, req.timeoutMs);
+      const params = normalizeBridgeRequestParams(req.params);
+      const result = await this.callRaw(req.method, params, req.timeoutMs);
       return ok({ id: req.id, result, durationMs: Math.max(0, Date.now() - started) });
     } catch (error) {
       return err(toBridgeAppError(error));
@@ -258,6 +262,17 @@ export class BridgeClient implements BridgeTransport {
     }
   }
 
+  private resetStartupState(): void {
+    this.stdoutBuf = "";
+    this.stderrTail = [];
+    this.gateSeen = false;
+    this.helloSeen = false;
+    this.caps = {};
+    this.helloInfo = {};
+    this.cnOverrideInjected = false;
+    this.build.noteProcessGone();
+  }
+
   private async performStart(): Promise<void> {
     this.closing = false;
     const spec = this.resolveLaunchSpec();
@@ -268,20 +283,9 @@ export class BridgeClient implements BridgeTransport {
     const beforeStart = this.beforeStartHook?.();
     if (beforeStart !== undefined) {
       await beforeStart;
-      if (this.closing) {
-        throw toBridgeAppError(new Error("PoB2 Lua worker closed before startup."));
-      }
+      if (this.closing) throw toBridgeAppError(new Error("PoB2 Lua worker closed before startup."));
     }
-
-    this.stdoutBuf = "";
-    this.stderrTail = [];
-    this.gateSeen = false;
-    this.helloSeen = false;
-    this.caps = {};
-    this.helloInfo = {};
-    this.cnOverrideInjected = false;
-    this.build.noteProcessGone();
-
+    this.resetStartupState();
     const child = this.spawner(spec);
     this.proc = child;
     this.generation += 1;
@@ -401,13 +405,9 @@ export class BridgeClient implements BridgeTransport {
     } else if (eventName === "hello") {
       this.helloInfo = { ...data };
       const pobVer = readOptionalString(data, "pobVersion");
-      if (pobVer) {
-        this.pobVersion = pobVer;
-      }
+      if (pobVer) this.pobVersion = pobVer;
       const bridgeVer = readOptionalString(data, "bridge");
-      if (bridgeVer) {
-        this.bridgeVersion = bridgeVer;
-      }
+      if (bridgeVer) this.bridgeVersion = bridgeVer;
       this.helloSeen = true;
     }
     if (this.gateSeen && this.helloSeen && this.startupResolve !== null) {
@@ -418,18 +418,12 @@ export class BridgeClient implements BridgeTransport {
   private syncStateAfterResult(method: string, result: Record<string, unknown>): void {
     if (method === "set_locale") {
       const lang = readOptionalString(result, "lang");
-      if (lang) {
-        this.locale = lang;
-      }
+      if (lang) this.locale = lang;
       const tr = readOptionalBoolean(result, "translate");
-      if (tr !== undefined) {
-        this.translateEnabled = tr;
-      }
+      if (tr !== undefined) this.translateEnabled = tr;
     } else if (method === "set_translate") {
       const en = readOptionalBoolean(result, "enabled") ?? readOptionalBoolean(result, "translate");
-      if (en !== undefined) {
-        this.translateEnabled = en;
-      }
+      if (en !== undefined) this.translateEnabled = en;
     }
     this.build.noteResult(method);
   }
@@ -501,7 +495,7 @@ export class BridgeClient implements BridgeTransport {
     }
   }
 
-  async restoreLastGoodBuild(timeoutMs = 35_000): Promise<boolean> {
+  async restoreLastGoodBuild(timeoutMs = LONG_RPC_TIMEOUT_MS): Promise<boolean> {
     if (this.hasLoadedBuild && this.isAlive() && this.startingPromise === null) {
       return true;
     }
@@ -642,7 +636,7 @@ export class BridgeClient implements BridgeTransport {
 
   async evalNodePaths(
     request: EvalNodePathsRequest,
-    timeoutMs = 60_000,
+    timeoutMs = EVAL_BATCH_RPC_TIMEOUT_MS,
   ): Promise<EvalNodePathsResponse> {
     return callEvalNodePaths(this, request, timeoutMs);
   }

@@ -7,8 +7,10 @@ import { describe, it } from "node:test";
 import { AppError, isRecord, isUnknownArray, xmlToShareCode } from "@pob4agents/core";
 import { isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { startDaemonServer } from "@pob4agents/pob2-cli";
+import { type DaemonRpcAction, safeParseDaemonRpcParams } from "@pob4agents/schema";
 import { formatSkillsSupportsMarkdown } from "../src/cli/commands/builds/skills_supports.js";
 import { registerSkillsSupportsHandler } from "../src/daemon/handlers/skills_supports.js";
+import type { DaemonRpcHost } from "../src/daemon/types.js";
 import { captureCli } from "./support/cli.js";
 
 type Handler = (params: Readonly<Record<string, unknown>>) => Promise<Record<string, unknown>>;
@@ -42,15 +44,25 @@ const LIVE_WARRIOR_BUILD_XML = [
 ].join("\n");
 
 function fakeHost(): {
-  handlers: Map<string, Handler>;
-  host: { registerRpcHandler: (a: string, h: Handler) => void };
+  handlers: Map<DaemonRpcAction, Handler>;
+  host: Pick<DaemonRpcHost, "registerRpcHandler">;
 } {
-  const handlers = new Map<string, Handler>();
+  const handlers = new Map<DaemonRpcAction, Handler>();
   return {
     handlers,
     host: {
-      registerRpcHandler: (action: string, handler: Handler) => {
-        handlers.set(action, handler);
+      registerRpcHandler: (action, handler) => {
+        handlers.set(action, async (rawParams) => {
+          const checked = safeParseDaemonRpcParams(action, rawParams);
+          if (!checked.success) {
+            throw new AppError(
+              "POE2-INVALID-ARGS",
+              "InvalidArgs",
+              checked.error.issues[0]?.message ?? "invalid",
+            );
+          }
+          return await handler(checked.data);
+        });
       },
     },
   };

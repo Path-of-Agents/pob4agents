@@ -13,6 +13,7 @@ import {
   planBatchShards,
 } from "./elastic_batch_sharding.js";
 import { InProcessLuaWorkerClient, type ReadonlyReplicaClient } from "./inprocess_worker_client.js";
+import { DEFAULT_STARTUP_TIMEOUT_MS, EVAL_BATCH_RPC_TIMEOUT_MS } from "./protocol.js";
 
 export const DEFAULT_ELASTIC_IDLE_TTL_MS = 60_000;
 
@@ -323,7 +324,7 @@ export class ElasticReadonlyPool {
     if (!entry.client.isAlive()) {
       await entry.client.start();
     }
-    const importTimeout = Math.max(30_000, timeoutMs);
+    const importTimeout = Math.max(DEFAULT_STARTUP_TIMEOUT_MS, timeoutMs);
     await entry.client.call("import_code", { code: snapshot.code, mode: "replace" }, importTimeout);
     if (snapshot.locale !== undefined && snapshot.locale.length > 0) {
       const currentLocale = entry.client.getLocale();
@@ -399,7 +400,7 @@ export class ElasticReadonlyPool {
     }
 
     this.parallelDispatchCount += 1;
-    const shardTimeout = timeoutMs ?? 60_000;
+    const shardTimeout = timeoutMs ?? EVAL_BATCH_RPC_TIMEOUT_MS;
     const shardResults: Array<Record<string, unknown> | null> = new Array(plan.shards.length).fill(
       null,
     );
