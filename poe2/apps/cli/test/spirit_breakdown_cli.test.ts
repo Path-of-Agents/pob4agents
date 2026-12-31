@@ -490,13 +490,27 @@ describe("live spirit CLI formatting with engine SpiritReserved breakdown", () =
       });
       assert.equal(loadRun.code, 0, loadRun.stdout);
 
+      let requests = 0;
+      running.httpServer.on("request", () => {
+        requests += 1;
+      });
+      const rejected = await captureCli(["spirit", "--target", "amz01", "--apply"], {
+        runtimeDir: tmp,
+        env,
+      });
+      assert.equal(rejected.code, 1, rejected.stdout);
+      assert.match(rejected.stderr, /POE2-INVALID-ARGS.*--apply/);
+      assert.equal(requests, 0, "spirit --apply must not contact a running daemon");
+
       const jsonRun = await captureCli(["spirit", "--target", "amz01", "--json"], {
         runtimeDir: tmp,
         env,
       });
       assert.equal(jsonRun.code, 0);
+      assert.ok(requests > 0);
       const doc: unknown = JSON.parse(jsonRun.stdout);
       assert.ok(isRecord(doc));
+      assert.equal(doc.applied, false);
       assert.equal(doc.spiritTotal, 150);
       assert.equal(doc.spiritReserved, 245);
       assert.equal(doc.spiritUnreserved, -95);

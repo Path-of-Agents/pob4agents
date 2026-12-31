@@ -467,21 +467,21 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
     "spirit",
   );
 
+  if (parsed.booleans.has("--apply")) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "'pob2 spirit' is read-only and does not support '--apply'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS, hint: "Omit '--apply' to view the Spirit plan." },
+    );
+  }
+
   const budget = parseIntFlag(parsed.strings.get("--budget"), "--budget", { min: 1, max: 10_000 });
   const metric = parsed.strings.get("--metric") ?? "CombinedDPS";
-  const applyFlag = parsed.booleans.get("--apply") === true;
   const fullRepack = parsed.booleans.get("--full-repack") === true;
   const buildSummaryRaw = parsed.strings.get("--build-summary");
 
   if (budget !== undefined) {
-    if (applyFlag) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        "`--apply` cannot be combined with offline `--budget` forward packing.",
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
     const catalog = loadRuneInstillCatalog({
       assetsDir: ctx.options.assetsDir,
       cwd: ctx.cwd,
@@ -501,14 +501,6 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
   }
 
   if (buildSummaryRaw !== undefined) {
-    if (applyFlag) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        "`--apply` cannot be combined with offline `--build-summary`.",
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
     const rawDoc = parseJsonOrFile(buildSummaryRaw, ctx.cwd);
     const snap = statSnapshotFromBuildSummary(rawDoc);
     const catalog = loadRuneInstillCatalog({
@@ -534,7 +526,7 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
   const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
   const res = await callDaemon(
     "spirit",
-    { target, metric, apply: applyFlag, full_repack: fullRepack },
+    { target, metric, apply: false, full_repack: fullRepack },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
   return emitCommandOutput(

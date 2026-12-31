@@ -490,6 +490,36 @@ describe("Stage-1 CLI command contracts (tablet, regex, relic, craft, fix-gaps, 
     assert.match(errEnv.error, /--want/);
   });
 
+  it("describes spirit as a read-only planner without advertising --apply", async () => {
+    const help = await captureCli(["spirit", "--help"]);
+    assert.equal(help.code, 0, help.stderr);
+    assert.match(help.stdout, /read-only/i);
+    assert.match(help.stdout, /--full-repack/);
+    assert.doesNotMatch(help.stdout, /--apply/);
+  });
+
+  it("rejects spirit --apply in every mode without starting a daemon", async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-spirit-"));
+    try {
+      for (const args of [
+        [],
+        ["--target", "alt"],
+        ["--budget", "220"],
+        ["--build-summary", "{}"],
+      ]) {
+        const res = await captureCli(["spirit", ...args, "--apply", "--json"], { runtimeDir });
+        assert.equal(res.code, 1, res.stdout + res.stderr);
+        const err = CliErrorEnvelopeSchema.parse(parseJsonUnknown(res.stdout));
+        assert.equal(err.code, "POE2-INVALID-ARGS");
+        assert.match(err.error, /--apply/);
+        assert.match(err.error, /read-only/i);
+      }
+      assert.deepEqual(fs.readdirSync(runtimeDir), []);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
   it("fix-gaps offline build-summary, spirit --budget, and update --offline work cleanly", async () => {
     const tmpRuntime = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-rebalance-"));
     try {
@@ -507,6 +537,7 @@ describe("Stage-1 CLI command contracts (tablet, regex, relic, craft, fix-gaps, 
       assert.equal(spiritRes.code, 0, spiritRes.stdout + spiritRes.stderr);
       const spiritJson = parseJsonRecord(spiritRes.stdout);
       assert.equal(spiritJson.mode, "pack");
+      assert.equal(spiritJson.applied, false);
       assert.ok(Number(spiritJson.achievedSpirit) <= 220);
       assert.ok(Number(spiritJson.achievedSpirit) > 0);
 

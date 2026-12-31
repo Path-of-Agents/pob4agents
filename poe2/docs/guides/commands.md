@@ -89,7 +89,7 @@ pob2 instill rank [--metric CombinedDPS|TotalEHP|balanced] [--budget <ex>] [--li
 pob2 instill lookup [<query>] [--emotions E1,E2,E3] [--limit 10]               # Ordered slot 1 -> 2 -> 3 recipe and emotion cost
 pob2 instill bridge <emotion>                                                    # Map short, legacy Distilled and Liquid Emotion names
 pob2 fix-gaps [--build <xml|json> | --build-summary <path|json> | --target <slot>] [--overcap 20] [--chaos-target 75] [--apply]   # 5-stage zero-buy attribute and resistance solver; caps plus overcap, never equalizes; --build runs offline and refuses --apply
-pob2 spirit [--budget <N>] [--build-summary <path|json>] [--target <slot>] [--metric CombinedDPS|TotalEHP] [--full-repack] [--apply]   # Spirit knapsack; --full-repack packs all Spirit, not only the unreserved
+pob2 spirit [--budget <N>] [--build-summary <path|json>] [--target <slot>] [--metric CombinedDPS|TotalEHP] [--full-repack]   # Read-only Spirit plan. For a loaded slot, --full-repack uses the entire Spirit pool.
 
 # Endgame Atlas, tablets, regex, relics & Trade2 (securable only)
 pob2 atlas inspect <query-or-id-or-url> [--tree atlas|genesis|masters] [--atlas-allocated <ids|url>] [--lang zh-CN|zh-TW|en] [--limit 20]   # Inspect any of the 565 PoE2 1.0 Atlas/Genesis/Masters nodes by ID, EN/CN name, subtree, or decode & cap-check a poe2db Atlas/Genesis URL (pass --atlas-allocated for Genesis dynamic caps; 0 daemon, 0 network)

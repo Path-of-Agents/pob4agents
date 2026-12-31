@@ -51,7 +51,7 @@ Items, Crafting, Runes, Instills & Rebalance:
   rune          Rank, list, and inspect PoE2 1.0+ runes, soul cores, and idols (live or offline).
   instill       Pareto-rank, lookup, and bridge 875 ordered PoE2 1.0+ amulet instillations.
   fix-gaps      5-stage zero-buy PoE2 attribute & resistance cap+overcap gap solver (never equalizes resists).
-  spirit        PoE2 discrete Spirit knapsack solver (offline --budget packing, --build-summary, or daemon slot).
+  spirit        Read-only Spirit planner for a loaded slot, an offline --budget, or a --build-summary.
 
 Endgame Tablets, Regex, Relics & Trade2 (securable):
   atlas         PoE2 1.0 Atlas, Genesis & Masters 565-node inspector, 47-choice live-price ranker, and BFS/Steiner router.

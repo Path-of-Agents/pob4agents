@@ -186,9 +186,9 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     group: "rebalance",
     name: "spirit",
     summary:
-      "PoE2 discrete Spirit knapsack solver (offline --budget packing, --build-summary, or daemon slot).",
+      "Read-only Spirit planner for a loaded slot, an offline --budget, or a --build-summary.",
     usage:
-      "[--budget <N>] [--build-summary <path|json>] [--target <slot>] [--metric CombinedDPS|TotalEHP] [--full-repack] [--apply]",
+      "[--budget <N>] [--build-summary <path|json>] [--target <slot>] [--metric CombinedDPS|TotalEHP] [--full-repack]",
   },
 
   // tablet

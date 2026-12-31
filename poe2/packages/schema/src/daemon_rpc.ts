@@ -347,7 +347,7 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
     autonomous: bool,
   }),
-  // `apply` is sent by `spirit --apply`; the handler does not act on it yet.
+  // Keep `apply` for RPC compatibility. Spirit planning is read-only and the CLI rejects --apply.
   spirit: z.object({ ...target, metric: str, full_repack: bool, apply: bool }),
   craft_for_slot: z.object({
     ...target,
