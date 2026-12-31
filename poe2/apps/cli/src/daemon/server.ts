@@ -24,6 +24,7 @@ import {
   isDaemonProcessLoggingActive,
 } from "./process_logging.js";
 import {
+  clearDaemonBootClaim,
   clearDaemonBootError,
   readDaemonState,
   resolveDaemonHost,
@@ -49,6 +50,14 @@ class RpcBodyReadTimeoutError extends AppError {
       `RPC request body read timed out after ${timeoutMs}ms.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
+  }
+}
+
+class RpcBodyTooLargeError extends AppError {
+  constructor(maxBytes: number) {
+    super("POE2-INPUT-TOO-LARGE", "InvalidArgs", `RPC request body exceeded ${maxBytes} bytes.`, {
+      exitCode: EXIT_CODES.INVALID_ARGS,
+    });
   }
 }
 
@@ -113,7 +122,11 @@ function sendJson(
   res.end(body);
 }
 
-function readRequestBody(req: http.IncomingMessage, bodyTimeoutMs: number): Promise<string> {
+function readRequestBody(
+  req: http.IncomingMessage,
+  bodyTimeoutMs: number,
+  maxBodyBytes: number,
+): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
@@ -139,16 +152,9 @@ function readRequestBody(req: http.IncomingMessage, bodyTimeoutMs: number): Prom
     const onData = (chunk: Buffer | string): void => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
       total += buf.length;
-      if (total > DAEMON_MAX_RPC_BODY_BYTES) {
-        fail(
-          new AppError(
-            "POE2-INVALID-ARGS",
-            "InvalidArgs",
-            `RPC request body exceeded ${DAEMON_MAX_RPC_BODY_BYTES} bytes.`,
-            { exitCode: EXIT_CODES.INVALID_ARGS },
-          ),
-        );
-        req.destroy();
+      if (total > maxBodyBytes) {
+        req.pause();
+        fail(new RpcBodyTooLargeError(maxBodyBytes));
         return;
       }
       chunks.push(buf);
@@ -198,6 +204,7 @@ async function handleRpcRequest(
   res: http.ServerResponse,
   manager: DaemonManager,
   bodyReadTimeoutMs: number,
+  maxBodyBytes: number,
 ): Promise<void> {
   const foreignToken = readHeaderString(req.headers, FOREIGN_TOKEN_HEADER);
   if (foreignToken.length > 0) {
@@ -247,7 +254,7 @@ async function handleRpcRequest(
   }
 
   try {
-    const rawBody = await readRequestBody(req, bodyReadTimeoutMs);
+    const rawBody = await readRequestBody(req, bodyReadTimeoutMs, maxBodyBytes);
     if (rawBody.includes("\u0000")) {
       throw new AppError(
         "POE2-PROTOCOL-NUL-BYTE",
@@ -293,13 +300,14 @@ async function handleRpcRequest(
       action === "stop" || manager.isStopping() ? { Connection: "close" } : undefined,
     );
   } catch (err) {
-    if (err instanceof RpcBodyReadTimeoutError) {
+    if (err instanceof RpcBodyReadTimeoutError || err instanceof RpcBodyTooLargeError) {
+      const statusCode = err instanceof RpcBodyTooLargeError ? 413 : 408;
       res.once("finish", () => {
         req.destroy();
       });
       sendJson(
         res,
-        408,
+        statusCode,
         {
           ...err.toCliErrorEnvelope(),
           error: redactSecrets(err.message),
@@ -350,6 +358,7 @@ export async function startDaemonServer(
   const token = options.token ?? crypto.randomBytes(32).toString("hex");
   const headersTimeoutMs = options.headersTimeoutMs ?? DEFAULT_HTTP_HEADERS_TIMEOUT_MS;
   const bodyReadTimeoutMs = options.bodyReadTimeoutMs ?? DEFAULT_HTTP_BODY_READ_TIMEOUT_MS;
+  const maxBodyBytes = options.maxRpcBodyBytes ?? DAEMON_MAX_RPC_BODY_BYTES;
 
   // Startup covers manager construction, worker warm-up, HTTP bind/listen, and state-file
   // publication. Any failure records daemon_boot_error.json and releases started resources so
@@ -397,7 +406,7 @@ export async function startDaemonServer(
         connectionsCheckingInterval: timeouts.connectionsCheckingInterval,
       },
       (req, res) => {
-        void handleRpcRequest(req, res, createdManager, bodyReadTimeoutMs);
+        void handleRpcRequest(req, res, createdManager, bodyReadTimeoutMs, maxBodyBytes);
       },
     );
     httpServer = server;
@@ -426,6 +435,7 @@ export async function startDaemonServer(
       cli_version: CLI_VERSION,
     };
     stateFile = writeDaemonState(options.runtimeDir, state);
+    clearDaemonBootClaim(options.runtimeDir, process.pid);
   } catch (err) {
     const appErr = toAppError(err);
     writeDaemonBootError(options.runtimeDir, {
@@ -434,11 +444,24 @@ export async function startDaemonServer(
       error: redactSecrets(appErr.message),
       ts: Date.now(),
     });
+    clearDaemonBootClaim(options.runtimeDir, process.pid);
     if (httpServer !== undefined && serverListening) {
       const listeningServer = httpServer;
       await new Promise<void>((resolve) => {
-        listeningServer.close(() => resolve());
+        let done = false;
+        const finish = (): void => {
+          if (done) {
+            return;
+          }
+          done = true;
+          clearTimeout(fallbackTimer);
+          resolve();
+        };
+        const fallbackTimer = setTimeout(finish, 2_000);
+        fallbackTimer.unref();
+        listeningServer.close(finish);
         listeningServer.closeIdleConnections?.();
+        listeningServer.closeAllConnections?.();
       }).catch(() => undefined);
     }
     if (manager !== undefined) {

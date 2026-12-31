@@ -133,19 +133,87 @@ export function writeDaemonState(runtimeDir: string, state: DaemonStateFile): st
   return stateFile;
 }
 
-export function removeDaemonStateIfOwned(runtimeDir: string, ownerPid?: number): void {
+export function removeDaemonStateIfOwned(
+  runtimeDir: string,
+  ownerPid?: number,
+  ownerToken?: string,
+): void {
   const stateFile = resolveDaemonStatePath(runtimeDir);
   if (!fs.existsSync(stateFile)) {
     return;
   }
   try {
-    if (ownerPid !== undefined) {
+    if (ownerPid !== undefined || ownerToken !== undefined) {
       const current = readJsonRecord(stateFile);
-      if (current !== null && current.pid !== ownerPid) {
+      if (current === null) {
+        return;
+      }
+      if (ownerPid !== undefined && current.pid !== ownerPid) {
+        return;
+      }
+      if (ownerToken !== undefined && current.token !== ownerToken) {
         return;
       }
     }
     fs.unlinkSync(stateFile);
+  } catch {
+    // Ignore cleanup race when already removed.
+  }
+}
+
+const DAEMON_BOOT_CLAIM_FILENAME = "daemon_boot_claim.json" as const;
+export const DAEMON_BOOT_CLAIM_MAX_AGE_MS = 70_000;
+
+export interface DaemonBootClaim {
+  readonly pid: number;
+  readonly ts: number;
+}
+
+export function resolveDaemonBootClaimPath(runtimeDir: string): string {
+  return path.join(path.resolve(runtimeDir), DAEMON_BOOT_CLAIM_FILENAME);
+}
+
+export function readDaemonBootClaim(runtimeDir: string): DaemonBootClaim | null {
+  const raw = readJsonRecord(resolveDaemonBootClaimPath(runtimeDir));
+  if (raw === null) {
+    return null;
+  }
+  const pid = raw.pid;
+  const ts = raw.ts;
+  if (
+    typeof pid !== "number" ||
+    !Number.isInteger(pid) ||
+    pid <= 0 ||
+    typeof ts !== "number" ||
+    !Number.isFinite(ts)
+  ) {
+    return null;
+  }
+  return { pid, ts };
+}
+
+export function writeDaemonBootClaim(runtimeDir: string, claim: DaemonBootClaim): void {
+  try {
+    const rtDir = ensureWritableDir(runtimeDir, { checkWrite: false });
+    atomicWriteJson(resolveDaemonBootClaimPath(rtDir), claim, { mode: 0o600 });
+  } catch {
+    // Best-effort boot claim; start lock still serializes concurrent callers.
+  }
+}
+
+export function clearDaemonBootClaim(runtimeDir: string, expectedPid?: number): void {
+  const claimPath = resolveDaemonBootClaimPath(runtimeDir);
+  if (!fs.existsSync(claimPath)) {
+    return;
+  }
+  try {
+    if (expectedPid !== undefined) {
+      const current = readDaemonBootClaim(runtimeDir);
+      if (current !== null && current.pid !== expectedPid) {
+        return;
+      }
+    }
+    fs.unlinkSync(claimPath);
   } catch {
     // Ignore cleanup race when already removed.
   }

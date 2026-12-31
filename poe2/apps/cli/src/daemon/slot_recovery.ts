@@ -5,9 +5,15 @@ import path from "node:path";
 import { isRecord } from "@pob4agents/core";
 import type { BridgeClient } from "@pob4agents/lua-bridge";
 import { atomicWriteJson, ensureWritableDir, readJsonRecord } from "@pob4agents/platform";
+import { resolveDaemonStatePath } from "./runtime.js";
 import type { DaemonSlotRecord } from "./types.js";
 
 export const SLOT_RECOVERY_FILENAME = "slots_recovery.json" as const;
+
+export interface SlotRecoveryOwner {
+  readonly pid?: number | undefined;
+  readonly token?: string | undefined;
+}
 
 export interface SlotRecoveryEntry {
   readonly committedCode: string;
@@ -63,9 +69,56 @@ export function removeSlotRecoveryFile(runtimeDir: string): void {
   }
 }
 
+/**
+ * Remove `slots_recovery.json` only when no successor daemon has taken ownership of
+ * `daemon_poe2.json` or `slots_recovery.json`. Prevents a slow-teardown dying daemon
+ * (or a delayed `stopDaemon` cleanup) from deleting a live successor's recovery file.
+ */
+export function removeSlotRecoveryFileIfOwned(runtimeDir: string, owner?: SlotRecoveryOwner): void {
+  const filePath = resolveSlotRecoveryPath(runtimeDir);
+  if (!fs.existsSync(filePath)) {
+    return;
+  }
+  if (owner !== undefined && (owner.pid !== undefined || owner.token !== undefined)) {
+    const state = readJsonRecord(resolveDaemonStatePath(runtimeDir));
+    if (state !== null) {
+      if (owner.pid !== undefined && typeof state.pid === "number" && state.pid !== owner.pid) {
+        return;
+      }
+      if (
+        owner.token !== undefined &&
+        typeof state.token === "string" &&
+        state.token !== owner.token
+      ) {
+        return;
+      }
+    }
+    const raw = readJsonRecord(filePath);
+    if (raw !== null) {
+      if (
+        owner.token !== undefined &&
+        typeof raw.ownerToken === "string" &&
+        raw.ownerToken.length > 0 &&
+        raw.ownerToken !== owner.token
+      ) {
+        return;
+      }
+      if (
+        owner.pid !== undefined &&
+        typeof raw.ownerPid === "number" &&
+        raw.ownerPid !== owner.pid
+      ) {
+        return;
+      }
+    }
+  }
+  removeSlotRecoveryFile(runtimeDir);
+}
+
 export function persistSlotsToRecoveryFile(
   runtimeDir: string,
   slots: ReadonlyMap<string, DaemonSlotRecord>,
+  owner?: SlotRecoveryOwner,
 ): void {
   const payloadSlots: Record<string, SlotRecoveryEntry> = {};
   const nowIso = new Date().toISOString();
@@ -84,14 +137,19 @@ export function persistSlotsToRecoveryFile(
     }
   }
   if (Object.keys(payloadSlots).length === 0) {
-    removeSlotRecoveryFile(runtimeDir);
+    removeSlotRecoveryFileIfOwned(runtimeDir, owner);
     return;
   }
   try {
     const rtDir = ensureWritableDir(runtimeDir, { checkWrite: false });
     atomicWriteJson(
       resolveSlotRecoveryPath(rtDir),
-      { version: 1, slots: payloadSlots },
+      {
+        version: 1,
+        ...(owner?.pid !== undefined ? { ownerPid: owner.pid } : {}),
+        ...(owner?.token !== undefined ? { ownerToken: owner.token } : {}),
+        slots: payloadSlots,
+      },
       { mode: 0o600 },
     );
   } catch {

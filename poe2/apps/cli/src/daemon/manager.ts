@@ -42,7 +42,7 @@ import {
   buildSlotStatusSnapshot,
   persistSlotsToRecoveryFile,
   rehydrateSlotClientIfNeeded,
-  removeSlotRecoveryFile,
+  removeSlotRecoveryFileIfOwned,
   restoreSlotsFromRecoveryFile,
 } from "./slot_recovery.js";
 import type {
@@ -161,7 +161,10 @@ export class DaemonManager implements DaemonRpcHost {
 
     this.ensureSlotRecord("main");
     this.ensureSlotRecord("compare");
-    restoreSlotsFromRecoveryFile(this.runtimeDir, this.slots);
+    const restoredSlots = restoreSlotsFromRecoveryFile(this.runtimeDir, this.slots);
+    if (restoredSlots > 0) {
+      this.persistSlotsRecovery();
+    }
 
     const engineReady =
       options.bridgeClientFactory !== undefined ||
@@ -253,7 +256,10 @@ export class DaemonManager implements DaemonRpcHost {
     await rehydrateSlotClientIfNeeded(this.slots.get(normalizeSlotName(rawSlot)), client);
   }
   persistSlotsRecovery(): void {
-    persistSlotsToRecoveryFile(this.runtimeDir, this.slots);
+    persistSlotsToRecoveryFile(this.runtimeDir, this.slots, {
+      pid: process.pid,
+      token: this.token,
+    });
   }
 
   async dropSlot(rawSlot: string): Promise<void> {
@@ -516,9 +522,12 @@ export class DaemonManager implements DaemonRpcHost {
         }
       } finally {
         if (!preserveSlotRecovery) {
-          removeSlotRecoveryFile(this.runtimeDir);
+          removeSlotRecoveryFileIfOwned(this.runtimeDir, {
+            pid: process.pid,
+            token: this.token,
+          });
         }
-        removeDaemonStateIfOwned(this.runtimeDir, process.pid);
+        removeDaemonStateIfOwned(this.runtimeDir, process.pid, this.token);
       }
     })();
     return this.shutdownPromise;

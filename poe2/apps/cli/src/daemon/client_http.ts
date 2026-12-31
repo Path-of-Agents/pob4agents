@@ -143,6 +143,7 @@ export function unwrapRpcReply(reply: HttpRpcReply): Record<string, unknown> {
   const isRequestErr =
     reply.statusCode === 400 ||
     reply.statusCode === 403 ||
+    reply.statusCode === 413 ||
     (parsedCode.success && parsedCode.data === "POE2-CROSS-GAME-BLOCK");
   const code = parsedCode.success
     ? parsedCode.data

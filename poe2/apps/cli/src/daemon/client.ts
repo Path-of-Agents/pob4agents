@@ -19,17 +19,21 @@ import {
 } from "./client_http.js";
 import {
   acquireDaemonStartLock,
+  clearDaemonBootClaim,
   clearDaemonBootError,
+  DAEMON_BOOT_CLAIM_MAX_AGE_MS,
   type DaemonBootErrorSnapshot,
   isPidAlive,
+  readDaemonBootClaim,
   readDaemonBootErrorSnapshot,
   readDaemonState,
   releaseDaemonStartLock,
   removeDaemonStateIfOwned,
   resolveDaemonStatePath,
   spawnHiddenDaemon,
+  writeDaemonBootClaim,
 } from "./runtime.js";
-import { removeSlotRecoveryFile } from "./slot_recovery.js";
+import { removeSlotRecoveryFile, removeSlotRecoveryFileIfOwned } from "./slot_recovery.js";
 import type { DaemonClientOptions } from "./types.js";
 
 export { type HttpRpcReply, httpPostRpc };
@@ -78,7 +82,7 @@ async function retireDaemon(runtimeDir: string, state: DaemonStateFile): Promise
   } catch {
     // Unreachable or refusing: nothing more to ask of it.
   }
-  removeDaemonStateIfOwned(runtimeDir, state.pid);
+  removeDaemonStateIfOwned(runtimeDir, state.pid, state.token);
 }
 
 /** Whether a live daemon of this CLI version is running (an older one is retired). */
@@ -133,7 +137,7 @@ async function readUsableDaemonState(
     return null;
   }
   if (!isPidAlive(state.pid)) {
-    removeDaemonStateIfOwned(runtimeDir, state.pid);
+    removeDaemonStateIfOwned(runtimeDir, state.pid, state.token);
     return null;
   }
   if (isCompatibleDaemon(state)) {
@@ -200,27 +204,49 @@ async function probeCompatibleDaemon(runtimeDir: string): Promise<{
   return probed !== null ? { state, statusResult: probed } : null;
 }
 
+function isLiveBootClaim(
+  claim: { readonly pid: number; readonly ts: number },
+  nowMs = Date.now(),
+): boolean {
+  return claim.pid > 0 && nowMs - claim.ts < DAEMON_BOOT_CLAIM_MAX_AGE_MS && isPidAlive(claim.pid);
+}
+
 async function ensureDaemonStarted(
   runtimeDir: string,
   options: DaemonClientOptions,
 ): Promise<{ readonly state: DaemonStateFile; readonly statusResult: Record<string, unknown> }> {
   const waitStartedAtMs = Date.now();
+  let bootWindowStartMs = waitStartedAtMs;
   let initialBootErr = readDaemonBootErrorSnapshot(runtimeDir);
   let lockToken = acquireDaemonStartLock(runtimeDir);
   const startupTimeoutMs = options.startupTimeoutMs ?? 20_000;
+  let activeBootingPid: number | null = null;
+  let spawnedByUs = false;
 
-  const spawnUnderHeldLock = async (): Promise<{
+  const ensureBootingUnderHeldLock = async (): Promise<{
     readonly state: DaemonStateFile;
     readonly statusResult: Record<string, unknown>;
   } | null> => {
-    // Another CLI may have started one between our look and the lock.
+    // Always re-check an existing healthy daemon before spawning.
     const existing = await probeCompatibleDaemon(runtimeDir);
     if (existing !== null) {
+      clearDaemonBootClaim(runtimeDir, existing.state.pid);
       return existing;
+    }
+    // If a previously spawned _daemon is still alive and booting (e.g. an earlier
+    // starter timed out and released the lock), wait for it instead of spawning a duplicate.
+    const existingClaim = readDaemonBootClaim(runtimeDir);
+    if (existingClaim !== null) {
+      if (isLiveBootClaim(existingClaim)) {
+        activeBootingPid = existingClaim.pid;
+        bootWindowStartMs = Math.min(bootWindowStartMs, existingClaim.ts);
+        return null;
+      }
+      clearDaemonBootClaim(runtimeDir, existingClaim.pid);
     }
     initialBootErr = null;
     clearDaemonBootError(runtimeDir);
-    spawnHiddenDaemon({
+    const childPid = spawnHiddenDaemon({
       runtimeDir,
       engineDir: options.engineDir,
       luaDir: options.luaDir,
@@ -230,12 +256,15 @@ async function ensureDaemonStarted(
       execPath: options.execPath,
       cliScriptPath: options.cliScriptPath,
     });
+    writeDaemonBootClaim(runtimeDir, { pid: childPid, ts: Date.now() });
+    activeBootingPid = childPid;
+    spawnedByUs = true;
     return null;
   };
 
   try {
     if (lockToken !== null) {
-      const existing = await spawnUnderHeldLock();
+      const existing = await ensureBootingUnderHeldLock();
       if (existing !== null) {
         return existing;
       }
@@ -247,15 +276,52 @@ async function ensureDaemonStarted(
       const bootErr = readDaemonBootErrorSnapshot(runtimeDir);
       if (bootErr === null) {
         initialBootErr = null;
-      } else if (
-        isFreshDaemonBootError(bootErr, waitStartedAtMs, initialBootErr, lockToken !== null)
-      ) {
+      } else if (isFreshDaemonBootError(bootErr, bootWindowStartMs, initialBootErr, spawnedByUs)) {
+        if (activeBootingPid !== null) {
+          clearDaemonBootClaim(runtimeDir, activeBootingPid);
+        }
         throwBootError(bootErr);
       }
 
       const ready = await probeCompatibleDaemon(runtimeDir);
       if (ready !== null) {
+        clearDaemonBootClaim(runtimeDir, ready.state.pid);
         return ready;
+      }
+
+      if (lockToken !== null && activeBootingPid !== null && !isPidAlive(activeBootingPid)) {
+        const exitedPid = activeBootingPid;
+        activeBootingPid = null;
+        clearDaemonBootClaim(runtimeDir, exitedPid);
+        // Re-check once after exit in case daemon_boot_error.json or state arrived right before exit.
+        const postExitBootErr = readDaemonBootErrorSnapshot(runtimeDir);
+        if (
+          postExitBootErr !== null &&
+          isFreshDaemonBootError(postExitBootErr, bootWindowStartMs, initialBootErr, spawnedByUs)
+        ) {
+          throwBootError(postExitBootErr);
+        }
+        const postExitReady = await probeCompatibleDaemon(runtimeDir);
+        if (postExitReady !== null) {
+          return postExitReady;
+        }
+        if (spawnedByUs) {
+          throw new AppError(
+            "POE2-DAEMON-ERROR",
+            "DaemonError",
+            `PoB2 daemon (pid ${exitedPid}) exited during startup without becoming ready.`,
+            {
+              exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+              hint: "Check daemon_poe2.log in the runtime dir, then retry.",
+            },
+          );
+        }
+        const respawned = await ensureBootingUnderHeldLock();
+        if (respawned !== null) {
+          return respawned;
+        }
+        pollDelayMs = 25;
+        continue;
       }
 
       const remainingMs = deadline - Date.now();
@@ -277,7 +343,7 @@ async function ensureDaemonStarted(
           ) {
             throwBootError(postLockBootErr);
           }
-          const existing = await spawnUnderHeldLock();
+          const existing = await ensureBootingUnderHeldLock();
           if (existing !== null) {
             return existing;
           }
@@ -321,7 +387,7 @@ export async function callDaemon<A extends DaemonRpcAction>(
         timeoutMs,
       );
       if (reply.statusCode === 401 || reply.statusCode === 403 || reply.statusCode === 404) {
-        removeDaemonStateIfOwned(runtimeDir, existingState.pid);
+        removeDaemonStateIfOwned(runtimeDir, existingState.pid, existingState.token);
       } else {
         return unwrapRpcReply(reply);
       }
@@ -335,7 +401,7 @@ export async function callDaemon<A extends DaemonRpcAction>(
       if (!isConnectionRefused(err)) {
         throw daemonTransportError(action, err);
       }
-      removeDaemonStateIfOwned(runtimeDir, existingState.pid);
+      removeDaemonStateIfOwned(runtimeDir, existingState.pid, existingState.token);
     }
   }
 
@@ -409,7 +475,7 @@ export async function getDaemonStatus(
       };
     }
     if (!isPidAlive(state.pid)) {
-      removeDaemonStateIfOwned(runtimeDir, state.pid);
+      removeDaemonStateIfOwned(runtimeDir, state.pid, state.token);
     }
   }
 
@@ -457,8 +523,8 @@ export async function stopDaemon(
   }
 
   if (!isPidAlive(state.pid)) {
-    removeDaemonStateIfOwned(runtimeDir, state.pid);
-    removeSlotRecoveryFile(runtimeDir);
+    removeDaemonStateIfOwned(runtimeDir, state.pid, state.token);
+    removeSlotRecoveryFileIfOwned(runtimeDir, { pid: state.pid, token: state.token });
     return { ok: true, game: GAME_ID, stopped: false, pid: null, staleCleaned: true };
   }
 
@@ -477,14 +543,14 @@ export async function stopDaemon(
           await sleep(30);
         }
       }
-      removeSlotRecoveryFile(runtimeDir);
+      removeSlotRecoveryFileIfOwned(runtimeDir, { pid: state.pid, token: state.token });
       return { ok: true, game: GAME_ID, stopped: true, pid: state.pid };
     }
     // Our daemon always answers with game "poe2", even with its token
     // rejected (401/403); anything else means another server took the port.
     if (reply.body.game !== GAME_ID || reply.statusCode === 401 || reply.statusCode === 403) {
-      removeDaemonStateIfOwned(runtimeDir, state.pid);
-      removeSlotRecoveryFile(runtimeDir);
+      removeDaemonStateIfOwned(runtimeDir, state.pid, state.token);
+      removeSlotRecoveryFileIfOwned(runtimeDir, { pid: state.pid, token: state.token });
       return { ok: true, game: GAME_ID, stopped: false, pid: null, staleCleaned: true };
     }
     throw new AppError(
@@ -505,8 +571,8 @@ export async function stopDaemon(
     if (!isConnectionRefused(err)) {
       throw daemonTransportError("stop", err);
     }
-    removeDaemonStateIfOwned(runtimeDir, state.pid);
-    removeSlotRecoveryFile(runtimeDir);
+    removeDaemonStateIfOwned(runtimeDir, state.pid, state.token);
+    removeSlotRecoveryFileIfOwned(runtimeDir, { pid: state.pid, token: state.token });
     return { ok: true, game: GAME_ID, stopped: false, pid: null, staleCleaned: true };
   }
 }

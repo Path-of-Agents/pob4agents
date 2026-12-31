@@ -178,11 +178,15 @@ export function installDaemonProcessLogging(
       return;
     }
     handlingFatal = true;
-    recordFatal(reason, source);
-    if (options.onFatal !== undefined) {
-      options.onFatal(reason, source);
-    } else if (exitOnFatal) {
-      process.exit(1);
+    try {
+      recordFatal(reason, source);
+      if (options.onFatal !== undefined) {
+        options.onFatal(reason, source);
+      } else if (exitOnFatal) {
+        process.exit(1);
+      }
+    } finally {
+      handlingFatal = false;
     }
   };
 

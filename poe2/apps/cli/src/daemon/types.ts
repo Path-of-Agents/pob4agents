@@ -118,6 +118,7 @@ export interface DaemonServerOptions {
   readonly announceStderr?: ((text: string) => void) | undefined;
   readonly headersTimeoutMs?: number | undefined;
   readonly bodyReadTimeoutMs?: number | undefined;
+  readonly maxRpcBodyBytes?: number | undefined;
 }
 
 export type DaemonRpcHandler<A extends DaemonRpcAction = DaemonRpcAction> = (
