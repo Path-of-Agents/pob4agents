@@ -8,6 +8,11 @@ const RUNIC_WARD_WARNING_CODES: ReadonlySet<string> = new Set([
   "runic_ward_model_unknown",
 ]);
 
+const ENTWINED_REALITIES_WARNING_CODES: ReadonlySet<string> = new Set([
+  "entwined_realities_radius_below_very_large",
+  "entwined_realities_radius_unreadable",
+]);
+
 export function formatEngineWarningText(warning: unknown): string | null {
   if (!isRecord(warning)) {
     return null;
@@ -43,9 +48,16 @@ export function collectEngineDiagnosticWarningTexts(
     ? engineDiagnostics.engineWarnings
     : [];
   let hasWardWarning = false;
+  let hasEntwinedWarning = false;
   for (const w of engWarns) {
-    if (isRecord(w) && typeof w.code === "string" && RUNIC_WARD_WARNING_CODES.has(w.code.trim())) {
-      hasWardWarning = true;
+    if (isRecord(w) && typeof w.code === "string") {
+      const code = w.code.trim();
+      if (RUNIC_WARD_WARNING_CODES.has(code)) {
+        hasWardWarning = true;
+      }
+      if (ENTWINED_REALITIES_WARNING_CODES.has(code)) {
+        hasEntwinedWarning = true;
+      }
     }
     pushUnique(formatEngineWarningText(w));
   }
@@ -59,6 +71,28 @@ export function collectEngineDiagnosticWarningTexts(
       pushUnique(
         "Unable to verify PoE2 Runic Ward hit model (#2146); Total EHP and maximum hits involving Runic Ward may be inaccurate.",
       );
+    }
+  }
+  if (!hasEntwinedWarning) {
+    const erShield = engineDiagnostics.entwinedRealitiesShield;
+    if (isRecord(erShield)) {
+      const erWarning = typeof erShield.warning === "string" ? erShield.warning.trim() : "";
+      const erReason = typeof erShield.reason === "string" ? erShield.reason.trim() : "";
+      if (erWarning.length > 0) {
+        pushUnique(erWarning);
+      } else if (erReason === "upstream_below_very_large") {
+        const radiusLabel =
+          typeof erShield.upstreamRadiusIndex === "number"
+            ? String(erShield.upstreamRadiusIndex)
+            : "<4";
+        pushUnique(
+          `Loaded PoB2 engine reports Entwined Realities (#32905) radiusIndex=${radiusLabel} (<4, Very Large 1260) on treeVersion=1_0; PoB2 <0.28.0 drops jump-allocated nodes outside Medium radius. Run \`pob2 update\` to upgrade to PoB2 >= 0.28.0.`,
+        );
+      } else if (erReason === "upstream_radius_unreadable") {
+        pushUnique(
+          "Unable to verify Entwined Realities (#32905) radiusIndex on treeVersion=1_0; PoB2 <0.28.0 may drop jump-allocated nodes outside Medium radius. Run `pob2 update` to upgrade to PoB2 >= 0.28.0.",
+        );
+      }
     }
   }
   return out;

@@ -473,19 +473,3 @@ export function collectEntwinedRealitiesJumpableIds(
   }
   return out;
 }
-
-/**
- * Format the compact 1-line transparent simulation notice shown in `diagnose` / `tree`
- * ONLY when `Entwined Realities` (`#32905`) is allocated AND the 1.0.1 self-retiring override
- * is active on `treeVersion == "1_0"`.
- */
-export function formatEntwinedRealitiesOverrideNotice(lang?: string | undefined): string {
-  const low = (lang ?? "").trim().toLowerCase().replace(/_/g, "-");
-  if (low === "zh-tw" || low === "zh-hk" || low === "zh-hant" || low.startsWith("zh-hant-")) {
-    return `已依 PoE2 1.0.1 預覽口徑以 Very Large 半徑（${ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS}）模擬先知「虛實交織」(Entwined Realities #32905) 跳點範圍，待上游 PoB2 同步後自動退役。`;
-  }
-  if (low.startsWith("zh")) {
-    return `已按 PoE2 1.0.1 预览口径以 Very Large 半径（${ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS}）模拟神谕者「纠缠实相」(Entwined Realities #32905) 跳点范围，待上游 PoB2 同步后自动退役。`;
-  }
-  return `Oracle 'Entwined Realities' (#32905) keystone jump radius is simulated at PoE2 1.0.1 preview Very Large (${ENTWINED_REALITIES_VERY_LARGE_EFFECTIVE_RADIUS}); auto-retires once upstream PoB2 updates.`;
-}

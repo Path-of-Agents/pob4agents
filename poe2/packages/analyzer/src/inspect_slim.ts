@@ -86,6 +86,17 @@ export function hasEngineDiagnosticIssues(
       return true;
     }
   }
+  const erShield = readOptionalRecord(diag, "entwinedRealitiesShield");
+  if (erShield !== undefined) {
+    const erReason = typeof erShield.reason === "string" ? erShield.reason.trim() : "";
+    if (
+      erReason === "upstream_below_very_large" ||
+      erReason === "upstream_radius_unreadable" ||
+      (typeof erShield.warning === "string" && erShield.warning.trim().length > 0)
+    ) {
+      return true;
+    }
+  }
   const detector = readOptionalRecord(diag, "missingBaseDetector");
   return (
     detector !== undefined &&

@@ -51,56 +51,69 @@ const ORACLE_ENTWINED_PATH = [42761, 11335, 5571, 47190, ENTWINED_REALITIES_NODE
 const NODE_IN_VERY_LARGE_REGEN = 34248;
 const NODE_OUTSIDE_VERY_LARGE_PRE_1_0 = 38596;
 
-const SHIELD_HARNESS_CASES_CDE_LUA = `
--- Case C: Switch active spec to 0_5 on SAME shield -> 0_5 stays Medium (2), overrideActive=false, treeStateFlag=nil
-local mock_spec_05 = {
-  treeVersion = "0_5",
-  tree = mock_tree_05,
-  nodes = mock_tree_05.nodes,
-  allocNodes = { [32905] = mock_tree_05.nodes[32905] },
-}
-current_build.spec = mock_spec_05
-mock_spec_cls_b.BuildAllDependsAndPaths(mock_spec_05)
-local diag_05 = shield_b.get_diagnostics()
-local tree_state_05 = {}
-shield_b.attach_diagnostics("get_tree_state", tree_state_05)
-
--- Case D: Env-disabled on 1_0 -> restores node to radiusIndex=2 and performs ZERO orphan DeallocSingleNode
-env_override["POB2_DISABLE_ENTWINED_REALITIES_SHIELD"] = "1"
-local disabled_deallocs = 0
-local orphan_d = { id = 99921, type = "Normal", connectedToStart = false, intuitiveLeapLikesAffecting = {} }
-local mock_spec_d = {
+const SHIELD_HARNESS_CASES_EFD_LUA = `
+-- Case E: Pre-0.28.0 engine on 1_0 with Medium radius (radiusIndex = 2) -> retired=false, explicit upgrade warning
+local mock_tree_med_10 = {
   treeVersion = "1_0",
-  tree = mock_tree_med,
-  nodes = mock_tree_med.nodes,
-  allocNodes = { [32905] = mock_tree_med.nodes[32905], [99921] = orphan_d },
-  DeallocSingleNode = function(self, nd) disabled_deallocs = disabled_deallocs + 1; self.allocNodes[nd.id] = nil end,
+  nodes = {
+    [32905] = {
+      id = 32905, stringId = "AscendancyDruid1Notable1", name = "Entwined Realities", ascendancyName = "Oracle", connectedToStart = true,
+      sd = { MEDIUM },
+      modList = { { name = "AllocateFromNodeRadius", type = "LIST", value = { from = "Keystone", radiusIndex = 2, to = { "Notable", "Normal" } } } },
+    },
+  },
 }
-current_build.spec = mock_spec_d
-mock_spec_cls_b.BuildAllDependsAndPaths(mock_spec_d)
-local diag_d = shield_b.get_diagnostics()
-local tree_state_d = {}
-shield_b.attach_diagnostics("get_tree_state", tree_state_d)
+local mock_spec_med_10 = {
+  treeVersion = "1_0",
+  tree = mock_tree_med_10,
+  nodes = mock_tree_med_10.nodes,
+  allocNodes = { [32905] = mock_tree_med_10.nodes[32905] },
+}
+local shield_e = ER.create(function() return { BuildAllDependsAndPaths = function() end } end, { get_build = function() return { spec = mock_spec_med_10 } end })
+shield_e.ensure_hooks()
+local diag_e = shield_e.get_diagnostics()
+local warns_e = shield_e.get_warnings()
 
--- Case E: Env-disabled + upstream native Very Large on 1_0 -> keeps upstream=4, effective=4, overrideActive=false, zero prune
+-- Case F: 1_0 spec where #32905 radius cannot be read (modList empty / missing) -> retired=false, explicit warning
+local mock_tree_unreadable = {
+  treeVersion = "1_0",
+  nodes = {
+    [32905] = {
+      id = 32905, stringId = "AscendancyDruid1Notable1", name = "Entwined Realities", ascendancyName = "Oracle", connectedToStart = true,
+      sd = {},
+      modList = {},
+    },
+  },
+}
+local mock_spec_unreadable = {
+  treeVersion = "1_0",
+  tree = mock_tree_unreadable,
+  nodes = mock_tree_unreadable.nodes,
+  allocNodes = { [32905] = mock_tree_unreadable.nodes[32905] },
+}
+local shield_f = ER.create(function() return { BuildAllDependsAndPaths = function() end } end, { get_build = function() return { spec = mock_spec_unreadable } end })
+shield_f.ensure_hooks()
+local diag_f = shield_f.get_diagnostics()
+local warns_f = shield_f.get_warnings()
+
+-- Case D: Env-disabled on 1_0 -> keeps upstream=4, effective=4, overrideActive=false, zero pruning, zero warnings
+env_override["POB2_DISABLE_ENTWINED_REALITIES_SHIELD"] = "1"
 local disabled_vl_deallocs = 0
-local orphan_e = { id = 99931, type = "Normal", connectedToStart = false, intuitiveLeapLikesAffecting = {} }
-local mock_spec_e = {
+local orphan_d = { id = 99931, type = "Normal", connectedToStart = false, intuitiveLeapLikesAffecting = {} }
+local mock_spec_d = {
   treeVersion = "1_0",
   tree = mock_tree_vl,
   nodes = mock_tree_vl.nodes,
-  allocNodes = { [32905] = mock_tree_vl.nodes[32905], [99931] = orphan_e },
+  allocNodes = { [32905] = mock_tree_vl.nodes[32905], [99931] = orphan_d },
   DeallocSingleNode = function(self, nd) disabled_vl_deallocs = disabled_vl_deallocs + 1; self.allocNodes[nd.id] = nil end,
 }
-_G.launch = { main = { tree = { ["1_0"] = mock_tree_vl } } }
-local current_build_e = { spec = mock_spec_e }
-local mock_spec_cls_e = { BuildAllDependsAndPaths = function() end }
-local shield_e = ER.create(function() return mock_spec_cls_e end, { get_build = function() return current_build_e end })
-shield_e.ensure_hooks()
-mock_spec_cls_e.BuildAllDependsAndPaths(mock_spec_e)
-local diag_e = shield_e.get_diagnostics()
-local tree_state_e = {}
-shield_e.attach_diagnostics("get_tree_state", tree_state_e)
+local current_build_d = { spec = mock_spec_d }
+local mock_spec_cls_d = { BuildAllDependsAndPaths = function() end }
+local shield_d = ER.create(function() return mock_spec_cls_d end, { get_build = function() return current_build_d end })
+shield_d.ensure_hooks()
+mock_spec_cls_d.BuildAllDependsAndPaths(mock_spec_d)
+local diag_d = shield_d.get_diagnostics()
+local warns_d = shield_d.get_warnings()
 
 io.stdout:write(dkjson.encode({
   caseA = {
@@ -110,42 +123,45 @@ io.stdout:write(dkjson.encode({
     orphanPruneGuardActive = diag_a.orphanPruneGuardActive,
     unallocKeystoneOrphansPruned = diag_a.unallocKeystoneOrphansPruned,
     reason = diag_a.reason,
+    warningCount = #warns_a,
+    diagWarning = diag_a.warning,
     modCount = #mock_tree_vl.nodes[32905].modList,
     radiusIndex = mock_tree_vl.nodes[32905].modList[1].value.radiusIndex,
-    treeStateFlag = tree_state_a.entwinedRealitiesOverrideActive,
     retiredDeallocs = retired_deallocs,
     orphanKept = mock_spec_a.allocNodes[99901] ~= nil,
   },
   caseB = {
     overrideActive = diag_b.overrideActive,
-    overrideSnake = diag_b.entwined_realities_override_active,
     retired = diag_b.retired,
     upstreamRadius = diag_b.upstreamRadiusIndex,
     effectiveRadius = diag_b.effectiveRadiusIndex,
-    nodeModCount = node_mod_count_b,
-    nodeRadius = node_radius_b,
-    parseModUnchanged = (_G.modLib.parseMod == orig_parse_fn_b),
-    cacheEntryUnchanged = (_G.modLib.parseModCache[MEDIUM] == med_cache_entry) and (med_cache_entry[1][1].value.radiusIndex == 2),
-    treeStateFlag = tree_state_b.entwinedRealitiesOverrideActive,
     globalMedOuter = _G.data.jewelRadius[2].outer,
-    activeDeallocs = active_deallocs,
+    cascadeDeallocs = cascade_deallocs,
     buildCallsBeforeFirst = build_calls_before_first,
     orphan1Pruned = mock_spec_b.allocNodes[99911] == nil,
     orphan2Pruned = mock_spec_b.allocNodes[99912] == nil,
   },
   caseC = {
     overrideActive = diag_05.overrideActive,
+    retired = diag_05.retired,
+    orphanPruneGuardActive = diag_05.orphanPruneGuardActive,
     reason = diag_05.reason,
+    warningCount = #warns_05,
     node05Radius = mock_tree_05.nodes[32905].modList[1].value.radiusIndex,
-    treeStateFlag = tree_state_05.entwinedRealitiesOverrideActive,
+    deallocs05 = deallocs_05,
+    orphanKept = mock_spec_05.allocNodes[99915] ~= nil,
   },
   caseD = {
     overrideActive = diag_d.overrideActive,
+    retired = diag_d.retired,
+    orphanPruneGuardActive = diag_d.orphanPruneGuardActive,
     reason = diag_d.reason,
-    restoredRadius = mock_tree_med.nodes[32905].modList[1].value.radiusIndex,
-    disabledDeallocs = disabled_deallocs,
-    orphanKept = mock_spec_d.allocNodes[99921] ~= nil,
-    treeStateFlag = tree_state_d.entwinedRealitiesOverrideActive,
+    warningCount = #warns_d,
+    upstreamRadius = diag_d.upstreamRadiusIndex,
+    effectiveRadius = diag_d.effectiveRadiusIndex,
+    nodeRadius = mock_tree_vl.nodes[32905].modList[1].value.radiusIndex,
+    disabledVlDeallocs = disabled_vl_deallocs,
+    orphanKept = mock_spec_d.allocNodes[99931] ~= nil,
   },
   caseE = {
     overrideActive = diag_e.overrideActive,
@@ -153,10 +169,21 @@ io.stdout:write(dkjson.encode({
     reason = diag_e.reason,
     upstreamRadius = diag_e.upstreamRadiusIndex,
     effectiveRadius = diag_e.effectiveRadiusIndex,
-    nodeRadius = mock_tree_vl.nodes[32905].modList[1].value.radiusIndex,
-    disabledVlDeallocs = disabled_vl_deallocs,
-    orphanKept = mock_spec_e.allocNodes[99931] ~= nil,
-    treeStateFlag = tree_state_e.entwinedRealitiesOverrideActive,
+    diagWarning = diag_e.warning,
+    warningCount = #warns_e,
+    warningCode = warns_e[1] and warns_e[1].code or nil,
+    warningMessage = warns_e[1] and warns_e[1].message or nil,
+  },
+  caseF = {
+    overrideActive = diag_f.overrideActive,
+    retired = diag_f.retired,
+    reason = diag_f.reason,
+    upstreamRadius = diag_f.upstreamRadiusIndex,
+    effectiveRadius = diag_f.effectiveRadiusIndex,
+    diagWarning = diag_f.warning,
+    warningCount = #warns_f,
+    warningCode = warns_f[1] and warns_f[1].code or nil,
+    warningMessage = warns_f[1] and warns_f[1].message or nil,
   },
 }), "\\n")
 io.stdout:flush()
@@ -175,16 +202,9 @@ os.getenv = function(k)
   return orig_getenv(k)
 end
 
--- Case A: Upstream 1_0 already parses Very Large -> radiusIndex = 4 (retires radius override, keeps decoupled orphan guard)
+-- Case A: Upstream 1_0 native Very Large (radiusIndex = 4) -> retired=true, zero warnings,
+-- decoupled unallocated-keystone orphan guard remains active and prunes orphan_a
 _G.data = { jewelRadius = { { outer = 1000 }, { outer = 1150 }, { outer = 1300 }, { outer = 1500 } } }
-local orig_vl_entry = { { { flags = 0, keywordFlags = 0, name = "AllocateFromNodeRadius", type = "LIST", value = { from = "Keystone", radiusIndex = 4, to = { "Notable", "Normal" } } } }, nil }
-local orig_parse_fn_a = function(line)
-  if line == VERY_LARGE then
-    return { { name = "AllocateFromNodeRadius", type = "LIST", value = { from = "Keystone", radiusIndex = 4, to = { "Notable", "Normal" } } } }, nil
-  end
-  return nil, line
-end
-_G.modLib = { parseModCache = { [VERY_LARGE] = orig_vl_entry }, parseMod = orig_parse_fn_a }
 local mock_tree_vl = {
   treeVersion = "1_0",
   nodes = {
@@ -210,45 +230,10 @@ local shield_a = ER.create(function() return mock_spec_cls_a end, { get_build = 
 shield_a.ensure_hooks()
 mock_spec_cls_a.BuildAllDependsAndPaths(mock_spec_a)
 local diag_a = shield_a.get_diagnostics()
-local tree_state_a = {}
-shield_a.attach_diagnostics("get_tree_state", tree_state_a)
+local warns_a = shield_a.get_warnings()
 
--- Case B: Upstream 1_0 parses Medium -> radiusIndex = 2 (active 1.0.1 override, zero global modLib/jewelRadius mutation, single BuildAllDependsAndPaths, cascading orphan prune)
-local med_cache_entry = { { { flags = 0, keywordFlags = 0, name = "AllocateFromNodeRadius", type = "LIST", value = { from = "Keystone", radiusIndex = 2, to = { "Notable", "Normal" } } } }, nil }
-local orig_parse_fn_b = function(line)
-  if line == MEDIUM then
-    return { { name = "AllocateFromNodeRadius", type = "LIST", value = { from = "Keystone", radiusIndex = 2, to = { "Notable", "Normal" } } } }, nil
-  end
-  return nil, line
-end
-_G.modLib = { parseModCache = { [MEDIUM] = med_cache_entry }, parseMod = orig_parse_fn_b }
-local mock_tree_med = {
-  treeVersion = "1_0",
-  nodes = {
-    [32905] = {
-      id = 32905, stringId = "AscendancyDruid1Notable1", name = "Entwined Realities", ascendancyName = "Oracle", connectedToStart = true,
-      sd = { MEDIUM },
-      modList = { { name = "AllocateFromNodeRadius", type = "LIST", value = { from = "Keystone", radiusIndex = 2, to = { "Notable", "Normal" } } } },
-    },
-  },
-  ProcessStats = function(self, node)
-    local mods = _G.modLib.parseMod(node.sd[1])
-    node.modList = mods or {}
-  end,
-}
-local mock_tree_05 = {
-  treeVersion = "0_5",
-  nodes = {
-    [32905] = {
-      id = 32905, stringId = "AscendancyDruid1Notable1", name = "Entwined Realities", ascendancyName = "Oracle", connectedToStart = true,
-      sd = { MEDIUM },
-      modList = { { name = "AllocateFromNodeRadius", type = "LIST", value = { from = "Keystone", radiusIndex = 2, to = { "Notable", "Normal" } } } },
-    },
-  },
-}
-_G.launch = { main = { tree = { ["1_0"] = mock_tree_med, ["0_5"] = mock_tree_05 } } }
-
-local active_deallocs = 0
+-- Case B: Cascading multi-pass orphan convergence on 1_0 without mutating modList or global jewelRadius
+local cascade_deallocs = 0
 local build_calls_b = 0
 local orphan_b1 = { id = 99911, type = "Normal", connectedToStart = false, intuitiveLeapLikesAffecting = {} }
 local orphan_b2 = { id = 99912, type = "Normal", connectedToStart = true, intuitiveLeapLikesAffecting = {} }
@@ -262,10 +247,10 @@ local mock_spec_cls_b = {
 }
 local mock_spec_b = {
   treeVersion = "1_0",
-  tree = mock_tree_med,
-  nodes = mock_tree_med.nodes,
-  allocNodes = { [32905] = mock_tree_med.nodes[32905], [99911] = orphan_b1, [99912] = orphan_b2 },
-  DeallocSingleNode = function(self, nd) active_deallocs = active_deallocs + 1; self.allocNodes[nd.id] = nil end,
+  tree = mock_tree_vl,
+  nodes = mock_tree_vl.nodes,
+  allocNodes = { [32905] = mock_tree_vl.nodes[32905], [99911] = orphan_b1, [99912] = orphan_b2 },
+  DeallocSingleNode = function(self, nd) cascade_deallocs = cascade_deallocs + 1; self.allocNodes[nd.id] = nil end,
 }
 local current_build = { spec = mock_spec_b }
 local shield_b = ER.create(function() return mock_spec_cls_b end, { get_build = function() return current_build end })
@@ -273,15 +258,36 @@ shield_b.ensure_hooks()
 local build_calls_before_first = build_calls_b
 mock_spec_cls_b.BuildAllDependsAndPaths(mock_spec_b)
 local diag_b = shield_b.get_diagnostics()
-local node_mod_count_b = #mock_tree_med.nodes[32905].modList
-local node_radius_b = mock_tree_med.nodes[32905].modList[1].value.radiusIndex
-local tree_state_b = {}
-shield_b.attach_diagnostics("get_tree_state", tree_state_b)
-${SHIELD_HARNESS_CASES_CDE_LUA}`;
+
+-- Case C: Switch active spec to 0_5 on SAME shield -> non-1_0 isolated, zero orphan pruning, zero warnings
+local mock_tree_05 = {
+  treeVersion = "0_5",
+  nodes = {
+    [32905] = {
+      id = 32905, stringId = "AscendancyDruid1Notable1", name = "Entwined Realities", ascendancyName = "Oracle", connectedToStart = true,
+      sd = { MEDIUM },
+      modList = { { name = "AllocateFromNodeRadius", type = "LIST", value = { from = "Keystone", radiusIndex = 2, to = { "Notable", "Normal" } } } },
+    },
+  },
+}
+local deallocs_05 = 0
+local orphan_c = { id = 99915, type = "Normal", connectedToStart = false, intuitiveLeapLikesAffecting = {} }
+local mock_spec_05 = {
+  treeVersion = "0_5",
+  tree = mock_tree_05,
+  nodes = mock_tree_05.nodes,
+  allocNodes = { [32905] = mock_tree_05.nodes[32905], [99915] = orphan_c },
+  DeallocSingleNode = function(self, nd) deallocs_05 = deallocs_05 + 1; self.allocNodes[nd.id] = nil end,
+}
+current_build.spec = mock_spec_05
+mock_spec_cls_b.BuildAllDependsAndPaths(mock_spec_05)
+local diag_05 = shield_b.get_diagnostics()
+local warns_05 = shield_b.get_warnings()
+${SHIELD_HARNESS_CASES_EFD_LUA}`;
 }
 
-describe("Entwined Realities LuaJIT shield harness and 4-quadrant parity", () => {
-  it("verifies LuaJIT self-retirement, decoupled orphan pruning, zero global cache mutation, and non-1_0 isolation", {
+describe("Entwined Realities LuaJIT orphan-prune guard harness and 4-quadrant parity", () => {
+  it("verifies decoupled orphan pruning, <0.28.0 Medium and unreadable radius warnings, non-1_0 isolation, and env opt-out", {
     skip: LIVE_ENGINE_DIR.length === 0 ? "PoB2 live engine not installed" : false,
   }, () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-entwined-retire-"));
@@ -299,67 +305,86 @@ describe("Entwined Realities LuaJIT shield harness and 4-quadrant parity", () =>
       const caseC = ownValue(res, "caseC");
       const caseD = ownValue(res, "caseD");
       const caseE = ownValue(res, "caseE");
+      const caseF = ownValue(res, "caseF");
       assert.ok(isRecord(caseA));
       assert.ok(isRecord(caseB));
       assert.ok(isRecord(caseC));
       assert.ok(isRecord(caseD));
       assert.ok(isRecord(caseE));
+      assert.ok(isRecord(caseF));
 
-      // Case A: radius override retired on 1_0 native Very Large -> zero radius patch, zero preview notice,
-      // while decoupled unallocated-keystone orphan guard remains active and prunes orphan_a
+      // Case A: radius override retired on 1_0 native Very Large (4), zero warnings, orphan guard prunes orphan_a
       assert.equal(ownValue(caseA, "overrideActive"), false);
       assert.equal(ownValue(caseA, "overrideSnake"), false);
       assert.equal(ownValue(caseA, "retired"), true);
       assert.equal(ownValue(caseA, "orphanPruneGuardActive"), true);
       assert.equal(ownValue(caseA, "unallocKeystoneOrphansPruned"), 1);
       assert.equal(ownValue(caseA, "reason"), "upstream_very_large");
+      assert.equal(ownValue(caseA, "warningCount"), 0);
+      assert.equal(ownValue(caseA, "diagWarning"), undefined);
       assert.equal(ownValue(caseA, "modCount"), 1);
       assert.equal(ownValue(caseA, "radiusIndex"), 4);
-      assert.equal(ownValue(caseA, "treeStateFlag"), undefined);
       assert.equal(ownValue(caseA, "retiredDeallocs"), 1);
       assert.equal(ownValue(caseA, "orphanKept"), false);
 
-      // Case B: active 1_0 -> targeted node upgrade, zero global modLib/jewelRadius mutation, cascading prune converged
-      assert.equal(ownValue(caseB, "overrideActive"), true);
-      assert.equal(ownValue(caseB, "overrideSnake"), true);
-      assert.equal(ownValue(caseB, "retired"), false);
-      assert.equal(ownValue(caseB, "upstreamRadius"), 2);
+      // Case B: cascading multi-pass orphan convergence without mutating global jewelRadius
+      assert.equal(ownValue(caseB, "overrideActive"), false);
+      assert.equal(ownValue(caseB, "retired"), true);
+      assert.equal(ownValue(caseB, "upstreamRadius"), 4);
       assert.equal(ownValue(caseB, "effectiveRadius"), 4);
-      assert.equal(ownValue(caseB, "nodeModCount"), 1);
-      assert.equal(ownValue(caseB, "nodeRadius"), 4);
-      assert.equal(ownValue(caseB, "parseModUnchanged"), true);
-      assert.equal(ownValue(caseB, "cacheEntryUnchanged"), true);
-      assert.equal(ownValue(caseB, "treeStateFlag"), true);
       assert.equal(ownValue(caseB, "globalMedOuter"), 1150);
       assert.equal(ownValue(caseB, "buildCallsBeforeFirst"), 0);
-      assert.equal(ownValue(caseB, "activeDeallocs"), 2);
+      assert.equal(ownValue(caseB, "cascadeDeallocs"), 2);
       assert.equal(ownValue(caseB, "orphan1Pruned"), true);
       assert.equal(ownValue(caseB, "orphan2Pruned"), true);
 
-      // Case C: 0_5 untouched alongside 1_0
+      // Case C: 0_5 isolated alongside 1_0 (zero orphan pruning, zero warnings)
       assert.equal(ownValue(caseC, "overrideActive"), false);
+      assert.equal(ownValue(caseC, "retired"), false);
+      assert.equal(ownValue(caseC, "orphanPruneGuardActive"), false);
       assert.equal(ownValue(caseC, "reason"), "non_1_0_tree_version");
+      assert.equal(ownValue(caseC, "warningCount"), 0);
       assert.equal(ownValue(caseC, "node05Radius"), 2);
-      assert.equal(ownValue(caseC, "treeStateFlag"), undefined);
+      assert.equal(ownValue(caseC, "deallocs05"), 0);
+      assert.equal(ownValue(caseC, "orphanKept"), true);
 
-      // Case D: env disabled + native Medium -> restored node to Medium (2), zero extra pruning
+      // Case D: env disabled + upstream native Very Large -> keeps upstream=4, effective=4, zero pruning, zero warnings
       assert.equal(ownValue(caseD, "overrideActive"), false);
+      assert.equal(ownValue(caseD, "retired"), false);
+      assert.equal(ownValue(caseD, "orphanPruneGuardActive"), false);
       assert.equal(ownValue(caseD, "reason"), "env_disabled");
-      assert.equal(ownValue(caseD, "restoredRadius"), 2);
-      assert.equal(ownValue(caseD, "disabledDeallocs"), 0);
+      assert.equal(ownValue(caseD, "warningCount"), 0);
+      assert.equal(ownValue(caseD, "upstreamRadius"), 4);
+      assert.equal(ownValue(caseD, "effectiveRadius"), 4);
+      assert.equal(ownValue(caseD, "nodeRadius"), 4);
+      assert.equal(ownValue(caseD, "disabledVlDeallocs"), 0);
       assert.equal(ownValue(caseD, "orphanKept"), true);
-      assert.equal(ownValue(caseD, "treeStateFlag"), undefined);
 
-      // Case E: env disabled + upstream native Very Large -> keeps upstream=4, effective=4, overrideActive=false, zero pruning
+      // Case E: Medium radius (radiusIndex = 2) on 1_0 (<0.28.0 engine) -> NEVER retired, explicit upgrade warning
       assert.equal(ownValue(caseE, "overrideActive"), false);
       assert.equal(ownValue(caseE, "retired"), false);
-      assert.equal(ownValue(caseE, "reason"), "env_disabled");
-      assert.equal(ownValue(caseE, "upstreamRadius"), 4);
-      assert.equal(ownValue(caseE, "effectiveRadius"), 4);
-      assert.equal(ownValue(caseE, "nodeRadius"), 4);
-      assert.equal(ownValue(caseE, "disabledVlDeallocs"), 0);
-      assert.equal(ownValue(caseE, "orphanKept"), true);
-      assert.equal(ownValue(caseE, "treeStateFlag"), undefined);
+      assert.equal(ownValue(caseE, "reason"), "upstream_below_very_large");
+      assert.notEqual(ownValue(caseE, "reason"), "upstream_very_large");
+      assert.equal(ownValue(caseE, "upstreamRadius"), 2);
+      assert.equal(ownValue(caseE, "effectiveRadius"), 2);
+      assert.equal(ownValue(caseE, "warningCount"), 1);
+      assert.equal(ownValue(caseE, "warningCode"), "entwined_realities_radius_below_very_large");
+      const warnMsgE = ownValue(caseE, "warningMessage");
+      assert.ok(typeof warnMsgE === "string" && warnMsgE.includes("pob2 update"));
+      assert.equal(ownValue(caseE, "diagWarning"), warnMsgE);
+
+      // Case F: Unreadable / missing radius (nil) on 1_0 -> NEVER retired, explicit upgrade warning
+      assert.equal(ownValue(caseF, "overrideActive"), false);
+      assert.equal(ownValue(caseF, "retired"), false);
+      assert.equal(ownValue(caseF, "reason"), "upstream_radius_unreadable");
+      assert.notEqual(ownValue(caseF, "reason"), "upstream_very_large");
+      assert.equal(ownValue(caseF, "upstreamRadius"), undefined);
+      assert.equal(ownValue(caseF, "effectiveRadius"), undefined);
+      assert.equal(ownValue(caseF, "warningCount"), 1);
+      assert.equal(ownValue(caseF, "warningCode"), "entwined_realities_radius_unreadable");
+      const warnMsgF = ownValue(caseF, "warningMessage");
+      assert.ok(typeof warnMsgF === "string" && warnMsgF.includes("pob2 update"));
+      assert.equal(ownValue(caseF, "diagWarning"), warnMsgF);
 
       // 4-quadrant parseTreeGraphFromLua parity using real 1_0 tree.lua (synthesizes both Medium & Very Large)
       const tree10Path = path.join(LIVE_ENGINE_DIR, "PoE2", "TreeData", "1_0", "tree.lua");

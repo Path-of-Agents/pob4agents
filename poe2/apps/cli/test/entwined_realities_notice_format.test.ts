@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { formatEntwinedRealitiesOverrideNotice } from "@pob4agents/game-data";
+import { formatLoadMarkdown } from "../src/cli/commands/builds/build_io_format.js";
 import { formatSummaryMarkdown } from "../src/cli/commands/builds/inspect_format.js";
 import { formatTreeInspectMarkdown } from "../src/cli/commands/builds/tree_format.js";
 
-describe("CLI targeted Entwined Realities 1.0.1 preview notice formatting", () => {
-  it("appends 1-line notice to summary and tree markdown only when entwinedRealitiesNotice is present", () => {
-    const notice = formatEntwinedRealitiesOverrideNotice("zh");
+describe("CLI Entwined Realities (#32905) <0.28.0 engine warning formatting", () => {
+  it("renders non-silent <0.28.0 upgrade warning on summary, tree, and load markdown while emitting zero warnings on v0.28.1", () => {
+    const warnMsg =
+      "Loaded PoB2 engine reports Entwined Realities (#32905) radiusIndex=2 (<4, Very Large 1260) on treeVersion=1_0; PoB2 <0.28.0 drops jump-allocated nodes outside Medium radius. Run `pob2 update` to upgrade to PoB2 >= 0.28.0.";
+    const engineWarning = {
+      issue: "#32905",
+      code: "entwined_realities_radius_below_very_large",
+      severity: "warning",
+      message: warnMsg,
+    };
+
     const baseSummary = {
       build: { level: 90, className: "Druid", ascendClassName: "Oracle" },
       primaryDpsKey: "CombinedDPS",
@@ -18,15 +26,68 @@ describe("CLI targeted Entwined Realities 1.0.1 preview notice formatting", () =
       defence: { FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: 0 },
       warnings: [],
     };
-    const mdWithout = formatSummaryMarkdown(baseSummary, undefined, "zh");
-    const mdWith = formatSummaryMarkdown(
-      { ...baseSummary, entwinedRealitiesOverrideActive: true, entwinedRealitiesNotice: notice },
+    const mdHealthy = formatSummaryMarkdown(
+      {
+        ...baseSummary,
+        engineDiagnostics: {
+          entwinedRealitiesShield: {
+            installed: true,
+            retired: true,
+            upstreamRadiusIndex: 4,
+            effectiveRadiusIndex: 4,
+            reason: "upstream_very_large",
+          },
+          engineWarnings: [],
+        },
+      },
       undefined,
-      "zh",
+      "en",
     );
-    assert.equal(mdWithout.includes("1.0.1 preview"), false);
-    assert.equal(mdWith, `${mdWithout}\n- [1.0.1 preview] ${notice}`);
+    assert.equal(mdHealthy.includes("#32905"), false);
+    assert.equal(mdHealthy.includes("pob2 update"), false);
 
+    // Summary surfaces warning from engineWarnings and deduplicates against shield fallback
+    const mdWithWarn = formatSummaryMarkdown(
+      {
+        ...baseSummary,
+        engineDiagnostics: {
+          entwinedRealitiesShield: {
+            installed: true,
+            retired: false,
+            upstreamRadiusIndex: 2,
+            effectiveRadiusIndex: 2,
+            reason: "upstream_below_very_large",
+            warning: warnMsg,
+          },
+          engineWarnings: [engineWarning],
+        },
+      },
+      undefined,
+      "en",
+    );
+    assert.equal(mdWithWarn.split(warnMsg).length - 1, 1);
+    assert.ok(mdWithWarn.includes(`- [engine] ${warnMsg}`));
+
+    // Summary fallback synthesizes upgrade warning from entwinedRealitiesShield even if engineWarnings is empty
+    const mdFallback = formatSummaryMarkdown(
+      {
+        ...baseSummary,
+        engineDiagnostics: {
+          entwinedRealitiesShield: {
+            installed: true,
+            retired: false,
+            upstreamRadiusIndex: null,
+            reason: "upstream_radius_unreadable",
+          },
+          engineWarnings: [],
+        },
+      },
+      undefined,
+      "en",
+    );
+    assert.ok(mdFallback.includes("- [engine]") && mdFallback.includes("pob2 update"));
+
+    // Tree markdown surfaces engineWarnings cleanly
     const baseTree = {
       className: "Druid",
       ascendClassName: "Oracle",
@@ -34,27 +95,23 @@ describe("CLI targeted Entwined Realities 1.0.1 preview notice formatting", () =
       ascendancyNotables: [],
       keystones: [],
     };
-    const treeWithout = formatTreeInspectMarkdown(baseTree, "zh");
-    const treeWith = formatTreeInspectMarkdown(
-      { ...baseTree, entwinedRealitiesOverrideActive: true, entwinedRealitiesNotice: notice },
-      "zh",
+    const treeHealthy = formatTreeInspectMarkdown(baseTree, "en");
+    assert.equal(treeHealthy.includes("#32905"), false);
+    const treeWithWarn = formatTreeInspectMarkdown(
+      { ...baseTree, engineWarnings: [engineWarning] },
+      "en",
     );
-    assert.equal(treeWithout.includes("1.0.1 preview"), false);
-    assert.equal(treeWith, `${treeWithout}\n- [1.0.1 preview] ${notice}`);
+    assert.ok(treeWithWarn.includes(`- [engine] ${warnMsg}`));
 
-    // Traditional Chinese (zh-TW) notice formatting
-    const noticeTw = formatEntwinedRealitiesOverrideNotice("zh-TW");
-    assert.ok(noticeTw.includes("先知") && noticeTw.includes("虛實交織"));
-    const mdTw = formatSummaryMarkdown(
-      { ...baseSummary, entwinedRealitiesOverrideActive: true, entwinedRealitiesNotice: noticeTw },
-      undefined,
-      "zh-TW",
+    // Load markdown surfaces engineWarnings cleanly
+    const loadWithWarn = formatLoadMarkdown(
+      {
+        buildInfo: { level: 90, className: "Druid", ascendClassName: "Oracle" },
+        engineWarnings: [engineWarning],
+      },
+      "main",
+      "en",
     );
-    assert.ok(mdTw.endsWith(`\n- [1.0.1 preview] ${noticeTw}`));
-    const treeTw = formatTreeInspectMarkdown(
-      { ...baseTree, entwinedRealitiesOverrideActive: true, entwinedRealitiesNotice: noticeTw },
-      "zh-TW",
-    );
-    assert.ok(treeTw.endsWith(`\n- [1.0.1 preview] ${noticeTw}`));
+    assert.ok(loadWithWarn.includes(`- [engine] ${warnMsg}`));
   });
 });
