@@ -14,6 +14,7 @@ import {
   BridgeClient,
   type BridgeClientFactory,
 } from "@pob4agents/lua-bridge";
+import { decodeTrade2Shortlink } from "@pob4agents/market";
 import type { HttpTransport } from "@pob4agents/platform";
 import { startDaemonServer } from "@pob4agents/pob2-cli";
 import { captureCli } from "./support/cli.js";
@@ -290,6 +291,9 @@ describe("CLI shopping lineage support, unique variance, CN poecurrency.top, and
         : [];
       assert.equal(offLineage.length, 1);
       assert.equal(offLineage[0]?.name, "Rakiata's Flow");
+      const decodedOffLineage = decodeTrade2Shortlink(String(offLineage[0]?.tradeUrl ?? ""));
+      assert.equal(decodedOffLineage.query.status.option, "securable");
+      assert.equal(decodedOffLineage.query.type, "拉其塔之流");
       const offWarnings = isUnknownArray(offJson.warnings) ? offJson.warnings.map(String) : [];
       assert.ok(offWarnings.some((w) => w.includes("[lineage-support]") && w.includes("Rakiata")));
       assert.ok(
@@ -318,9 +322,46 @@ describe("CLI shopping lineage support, unique variance, CN poecurrency.top, and
         : [];
       assert.equal(liveLineage.length, 1);
       assert.equal(liveLineage[0]?.name, "Rakiata's Flow");
+      const decodedLiveLineage = decodeTrade2Shortlink(String(liveLineage[0]?.tradeUrl ?? ""));
+      assert.equal(decodedLiveLineage.query.type, "拉其塔之流");
       const liveWarnings = isUnknownArray(liveJson.warnings) ? liveJson.warnings.map(String) : [];
       assert.ok(
         liveWarnings.some((w) => w.includes("[unique-roll-variance]") && w.includes("Ingenuity")),
+      );
+
+      // 3. CN poecurrency.top HTTP 500 failure falls back to offline_baseline AND surfaces fetch warning!
+      const cnFailCache = path.join(tmp, "cache-cn-fail");
+      const cnFailTransport: HttpTransport = async () => ({
+        status: 500,
+        headers: { "content-type": "text/plain" },
+        body: Buffer.from("upstream error", "utf8"),
+      });
+      const failShop = await captureCli(
+        [
+          "trade",
+          "shopping-list",
+          "--realm",
+          "cn",
+          "--league",
+          "Standard",
+          "--build-file",
+          buildFilePath,
+          "--json",
+        ],
+        {
+          runtimeDir: tmp,
+          env: { ...env, POB2_CACHE_DIR: cnFailCache },
+          httpTransport: cnFailTransport,
+        },
+      );
+      assert.equal(failShop.code, 0, `${failShop.stdout}\n${failShop.stderr}`);
+      const failJson: unknown = JSON.parse(failShop.stdout);
+      assert.ok(isRecord(failJson));
+      assert.equal(failJson.economyBasis, "offline_baseline");
+      const failWarnings = isUnknownArray(failJson.warnings) ? failJson.warnings.map(String) : [];
+      assert.ok(
+        failWarnings.some((w) => /poecurrency|500|offline_baseline/i.test(w)),
+        `expected CN fetch failure warning on offline_baseline fallback, got: ${JSON.stringify(failWarnings)}`,
       );
     } finally {
       await daemon.stop();

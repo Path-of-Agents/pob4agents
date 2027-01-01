@@ -120,4 +120,69 @@ describe("compare_prereqs post-equip net Spirit and attribute margins", () => {
     assert.equal(prereq.attributes.str.shortfall, 20);
     assert.equal(prereq.attributes.hasShortfall, true);
   });
+
+  it("blocks circular self-grant where an item's own +30 Str cannot satisfy its own 150 Str equip requirement", () => {
+    const mainXml = makeXml({
+      spirit: 100,
+      spiritUnreserved: 50,
+      str: 125,
+      dex: 50,
+      int: 50,
+      itemsXml: `<Item id="1">Rarity: RARE\nLight Tunic\nSimple Robe\nImplicits: 0\n+50 to maximum Life\n</Item>`,
+      slotsXml: `<Slot name="Body Armour" itemId="1"/>`,
+    });
+    const refXml = makeXml({
+      spirit: 100,
+      spiritUnreserved: 50,
+      str: 155,
+      dex: 50,
+      int: 50,
+      reqStr: 150,
+      itemsXml: `<Item id="1">Rarity: RARE\nTitan Plate\nFull Plate\nRequires Level 80, 150 Str\nImplicits: 0\n+30 to Strength\n</Item>`,
+      slotsXml: `<Slot name="Body Armour" itemId="1"/>`,
+    });
+
+    const prereq = computeComparePrereqDiff(mainXml, refXml);
+    assert.ok(prereq.attributes !== undefined);
+    // Post-equip total would be 155 >= 150, but pre-equip Str is only 125 < 150 -> shortfall 25!
+    assert.equal(prereq.attributes.str.mainPostEquip, 155);
+    assert.equal(prereq.attributes.str.preEquipAvailable, 125);
+    assert.equal(prereq.attributes.str.equipShortfall, 25);
+    assert.equal(prereq.attributes.str.shortfall, 25);
+    assert.equal(prereq.attributes.str.netMarginAfterEquip, -25);
+    assert.equal(prereq.attributes.hasShortfall, true);
+  });
+
+  it("allows another equippable item's attribute grant to unlock a higher-requirement item in legal equip order", () => {
+    const mainXml = makeXml({
+      spirit: 100,
+      spiritUnreserved: 50,
+      str: 125,
+      dex: 50,
+      int: 50,
+      itemsXml: `<Item id="1">Rarity: RARE\nLight Tunic\nSimple Robe\nImplicits: 0\n+50 to maximum Life\n</Item>`,
+      slotsXml: `<Slot name="Body Armour" itemId="1"/>`,
+    });
+    const refXml = makeXml({
+      spirit: 100,
+      spiritUnreserved: 50,
+      str: 195,
+      dex: 50,
+      int: 50,
+      reqStr: 150,
+      itemsXml: [
+        `<Item id="1">Rarity: RARE\nTitan Plate\nFull Plate\nRequires Level 80, 150 Str\nImplicits: 0\n+30 to Strength\n</Item>`,
+        `<Item id="2">Rarity: RARE\nAmber Charm\nAmber Amulet\nImplicits: 0\n+40 to Strength\n</Item>`,
+      ].join("\n    "),
+      slotsXml: `<Slot name="Body Armour" itemId="1"/>\n      <Slot name="Amulet" itemId="2"/>`,
+    });
+
+    const prereq = computeComparePrereqDiff(mainXml, refXml);
+    assert.ok(prereq.attributes !== undefined);
+    // Amber Amulet (req 0 <= 125) equips first -> 165 Str >= 150 -> Titan Plate equips cleanly!
+    assert.equal(prereq.attributes.str.mainPostEquip, 195);
+    assert.equal(prereq.attributes.str.shortfall, 0);
+    assert.equal(prereq.attributes.str.netMarginAfterEquip, 45);
+    assert.equal(prereq.attributes.hasShortfall, false);
+  });
 });

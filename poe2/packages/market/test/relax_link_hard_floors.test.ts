@@ -128,7 +128,7 @@ describe("relax_link hard load-bearing floor protection and fail-closed verifica
 
     const checkLowered = verifyRelaxedLinkPreservesHardFloors(strictQuery, loweredLink.url);
     assert.equal(checkLowered.ok, false);
-    assert.ok(checkLowered.violations.some((v) => v.includes("lowered (35->25)")));
+    assert.ok(checkLowered.violations.some((v) => v.includes("(35->25)")));
 
     const withdrawn = buildStrictAndRelaxedLinks("intl", "Standard", strictQuery, {
       buildShortlink: () => loweredLink,
@@ -158,7 +158,7 @@ describe("relax_link hard load-bearing floor protection and fail-closed verifica
     );
     const checkMaxOnly = verifyRelaxedLinkPreservesHardFloors(strictQuery, maxOnlyLink.url);
     assert.equal(checkMaxOnly.ok, false);
-    assert.ok(checkMaxOnly.violations.some((v) => v.includes("lost its lower bound")));
+    assert.ok(checkMaxOnly.violations.some((v) => v.includes("no lower bound")));
     assert.ok(checkMaxOnly.violations.some((v) => v.includes("explicit.stat_3981240776")));
   });
 });

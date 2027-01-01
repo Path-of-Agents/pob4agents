@@ -65,11 +65,23 @@ function buildIntakePanel(
   const scenDpsRatio = readFiniteNumber(dehydration, "scenarioDeltaDpsRatio", Number.NaN);
 
   const resistsRaw = diagnoseResult.audit.resistances.elements;
+  const energyShield = readFiniteNumber(def, "EnergyShield", 0);
+  const esChaosCi = diagnoseResult.audit.esChaosCi;
+  const isCI =
+    readBooleanOr(def, "chaosImmune", false) ||
+    readBooleanOr(esChaosCi, "chaosImmune", false) ||
+    readBooleanOr(esChaosCi, "isCI", false) ||
+    (summary.life <= 1 && (energyShield > 0 || resistsRaw.Chaos.final === 100));
+  const rawChaosMaxHit = readFiniteNumber(def, "ChaosMaximumHitTaken", 0);
+  const chaosImmune =
+    readBooleanOr(def, "chaosImmune", false) ||
+    readBooleanOr(esChaosCi, "chaosImmune", false) ||
+    (isCI && rawChaosMaxHit <= 0);
   const resists = {
     Fire: `${resistsRaw.Fire.final}/${resistsRaw.Fire.cap}${resistsRaw.Fire.overcapBuffer > 0 ? `(+${Math.round(resistsRaw.Fire.overcapBuffer)})` : ""}`,
     Cold: `${resistsRaw.Cold.final}/${resistsRaw.Cold.cap}${resistsRaw.Cold.overcapBuffer > 0 ? `(+${Math.round(resistsRaw.Cold.overcapBuffer)})` : ""}`,
     Lightning: `${resistsRaw.Lightning.final}/${resistsRaw.Lightning.cap}${resistsRaw.Lightning.overcapBuffer > 0 ? `(+${Math.round(resistsRaw.Lightning.overcapBuffer)})` : ""}`,
-    Chaos: `${resistsRaw.Chaos.final}/${resistsRaw.Chaos.cap}`,
+    Chaos: isCI || chaosImmune ? "100% (CI)" : `${resistsRaw.Chaos.final}/${resistsRaw.Chaos.cap}`,
   };
 
   const spiritSummary = diagnoseResult.spirit;
@@ -82,7 +94,6 @@ function buildIntakePanel(
       : rawStats !== undefined
         ? readFiniteNumber(rawStats, "Mana", 0)
         : 0;
-  const energyShield = readFiniteNumber(def, "EnergyShield", 0);
   const spiritUnreserved =
     spiritSummary?.unreserved ??
     (rawStats !== undefined
@@ -92,17 +103,6 @@ function buildIntakePanel(
 
   const physMaxHit = readFiniteNumber(def, "PhysicalMaximumHitTaken", 0);
   const eleMaxHit = readFiniteNumber(def, "EleMaxHit", 0);
-  const esChaosCi = diagnoseResult.audit.esChaosCi;
-  const isCI =
-    readBooleanOr(def, "chaosImmune", false) ||
-    readBooleanOr(esChaosCi, "chaosImmune", false) ||
-    readBooleanOr(esChaosCi, "isCI", false) ||
-    (summary.life <= 1 && (energyShield > 0 || resistsRaw.Chaos.final === 100));
-  const rawChaosMaxHit = readFiniteNumber(def, "ChaosMaximumHitTaken", 0);
-  const chaosImmune =
-    readBooleanOr(def, "chaosImmune", false) ||
-    readBooleanOr(esChaosCi, "chaosImmune", false) ||
-    (isCI && rawChaosMaxHit <= 0);
   const chaosMaxHit = chaosImmune ? 0 : rawChaosMaxHit;
   const attrDeficits =
     diagnoseResult.attrDeficits ??

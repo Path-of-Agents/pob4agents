@@ -63,6 +63,7 @@ export interface ShoppingGemInput {
 export interface ShoppingLocalizationMap {
   readonly uniqueToLocal?: Readonly<Record<string, string>> | undefined;
   readonly baseToLocal?: Readonly<Record<string, string>> | undefined;
+  readonly gemToLocal?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface ShoppingListInput {
@@ -392,7 +393,14 @@ export function buildShoppingList(input: ShoppingListInput): ShoppingListResult 
     }
   }
 
-  const lineage = buildLineageSupportEntries(input.gems, input.realm, input.league, currency);
+  const lineage = buildLineageSupportEntries(
+    input.gems,
+    input.realm,
+    input.league,
+    currency,
+    input.localization?.gemToLocal ?? input.localization?.baseToLocal,
+    missingTranslations,
+  );
   warnings.push(...lineage.warnings);
 
   const economyBasis = determineShoppingEconomyBasis(input.realm, input.priceBook);
@@ -400,9 +408,10 @@ export function buildShoppingList(input: ShoppingListInput): ShoppingListResult 
     warnings.push(
       `Realm '${input.realm}' uses INTL GGG CDN CX ratios as relative reference (economyBasis: 'intl_cx_reference').`,
     );
-  } else if (economyBasis === "cn_poecurrency_live" && input.priceBook !== undefined) {
+  }
+  if (input.priceBook !== undefined) {
     for (const w of input.priceBook.warnings) {
-      if (!warnings.includes(w)) {
+      if (w.trim().length > 0 && !warnings.includes(w)) {
         warnings.push(w);
       }
     }

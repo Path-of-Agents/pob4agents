@@ -570,4 +570,79 @@ io.stdout:write(dkjson.encode({
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("preserves stripped resist, attribute, and Spirit floors in trade_kernel.lua inline fallback when WSK.collect_stripped_deficits is absent", {
+    skip: engineDir.length === 0,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-trade-fallback-"));
+    try {
+      const parsed = runLuajitHarness(
+        engineDir,
+        runtimeDir,
+        "trade-kernel-fallback",
+        `
+local real_wsk = require("weighted_search_kernel")
+local partial_wsk = {}
+for k, v in pairs(real_wsk) do
+  if k ~= "collect_stripped_deficits" then partial_wsk[k] = v end
+end
+package.loaded["weighted_search_kernel"] = partial_wsk
+
+local fake_tqg = {
+  tradeTypeIndex = 1,
+  WeightedRatioOutputs = function(_base, out) return (out and out.CombinedDPS) or 1000 end,
+  StartQuery = function(self)
+    self.requesterCallback(self.requesterContext, {
+      query = {
+        status = { option = "securable" },
+        stats = {
+          { type = "weight", value = { min = 1 }, filters = { { id = "explicit.stat_life", value = { weight = 10 } } } },
+        },
+      },
+    }, nil)
+  end,
+  statLabels = { ["explicit.stat_life"] = "+# to maximum Life" },
+}
+local base_out = { FireResist = 60, FireResistMax = 75, Str = 120, ReqStr = 110, SpiritUnreserved = 10, CombinedDPS = 1000 }
+local stripped_out = { FireResist = 35, FireResistMax = 75, Str = 95, ReqStr = 110, SpiritUnreserved = -25, CombinedDPS = 800 }
+_G.data = {
+  powerStatList = { { stat = "CombinedDPS", label = "Combined DPS" } },
+}
+local fake_build = {
+  data = {
+    powerStatList = { { stat = "CombinedDPS", label = "Combined DPS" } },
+    itemBases = {},
+  },
+  itemsTab = {
+    slots = { ["Ring 1"] = { selItemId = 1 } },
+    items = { [1] = { name = "Test Ring", baseName = "Ruby Ring", explicitModLines = {} } },
+  },
+  calcsTab = {
+    mainOutput = base_out,
+    GetMiscCalculator = function()
+      return function() return stripped_out end, base_out
+    end,
+  },
+}
+package.loaded["pob_host"] = {
+  json_obj = function(t) return t or {} end,
+  now_ms = function() return 1 end,
+  get_build = function() return fake_build end,
+}
+package.loaded["Classes.TradeQueryGenerator"] = nil
+local tk = require("trade_kernel")
+tk._cached_tqg = fake_tqg
+local res = tk.rpc_handlers.trade_generate_query({ slotName = "Ring 1", league = "Standard", weightedKernel = true })
+io.stdout:write(dkjson.encode({ keeps = res.weightedPlan and res.weightedPlan.keeps or {} }), "\\n")
+`,
+      );
+      const keeps = Array.isArray(parsed.keeps) ? parsed.keeps.filter(isRecord) : [];
+      const byId = new Map(keeps.map((k) => [String(k.id), readOptionalNumber(k, "min")]));
+      assert.equal(byId.get("pseudo.pseudo_total_fire_resistance"), 40);
+      assert.equal(byId.get("pseudo.pseudo_total_strength"), 15);
+      assert.equal(byId.get("explicit.stat_3981240776"), 25);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });

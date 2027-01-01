@@ -6,7 +6,7 @@ import {
   type RuntimeTreeTopology,
   resolveJewelRadius,
 } from "@pob4agents/analyzer";
-import { isRecord, ownValue, readNonBlankString, readOptionalNumber } from "@pob4agents/core";
+import { isRecord, readNonBlankString, readOptionalNumber } from "@pob4agents/core";
 import { BuildTransaction, captureDigest } from "@pob4agents/lua-bridge";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import {
@@ -30,6 +30,7 @@ import {
   statSnapshotFromPobStats,
   stripReplaceableRunesFromItemRaw,
 } from "@pob4agents/solvers";
+import { collectAttributeNodes } from "./live_rebalance_helpers.js";
 
 const CHARM_SLOTS: ReadonlySet<string> = new Set(["Charm 1", "Charm 2", "Charm 3"]);
 const FLASK_SLOTS: ReadonlySet<string> = new Set(["Flask 1", "Flask 2"]);
@@ -54,35 +55,9 @@ const ATTR_NAME_TO_IDX: Readonly<Record<AttributeKey, number>> = {
   int: 3,
 };
 const GIANTS_BLOOD_RE = /giant'?s\s+blood/i;
+const CHAOS_INOCULATION_RE = /chaos\s+inoculation/i;
 const RADIUS_JEWEL_RE =
   /(?:from nothing|controlled metamorphosis|against the darkness|time-lost|undying hate|heroic tragedy|radius:)/i;
-
-function parseOverrideAttr(rawOv: unknown): AttributeKey | null {
-  if (typeof rawOv === "number") {
-    if (rawOv === 1) return "str";
-    if (rawOv === 2) return "dex";
-    if (rawOv === 3) return "int";
-    return null;
-  }
-  if (typeof rawOv === "string") {
-    const low = rawOv.trim().toLowerCase();
-    if (low === "1" || low === "str" || low === "strength") return "str";
-    if (low === "2" || low === "dex" || low === "dexterity") return "dex";
-    if (low === "3" || low === "int" || low === "intelligence") return "int";
-    return null;
-  }
-  if (isRecord(rawOv)) {
-    const name =
-      `${readNonBlankString(rawOv, "name") ?? ""} ${readNonBlankString(rawOv, "attr") ?? ""}`.toLowerCase();
-    if (name.includes("str")) return "str";
-    if (name.includes("dex")) return "dex";
-    if (name.includes("int")) return "int";
-    if ((readOptionalNumber(rawOv, "grantedStrength") ?? 0) > 0) return "str";
-    if ((readOptionalNumber(rawOv, "grantedDexterity") ?? 0) > 0) return "dex";
-    if ((readOptionalNumber(rawOv, "grantedIntelligence") ?? 0) > 0) return "int";
-  }
-  return null;
-}
 
 async function readWorkerStats(worker: AnalyzerWorker): Promise<Record<string, unknown>> {
   const res = await worker.call("get_stats", {});
@@ -96,6 +71,7 @@ async function readLiveSnapshot(
     readonly level: number;
     readonly ascendancy: string;
     readonly giantsBlood: boolean;
+    readonly chaosImmune: boolean;
   },
 ): Promise<StatSnapshot> {
   const ws1Stats = await readWorkerStats(worker);
@@ -109,6 +85,7 @@ async function readLiveSnapshot(
     level: params.level,
     ascendancy: params.ascendancy,
     giantsBlood: params.giantsBlood,
+    chaosImmune: params.chaosImmune,
     ws2Stats,
   });
 }
@@ -117,79 +94,6 @@ interface LiveSlotAuditEntry {
   readonly audit: EquippedSlotAudit;
   readonly strippedRawText: string;
   readonly strippedRunes: readonly string[];
-}
-
-function collectAttributeNodes(
-  nodesMap: Readonly<Record<string, unknown>>,
-  allocatedNodes: readonly unknown[],
-  overrides: Readonly<Record<string, unknown>>,
-  nodeModes: Readonly<Record<string, unknown>>,
-  ws1Set: ReadonlySet<number>,
-  ws2Set: ReadonlySet<number>,
-  ws3Set: ReadonlySet<number>,
-  radiusJewelNodes: readonly number[],
-  radiusProtection: number,
-): AttributeNodeInfo[] {
-  const jewelCoords: Array<readonly [number, number]> = [];
-  for (const jnid of radiusJewelNodes) {
-    const jnd = ownValue(nodesMap, String(jnid));
-    if (isRecord(jnd)) {
-      const x = readOptionalNumber(jnd, "x");
-      const y = readOptionalNumber(jnd, "y");
-      if (x !== undefined && y !== undefined) {
-        jewelCoords.push([x, y]);
-      }
-    }
-  }
-
-  const out: AttributeNodeInfo[] = [];
-  for (const rawNid of allocatedNodes) {
-    if (typeof rawNid !== "number" || !Number.isFinite(rawNid)) {
-      continue;
-    }
-    const nid = Math.trunc(rawNid);
-    const nd = ownValue(nodesMap, String(nid));
-    if (!isRecord(nd)) {
-      continue;
-    }
-    const isAttrNode =
-      nd.attribute === true ||
-      nd.isAttribute === true ||
-      readNonBlankString(nd, "name")?.toLowerCase() === "attribute";
-    if (!isAttrNode) {
-      continue;
-    }
-    const curAttr = parseOverrideAttr(ownValue(overrides, String(nid)));
-    if (curAttr === null) {
-      continue;
-    }
-    const rawMode = readOptionalNumber(nodeModes, String(nid));
-    const modeNum =
-      rawMode !== undefined
-        ? Math.trunc(rawMode)
-        : ws1Set.has(nid)
-          ? 1
-          : ws2Set.has(nid)
-            ? 2
-            : ws3Set.has(nid)
-              ? 3
-              : 0;
-    const allocMode: 0 | 1 | 2 | 3 = modeNum === 1 ? 1 : modeNum === 2 ? 2 : modeNum === 3 ? 3 : 0;
-
-    let inRadiusJewel = false;
-    const nx = readOptionalNumber(nd, "x");
-    const ny = readOptionalNumber(nd, "y");
-    if (jewelCoords.length > 0 && nx !== undefined && ny !== undefined) {
-      for (const [jx, jy] of jewelCoords) {
-        if (Math.hypot(nx - jx, ny - jy) <= radiusProtection) {
-          inRadiusJewel = true;
-          break;
-        }
-      }
-    }
-    out.push({ nodeId: nid, currentAttr: curAttr, allocMode, inRadiusJewel });
-  }
-  return out;
 }
 
 export interface RunLiveFixGapsOptions {
@@ -381,6 +285,7 @@ async function executeLiveFixGapsTransaction(
     readonly ascendancy: string;
     readonly isShaman: boolean;
     readonly giantsBlood: boolean;
+    readonly chaosImmune: boolean;
     readonly overcapTarget: number;
     readonly chaosTarget: number;
     readonly apply: boolean;
@@ -398,6 +303,7 @@ async function executeLiveFixGapsTransaction(
     level: params.level,
     ascendancy: params.ascendancy,
     giantsBlood: params.giantsBlood,
+    chaosImmune: params.chaosImmune,
   };
   const beforeDigest = await captureDigest(worker);
   const tx = new BuildTransaction(worker, {
@@ -536,11 +442,16 @@ export async function runLiveFixGaps(
   const allocatedNodes = isUnknownArray(tstate.allocatedNodes) ? tstate.allocatedNodes : [];
 
   let giantsBlood = false;
+  let chaosImmune = false;
   for (const rawNid of allocatedNodes) {
     if (typeof rawNid !== "number") continue;
     const nd = nodesMap[String(Math.trunc(rawNid))];
-    if (isRecord(nd) && GIANTS_BLOOD_RE.test(readNonBlankString(nd, "name") ?? "")) {
+    const ndName = isRecord(nd) ? (readNonBlankString(nd, "name") ?? "") : "";
+    if (GIANTS_BLOOD_RE.test(ndName)) {
       giantsBlood = true;
+    }
+    if (CHAOS_INOCULATION_RE.test(ndName)) {
+      chaosImmune = true;
     }
   }
 
@@ -602,15 +513,17 @@ export async function runLiveFixGaps(
     ascendancy,
     isShaman,
     giantsBlood,
+    chaosImmune,
     overcapTarget: options.overcapTarget,
     chaosTarget: options.chaosTarget,
     apply,
   });
 
   const afterVerified = txOut.afterVerified;
+  const effectiveChaosTarget = afterVerified.chaosImmune === true ? 0 : options.chaosTarget;
   const finalHard: Record<string, number> = {
     ...effectiveAttrDeficits(afterVerified),
-    ...resistanceHardDeficits(afterVerified, options.chaosTarget),
+    ...resistanceHardDeficits(afterVerified, effectiveChaosTarget),
     spirit: spiritDeficit(afterVerified),
   };
   const stage5 = buildStage5Fallback(
@@ -628,12 +541,14 @@ export async function runLiveFixGaps(
 
   return {
     ...txOut.report,
+    chaosTarget: effectiveChaosTarget,
+    ...(afterVerified.chaosImmune === true ? { chaosImmune: true as const } : {}),
     afterVerified,
-    allHardFloorsMet: allHardFloorsMet(afterVerified, options.chaosTarget, options.overcapTarget),
+    allHardFloorsMet: allHardFloorsMet(afterVerified, effectiveChaosTarget, options.overcapTarget),
     resistanceAuditAfter: auditResistances(
       afterVerified,
       options.overcapTarget,
-      options.chaosTarget,
+      effectiveChaosTarget,
     ),
     stage5,
     warnings: [...new Set([...warnings, ...txOut.extraWarnings, ...txOut.report.warnings])],

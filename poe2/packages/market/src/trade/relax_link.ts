@@ -169,6 +169,46 @@ function collectEnabledAndBounds(query: Trade2QueryBody): ReadonlyMap<string, Ag
 }
 
 /**
+ * Audit a candidate/degraded/relaxed Trade2 query against the original query to guarantee that NO
+ * enabled hard `and` constraint (resistance, attribute, Spirit, explicit floor) was dropped,
+ * lowered, or collapsed to `max`-only.
+ */
+export function verifyQueryPreservesHardAndFloors(
+  originalQuery: Trade2QueryBody,
+  candidateQuery: Trade2QueryBody,
+): HardFloorVerificationResult {
+  const expected = collectEnabledAndBounds(originalQuery);
+  if (expected.size === 0) {
+    return { ok: true, violations: [] };
+  }
+  const actual = collectEnabledAndBounds(candidateQuery);
+  const violations: string[] = [];
+  for (const [key, req] of expected.entries()) {
+    const id = key.split("\0")[0] ?? key;
+    const got = actual.get(key);
+    if (got === undefined || got.count === 0) {
+      violations.push(`dropped mandatory 'and' constraint '${id}'`);
+      continue;
+    }
+    if (req.maxMin !== undefined) {
+      if (got.maxMin === undefined) {
+        violations.push(`collapsed '${id}' (min>=${req.maxMin}) to max-only / no lower bound`);
+      } else if (got.maxMin < req.maxMin) {
+        violations.push(`weakened '${id}' lower bound (${req.maxMin}->${got.maxMin})`);
+      }
+    }
+    if (req.minMax !== undefined) {
+      if (got.minMax === undefined) {
+        violations.push(`dropped '${id}' upper bound (max<=${req.minMax})`);
+      } else if (got.minMax > req.minMax) {
+        violations.push(`loosened '${id}' upper bound (${req.minMax}->${got.minMax})`);
+      }
+    }
+  }
+  return { ok: violations.length === 0, violations };
+}
+
+/**
  * Decode a generated relaxed Trade2 shortlink and verify that `status.option === "securable"`
  * and every hard load-bearing `and` constraint from `strictQuery` survived intact (`>=` original floor).
  */
@@ -189,30 +229,8 @@ export function verifyRelaxedLinkPreservesHardFloors(
     violations.push(`status.option mutated to '${String(decoded.query.status.option)}'`);
   }
 
-  const expected = collectEnabledAndBounds(strictQuery);
-  const actual = collectEnabledAndBounds(decoded);
-  for (const [key, req] of expected.entries()) {
-    const id = key.split("\0")[0] ?? key;
-    const got = actual.get(key);
-    if (got === undefined || got.count === 0) {
-      violations.push(`hard 'and' constraint '${id}' missing after relaxation`);
-      continue;
-    }
-    if (req.maxMin !== undefined) {
-      if (got.maxMin === undefined) {
-        violations.push(`hard 'and' floor '${id}' (min>=${req.maxMin}) lost its lower bound`);
-      } else if (got.maxMin < req.maxMin) {
-        violations.push(`hard 'and' floor '${id}' lowered (${req.maxMin}->${got.maxMin})`);
-      }
-    }
-    if (req.minMax !== undefined) {
-      if (got.minMax === undefined) {
-        violations.push(`hard 'and' upper bound '${id}' (max<=${req.minMax}) dropped`);
-      } else if (got.minMax > req.minMax) {
-        violations.push(`hard 'and' upper bound '${id}' loosened (${req.minMax}->${got.minMax})`);
-      }
-    }
-  }
+  const andAudit = verifyQueryPreservesHardAndFloors(strictQuery, decoded);
+  violations.push(...andAudit.violations);
 
   return { ok: violations.length === 0, violations };
 }

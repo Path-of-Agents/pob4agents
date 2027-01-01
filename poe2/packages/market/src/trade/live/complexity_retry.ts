@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { Trade2QueryBody, Trade2StatGroup } from "@pob4agents/schema";
+import {
+  type HardFloorVerificationResult as HardAndAuditResult,
+  verifyQueryPreservesHardAndFloors,
+} from "../relax_link.js";
 import { lockSecurableQuery } from "../securable.js";
+
+export { type HardAndAuditResult, verifyQueryPreservesHardAndFloors };
 
 const AUTH_RETRY_FILTER_CAPS = [12, 6] as const;
 const GUEST_SOFT_RETRY_FILTER_CAPS = [4, 2] as const;
@@ -8,90 +14,6 @@ const GUEST_SOFT_RETRY_FILTER_CAPS = [4, 2] as const;
 export interface ComplexityRetryStep {
   readonly query: Trade2QueryBody;
   readonly warnings: readonly string[];
-}
-
-export interface HardAndAuditResult {
-  readonly ok: boolean;
-  readonly violations: readonly string[];
-}
-
-function hardAndKey(id: string, option: string | number | undefined): string {
-  return `${id}\0${option === undefined ? "" : `${typeof option}:${String(option)}`}`;
-}
-
-interface HardAndFloorSummary {
-  count: number;
-  maxMin: number | undefined;
-  minMax: number | undefined;
-}
-
-function indexEnabledAndConstraints(
-  query: Trade2QueryBody,
-): ReadonlyMap<string, HardAndFloorSummary> {
-  const byKey = new Map<string, HardAndFloorSummary>();
-  for (const grp of query.query.stats ?? []) {
-    if (grp.disabled === true || grp.type !== "and") {
-      continue;
-    }
-    for (const f of grp.filters) {
-      if (f.disabled === true) {
-        continue;
-      }
-      const key = hardAndKey(f.id, f.value?.option);
-      const cur = byKey.get(key) ?? { count: 0, maxMin: undefined, minMax: undefined };
-      cur.count += 1;
-      const minVal = f.value?.min;
-      if (typeof minVal === "number" && Number.isFinite(minVal)) {
-        cur.maxMin = cur.maxMin === undefined ? minVal : Math.max(cur.maxMin, minVal);
-      }
-      const maxVal = f.value?.max;
-      if (typeof maxVal === "number" && Number.isFinite(maxVal)) {
-        cur.minMax = cur.minMax === undefined ? maxVal : Math.min(cur.minMax, maxVal);
-      }
-      byKey.set(key, cur);
-    }
-  }
-  return byKey;
-}
-
-/**
- * Audit a degraded/executed Trade2 query against the original query to guarantee that NO enabled
- * hard `and` constraint (resistance, attribute, Spirit, explicit floor) was dropped, lowered,
- * or collapsed to `max`-only.
- */
-export function verifyQueryPreservesHardAndFloors(
-  originalQuery: Trade2QueryBody,
-  candidateQuery: Trade2QueryBody,
-): HardAndAuditResult {
-  const expected = indexEnabledAndConstraints(originalQuery);
-  if (expected.size === 0) {
-    return { ok: true, violations: [] };
-  }
-  const actual = indexEnabledAndConstraints(candidateQuery);
-  const violations: string[] = [];
-  for (const [key, req] of expected.entries()) {
-    const id = key.split("\0")[0] ?? key;
-    const got = actual.get(key);
-    if (got === undefined || got.count === 0) {
-      violations.push(`dropped mandatory 'and' constraint '${id}'`);
-      continue;
-    }
-    if (req.maxMin !== undefined) {
-      if (got.maxMin === undefined) {
-        violations.push(`collapsed '${id}' (min>=${req.maxMin}) to max-only / no lower bound`);
-      } else if (got.maxMin < req.maxMin) {
-        violations.push(`weakened '${id}' lower bound (${req.maxMin}->${got.maxMin})`);
-      }
-    }
-    if (req.minMax !== undefined) {
-      if (got.minMax === undefined) {
-        violations.push(`dropped '${id}' upper bound (max<=${req.minMax})`);
-      } else if (got.minMax > req.minMax) {
-        violations.push(`loosened '${id}' upper bound (${req.minMax}->${got.minMax})`);
-      }
-    }
-  }
-  return { ok: violations.length === 0, violations };
 }
 
 function trimStatGroup(

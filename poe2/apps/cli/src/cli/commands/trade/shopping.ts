@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import path from "node:path";
-import { fetchCnPoeCurrencyBook } from "@pob4agents/atlas";
 import {
   AppError,
   EXIT_CODES,
@@ -10,39 +8,26 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { SQUIRE_ANTI_PRUNING_ADVISORY } from "@pob4agents/game-data";
-import { buildSupportMetaLookup, getGameDataStore } from "@pob4agents/game-store";
-import {
-  fetchPoeNinjaUniquePrices,
-  inferUniqueOverviewCategoryForSlot,
-  lookupUniquePriceEx,
-} from "@pob4agents/market";
 import {
   type AppraiseReportResult,
   buildAppraiseReport,
   buildShoppingList,
-  type CxPriceBook,
-  DEFAULT_CHAOS_RATE_EX,
-  DEFAULT_DIVINE_RATE_EX,
   extractCleanUniqueName,
   type GradDimEntry,
-  resolveCxCanonicalKey,
   type ShoppingGemInput,
   type ShoppingItemInput,
   type ShoppingListInput,
   type ShoppingListResult,
   type TradeFocusMode,
 } from "@pob4agents/market/pure";
-import { createNetHttpClient } from "@pob4agents/platform";
 import { loadRuneInstillCatalog, parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import {
-  isEffectiveOffline,
   parseTrade2CurrencyFlag,
   parseTrade2RealmFlag,
-  resolveCliCxPriceBook,
   resolveDefaultLeagueForRealm,
 } from "./helpers.js";
 import {
@@ -52,6 +37,11 @@ import {
   parseLoadBearingEntry,
   parseOfflineBuildContextDoc,
 } from "./shopping_context.js";
+import {
+  enrichItemsWithL0UniquePrices,
+  loadLineageAndGemLocalization,
+  resolveShoppingPriceBook,
+} from "./shopping_enrichment.js";
 import { hasSquireInDaemonTradeResponses, hasSquireInOfflineBuildDoc } from "./squire_guard.js";
 
 function parseFocusMode(raw: string | undefined): TradeFocusMode {
@@ -129,90 +119,6 @@ function parseOfflineItems(rawList: unknown): ShoppingItemInput[] {
   return out;
 }
 
-function loadLineageGemNames(ctx: CliCommandContext): ReadonlySet<string> {
-  const names = new Set<string>();
-  try {
-    const store = getGameDataStore({
-      assetsDir: ctx.options.assetsDir,
-      env: ctx.env,
-    });
-    const lookup = buildSupportMetaLookup(store);
-    for (const [key, entry] of lookup.entries()) {
-      if (entry.isLineage) {
-        names.add(key);
-      }
-    }
-  } catch {
-    // Optional lineage catalog enrichment.
-  }
-  return names;
-}
-
-async function resolveShoppingPriceBook(
-  ctx: CliCommandContext,
-  league: string,
-  realm: ShoppingListInput["realm"],
-): Promise<CxPriceBook> {
-  if (realm !== "cn") {
-    return resolveCliCxPriceBook(ctx, league, realm);
-  }
-  const offline = isEffectiveOffline(ctx);
-  const envCacheDir = ctx.env.POB2_CACHE_DIR?.trim();
-  const cacheDir =
-    envCacheDir !== undefined && envCacheDir.length > 0
-      ? envCacheDir
-      : path.join(ctx.runtimeDir, "cache");
-  const client =
-    ctx.options.httpTransport !== undefined
-      ? createNetHttpClient({
-          env: ctx.env,
-          offline,
-          cacheDir,
-          transport: ctx.options.httpTransport,
-        })
-      : undefined;
-  const cnBook = await fetchCnPoeCurrencyBook({
-    offline,
-    env: ctx.env,
-    cacheDir,
-    timeoutMs: 5_000,
-    ...(client !== undefined ? { client } : {}),
-  });
-  if (cnBook.quotesByKey.size <= 1) {
-    return {
-      league,
-      divineRateEx: cnBook.divineRateEx ?? DEFAULT_DIVINE_RATE_EX,
-      chaosRateEx: cnBook.chaosRateEx ?? DEFAULT_CHAOS_RATE_EX,
-      pricesByKey: {},
-      quotesByKey: {},
-      sourceSummary: "offline_baseline",
-      stale: false,
-      hoursAggregated: [],
-      warnings: cnBook.warnings,
-    };
-  }
-  const pricesByKey: Record<string, number> = {};
-  for (const [rawKey, q] of cnBook.quotesByKey.entries()) {
-    if (!Number.isFinite(q.exalted) || q.exalted <= 0) continue;
-    pricesByKey[rawKey] = q.exalted;
-    pricesByKey[resolveCxCanonicalKey(rawKey)] = q.exalted;
-    if (q.en !== undefined && q.en.trim().length > 0) {
-      pricesByKey[resolveCxCanonicalKey(q.en)] = q.exalted;
-    }
-  }
-  return {
-    league,
-    divineRateEx: cnBook.divineRateEx ?? DEFAULT_DIVINE_RATE_EX,
-    chaosRateEx: cnBook.chaosRateEx ?? DEFAULT_CHAOS_RATE_EX,
-    pricesByKey,
-    quotesByKey: {},
-    sourceSummary: "poecurrency_cn",
-    stale: false,
-    hoursAggregated: [cnBook.hourBucketTs],
-    warnings: cnBook.warnings,
-  };
-}
-
 function parseOfflineGems(
   rawList: unknown,
   lineageGemNames: ReadonlySet<string>,
@@ -240,59 +146,6 @@ function parseOfflineGems(
     });
   }
   return out;
-}
-
-async function enrichItemsWithL0UniquePrices(
-  ctx: CliCommandContext,
-  realm: ShoppingListInput["realm"],
-  league: string,
-  items: readonly ShoppingItemInput[],
-  priceBook: ShoppingListInput["priceBook"],
-): Promise<readonly ShoppingItemInput[]> {
-  if (realm !== "intl" || isEffectiveOffline(ctx)) {
-    return items;
-  }
-  const unpricedUniques = items.filter(
-    (it) => it.rarity === "Unique" && (it.cachedPriceEx === undefined || it.cachedPriceEx <= 0),
-  );
-  if (unpricedUniques.length === 0) {
-    return items;
-  }
-  const categories = unpricedUniques.map((it) => inferUniqueOverviewCategoryForSlot(it.slot));
-  const envCacheDir = ctx.env.POB2_CACHE_DIR?.trim();
-  const cacheDir =
-    envCacheDir !== undefined && envCacheDir.length > 0
-      ? envCacheDir
-      : path.join(ctx.runtimeDir, "cache");
-  const uniquePrices = await fetchPoeNinjaUniquePrices({
-    league,
-    categories,
-    cacheDir,
-    env: ctx.env,
-    offline: false,
-    timeoutMs: 5_000,
-    divineRateEx: priceBook?.divineRateEx,
-    chaosRateEx: priceBook?.chaosRateEx,
-  });
-  if (uniquePrices.size === 0) {
-    return items;
-  }
-  return items.map((it) => {
-    if (it.rarity !== "Unique" || (it.cachedPriceEx !== undefined && it.cachedPriceEx > 0)) {
-      return it;
-    }
-    const cleanName = extractCleanUniqueName(it);
-    const priceEx = lookupUniquePriceEx(uniquePrices, cleanName, it.baseType);
-    if (priceEx === undefined) {
-      return it;
-    }
-    return {
-      ...it,
-      name: cleanName,
-      cachedPriceEx: priceEx,
-      cachedPriceSource: "poe_ninja_l0" as const,
-    };
-  });
 }
 
 function collectDaemonShoppingItems(
@@ -437,7 +290,9 @@ async function resolveShoppingListInput(
     // Optional enrichment.
   }
 
-  const lineageGemNames = loadLineageGemNames(ctx);
+  const { lineageGemNames, gemToLocal } = loadLineageAndGemLocalization(ctx, realm);
+  const localization =
+    realm !== "intl" && Object.keys(gemToLocal).length > 0 ? { gemToLocal } : undefined;
   const priceBook = await resolveShoppingPriceBook(ctx, league, realm);
   const buildFileRaw = parsed.strings.get("--build-file");
   if (buildFileRaw !== undefined) {
@@ -473,6 +328,7 @@ async function resolveShoppingListInput(
         gradients,
         buildContext: parseOfflineBuildContextDoc(doc.buildContext),
         priceBook,
+        ...(localization !== undefined ? { localization } : {}),
         socketBoundNames,
         instillRecipes,
         maxLevel,
@@ -535,6 +391,7 @@ async function resolveShoppingListInput(
       gradients,
       buildContext,
       priceBook,
+      ...(localization !== undefined ? { localization } : {}),
       socketBoundNames,
       instillRecipes,
       maxLevel,

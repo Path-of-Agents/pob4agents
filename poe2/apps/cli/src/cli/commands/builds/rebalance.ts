@@ -97,10 +97,13 @@ function spiritCompatContextFromBuildSummary(
 
 function formatFixGapsMarkdown(rep: FixGapsReport): string {
   const after = rep.afterEstimated;
+  const isCI = rep.chaosImmune === true || after.chaosImmune === true;
+  const chaosTargetLabel = isCI ? "CI (immune)" : `${rep.chaosTarget}%`;
+  const chaosResLabel = isCI ? "100% (CI)" : `${after.chaosTotal}`;
   const lines = [
     `### PoE2 5-Stage Fix-Gaps | Policy=\`${rep.policy}\` | HardFloorsMet=${rep.allHardFloorsMet}`,
-    `- Cost: ${rep.totalGoldCost} Gold + ${rep.totalExCost.toFixed(2)} Ex | OvercapTarget=+${rep.overcapTarget}% | ChaosTarget=${rep.chaosTarget}%`,
-    `- After Res: Fire ${after.fireTotal}/${after.fireMax}, Cold ${after.coldTotal}/${after.coldMax}, Lightning ${after.lightningTotal}/${after.lightningMax}, Chaos ${after.chaosTotal}`,
+    `- Cost: ${rep.totalGoldCost} Gold + ${rep.totalExCost.toFixed(2)} Ex | OvercapTarget=+${rep.overcapTarget}% | ChaosTarget=${chaosTargetLabel}`,
+    `- After Res: Fire ${after.fireTotal}/${after.fireMax}, Cold ${after.coldTotal}/${after.coldMax}, Lightning ${after.lightningTotal}/${after.lightningMax}, Chaos ${chaosResLabel}`,
     `- After Attrs: Str ${after.strVal}/${after.reqStr}, Dex ${after.dexVal}/${after.reqDex}, Int ${after.intVal}/${after.reqInt}`,
     `- Stage 5 Fallback Needed: ${rep.stage5.needed} (${rep.stage5.reason})`,
   ];
@@ -303,8 +306,13 @@ async function handleFixGapsCommand(ctx: CliCommandContext): Promise<number> {
     const lTot = pickSummaryNum(afterRec, undefined, ["lightningTotal"], 0);
     const lMax = pickSummaryNum(afterRec, undefined, ["lightningMax"], 75);
     const chTot = pickSummaryNum(afterRec, undefined, ["chaosTotal"], 0);
+    const isCI = res.chaosImmune === true || afterRec.chaosImmune === true;
+    const effectiveChaosTarget =
+      typeof res.chaosTarget === "number" ? res.chaosTarget : chaosTarget;
+    const chaosResText = isCI ? "100% (CI)" : String(chTot);
+    const chaosTargetText = isCI ? "CI (immune)" : `${effectiveChaosTarget}%`;
     mdLines.push(
-      `- After Res: Fire ${fTot}/${fMax}, Cold ${cTot}/${cMax}, Lightning ${lTot}/${lMax}, Chaos ${chTot} (OvercapTarget=+${overcapTarget}%, ChaosTarget=${chaosTarget}%)`,
+      `- After Res: Fire ${fTot}/${fMax}, Cold ${cTot}/${cMax}, Lightning ${lTot}/${lMax}, Chaos ${chaosResText} (OvercapTarget=+${overcapTarget}%, ChaosTarget=${chaosTargetText})`,
       `- After Attrs: Str ${pickSummaryNum(afterRec, undefined, ["strVal"], 0)}/${pickSummaryNum(afterRec, undefined, ["reqStr"], 0)}, Dex ${pickSummaryNum(afterRec, undefined, ["dexVal"], 0)}/${pickSummaryNum(afterRec, undefined, ["reqDex"], 0)}, Int ${pickSummaryNum(afterRec, undefined, ["intVal"], 0)}/${pickSummaryNum(afterRec, undefined, ["reqInt"], 0)}`,
     );
   }

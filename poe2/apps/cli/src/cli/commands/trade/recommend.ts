@@ -164,8 +164,14 @@ function renderTradeRecommendMarkdown(
         "| --- | --- | --- | --- | --- | --- | --- |",
       );
       for (const row of rec.results) {
-        const status = !row.valid ? "invalid" : row.scoreDelta > 0 ? "upgrade" : "no-upgrade";
         const tag = escapeMdTableCell(formatListingEmotionTag(row));
+        if (!row.simulated) {
+          lines.push(
+            `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | N/A | N/A | N/A | 搜索命中（未试穿） (unverified)${tag} |`,
+          );
+          continue;
+        }
+        const status = !row.valid ? "invalid" : row.scoreDelta > 0 ? "upgrade" : "no-upgrade";
         lines.push(
           `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | ${formatSignedPct(row.dpsPct)} | ${formatSignedPct(row.ehpPct)} | ${formatSignedScore(row.scoreDelta)} | ${status}${tag} |`,
         );
@@ -531,17 +537,27 @@ export async function handleTradeRecommend(
           },
         );
         const rows = Array.isArray(res.results) ? res.results : [];
-        return rows.map((r, idx): EvaluatedCandidateItem => {
+        const allowPositionalFallback = rows.length === items.length;
+        const mapped: EvaluatedCandidateItem[] = [];
+        for (let idx = 0; idx < rows.length; idx += 1) {
+          const r: unknown = rows[idx];
           const rec = isRecord(r) ? r : {};
-          return {
-            id: readStringOr(rec, "id") || items[idx]?.id || String(idx),
+          const id =
+            readStringOr(rec, "id").trim() ||
+            (allowPositionalFallback ? (items[idx]?.id ?? "") : "");
+          if (id.length === 0) {
+            continue;
+          }
+          mapped.push({
+            id,
             valid: rec.valid === true,
             reason: readStringOr(rec, "reason"),
             scoreDelta: readOptionalNumber(rec, "scoreDelta") ?? 0,
             dpsPct: readOptionalNumber(rec, "dpsPct") ?? null,
             ehpPct: readOptionalNumber(rec, "ehpPct") ?? null,
-          };
-        });
+          });
+        }
+        return mapped;
       }
     : undefined;
 

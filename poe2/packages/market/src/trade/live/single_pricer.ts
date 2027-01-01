@@ -230,9 +230,11 @@ function rankEvaluatedListings(
     }
     return b.scoreDelta - a.scoreDelta;
   };
-  const usable = combined.filter((r) => r.valid).sort(sortRows);
+  const usable = combined.filter((r) => r.simulated && r.valid).sort(sortRows);
+  const unsimulated = combined.filter((r) => !r.simulated);
   const upgrades = usable.filter((r) => r.scoreDelta > 0);
-  const rankedResults: RecommendedListingRow[] = (upgrades.length > 0 ? upgrades : usable)
+  const primaryEvaluated = upgrades.length > 0 ? upgrades : usable;
+  const rankedResults: RecommendedListingRow[] = [...primaryEvaluated, ...unsimulated]
     .slice(0, limit)
     .map((row, idx) => ({ ...row, rank: idx + 1 }));
   const conflictCount = rankedResults.filter(
@@ -362,6 +364,11 @@ async function runRecommendItemEvaluation(
     if (evalMap.size === 0) {
       evalWarnings.push(
         "PoB2 engine evaluation (trade_eval_items) returned 0 results; DPS/EHP deltas were not calculated.",
+      );
+    } else if (evalMap.size < eligibleListings.length) {
+      const missingCount = eligibleListings.length - evalMap.size;
+      evalWarnings.push(
+        `PoB2 engine evaluation (trade_eval_items) returned partial results (${evalMap.size}/${eligibleListings.length}); ${missingCount} listing(s) were not simulated and are labeled '搜索命中（未试穿）'.`,
       );
     }
   } catch (err) {

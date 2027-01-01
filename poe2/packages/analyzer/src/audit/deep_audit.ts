@@ -269,6 +269,7 @@ async function runDeepAuditInternal(worker: AnalyzerWorker, options: DeepAuditOp
   const resAudit = evaluateResistancesCapOvercap(readRecord(probe, "resists"), {
     overcapTarget: options.overcapTarget ?? DEFAULT_OVERCAP_TARGET,
     chaosFloor: options.chaosFloor ?? 0,
+    esChaosCi: probe.esChaosCi,
   });
 
   const skillGroups = readRecordArray(skillsPayload, "groups");

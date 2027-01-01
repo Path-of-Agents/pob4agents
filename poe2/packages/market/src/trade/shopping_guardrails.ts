@@ -14,7 +14,7 @@ export type ShoppingEconomyBasis =
 
 export interface ShoppingMissingTranslation {
   readonly slot: string;
-  readonly kind: "unique" | "base";
+  readonly kind: "unique" | "base" | "gem";
   readonly englishName: string;
   readonly realm: Trade2Realm;
 }
@@ -126,7 +126,7 @@ export function determineShoppingEconomyBasis(
 
 export function localizeTermWithFallback(
   enName: string,
-  kind: "unique" | "base",
+  kind: "unique" | "base" | "gem",
   slot: string,
   realm: Trade2Realm,
   map: Readonly<Record<string, string>> | undefined,
@@ -135,7 +135,17 @@ export function localizeTermWithFallback(
   if (realm === "intl" || enName.trim().length === 0) {
     return enName;
   }
-  const hit = map?.[enName];
+  let hit: string | undefined;
+  if (map !== undefined) {
+    if (Object.hasOwn(map, enName)) {
+      hit = map[enName];
+    } else {
+      const low = enName.toLowerCase();
+      if (Object.hasOwn(map, low)) {
+        hit = map[low];
+      }
+    }
+  }
   if (hit !== undefined && hit.trim().length > 0) {
     return hit;
   }
@@ -241,6 +251,8 @@ export function buildLineageSupportEntries(
   realm: Trade2Realm,
   league: string,
   currency: Trade2Currency,
+  gemToLocal?: Readonly<Record<string, string>> | undefined,
+  missingTranslations?: ShoppingMissingTranslation[],
 ): {
   readonly entries: readonly ShoppingLineageSupportEntry[];
   readonly warnings: readonly string[];
@@ -250,6 +262,7 @@ export function buildLineageSupportEntries(
   }
   const entries: ShoppingLineageSupportEntry[] = [];
   const warnings: string[] = [];
+  const missingTarget = missingTranslations ?? [];
   const seen = new Set<string>();
   for (const gem of gems) {
     if (gem.isLineage !== true) {
@@ -261,9 +274,17 @@ export function buildLineageSupportEntries(
       continue;
     }
     seen.add(key);
+    const localizedType = localizeTermWithFallback(
+      name,
+      "gem",
+      "LineageSupport",
+      realm,
+      gemToLocal,
+      missingTarget,
+    );
     const q = applyTradeFilters(
       lockSecurableQuery({
-        query: { status: { option: "securable" }, type: name, stats: [] },
+        query: { status: { option: "securable" }, type: localizedType, stats: [] },
         sort: { price: "asc" },
       }),
       { currency },

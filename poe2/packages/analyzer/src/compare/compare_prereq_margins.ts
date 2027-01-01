@@ -14,6 +14,8 @@ export interface CompareAttributePrereqEntry {
   readonly required: number;
   readonly netMarginAfterEquip: number;
   readonly shortfall: number;
+  readonly preEquipAvailable?: number | undefined;
+  readonly equipShortfall?: number | undefined;
 }
 
 export interface CompareAttributesPrereqDiff {
@@ -21,6 +23,15 @@ export interface CompareAttributesPrereqDiff {
   readonly dex: CompareAttributePrereqEntry;
   readonly int: CompareAttributePrereqEntry;
   readonly hasShortfall: boolean;
+}
+
+interface ParsedItemAttrProfile {
+  readonly str: number;
+  readonly dex: number;
+  readonly int: number;
+  readonly reqStr: number;
+  readonly reqDex: number;
+  readonly reqInt: number;
 }
 
 interface ParsedGearGrants {
@@ -31,6 +42,7 @@ interface ParsedGearGrants {
   readonly maxReqStr: number;
   readonly maxReqDex: number;
   readonly maxReqInt: number;
+  readonly items: readonly ParsedItemAttrProfile[];
 }
 
 const SHARED_AND_ACTIVE_SLOTS_BY_WS: Readonly<Record<WeaponSetNumber, ReadonlySet<string>>> = {
@@ -172,6 +184,7 @@ function collectActiveGearGrants(snap: ActiveItemSetSnapshot): ParsedGearGrants 
   let maxReqStr = 0;
   let maxReqDex = 0;
   let maxReqInt = 0;
+  const items: ParsedItemAttrProfile[] = [];
 
   for (const [slotName, item] of snap.slotItemByName.entries()) {
     if (!activeSlots.has(slotName) && !slotName.toLowerCase().includes("jewel")) {
@@ -185,9 +198,73 @@ function collectActiveGearGrants(snap: ActiveItemSetSnapshot): ParsedGearGrants 
     if (item.requirements.str > maxReqStr) maxReqStr = item.requirements.str;
     if (item.requirements.dex > maxReqDex) maxReqDex = item.requirements.dex;
     if (item.requirements.int > maxReqInt) maxReqInt = item.requirements.int;
+    items.push({
+      str: grants.str,
+      dex: grants.dex,
+      int: grants.int,
+      reqStr: item.requirements.str,
+      reqDex: item.requirements.dex,
+      reqInt: item.requirements.int,
+    });
   }
 
-  return { spirit, str, dex, int, maxReqStr, maxReqDex, maxReqInt };
+  return { spirit, str, dex, int, maxReqStr, maxReqDex, maxReqInt, items };
+}
+
+/**
+ * Simulate legal PoE2 equip order starting from pre-gear base attributes (`mainCurrent - mainGrants`).
+ * An item's OWN attribute grants can NEVER satisfy its OWN equip requirements (`reqStr`/`reqDex`/`reqInt`);
+ * another already-equippable item may unlock it, while self-dependent or mutually circular items produce
+ * a non-zero equip-order shortfall.
+ */
+function simulateEquipOrderShortfalls(
+  base: { readonly str: number; readonly dex: number; readonly int: number },
+  refItems: readonly ParsedItemAttrProfile[],
+): {
+  readonly availStr: number;
+  readonly availDex: number;
+  readonly availInt: number;
+  readonly strShortfall: number;
+  readonly dexShortfall: number;
+  readonly intShortfall: number;
+} {
+  let curStr = base.str;
+  let curDex = base.dex;
+  let curInt = base.int;
+  const pending = [...refItems];
+
+  let progressed = true;
+  while (progressed && pending.length > 0) {
+    progressed = false;
+    for (let i = pending.length - 1; i >= 0; i -= 1) {
+      const it = pending[i];
+      if (it === undefined) continue;
+      if (it.reqStr <= curStr && it.reqDex <= curDex && it.reqInt <= curInt) {
+        curStr += it.str;
+        curDex += it.dex;
+        curInt += it.int;
+        pending.splice(i, 1);
+        progressed = true;
+      }
+    }
+  }
+
+  let strShortfall = 0;
+  let dexShortfall = 0;
+  let intShortfall = 0;
+  for (const it of pending) {
+    if (it.reqStr > curStr) strShortfall = Math.max(strShortfall, it.reqStr - curStr);
+    if (it.reqDex > curDex) dexShortfall = Math.max(dexShortfall, it.reqDex - curDex);
+    if (it.reqInt > curInt) intShortfall = Math.max(intShortfall, it.reqInt - curInt);
+  }
+  return {
+    availStr: roundTo(curStr, 2),
+    availDex: roundTo(curDex, 2),
+    availInt: roundTo(curInt, 2),
+    strShortfall: roundTo(strShortfall, 2),
+    dexShortfall: roundTo(dexShortfall, 2),
+    intShortfall: roundTo(intShortfall, 2),
+  };
 }
 
 function readOptionalFiniteStat(
@@ -279,26 +356,60 @@ export function computePostEquipPrereqMargins(params: {
     ) ?? 0,
   );
 
+  const equipOrder = simulateEquipOrderShortfalls(
+    {
+      str: (mainStr ?? 0) - mainGrants.str,
+      dex: (mainDex ?? 0) - mainGrants.dex,
+      int: (mainInt ?? 0) - mainGrants.int,
+    },
+    refGrants.items,
+  );
+
   const buildEntry = (
     mainCurrent: number,
     gearDelta: number,
     required: number,
+    preEquipAvailable: number,
+    equipShortfall: number,
   ): CompareAttributePrereqEntry => {
     const mainPostEquip = roundTo(mainCurrent + gearDelta, 2);
-    const netMarginAfterEquip = roundTo(mainPostEquip - required, 2);
+    const postEquipShortfall = Math.max(0, roundTo(required - mainPostEquip, 2));
+    const shortfall = Math.max(postEquipShortfall, equipShortfall);
+    const rawMargin = roundTo(mainPostEquip - required, 2);
+    const netMarginAfterEquip =
+      equipShortfall > 0 ? Math.min(rawMargin, -equipShortfall) : rawMargin;
     return {
       mainCurrent: roundTo(mainCurrent, 2),
       gearDelta: roundTo(gearDelta, 2),
       mainPostEquip,
       required: roundTo(required, 2),
       netMarginAfterEquip,
-      shortfall: Math.max(0, roundTo(required - mainPostEquip, 2)),
+      shortfall,
+      ...(equipShortfall > 0 ? { preEquipAvailable, equipShortfall } : {}),
     };
   };
 
-  const str = buildEntry(mainStr ?? 0, refGrants.str - mainGrants.str, reqStr);
-  const dex = buildEntry(mainDex ?? 0, refGrants.dex - mainGrants.dex, reqDex);
-  const int = buildEntry(mainInt ?? 0, refGrants.int - mainGrants.int, reqInt);
+  const str = buildEntry(
+    mainStr ?? 0,
+    refGrants.str - mainGrants.str,
+    reqStr,
+    equipOrder.availStr,
+    equipOrder.strShortfall,
+  );
+  const dex = buildEntry(
+    mainDex ?? 0,
+    refGrants.dex - mainGrants.dex,
+    reqDex,
+    equipOrder.availDex,
+    equipOrder.dexShortfall,
+  );
+  const int = buildEntry(
+    mainInt ?? 0,
+    refGrants.int - mainGrants.int,
+    reqInt,
+    equipOrder.availInt,
+    equipOrder.intShortfall,
+  );
 
   return {
     gearSpiritDelta,

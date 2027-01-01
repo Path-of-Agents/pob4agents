@@ -229,4 +229,65 @@ describe("Single-Search POST cap, hard-floor Guest guard, and un-simulated candi
       },
     );
   });
+
+  it("marks omitted rows as un-simulated 搜索命中（未试穿） when evaluateItems returns partial results", async () => {
+    await withLoopbackServer(
+      (req, res) => {
+        const url = req.url ?? "";
+        if (url.includes("/api/trade2/search/")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({ id: "q_partial", total: 2, result: ["item_sim", "item_missing"] }),
+          );
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            result: [
+              makeListing("item_sim", "seller_s", 15),
+              makeListing("item_missing", "seller_m", 18),
+            ],
+          }),
+        );
+      },
+      async (baseUrl) => {
+        const tmp = makeTempDir("pob2-partial-rec-");
+        try {
+          const client = makeTradeClient(tmp, baseUrl, {});
+          const rec = await recommendForSlot({
+            slot: "Ring 1",
+            realm: "intl",
+            league: "Standard",
+            queryBody: makeQuery(),
+            client,
+            evaluateItems: async () => [
+              {
+                id: "item_sim",
+                valid: true,
+                reason: "",
+                scoreDelta: 0.12,
+                dpsPct: 6.5,
+                ehpPct: 2.0,
+              },
+            ],
+          });
+          assert.equal(rec.luaEvaluated, true);
+          assert.equal(rec.evaluated, 1);
+          assert.equal(rec.upgrades, 1);
+          assert.equal(rec.results.length, 2);
+          assert.equal(rec.results[0]?.id, "item_sim");
+          assert.equal(rec.results[0]?.simulated, true);
+          assert.equal(rec.results[0]?.valid, true);
+          assert.equal(rec.results[1]?.id, "item_missing");
+          assert.equal(rec.results[1]?.simulated, false);
+          assert.equal(rec.results[1]?.valid, false);
+          assert.equal(rec.results[1]?.statusLabel, "搜索命中（未试穿）");
+          assert.ok(rec.warnings.some((w) => w.includes("partial results (1/2)")));
+        } finally {
+          fs.rmSync(tmp, { recursive: true, force: true });
+        }
+      },
+    );
+  });
 });
