@@ -368,11 +368,26 @@ export function formatFilteredUnobtainableGemsLines(
   return lines;
 }
 
-export function renderSingleDataMarkdown(res: ReturnType<typeof queryGameData>): string {
+export function renderSingleDataMarkdown(
+  res: ReturnType<typeof queryGameData>,
+  options: {
+    readonly full?: boolean | undefined;
+    readonly payload?: Readonly<Record<string, unknown>> | undefined;
+  } = {},
+): string {
+  const full = options.full === true;
+  const rawDisplayItems =
+    options.payload !== undefined && Array.isArray(options.payload.items)
+      ? options.payload.items.filter((it): it is Record<string, unknown> => isRecord(it))
+      : res.items;
+  const displayTotal =
+    options.payload !== undefined && typeof options.payload.totalMatched === "number"
+      ? options.payload.totalMatched
+      : res.totalMatched;
   const countLabel =
-    res.totalMatched !== undefined && res.totalMatched > res.count
-      ? `${res.count}/${res.totalMatched}`
-      : String(res.count);
+    displayTotal !== undefined && displayTotal > rawDisplayItems.length
+      ? `${rawDisplayItems.length}/${displayTotal}`
+      : String(rawDisplayItems.length);
   const classPart = res.resolvedClass !== undefined ? `, class=${res.resolvedClass}` : "";
   const lines = [
     `### PoE2 Offline Data — \`${res.kind}\` (query=\`${echoArg(res.query) || "*"}\`, realm=${res.realm}${classPart}, count=${countLabel})`,
@@ -380,24 +395,24 @@ export function renderSingleDataMarkdown(res: ReturnType<typeof queryGameData>):
   const MAX_DATA_MD_CHARS = 14_000;
   let renderedChars = lines[0]?.length ?? 0;
   let renderedCount = 0;
-  for (const item of res.items) {
+  for (const item of rawDisplayItems) {
     const itemLines = formatDataItemLines(res.kind, item);
     const itemChars = itemLines.reduce((sum, ln) => sum + ln.length + 1, 0);
-    if (renderedCount > 0 && renderedChars + itemChars > MAX_DATA_MD_CHARS) {
+    if (!full && renderedCount > 0 && renderedChars + itemChars > MAX_DATA_MD_CHARS) {
       break;
     }
     lines.push(...itemLines);
     renderedChars += itemChars;
     renderedCount += 1;
   }
-  if (renderedCount < res.items.length) {
+  if (renderedCount < rawDisplayItems.length) {
     lines.push(
-      `- ... omitted ${res.items.length - renderedCount} additional item(s) from Markdown output (use \`--json\`, narrow your query, or lower \`--limit\`).`,
+      `- ... omitted ${rawDisplayItems.length - renderedCount} additional item(s) from Markdown output (use \`--full\`, \`--json\`, narrow your query, or lower \`--limit\`).`,
     );
   }
-  if (res.totalMatched !== undefined && res.totalMatched > res.count) {
+  if (displayTotal !== undefined && displayTotal > rawDisplayItems.length) {
     lines.push(
-      `- Showing ${res.count} of ${res.totalMatched} matches; pass \`--limit <N>\` or narrow your query to see more.`,
+      `- Showing ${rawDisplayItems.length} of ${displayTotal} matches; pass \`--limit <N>\` or narrow your query to see more.`,
     );
   }
   if (

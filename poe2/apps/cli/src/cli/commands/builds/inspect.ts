@@ -65,7 +65,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
-      booleans: ["--all-red"],
+      booleans: ["--all-red", "--full"],
       strings: ["--target", "--slot", "--overcap", "--chaos-floor"],
     },
     "audit",
@@ -82,6 +82,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
     fallback: 0,
   });
   const allRed = parsed.booleans.get("--all-red") === true;
+  const full = parsed.booleans.get("--full") === true;
   const res = await callDaemon(
     "audit",
     {
@@ -89,6 +90,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
       overcap,
       chaos_floor: chaosFloor,
       ...(allRed ? { all_red: true } : {}),
+      ...(full ? { full: true } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       ...(ctx.flags.json ? { consume_soft_banner: false } : {}),
@@ -98,7 +100,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(
     ctx,
     res,
-    formatAuditMarkdown(res, { lang: resolveDisplayLang(ctx), verbose: allRed }),
+    formatAuditMarkdown(res, { lang: resolveDisplayLang(ctx), verbose: allRed, full }),
   );
 }
 
@@ -405,6 +407,9 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(ctx, res, lines.join("\n"));
 }
 
+const DEFAULT_CONFIG_MD_INPUTS_CAP = 40;
+const DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS = 1024;
+
 async function handleConfigCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
@@ -422,11 +427,31 @@ async function handleConfigCommand(ctx: CliCommandContext): Promise<number> {
   const inputEntries = Object.entries(inputs).sort(([a], [b]) => a.localeCompare(b));
   const customMods = readStringOr(res, "customMods");
   const lines = [`### PoB2 Configuration (inputs=${inputEntries.length})`];
-  for (const [k, v] of inputEntries) {
+  const shownInputs = full ? inputEntries : inputEntries.slice(0, DEFAULT_CONFIG_MD_INPUTS_CAP);
+  for (const [k, v] of shownInputs) {
     const rendered = typeof v === "string" ? v.replace(/\s*\r?\n\s*/g, " ; ") : String(v);
     lines.push(`- \`${k}\` = ${rendered}`);
   }
-  lines.push(customMods.length > 0 ? `- Custom Mods:\n${customMods}` : "- Custom Mods: (none)");
+  if (!full && inputEntries.length > DEFAULT_CONFIG_MD_INPUTS_CAP) {
+    const omittedInputs = inputEntries.length - DEFAULT_CONFIG_MD_INPUTS_CAP;
+    lines.push(
+      `- ... ${omittedInputs} more config input(s) omitted; pass \`--full\` or \`--json\` to view all.`,
+    );
+  }
+  if (customMods.length > 0) {
+    const codepoints = Array.from(customMods);
+    if (!full && codepoints.length > DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS) {
+      const preview = codepoints.slice(0, DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS).join("");
+      const omittedChars = codepoints.length - DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS;
+      lines.push(
+        `- Custom Mods (preview ${DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS}/${codepoints.length} chars):\n${preview}\n... (${omittedChars} more char(s) omitted; pass \`--full\` to view all)`,
+      );
+    } else {
+      lines.push(`- Custom Mods:\n${customMods}`);
+    }
+  } else {
+    lines.push("- Custom Mods: (none)");
+  }
   const configSets = isUnknownArray(res.configSets)
     ? res.configSets.filter((s): s is Record<string, unknown> => isRecord(s))
     : [];

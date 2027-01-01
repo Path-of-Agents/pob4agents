@@ -15,6 +15,7 @@ import {
   validateProtectedNodeIds,
 } from "@pob4agents/solvers";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
+import { slimTreeRankWheelsPayload } from "../../../daemon/handlers/tree_display_slim.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveDisplayLang } from "../../display_lang.js";
@@ -67,14 +68,18 @@ async function handleTreeInspect(ctx: CliCommandContext, args: readonly string[]
     { target, ...(full ? { full: true } : {}) },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(ctx, res, formatTreeInspectMarkdown(res, resolveDisplayLang(ctx)));
+  return emitCommandOutput(
+    ctx,
+    res,
+    formatTreeInspectMarkdown(res, resolveDisplayLang(ctx), { full }),
+  );
 }
 
 async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--viz"],
+      booleans: ["--viz", "--full"],
       strings: [
         "--target",
         "--slot",
@@ -97,11 +102,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
     max: 30,
     fallback: 12,
   });
-  const limit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
-    min: 1,
-    max: 30,
-    fallback: 8,
-  });
+  const explicitLimit = parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 30 });
   const maxClusterSize = parseIntFlag(parsed.strings.get("--max-cluster"), "--max-cluster", {
     min: 1,
     max: 24,
@@ -109,6 +110,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
   });
   const protectedNodeIds = parseIntCsv(parsed.strings.get("--protect"), "--protect");
   const emitViz = parsed.booleans.get("--viz") === true;
+  const full = parsed.booleans.get("--full") === true;
   const res = await callDaemon(
     "tree_optimize",
     {
@@ -116,8 +118,9 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
       target,
       metric,
       maxPoints,
-      limit,
+      ...(explicitLimit !== undefined ? { limit: explicitLimit } : {}),
       maxClusterSize,
+      ...(full ? { full: true } : {}),
       ...(protectedNodeIds.length > 0 ? { protectedNodeIds } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
@@ -146,6 +149,7 @@ async function handleTreeRankWheels(
   const parsed = parseSubFlags(
     args,
     {
+      booleans: ["--full"],
       strings: ["--target", "--slot", "--metric", "--max-points", "--limit", "--graph-file"],
     },
     "tree rank-wheels",
@@ -156,11 +160,11 @@ async function handleTreeRankWheels(
     max: 50,
     fallback: 12,
   });
-  const limit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
+  const explicitLimit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
     min: 1,
     max: 100,
-    fallback: 20,
   });
+  const full = parsed.booleans.get("--full") === true;
   const graphFile = parsed.strings.get("--graph-file");
 
   if (graphFile !== undefined) {
@@ -177,17 +181,20 @@ async function handleTreeRankWheels(
       metricName: metric,
       nodeMetricGain: gainMap,
       maxPointsNeeded: maxPoints,
-      limit,
+      limit: explicitLimit ?? (full ? 100 : 20),
     });
-    const payload = {
-      ok: true,
-      game: GAME_ID,
-      mode: "rank-wheels",
-      topologySource: "offline_graph_file",
-      metric,
-      allocatedCount: doc.allocatedIds.length,
-      wheels,
-    };
+    const payload = slimTreeRankWheelsPayload(
+      {
+        ok: true,
+        game: GAME_ID,
+        mode: "rank-wheels",
+        topologySource: "offline_graph_file",
+        metric,
+        allocatedCount: doc.allocatedIds.length,
+        wheels,
+      },
+      { full, hasExplicitLimit: explicitLimit !== undefined },
+    );
     return emitCommandOutput(
       ctx,
       payload,
@@ -206,7 +213,8 @@ async function handleTreeRankWheels(
       target,
       metric,
       maxPoints,
-      limit,
+      ...(explicitLimit !== undefined ? { limit: explicitLimit } : {}),
+      ...(full ? { full: true } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
@@ -223,7 +231,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--include-unsafe", "--include-occupied-sockets", "--viz"],
+      booleans: ["--include-unsafe", "--include-occupied-sockets", "--viz", "--full"],
       strings: [
         "--target",
         "--slot",
@@ -249,13 +257,13 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
     max: 24,
     fallback: 14,
   });
-  const limit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
+  const explicitLimit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
     min: 1,
     max: 100,
-    fallback: 20,
   });
   const protectedNodeIds = parseIntCsv(parsed.strings.get("--protect"), "--protect");
   const emitViz = parsed.booleans.get("--viz") === true;
+  const full = parsed.booleans.get("--full") === true;
   const graphFile = parsed.strings.get("--graph-file");
 
   if (graphFile !== undefined) {
@@ -279,7 +287,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
       nodeMetricLoss: lossMap,
       protectedNodeIds: new Set(validatedProtect.validIds),
       maxClusterSize,
-      limit,
+      limit: explicitLimit ?? (full ? 100 : 20),
     });
     const basePayload: Record<string, unknown> = {
       ok: true,
@@ -325,7 +333,8 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
       metric,
       maxClusterSize,
       protectedNodeIds,
-      limit,
+      ...(explicitLimit !== undefined ? { limit: explicitLimit } : {}),
+      ...(full ? { full: true } : {}),
       ...(parsed.booleans.get("--include-unsafe") === true ? { includeUnsafe: true } : {}),
       ...(parsed.booleans.get("--include-occupied-sockets") === true
         ? { includeOccupiedSockets: true }
@@ -477,7 +486,7 @@ async function handleTreeJewelRadar(
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--include-timeless", "--trade", "--viz"],
+      booleans: ["--include-timeless", "--trade", "--viz", "--full"],
       strings: [
         "--target",
         "--slot",
@@ -506,9 +515,9 @@ async function handleTreeJewelRadar(
   const topStage2 = parseIntFlag(parsed.strings.get("--top-stage2"), "--top-stage2", {
     min: 1,
     max: 50,
-    fallback: 12,
   });
   const emitViz = parsed.booleans.get("--viz") === true;
+  const full = parsed.booleans.get("--full") === true;
 
   const res = await callDaemon(
     "tree_jewel_radar",
@@ -518,8 +527,9 @@ async function handleTreeJewelRadar(
       ...(parsed.strings.get("--radius") !== undefined
         ? { radiusTier: parsed.strings.get("--radius") }
         : {}),
-      topStage2,
+      ...(topStage2 !== undefined ? { topStage2 } : {}),
       includeTimelessQuery: includeTimeless,
+      ...(full ? { full: true } : {}),
       ...(parsed.strings.get("--main-skill") !== undefined
         ? { mainSkillName: parsed.strings.get("--main-skill") }
         : {}),

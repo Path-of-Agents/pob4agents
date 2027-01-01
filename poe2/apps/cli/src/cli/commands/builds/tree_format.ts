@@ -15,6 +15,7 @@ import {
 import { formatEngineWarningText } from "./engine_warnings_format.js";
 
 const MAX_RANK_WHEELS_MD_ROWS = 20;
+const MAX_ALLOCATED_NODES_MD_COMPACT = 30;
 
 function formatCompactMetric(value: number): string {
   if (!Number.isFinite(value)) {
@@ -131,7 +132,9 @@ function formatPointsBreakdownLine(rawPoints: unknown): string | null {
 export function formatTreeInspectMarkdown(
   res: Readonly<Record<string, unknown>>,
   lang = "en",
+  options: { readonly full?: boolean | undefined } = {},
 ): string {
+  const full = options.full === true;
   const cls = pickLocalizedClassField(res, "classNameZh", "className", lang, "Unknown");
   const asc = pickLocalizedClassField(res, "ascendClassNameZh", "ascendClassName", lang, "None");
   const lines = [
@@ -176,7 +179,15 @@ export function formatTreeInspectMarkdown(
         .map((n) => Math.trunc(n))
     : [];
   if (allocIds.length > 0) {
-    lines.push(`- Allocated node IDs (${allocIds.length}): ${allocIds.join(", ")}`);
+    if (!full && allocIds.length > MAX_ALLOCATED_NODES_MD_COMPACT) {
+      const shown = allocIds.slice(0, MAX_ALLOCATED_NODES_MD_COMPACT);
+      const omitted = allocIds.length - shown.length;
+      lines.push(
+        `- Allocated node IDs (${allocIds.length}): ${shown.join(", ")}, ... (+${omitted} more; pass \`--full\` to show all)`,
+      );
+    } else {
+      lines.push(`- Allocated node IDs (${allocIds.length}): ${allocIds.join(", ")}`);
+    }
   }
   const engWarns: readonly unknown[] = isUnknownArray(res.engineWarnings) ? res.engineWarnings : [];
   const seenEngWarns = new Set<string>();

@@ -27,6 +27,7 @@ import {
   validateProtectedNodeIds,
 } from "@pob4agents/solvers";
 import type { DaemonRpcHost } from "../types.js";
+import { slimTreePruneLivePayload } from "./tree_display_slim.js";
 
 type DiscoveredTopology = Awaited<ReturnType<typeof discoverRuntimeTreeTopology>>;
 
@@ -203,7 +204,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     const baseDps =
       ownValue(evalRes.baseStats, ranked.dpsKey) ?? ownValue(evalRes.baseStats, "CombinedDPS") ?? 0;
     const baseEhp = ownValue(evalRes.baseStats, "TotalEHP") ?? 0;
-    return stampRedTextGateDecision(
+    const stamped = stampRedTextGateDecision(
       {
         ok: true,
         game: GAME_ID,
@@ -237,6 +238,10 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       },
       decision,
     );
+    return slimTreePruneLivePayload(stamped, {
+      full: params.full === true,
+      hasExplicitLimit: params.limit !== undefined && params.limit !== null,
+    });
   }
 
   const npStat = resolveNodePowerStatsForMetric(metric)[0] ?? "CombinedDPS";

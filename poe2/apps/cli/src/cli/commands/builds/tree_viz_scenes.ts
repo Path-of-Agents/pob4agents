@@ -103,7 +103,8 @@ export function buildSceneFromTreePrune(
   live: LiveTreeContext | null,
   offlineAllocated?: readonly number[],
 ): { readonly sceneInput: SerializableTreeSceneInput; readonly anchorNodeIds: readonly number[] } {
-  const cands = readRecordList(res, "candidates");
+  const safeCands = readRecordList(res, "safeCandidates");
+  const cands = safeCands.length > 0 ? safeCands : readRecordList(res, "candidates");
   const removed: number[] = [];
   const callouts: TreeCallout[] = [];
   const anchorNodeIds: number[] = [];
