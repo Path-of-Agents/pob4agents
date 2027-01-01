@@ -3,6 +3,7 @@ import {
   AppError,
   EXIT_CODES,
   echoArg,
+  GAME_ID,
   isRecord,
   isTruthyEnv,
   POB2_ENV_KEYS,
@@ -18,10 +19,19 @@ import { WEAPON_SET_POINTS_CEILING } from "@pob4agents/schema";
 import {
   buildTreeGraph,
   type PassiveNodeKind,
+  pruneNodes,
+  rankWheels,
+  scoreStatLinesOffline,
   type TreeGraph,
   type TreeNode,
+  validateProtectedNodeIds,
   type WeaponSetCandidateNode,
 } from "@pob4agents/solvers";
+import { parseJsonOrFile } from "../../../assets/data_loader.js";
+import {
+  slimTreePruneLivePayload,
+  slimTreeRankWheelsPayload,
+} from "../../../daemon/handlers/tree_display_slim.js";
 
 export function parseIntCsv(raw: string | undefined, flagName: string): number[] {
   if (raw === undefined) {
@@ -194,4 +204,105 @@ export function parseOfflineGraphDoc(rawDoc: unknown): {
     ...(weaponSetCount !== undefined ? { weaponSetCount } : {}),
     ...(rawMaxWsPts !== undefined ? { maxWeaponSetPoints: rawMaxWsPts } : {}),
   };
+}
+
+export function buildOfflineRankWheelsPayloads(options: {
+  readonly graphFile: string;
+  readonly cwd: string;
+  readonly metric: string;
+  readonly maxPoints: number | undefined;
+  readonly explicitLimit: number | undefined;
+  readonly full: boolean;
+  readonly slimForJson: boolean;
+}): {
+  readonly jsonPayload: Record<string, unknown>;
+  readonly fullPayload: Record<string, unknown>;
+} {
+  const doc = parseOfflineGraphDoc(parseJsonOrFile(options.graphFile, options.cwd));
+  const gainMap = new Map(doc.metricGains);
+  for (const nd of doc.graph.nodes.values()) {
+    if (!gainMap.has(nd.id)) {
+      gainMap.set(nd.id, scoreStatLinesOffline(nd.stats, options.metric));
+    }
+  }
+  const wheels = rankWheels({
+    graph: doc.graph,
+    allocatedIds: doc.allocatedIds,
+    metricName: options.metric,
+    nodeMetricGain: gainMap,
+    maxPointsNeeded: options.maxPoints,
+    limit: options.explicitLimit ?? 20,
+  });
+  const fullPayload: Record<string, unknown> = {
+    ok: true,
+    game: GAME_ID,
+    mode: "rank-wheels",
+    topologySource: "offline_graph_file",
+    metric: options.metric,
+    allocatedCount: doc.allocatedIds.length,
+    wheels,
+  };
+  const jsonPayload = options.slimForJson
+    ? slimTreeRankWheelsPayload(fullPayload, {
+        full: options.full,
+        hasExplicitLimit: options.explicitLimit !== undefined,
+      })
+    : fullPayload;
+  return { jsonPayload, fullPayload };
+}
+
+export function buildOfflinePrunePayloads(options: {
+  readonly graphFile: string;
+  readonly cwd: string;
+  readonly metric: string;
+  readonly level: number;
+  readonly maxClusterSize: number | undefined;
+  readonly explicitLimit: number | undefined;
+  readonly protectedNodeIds: readonly number[];
+  readonly full: boolean;
+  readonly slimForJson: boolean;
+}): {
+  readonly jsonPayload: Record<string, unknown>;
+  readonly fullPayload: Record<string, unknown>;
+  readonly allocatedIds: readonly number[];
+} {
+  const doc = parseOfflineGraphDoc(parseJsonOrFile(options.graphFile, options.cwd));
+  const validatedProtect = validateProtectedNodeIds(
+    options.protectedNodeIds,
+    doc.graph,
+    doc.allocatedIds,
+  );
+  const lossMap = new Map(doc.metricGains);
+  for (const nd of doc.graph.nodes.values()) {
+    if (!lossMap.has(nd.id)) {
+      lossMap.set(nd.id, scoreStatLinesOffline(nd.stats, options.metric));
+    }
+  }
+  const candidates = pruneNodes({
+    graph: doc.graph,
+    allocatedIds: doc.allocatedIds,
+    characterLevel: options.level,
+    metricName: options.metric,
+    nodeMetricLoss: lossMap,
+    protectedNodeIds: new Set(validatedProtect.validIds),
+    maxClusterSize: options.maxClusterSize,
+    limit: options.explicitLimit ?? 20,
+  });
+  const fullPayload: Record<string, unknown> = {
+    ok: true,
+    game: GAME_ID,
+    mode: "prune",
+    topologySource: "offline_graph_file",
+    characterLevel: options.level,
+    metric: options.metric,
+    candidates,
+    ...(validatedProtect.warnings.length > 0 ? { warnings: [...validatedProtect.warnings] } : {}),
+  };
+  const jsonPayload = options.slimForJson
+    ? slimTreePruneLivePayload(fullPayload, {
+        full: options.full,
+        hasExplicitLimit: options.explicitLimit !== undefined,
+      })
+    : fullPayload;
+  return { jsonPayload, fullPayload, allocatedIds: doc.allocatedIds };
 }

@@ -96,6 +96,22 @@ export function isPrototypePollutionKey(key: string): boolean {
   return FORBIDDEN_PROTO_KEYS.has(key);
 }
 
+/**
+ * Define an enumerable own property on `out`, silently skipping prototype-pollution keys
+ * (`__proto__`, `constructor`, `prototype`).
+ */
+export function setOwnProperty(out: Record<string, unknown>, key: string, value: unknown): void {
+  if (FORBIDDEN_PROTO_KEYS.has(key)) {
+    return;
+  }
+  Object.defineProperty(out, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 export function hasPrototypePollutionKey(value: unknown, depth = 0): boolean {
   if (depth > 24) {
     return true;

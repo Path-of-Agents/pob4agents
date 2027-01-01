@@ -272,7 +272,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     maxClusterSize,
     limit: clampedLimit,
   });
-  return stampRedTextGateDecision(
+  const fallbackStamped = stampRedTextGateDecision(
     {
       ok: true,
       game: GAME_ID,
@@ -286,4 +286,8 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     },
     decision,
   );
+  return slimTreePruneLivePayload(fallbackStamped, {
+    full: params.full === true,
+    hasExplicitLimit: params.limit !== undefined && params.limit !== null,
+  });
 }

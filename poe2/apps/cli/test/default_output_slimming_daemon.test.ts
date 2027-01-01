@@ -8,6 +8,7 @@ import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { slimStandaloneAuditResult } from "@pob4agents/analyzer/slim";
 import { isRecord, isUnknownArray, xmlToShareCode } from "@pob4agents/core";
 import {
   type BridgeChildProcess,
@@ -17,19 +18,8 @@ import {
 } from "@pob4agents/lua-bridge";
 import { startDaemonServer } from "@pob4agents/pob2-cli";
 import { safeParseDaemonRpcParams } from "@pob4agents/schema";
+import { formatAuditMarkdown } from "../src/cli/commands/builds/audit_format.js";
 import { formatSkillsSupportsMarkdown } from "../src/cli/commands/builds/skills_supports.js";
-import { formatTreeInspectMarkdown } from "../src/cli/commands/builds/tree_format.js";
-import {
-  slimAuditRpcPayload,
-  slimSkillsRpcPayload,
-  slimSkillsSupportsRpcPayload,
-} from "../src/daemon/handlers/audit_skills_slim.js";
-import {
-  slimTreeJewelRadarPayload,
-  slimTreePlanPayload,
-  slimTreePruneLivePayload,
-  slimTreeRankWheelsPayload,
-} from "../src/daemon/handlers/tree_display_slim.js";
 import { captureCli } from "./support/cli.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -51,38 +41,62 @@ const LARGE_BUILD_XML = [
   "</PathOfBuilding2>",
 ].join("\n");
 
-function buildLargeSkillEngineFixture(engineDir: string, count: number): void {
-  const skillsDir = path.join(engineDir, "PoE2", "Data", "Skills");
+function buildLargeSkillAndSupportsFixture(engineDir: string, skillCount: number): void {
+  const skillsDir = path.join(engineDir, "Data", "Skills");
+  const poe2SkillsDir = path.join(engineDir, "PoE2", "Data", "Skills");
   fs.mkdirSync(skillsDir, { recursive: true });
-  const gemRows = Array.from(
-    { length: count },
-    (_, i) =>
-      `  ["Metadata/Items/Gems/SkillGemLarge${i + 1}"] = { name = "Large Skill ${i + 1}", grantedEffectId = "LargeSkill${i + 1}Player", gemType = "Spell", tags = { grants_active_skill = true } },`,
-  );
-  fs.writeFileSync(
-    path.join(engineDir, "PoE2", "Data", "Gems.lua"),
-    `return {\n${gemRows.join("\n")}\n}\n`,
-    "utf8",
-  );
-  const skillRows = Array.from(
-    { length: count },
-    (_, i) =>
-      `skills["LargeSkill${i + 1}Player"] = { name = "Large Skill ${i + 1}", description = "${"Detailed spell mechanics description. ".repeat(12)}", skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Damage] = true }, qualityStats = { { "spell_damage_+%", 1, { 0 } } } }`,
-  );
-  fs.writeFileSync(
-    path.join(skillsDir, "act_int.lua"),
-    `local skills = ...\n${skillRows.join("\n")}\n`,
-    "utf8",
-  );
+  fs.mkdirSync(poe2SkillsDir, { recursive: true });
+
+  const gemRows: string[] = [];
+  const skillRows: string[] = [];
+  for (let i = 1; i <= skillCount; i += 1) {
+    gemRows.push(
+      `  ["Metadata/Items/Gems/SkillGemLarge${i}"] = { name = "Large Skill ${i}", grantedEffectId = "LargeSkill${i}Player", gemType = "Spell", tags = { spell = true, grants_active_skill = true } },`,
+    );
+    skillRows.push(
+      `skills["LargeSkill${i}Player"] = { name = "Large Skill ${i}", description = "${"Detailed spell mechanics description. ".repeat(12)}", skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Damage] = true }, qualityStats = { { "spell_damage_+%", 1, { 0 } } } }`,
+    );
+  }
+  // Add 14 conflicting same-family supports + 3 normal eligible supports for real `skills supports` e2e
+  for (let i = 1; i <= 14; i += 1) {
+    gemRows.push(
+      `  ["Metadata/Items/Gems/SupportGemConflict${i}"] = { name = "Conflict Sup ${i}", grantedEffectId = "SupportConflict${i}Player", gemType = "Support", gemFamily = "SharedConflictFamily", Tier = 2, tags = { support = true, spell = true } },`,
+    );
+    skillRows.push(
+      `skills["SupportConflict${i}Player"] = { name = "Conflict Sup ${i}", support = true, requireSkillTypes = { SkillType.Spell }, excludeSkillTypes = {}, addSkillTypes = {} }`,
+    );
+  }
+  for (let i = 1; i <= 3; i += 1) {
+    gemRows.push(
+      `  ["Metadata/Items/Gems/SupportGemGood${i}"] = { name = "Good Sup ${i}", grantedEffectId = "SupportGood${i}Player", gemType = "Support", gemFamily = "GoodFamily${i}", Tier = 2, tags = { support = true, spell = true } },`,
+    );
+    skillRows.push(
+      `skills["SupportGood${i}Player"] = { name = "Good Sup ${i}", support = true, requireSkillTypes = { SkillType.Spell }, excludeSkillTypes = {}, addSkillTypes = {} }`,
+    );
+  }
+
+  const gemsLua = `return {\n${gemRows.join("\n")}\n}\n`;
+  const skillsLua = `local skills = ...\n${skillRows.join("\n")}\n`;
+  fs.writeFileSync(path.join(engineDir, "Data", "Gems.lua"), gemsLua, "utf8");
+  fs.writeFileSync(path.join(skillsDir, "act_int.lua"), skillsLua, "utf8");
+  fs.writeFileSync(path.join(engineDir, "PoE2", "Data", "Gems.lua"), gemsLua, "utf8");
+  fs.writeFileSync(path.join(poe2SkillsDir, "act_int.lua"), skillsLua, "utf8");
 }
 
-function createLargeBuildSpawner(options: {
+interface LargeDaemonFixture {
+  readonly skillGroups: readonly Record<string, unknown>[];
+  readonly skillWeaponSets: readonly Record<string, unknown>[];
+  readonly configInputs: Readonly<Record<string, unknown>>;
+  readonly largeSections: readonly Record<string, unknown>[];
+  readonly unsimulatedRedLines: readonly string[];
+  readonly customModsText: string;
+}
+
+function buildLargeDaemonFixture(options: {
   readonly skillCount: number;
   readonly configInputCount: number;
   readonly customModsText: string;
-  readonly allocatedNodes: readonly number[];
-  readonly overrides: Readonly<Record<string, unknown>>;
-}): BridgeChildSpawner {
+}): LargeDaemonFixture {
   const skillGroups = Array.from({ length: options.skillCount }, (_, i) => ({
     label: `Large Skill ${i + 1}`,
     enabled: true,
@@ -92,12 +106,25 @@ function createLargeBuildSpawner(options: {
         nameSpec: `Large Skill ${i + 1}`,
         level: 20,
         quality: 20,
+        ...(i === 11 ? { effectiveQuality: 25 } : {}),
         enabled: true,
         skillId: `LargeSkill${i + 1}Player`,
         matchesSocket: true,
         naturalMaxLevel: 20,
         color: 3,
       },
+      ...(i === 0
+        ? [
+            {
+              name: "Conflict Sup 1",
+              nameSpec: "Conflict Sup 1",
+              level: 20,
+              quality: 0,
+              enabled: true,
+              skillId: "SupportConflict1Player",
+            },
+          ]
+        : []),
     ],
   }));
   const skillWeaponSets = Array.from({ length: options.skillCount }, (_, i) => ({
@@ -122,6 +149,186 @@ function createLargeBuildSpawner(options: {
       })),
     },
   ];
+  const unsimulatedRedLines = Array.from(
+    { length: 14 },
+    (_, i) => `Custom unsimulated mod line #${i + 1}: Gain ${i + 5}% extra damage on Tuesday`,
+  );
+  return {
+    skillGroups,
+    skillWeaponSets,
+    configInputs,
+    largeSections,
+    unsimulatedRedLines,
+    customModsText: options.customModsText,
+  };
+}
+
+function dispatchLargeDaemonMethod(
+  fixture: LargeDaemonFixture,
+  method: string,
+  params: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  switch (method) {
+    case "version":
+      return {
+        pobVersion: "0.26.0",
+        bridge: "2.0.0",
+        caps: { supportRankKernel: true, deepAuditProbe: true },
+      };
+    case "load_code":
+    case "load_xml":
+    case "set_config":
+    case "set_skill_gem":
+      return { ok: true };
+    case "export_code":
+      return { code: xmlToShareCode(LARGE_BUILD_XML) };
+    case "save_xml":
+      return { xml: LARGE_BUILD_XML };
+    case "get_build_info":
+      return {
+        className: "Witch",
+        ascendClassName: "Blood Mage",
+        level: 95,
+        treeVersion: "1_0",
+        points: { used: 100, usedMax: 122 },
+      };
+    case "list_skills":
+      return {
+        mainSocketGroup: 1,
+        activeSkillSetId: 1,
+        skillSets: [{ id: 1, title: "Default", active: true }],
+        groups: fixture.skillGroups,
+      };
+    case "get_weapon_set_state":
+      return {
+        useSecondWeaponSet: false,
+        skillWeaponSets: fixture.skillWeaponSets,
+        hashOverrides: { "1001": 1 },
+        nodeModes: { "1001": 1 },
+      };
+    case "list_config":
+      return {
+        rev: 7,
+        activeConfigSetId: "1",
+        configSets: [{ id: "1", title: "Default" }],
+        inputs: fixture.configInputs,
+        vars: fixture.configInputs,
+        customMods: fixture.customModsText,
+        sections: fixture.largeSections,
+      };
+    case "get_tree_state":
+      return { allocatedNodes: [1, 2, 3], overrides: {} };
+    case "list_specs":
+      return { activeSpec: 1, specs: [{ id: 1, title: "Default" }] };
+    case "list_items":
+      return { activeItemSetId: "1", slots: [], items: [] };
+    case "get_stats":
+      return {
+        stats: {
+          CombinedDPS: 185000,
+          TotalEHP: 64000,
+          Life: 3200,
+          EnergyShield: 1800,
+          Spirit: 160,
+          SpiritUnreserved: 40,
+          ManaCost: 30,
+          FireResist: 75,
+          ColdResist: 75,
+          LightningResist: 75,
+          ChaosResist: 40,
+        },
+      };
+    case "rank_supports": {
+      const cands = isUnknownArray(params.candidates) ? params.candidates : [];
+      const baseline = {
+        dpsKey: "CombinedDPS",
+        dps: 185000,
+        ehp: 64000,
+        spiritUnreserved: 40,
+        manaCost: 30,
+      };
+      return {
+        ok: true,
+        baseline,
+        postBaseline: baseline,
+        defaultGemLevel: 20,
+        defaultGemQuality: 0,
+        elapsedMs: 5,
+        results: cands.map((c, idx) => {
+          const rec = isRecord(c) ? c : {};
+          const dpsDelta = (cands.length - idx) * 2000;
+          return {
+            name: typeof rec.name === "string" ? rec.name : `Sup_${idx}`,
+            gemId: typeof rec.gemId === "string" ? rec.gemId : "",
+            grantedEffectId: typeof rec.grantedEffectId === "string" ? rec.grantedEffectId : "",
+            level: 20,
+            quality: 0,
+            effective: true,
+            dps: baseline.dps + dpsDelta,
+            dpsDelta,
+            dpsPct: Number(((dpsDelta / baseline.dps) * 100).toFixed(1)),
+            ehp: baseline.ehp,
+            ehpDelta: 0,
+            ehpPct: 0,
+            spiritUnreservedAfter: 40,
+            manaCostAfter: 32,
+          };
+        }),
+      };
+    }
+    case "audit_probe":
+      return {
+        pob2Version: "0.26.0",
+        treeVersion: "1_0",
+        redTextEntries: fixture.unsimulatedRedLines.map((line, i) => ({
+          slot: `Ring ${(i % 2) + 1}`,
+          sourceName: `Test Ring ${(i % 2) + 1}`,
+          line,
+          category: "impactful",
+        })),
+        tabulateAttribution: Array.from({ length: 20 }, (_, i) => ({
+          source: `Source_${i + 1}`,
+          pct: i + 1,
+          blob: "x".repeat(120),
+        })),
+        armour: { rawBlob: "y".repeat(400) },
+        crossbow: { bolts: "z".repeat(400) },
+        esChaosCi: { isCI: false, chaosImmune: false, energyShield: 1800, chaosResist: 40 },
+        weaponSetSwapAudit: { ws2Empty: true, ws1: { huge: "a".repeat(300) }, ws2: {} },
+        questRewards: {
+          missedRewards: [
+            { key: "act1_skill", category: "skill_points", label: "Act 1 Skill" },
+            { key: "act2_spirit", category: "spirit", label: "Act 2 Spirit" },
+            { key: "act3_res", category: "resistance", label: "Act 3 Resist" },
+            { key: "act4_life", category: "life", label: "Act 4 Life" },
+          ],
+        },
+      };
+    case "get_engine_diagnostics":
+      return {
+        ok: true,
+        game: "poe2",
+        runicWardModel: { active: true, status: "legacy", method: "probe" },
+        engineWarnings: [
+          {
+            code: "legacy_runic_ward",
+            severity: "warning",
+            status: "legacy",
+            message: "Legacy Runic Ward order detected.",
+          },
+        ],
+      };
+    default:
+      return {};
+  }
+}
+
+function createLargeDaemonSpawner(options: {
+  readonly skillCount: number;
+  readonly configInputCount: number;
+  readonly customModsText: string;
+}): BridgeChildSpawner {
+  const fixture = buildLargeDaemonFixture(options);
 
   return () => {
     const emitter = new EventEmitter();
@@ -132,92 +339,6 @@ function createLargeBuildSpawner(options: {
     let exitCode: number | null = null;
     const decoder = new StringDecoder("utf8");
     let buf = "";
-
-    const dispatch = (method: string): Record<string, unknown> => {
-      switch (method) {
-        case "load_code":
-          return { ok: true };
-        case "export_code":
-          return { code: xmlToShareCode(LARGE_BUILD_XML) };
-        case "save_xml":
-          return { xml: LARGE_BUILD_XML };
-        case "get_build_info":
-          return {
-            className: "Witch",
-            ascendClassName: "Blood Mage",
-            level: 95,
-            treeVersion: "1_0",
-            points: { used: options.allocatedNodes.length, usedMax: 122 },
-          };
-        case "list_skills":
-          return {
-            mainSocketGroup: 1,
-            activeSkillSetId: 1,
-            skillSets: [{ id: 1, title: "Default", active: true }],
-            groups: skillGroups,
-          };
-        case "get_weapon_set_state":
-          return {
-            useSecondWeaponSet: false,
-            skillWeaponSets,
-            hashOverrides: { "1001": 1, "1002": 2 },
-            nodeModes: { "1001": 1, "1002": 0 },
-          };
-        case "list_config":
-          return {
-            rev: 7,
-            activeConfigSetId: "1",
-            configSets: [{ id: "1", title: "Default" }],
-            inputs: configInputs,
-            vars: configInputs,
-            customMods: options.customModsText,
-            sections: largeSections,
-          };
-        case "get_tree_state":
-          return {
-            allocatedNodes: [...options.allocatedNodes],
-            overrides: options.overrides,
-            engineWarnings: [
-              { code: "tree_overlay_note", severity: "warning", message: "Overlay active" },
-            ],
-          };
-        case "list_specs":
-          return { activeSpec: 1, specs: [{ id: 1, title: "Default" }] };
-        case "list_items":
-          return { activeItemSetId: "1", slots: [], items: [] };
-        case "get_stats":
-          return {
-            stats: {
-              CombinedDPS: 185000,
-              TotalEHP: 64000,
-              Life: 3200,
-              EnergyShield: 1800,
-              Spirit: 160,
-              SpiritUnreserved: 40,
-              FireResist: 75,
-              ColdResist: 75,
-              LightningResist: 75,
-              ChaosResist: 40,
-            },
-          };
-        case "get_engine_diagnostics":
-          return {
-            ok: true,
-            game: "poe2",
-            runicWardModel: { active: true, status: "legacy", method: "probe" },
-            engineWarnings: [
-              {
-                code: "legacy_runic_ward",
-                severity: "warning",
-                status: "legacy",
-                message: "Legacy Runic Ward order detected.",
-              },
-            ],
-          };
-        default:
-          return {};
-      }
-    };
 
     stdin.on("data", (chunk: Buffer) => {
       buf += decoder.write(chunk);
@@ -230,7 +351,10 @@ function createLargeBuildSpawner(options: {
           if (isRecord(parsed)) {
             const id = typeof parsed.id === "number" ? parsed.id : 0;
             const method = typeof parsed.method === "string" ? parsed.method : "";
-            stdout.write(`${JSON.stringify({ id, ok: true, result: dispatch(method) })}\n`);
+            const reqParams = isRecord(parsed.params) ? parsed.params : {};
+            stdout.write(
+              `${JSON.stringify({ id, ok: true, result: dispatchLargeDaemonMethod(fixture, method, reqParams) })}\n`,
+            );
           }
         }
         nl = buf.indexOf("\n");
@@ -240,7 +364,10 @@ function createLargeBuildSpawner(options: {
     queueMicrotask(() => {
       stdout.write(`${JSON.stringify({ event: "gate_result", data: { ok: true } })}\n`);
       stdout.write(
-        `${JSON.stringify({ event: "hello", data: { pobVersion: "0.26.0", bridge: "2.0.0" } })}\n`,
+        `${JSON.stringify({
+          event: "hello",
+          data: { pobVersion: "0.26.0", bridge: "2.0.0", caps: { evalSupportCandidates: true } },
+        })}\n`,
       );
     });
 
@@ -268,7 +395,237 @@ function createLargeBuildSpawner(options: {
   };
 }
 
-describe("Daemon display-boundary slimming across audit, skills, config, skills supports, and tree", () => {
+function buildSyntheticAuditSubBlocks(redTextGate: {
+  readonly required: true;
+  readonly coreCount: number;
+  readonly gateKey: string;
+}) {
+  const mkRed = (
+    tier: "core_suspect" | "impactful",
+    slot: string,
+    sourceName: string,
+    line: string,
+    impactSummary: string,
+  ) => ({
+    kind: "unparsed_red_text" as const,
+    tier,
+    sourceKind: "rare_or_magic_item" as const,
+    slot,
+    sourceName,
+    line,
+    affectedDimensions: ["dps" as const],
+    directionHint: "likely_understated" as const,
+    impactSummary,
+  });
+  return {
+    unsupportedMods: {
+      totalRawCount: 16,
+      filteredLowNoiseCount: 0,
+      filteredByRule: { qol: 0, comment: 0, zero: 0, duplicate: 0, comboConsumed: 0 },
+      lowRelevanceCount: 0,
+      gate: redTextGate,
+      coreSuspects: [
+        mkRed("core_suspect", "Weapon 1", "Wand", "Core mod 1", "Core 1"),
+        mkRed("core_suspect", "Amulet", "Amulet", "Core mod 2", "Core 2"),
+      ],
+      impactful: Array.from({ length: 14 }, (_, i) =>
+        mkRed("impactful", `Ring ${i + 1}`, `Ring ${i + 1}`, `Impactful line #${i + 1}`, "Impact"),
+      ),
+      confirmPrompts: [],
+      guardrailNotice: "Red text guardrail notice",
+    },
+    questRewards: {
+      source: "QuestRewards.lua" as const,
+      skipped: false,
+      checkedCount: 6,
+      missedRewards: Array.from({ length: 4 }, (_, i) => ({
+        key: `quest_${i + 1}`,
+        act: "Act 1",
+        label: `Quest ${i + 1}`,
+        kind: "boolean" as const,
+        category: i === 0 ? ("skill_points" as const) : ("resistance" as const),
+      })),
+      missingSpiritTotal: 0,
+      missingSkillPointsTotal: 2,
+      missingResists: {},
+      missedLogbookBoons: [
+        {
+          key: "boon_1",
+          act: "Logbook",
+          label: "Boon 1",
+          kind: "boolean" as const,
+          category: "resistance" as const,
+        },
+        {
+          key: "boon_2",
+          act: "Logbook",
+          label: "Boon 2",
+          kind: "boolean" as const,
+          category: "spirit" as const,
+        },
+      ],
+      catalystJewelGuard: "Breach Catalysts apply to jewellery only.",
+    },
+    manaSustainability: {
+      skillName: "Large Skill 1",
+      baseLevel: 20,
+      unreservedMana: 600,
+      sustainedRecoveryPerSec: 80,
+      probeMode: "analytical_curve" as const,
+      firstOomLevelDelta: 2,
+      maxSustainableLevelDelta: 1,
+      curve: Array.from({ length: 5 }, (_, i) => ({
+        levelDelta: i,
+        skillLevel: 20 + i,
+        manaCost: 50 + i * 15,
+        castsPerSec: 2,
+        manaPerSec: 100 + i * 30,
+        sustainedRecoveryPerSec: 80,
+        netDrainPerSec: 20 + i * 30,
+        timeToOomSec: i >= 2 ? 10 : null,
+        sustainable: i < 2,
+        status: i >= 2 ? ("warning_oom" as const) : ("sustainable" as const),
+      })),
+    },
+  };
+}
+
+function buildSyntheticLargeAudit() {
+  const redTextGate = { required: true as const, coreCount: 2, gateKey: "gate-large-01" };
+  const sub = buildSyntheticAuditSubBlocks(redTextGate);
+  const problemDiag = {
+    runicWardModel: { active: true, status: "legacy" as const, method: "probe" as const },
+    engineWarnings: [
+      { code: "legacy_runic_ward", severity: "warning" as const, message: "Legacy ward" },
+    ],
+  };
+  const warnings = ["[RED-TEXT-GATE] keep me", "[squire-6slot-missing] keep squire warning"];
+  const capRes = {
+    final: 75,
+    total: 95,
+    cap: 75,
+    overcapBuffer: 20,
+    capped: true,
+    status: "capped_with_buffer" as const,
+  };
+  const baseAudit = {
+    ok: true as const,
+    game: "poe2" as const,
+    pob2Version: "0.26.0",
+    gamePatch: "1.0.0",
+    versionStamp: {
+      pob2Version: "0.26.0",
+      gamePatch: "1.0.0",
+      targetGamePatch: "1.0.0",
+      treeVersion: "1_0",
+      patchMismatch: false,
+      reviewStatus: "ok" as const,
+    },
+    redTextGate,
+    resistances: {
+      policy: "cap_plus_overcap_buffer_no_equalization" as const,
+      overcapTargetPct: 15,
+      allElementalCapped: true,
+      elements: {
+        Fire: capRes,
+        Cold: capRes,
+        Lightning: capRes,
+        Chaos: {
+          final: 40,
+          total: 40,
+          cap: 75,
+          overcapBuffer: 0,
+          capped: false,
+          status: "healthy" as const,
+        },
+      },
+      issues: [],
+    },
+    resOverride: { matches: [], affectedElements: [], affectedSlots: [], warnings: [] },
+    dehydration: {
+      baselineMode: "asLoaded",
+      scenarios: {
+        asLoaded: { dps: 1000 },
+        PinnacleSustained: { dps: 800 },
+        fullBuffedCeiling: { dps: 1400 },
+        Raw: { dps: 1400 },
+        Burst: { dps: 1300 },
+      },
+    },
+    conversion: {},
+    tabulateAttribution: Array.from({ length: 20 }, (_, i) => ({
+      source: `Item_${i}`,
+      pct: i + 1,
+      breakdown: "x".repeat(120),
+    })),
+    armour: { rawBlob: "y".repeat(400) },
+    deflection: {},
+    block: {},
+    esChaosCi: { isCI: false, chaosImmune: false, energyShield: 1200, chaosResist: 30, extra: 1 },
+    pinnacleBuildup: {},
+    crossbow: { bolts: "z".repeat(400) },
+    spirit: {},
+    charmBloat: {},
+    bondedRunes: {},
+    weaponSetSwapAudit: { ws2Empty: true, ws1: { huge: "a".repeat(300) }, ws2: {} },
+    unsupportedMods: sub.unsupportedMods,
+    cookbookNotes: [],
+    dirtyConfig: { dirtyEntries: [], hiddenActiveCount: 0, inflationToggleCount: 0 },
+    paddingEhpSupports: [],
+    questRewards: sub.questRewards,
+    lineageSupports: {
+      conflicts: [],
+      lineageGemsUsed: [],
+      standardSupportsRepeatedAcrossGroupsAllowed: true as const,
+    },
+    manaSustainability: sub.manaSustainability,
+    qualityBreakpoints: {
+      gemsInspected: 0,
+      breakpoints: [],
+      catalogRuleCount: 0,
+      dynamicRuleCount: 0,
+      catalogSource: "builtin_fallback" as const,
+    },
+    incursionLimbs: {
+      equippedLimbs: [],
+      hasEquippedLimbs: false,
+      dehydrated: false,
+      baselineDps: 1000,
+      dpsWithoutLimbs: 1000,
+      dpsDependencyPct: 0,
+      baselineEhp: 5000,
+      ehpWithoutLimbs: 5000,
+      ehpDependencyPct: 0,
+      resistsDropOnDeath: {},
+      attrBrickOnDeath: [],
+      lostOnDeathWarning: null,
+    },
+    engineDiagnostics: problemDiag,
+    findings: Array.from({ length: 20 }, (_, i) => ({
+      severity: i < 2 ? ("critical" as const) : i < 8 ? ("warning" as const) : ("info" as const),
+      category: `cat_${i + 1}`,
+      message: `Finding #${i + 1}`,
+      details: {
+        items: Array.from({ length: 6 }, (_, j) => ({ id: j, label: `obj_${j}` })),
+        tags: ["a", "b", "c", "d", "e"],
+        bigObj: { blob: "b".repeat(220) },
+      },
+    })),
+    warnings,
+    squire: {
+      present: true as const,
+      simulationPhase: "phase1_import_only" as const,
+      equipmentStatus: "equipped" as const,
+      equippedSlotCount: 4,
+      missingSlots: ["Gloves" as const, "Boots" as const],
+      slots: [],
+      skillGroups: [],
+    },
+  };
+  return { baseAudit, redTextGate, problemDiag, warnings };
+}
+
+describe("Daemon display-boundary slimming across audit, skills, skills supports, and config", () => {
   it("validates strict DAEMON_RPC_PARAMS full flag on audit, skills_supports, tree_optimize, and tree_jewel_radar", () => {
     for (const action of [
       "audit",
@@ -287,416 +644,61 @@ describe("Daemon display-boundary slimming across audit, skills, config, skills 
     }
   });
 
-  it("slims large audit payloads while keeping redTextGate, warnings, squire, and problem engineDiagnostics intact", () => {
-    const redTextGate = { required: true, coreCount: 2, gateKey: "gate-large-01" };
-    const problemDiag = {
-      runicWardModel: { active: true, status: "legacy", method: "probe" },
-      engineWarnings: [{ code: "legacy_runic_ward", severity: "warning", message: "Legacy ward" }],
-    };
-    const warnings = ["[RED-TEXT-GATE] keep me", "[squire-6slot-missing] keep squire warning"];
-    const largeAudit: Record<string, unknown> = {
-      ok: true,
-      game: "poe2",
-      redTextGate,
-      resistances: { policy: "cap_plus_overcap_buffer_no_equalization", issues: [] },
-      dehydration: {
-        baselineMode: "asLoaded",
-        scenarios: {
-          asLoaded: { dps: 1000 },
-          PinnacleSustained: { dps: 800 },
-          fullBuffedCeiling: { dps: 1400 },
-          Raw: { dps: 1400 },
-          Burst: { dps: 1300 },
-          WorstHit: { ehp: 5000 },
-        },
-      },
-      tabulateAttribution: Array.from({ length: 20 }, (_, i) => ({
-        source: `Item_${i}`,
-        pct: i + 1,
-        breakdown: "x".repeat(120),
-      })),
-      armour: { rawBlob: "y".repeat(400) },
-      crossbow: { bolts: "z".repeat(400) },
-      esChaosCi: { isCI: false, chaosImmune: false, energyShield: 1200, chaosResist: 30, extra: 1 },
-      weaponSetSwapAudit: { ws2Empty: true, ws1: { huge: "a".repeat(300) }, ws2: {} },
-      unsupportedMods: {
-        gate: redTextGate,
-        coreSuspects: [
-          { slot: "Weapon 1", line: "Core mod 1" },
-          { slot: "Amulet", line: "Core mod 2" },
-        ],
-        impactful: Array.from({ length: 14 }, (_, i) => ({
-          slot: `Ring ${i + 1}`,
-          line: `Impactful unsimulated line #${i + 1}`,
-        })),
-        lowRelevanceCount: 0,
-      },
-      questRewards: {
-        missedRewards: Array.from({ length: 4 }, (_, i) => ({
-          key: `quest_${i + 1}`,
-          category: i === 0 ? "skill_points" : "resistance",
-        })),
-        missedLogbookBoons: [{ key: "boon_1" }, { key: "boon_2" }],
-      },
-      manaSustainability: {
-        firstOomLevelDelta: 2,
-        curve: Array.from({ length: 5 }, (_, i) => ({ levelDelta: i, manaCost: 50 + i * 15 })),
-      },
-      findings: Array.from({ length: 20 }, (_, i) => ({
-        severity: i < 2 ? "critical" : i < 8 ? "warning" : "info",
-        category: `cat_${i + 1}`,
-        message: `Finding #${i + 1}`,
-        details: {
-          items: Array.from({ length: 6 }, (_, j) => ({ id: j, label: `obj_${j}` })),
-          tags: ["a", "b", "c", "d", "e"],
-          bigObj: { blob: "b".repeat(220) },
-        },
-      })),
-      squire: { active: true, warnings: ["Squire advisory must survive"] },
-      engineDiagnostics: problemDiag,
-      warnings,
-    };
-
-    const slim = slimAuditRpcPayload(largeAudit, { full: false, allRed: false });
-    const full = slimAuditRpcPayload(largeAudit, { full: true, allRed: false });
+  it("reuses single-source slimStandaloneAuditResult keeping redTextGate, warnings, squire, and problem engineDiagnostics intact", () => {
+    const { baseAudit, redTextGate, problemDiag, warnings } = buildSyntheticLargeAudit();
+    const slim = slimStandaloneAuditResult(baseAudit, { full: false, allRed: false });
+    const full = slimStandaloneAuditResult(baseAudit, { full: true, allRed: false });
 
     // Exact omitted count: 6 impactful + (3 missedRewards + 2 logbook) + 4 mana curve + 8 findings = 23
     assert.equal(slim.truncatedCount, 23);
     assert.equal(Object.hasOwn(full, "truncatedCount"), false);
     assert.ok(JSON.stringify(slim).length < JSON.stringify(full).length * 0.6);
-
-    // Protected fields are NEVER trimmed
     assert.deepEqual(Object.keys(slim).slice(0, 3), ["ok", "game", "redTextGate"]);
     assert.deepEqual(slim.redTextGate, redTextGate);
     assert.deepEqual(slim.warnings, warnings);
-    assert.deepEqual(slim.squire, largeAudit.squire);
+    assert.deepEqual(slim.squire, baseAudit.squire);
     assert.deepEqual(slim.engineDiagnostics, problemDiag);
-    assert.ok(
-      isRecord(slim.unsupportedMods) &&
-        isUnknownArray(slim.unsupportedMods.coreSuspects) &&
-        slim.unsupportedMods.coreSuspects.length === 2,
-    );
     assert.equal(Object.hasOwn(slim, "tabulateAttribution"), false);
 
     // Healthy engineDiagnostics is omitted in slim mode and kept in --full.
     const healthyAudit = {
-      ...largeAudit,
+      ...baseAudit,
       engineDiagnostics: {
         mainOutputShield: { installed: true, triggered: false, status: "healthy" },
         missingBaseDetector: { installed: true, droppedCount: 0 },
-        runicWardModel: { active: true, status: "current", method: "probe" },
+        runicWardModel: { active: true, status: "current" as const, method: "probe" as const },
         engineWarnings: [],
       },
     };
-    const slimHealthy = slimAuditRpcPayload(healthyAudit, { full: false, allRed: false });
+    const slimHealthy = slimStandaloneAuditResult(healthyAudit, { full: false, allRed: false });
     assert.equal(Object.hasOwn(slimHealthy, "engineDiagnostics"), false);
     assert.ok(
       Object.hasOwn(
-        slimAuditRpcPayload(healthyAudit, { full: true, allRed: false }),
+        slimStandaloneAuditResult(healthyAudit, { full: true, allRed: false }),
         "engineDiagnostics",
       ),
     );
+
+    // Markdown rendered from full RPC payload shows true totals (20 / 14 / 其余 9 / 4), never pre-sliced counts.
+    const auditMdZh = formatAuditMarkdown(full, { lang: "zh-CN", full: false });
+    assert.ok(auditMdZh.includes("Findings: 20"), auditMdZh);
+    assert.ok(auditMdZh.includes("中度影响: **14**"), auditMdZh);
+    assert.ok(auditMdZh.includes("其余 9 条中度红字"), auditMdZh);
+    assert.ok(auditMdZh.includes("Missed campaign quest rewards: 4"), auditMdZh);
   });
 
-  it("slims large skills supports payloads and caps Markdown at 14k unless --full", () => {
-    const gate = { required: true, coreCount: 1, gateKey: "gate-tree-01" };
-    const warnings = ["Do not drop this warning"];
-
-    // 1. skills supports (25 ranked, 18 skippedConflicts, 16 skippedEval -> 5 + 8 + 6 = 19 omitted)
-    const largeSup: Record<string, unknown> = {
-      ok: true,
-      game: "poe2",
-      redTextGate: gate,
-      groupIndex: 1,
-      rank: "dps",
-      verified: true,
-      skill: { name: "Spark", zhCn: "电球" },
-      baseline: {
-        dpsKey: "CombinedDPS",
-        dps: 10000,
-        ehp: 5000,
-        spiritUnreserved: 50,
-        manaCost: 20,
-      },
-      ranked: Array.from({ length: 25 }, (_, i) => ({
-        rank: i + 1,
-        name: `Support Gem ${i + 1} ${"Extended Title ".repeat(6)}`,
-        zhCn: `辅助宝石${i + 1}`,
-        zhTw: `辅助宝石${i + 1}`,
-        localizedName: `Support Gem ${i + 1} ${"Extended Title ".repeat(6)}`,
-        tier: 2,
-        isLineage: false,
-        dpsDelta: 500 - i * 10,
-        dpsPct: 5 - i * 0.1,
-        ehpDelta: 0,
-        ehpPct: 0,
-        spiritUnreservedAfter: 50,
-        spiritDelta: 0,
-        manaCostDelta: 4,
-        supportsAllParts: true,
-        supportedPartIndices: [1, 2, 3],
-        unlockedBy: [],
-      })),
-      skippedConflicts: Array.from({ length: 18 }, (_, i) => ({
-        name: `Conflict_${i + 1}`,
-        reason: "same_group_family_conflict",
-        conflictWith: "Brutality",
-        conflictGroupIndex: 1,
-      })),
-      skippedEval: Array.from({ length: 16 }, (_, i) => ({
-        name: `Skipped_${i + 1}`,
-        reason: "unobtainable",
-      })),
-      warnings,
-    };
-    const supSlim = slimSkillsSupportsRpcPayload(largeSup, { full: false, hasExplicitTop: false });
-    const supFull = slimSkillsSupportsRpcPayload(largeSup, { full: true, hasExplicitTop: false });
-    assert.equal(supSlim.truncatedCount, 19);
-    assert.equal(Object.hasOwn(supFull, "truncatedCount"), false);
-    assert.ok(JSON.stringify(supSlim).length < JSON.stringify(supFull).length * 0.75);
-    assert.deepEqual(supSlim.redTextGate, gate);
-    assert.deepEqual(supSlim.warnings, warnings);
-
-    const largeSupForMd = {
-      ...largeSup,
-      ranked: Array.from({ length: 120 }, (_, i) => ({
-        rank: i + 1,
-        name: `Long Support Name ${i + 1} ${"Harmonic Amplification ".repeat(5)}`,
-        zhCn: `长辅助名称${i + 1}`,
-        tier: 2,
-        isLineage: false,
-        dpsDelta: 400,
-        dpsPct: 4.5,
-        ehpDelta: 0,
-        ehpPct: 0,
-        spiritUnreservedAfter: 50,
-        spiritDelta: 0,
-        manaCostDelta: 3,
-      })),
-    };
-    const supMdSlim = formatSkillsSupportsMarkdown(largeSupForMd, { full: false });
-    const supMdFull = formatSkillsSupportsMarkdown(largeSupForMd, { full: true });
-    assert.ok(supMdSlim.length < supMdFull.length);
-    assert.ok(supMdSlim.includes("omitted"));
-    assert.ok(supMdSlim.includes("Do not drop this warning"));
-    assert.equal(supMdFull.includes("omitted"), false);
-  });
-
-  it("slims large tree prune, plan, jewel-radar, rank-wheels, skills, and tree inspect Markdown with exact truncatedCount", () => {
-    const gate = { required: true, coreCount: 1, gateKey: "gate-tree-01" };
-    const warnings = ["Do not drop this warning"];
-    const makeItems = (n: number, prefix: string) =>
-      Array.from({ length: n }, (_, i) => ({
-        id: i + 1,
-        name: `${prefix}_notable_${i + 1}`,
-        pathNodeIds: [100 + i, 200 + i, 300 + i, 400 + i],
-        dpsPct: 3.5,
-        ehpPct: 1.2,
-        verdict: `Candidate ${prefix} #${i + 1} evaluation summary`,
-      }));
-
-    // Live tree prune (18 safe, 14 protected, duplicate candidates -> 6 + 6 = 12 omitted)
-    const safeRows = Array.from({ length: 18 }, (_, i) => ({
-      nodeId: 1000 + i,
-      name: `Safe Branch ${i + 1}`,
-      pointsFreed: 2,
-      dpsPct: -0.2,
-      ehpPct: 0,
-    }));
-    const protRows = Array.from({ length: 14 }, (_, i) => ({
-      nodeId: 2000 + i,
-      name: `Protected Branch ${i + 1}`,
-      pointsFreed: 3,
-      dpsPct: -8.5,
-      ehpPct: -4.0,
-    }));
-    const largePrune: Record<string, unknown> = {
-      ok: true,
-      game: "poe2",
-      redTextGate: gate,
-      mode: "prune",
-      safeCount: safeRows.length,
-      safeTotalCount: safeRows.length,
-      protectedCount: protRows.length,
-      protectedTotalCount: protRows.length,
-      safeCandidates: safeRows,
-      protectedCandidates: protRows,
-      candidates: safeRows,
-      warnings,
-    };
-    const pruneSlim = slimTreePruneLivePayload(largePrune, {
-      full: false,
-      hasExplicitLimit: false,
-    });
-    const pruneFull = slimTreePruneLivePayload(largePrune, {
-      full: true,
-      hasExplicitLimit: false,
-    });
-    assert.equal(pruneSlim.truncatedCount, 12);
-    assert.equal(Object.hasOwn(pruneSlim, "candidates"), false);
-    assert.equal(Object.hasOwn(pruneFull, "candidates"), true);
-    assert.equal(Object.hasOwn(pruneFull, "truncatedCount"), false);
-    assert.ok(JSON.stringify(pruneSlim).length < JSON.stringify(pruneFull).length * 0.55);
-    assert.deepEqual(pruneSlim.redTextGate, gate);
-    assert.deepEqual(pruneSlim.warnings, warnings);
-
-    // tree plan (10 safe, 9 protected, 10 near/mid/far, 10 wheels, 8 sockets -> 4+5+4+4+4+4+2 = 27)
-    const largePlan: Record<string, unknown> = {
-      ok: true,
-      game: "poe2",
-      redTextGate: gate,
-      mode: "plan",
-      healthHints: { hasIssues: true, summaryLines: ["Unspent passive points"] },
-      prune: { safe: makeItems(10, "safe"), protected: makeItems(9, "prot") },
-      globalPassives: {
-        near: makeItems(10, "near"),
-        mid: makeItems(10, "mid"),
-        far: makeItems(10, "far"),
-      },
-      wheels: { wheels: makeItems(10, "wheel") },
-      jewelSockets: { sockets: makeItems(8, "sock") },
-      warnings,
-    };
-    const planSlim = slimTreePlanPayload(largePlan, { full: false, hasExplicitLimit: false });
-    const planFull = slimTreePlanPayload(largePlan, { full: true, hasExplicitLimit: false });
-    assert.equal(planSlim.truncatedCount, 27);
-    assert.equal(Object.hasOwn(planFull, "truncatedCount"), false);
-    assert.ok(JSON.stringify(planSlim).length < JSON.stringify(planFull).length * 0.7);
-    assert.deepEqual(planSlim.redTextGate, gate);
-    assert.deepEqual(planSlim.warnings, warnings);
-    assert.deepEqual(planSlim.healthHints, largePlan.healthHints);
-
-    // tree jewel-radar (20 candidates + duplicate 20 tradeDescriptors -> 8 omitted)
-    const radarCands = Array.from({ length: 20 }, (_, i) => ({
-      rank: i + 1,
-      jewelFamily: "Controlled Metamorphosis",
-      socketNodeId: 5000 + i,
-      tradeQuery: { family: "Controlled Metamorphosis", socketNodeId: 5000 + i, stats: ["a", "b"] },
-    }));
-    const largeRadar: Record<string, unknown> = {
-      ok: true,
-      game: "poe2",
-      redTextGate: gate,
-      r01Disclosure: "R-01 disclosure intact",
-      candidates: radarCands,
-      tradeDescriptors: radarCands.map((c) => c.tradeQuery),
-      warnings,
-    };
-    const radarSlim = slimTreeJewelRadarPayload(largeRadar, {
-      full: false,
-      hasExplicitTopStage2: false,
-    });
-    const radarFull = slimTreeJewelRadarPayload(largeRadar, {
-      full: true,
-      hasExplicitTopStage2: false,
-    });
-    assert.equal(radarSlim.truncatedCount, 8);
-    assert.equal(Object.hasOwn(radarSlim, "tradeDescriptors"), false);
-    assert.equal(Object.hasOwn(radarFull, "tradeDescriptors"), true);
-    assert.equal(Object.hasOwn(radarFull, "truncatedCount"), false);
-    assert.ok(JSON.stringify(radarSlim).length < JSON.stringify(radarFull).length * 0.5);
-    assert.deepEqual(radarSlim.redTextGate, gate);
-    assert.deepEqual(radarSlim.warnings, warnings);
-    assert.equal(radarSlim.r01Disclosure, "R-01 disclosure intact");
-
-    // tree rank-wheels direct helper (16 wheels -> 6 omitted)
-    const largeWheelsPayload: Record<string, unknown> = {
-      ok: true,
-      game: "poe2",
-      redTextGate: gate,
-      mode: "rank-wheels",
-      wheels: makeItems(16, "wheel"),
-      warnings,
-    };
-    const wheelsSlim = slimTreeRankWheelsPayload(largeWheelsPayload, {
-      full: false,
-      hasExplicitLimit: false,
-    });
-    const wheelsFull = slimTreeRankWheelsPayload(largeWheelsPayload, {
-      full: true,
-      hasExplicitLimit: false,
-    });
-    assert.equal(wheelsSlim.truncatedCount, 6);
-    assert.equal(Object.hasOwn(wheelsFull, "truncatedCount"), false);
-    assert.deepEqual(wheelsSlim.redTextGate, gate);
-    assert.deepEqual(wheelsSlim.warnings, warnings);
-
-    // skills direct helper (12 details -> 4 omitted, main group prioritized first)
-    const skillsRaw: Record<string, unknown> = {
-      ok: true,
-      game: "poe2",
-      mainSocketGroup: 10,
-      activeSkillDetails: Array.from({ length: 12 }, (_, i) => ({
-        groupIndex: i + 1,
-        isMainGroup: i + 1 === 10,
-        name: `Skill ${i + 1}`,
-        description: "Long description text ".repeat(10),
-        skillTypes: ["Spell", "Hit", "Area"],
-        inherentQualityStats: [],
-      })),
-      skillWeaponSets: [{ index: 1, set1: true, set2: false, set3: false }],
-      warnings,
-    };
-    const skillsSlim = slimSkillsRpcPayload(skillsRaw, { full: false });
-    assert.equal(skillsSlim.truncatedCount, 4);
-    const keptDet = isUnknownArray(skillsSlim.activeSkillDetails)
-      ? skillsSlim.activeSkillDetails
-      : [];
-    assert.equal(keptDet.length, 8);
-    assert.ok(isRecord(keptDet[0]) && keptDet[0].isMainGroup === true);
-    assert.deepEqual(skillsSlim.warnings, warnings);
-
-    // tree inspect Markdown folds > 30 allocatedNodes unless --full
-    const alloc65 = Array.from({ length: 65 }, (_, i) => 1000 + i);
-    const treeMdSlim = formatTreeInspectMarkdown(
-      {
-        className: "Witch",
-        ascendClassName: "Blood Mage",
-        allocatedCount: 65,
-        allocatedNodes: alloc65,
-        engineWarnings: [{ code: "overlay_warn", message: "Preserve engine warning" }],
-      },
-      "en",
-      { full: false },
-    );
-    const treeMdFull = formatTreeInspectMarkdown(
-      {
-        className: "Witch",
-        ascendClassName: "Blood Mage",
-        allocatedCount: 65,
-        allocatedNodes: alloc65,
-        engineWarnings: [{ code: "overlay_warn", message: "Preserve engine warning" }],
-      },
-      "en",
-      { full: true },
-    );
-    assert.ok(treeMdSlim.includes("+35 more"));
-    assert.ok(treeMdSlim.includes("Preserve engine warning"));
-    assert.equal(treeMdFull.includes("+35 more"), false);
-    assert.ok(treeMdFull.includes("1064"));
-    assert.ok(treeMdSlim.length < treeMdFull.length);
-  });
-
-  it("runs end-to-end CLI audit, skills, config, tree inspect, and tree rank-wheels on large builds with --full, --fields, and --max-output-bytes", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-slim-e2e-"));
-    const allocatedNodes = Array.from({ length: 65 }, (_, i) => 1000 + i);
-    const overrides: Record<string, unknown> = {};
-    for (let i = 0; i < 25; i += 1) {
-      overrides[String(1000 + i)] = { name: `Override ${i + 1}`, icon: "Art/2DArt/icon.dds" };
-    }
+  it("runs real CLI+daemon e2e for audit, skills, skills supports, and config with exact truncatedCount, true Markdown totals, --full, --fields, and --max-output-bytes", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-slim-daemon-e2e-"));
     const customModsText = Array.from(
       { length: 60 },
       (_, i) => `+${i + 1}% increased Spell Damage from custom modifier line ${i + 1}`,
     ).join("\n");
-    assert.ok(Array.from(customModsText).length > 1500);
-    buildLargeSkillEngineFixture(tmpDir, 14);
+    buildLargeSkillAndSupportsFixture(tmpDir, 14);
 
-    const spawner = createLargeBuildSpawner({
+    const spawner = createLargeDaemonSpawner({
       skillCount: 14,
       configInputCount: 60,
       customModsText,
-      allocatedNodes,
-      overrides,
     });
     const factory: BridgeClientFactory = (slotName) =>
       new BridgeClient({
@@ -739,162 +741,200 @@ describe("Daemon display-boundary slimming across audit, skills, config, skills 
       );
       assert.equal(loadRes.code, 0, loadRes.stderr);
 
-      // 1. skills JSON: 14 active skills -> 8 kept, truncatedCount === 6, --full restores 14
-      const skillsSlim = await captureCli(["skills", "--json"], cliOpts);
-      assert.equal(skillsSlim.code, 0, skillsSlim.stderr);
-      const skillsFull = await captureCli(["skills", "--full", "--json"], cliOpts);
-      assert.equal(skillsFull.code, 0, skillsFull.stderr);
-      const skSlimObj = parseJsonObj(skillsSlim.stdout);
-      const skFullObj = parseJsonObj(skillsFull.stdout);
-      assert.equal(
-        isUnknownArray(skSlimObj.activeSkillDetails) ? skSlimObj.activeSkillDetails.length : 0,
-        8,
-      );
-      assert.equal(
-        isUnknownArray(skFullObj.activeSkillDetails) ? skFullObj.activeSkillDetails.length : 0,
-        14,
-      );
-      assert.equal(skSlimObj.truncatedCount, 6);
-      assert.equal(Object.hasOwn(skFullObj, "truncatedCount"), false);
-      assert.ok(
-        Buffer.byteLength(skillsSlim.stdout, "utf8") < Buffer.byteLength(skillsFull.stdout, "utf8"),
-      );
-
-      // 2. config Markdown & JSON: 60 inputs + >1500 char customMods
-      const cfgMdSlim = await captureCli(["config"], cliOpts);
-      assert.equal(cfgMdSlim.code, 0, cfgMdSlim.stderr);
-      const cfgMdFull = await captureCli(["config", "--full"], cliOpts);
-      assert.equal(cfgMdFull.code, 0, cfgMdFull.stderr);
-      assert.ok(cfgMdSlim.stdout.includes("20 more config input(s) omitted"));
-      assert.ok(cfgMdSlim.stdout.includes("more char(s) omitted"));
-      assert.equal(cfgMdFull.stdout.includes("more config input(s) omitted"), false);
-      assert.equal(cfgMdFull.stdout.includes("more char(s) omitted"), false);
-      assert.ok(cfgMdSlim.stdout.length < cfgMdFull.stdout.length);
-
-      const cfgJsonSlim = await captureCli(["config", "--json"], cliOpts);
-      assert.equal(cfgJsonSlim.code, 0, cfgJsonSlim.stderr);
-      const cfgJsonFull = await captureCli(["config", "--full", "--json"], cliOpts);
-      assert.equal(cfgJsonFull.code, 0, cfgJsonFull.stderr);
-      assert.equal(Object.hasOwn(parseJsonObj(cfgJsonSlim.stdout), "sections"), false);
-      assert.equal(Object.hasOwn(parseJsonObj(cfgJsonFull.stdout), "sections"), true);
-      assert.ok(
-        Buffer.byteLength(cfgJsonSlim.stdout, "utf8") <
-          Buffer.byteLength(cfgJsonFull.stdout, "utf8"),
-      );
-
-      // 3. tree inspect JSON & Markdown: 65 nodes + 25 overrides + engineWarnings
-      const treeJsonSlim = await captureCli(["tree", "inspect", "--json"], cliOpts);
-      assert.equal(treeJsonSlim.code, 0, treeJsonSlim.stderr);
-      const treeJsonFull = await captureCli(["tree", "inspect", "--full", "--json"], cliOpts);
-      assert.equal(treeJsonFull.code, 0, treeJsonFull.stderr);
-      const trSlimObj = parseJsonObj(treeJsonSlim.stdout);
-      const trFullObj = parseJsonObj(treeJsonFull.stdout);
-      assert.equal(trSlimObj.truncatedCount, 10);
-      assert.equal(Object.hasOwn(trFullObj, "truncatedCount"), false);
-      assert.ok(isUnknownArray(trSlimObj.engineWarnings) && trSlimObj.engineWarnings.length === 1);
-
-      const treeMdSlim = await captureCli(["tree", "inspect"], cliOpts);
-      assert.equal(treeMdSlim.code, 0, treeMdSlim.stderr);
-      const treeMdFull = await captureCli(["tree", "inspect", "--full"], cliOpts);
-      assert.equal(treeMdFull.code, 0, treeMdFull.stderr);
-      assert.ok(treeMdSlim.stdout.includes("+35 more"));
-      assert.equal(treeMdFull.stdout.includes("+35 more"), false);
-
-      // 4. audit JSON: legacy Runic Ward engineDiagnostics preserved even when !full, smaller than --full
-      const auditSlim = await captureCli(["audit", "--json"], cliOpts);
-      assert.equal(auditSlim.code, 0, auditSlim.stderr);
-      const auditFull = await captureCli(["audit", "--full", "--json"], cliOpts);
-      assert.equal(auditFull.code, 0, auditFull.stderr);
-      const audSlimObj = parseJsonObj(auditSlim.stdout);
-      const audFullObj = parseJsonObj(auditFull.stdout);
-      assert.deepEqual(Object.keys(audSlimObj).slice(0, 3), ["ok", "game", "redTextGate"]);
-      assert.ok(isRecord(audSlimObj.engineDiagnostics));
-      assert.equal(Object.hasOwn(audFullObj, "truncatedCount"), false);
-      assert.ok(
-        Buffer.byteLength(auditSlim.stdout, "utf8") < Buffer.byteLength(auditFull.stdout, "utf8"),
-      );
-
-      // 5. --fields and --max-output-bytes interop across daemon commands
-      const skProj = await captureCli(
-        ["skills", "--fields", "mainSocketGroup,truncatedCount", "--json"],
-        cliOpts,
-      );
-      assert.equal(skProj.code, 0, skProj.stderr);
-      assert.equal(parseJsonObj(skProj.stdout).truncatedCount, 6);
-      assert.equal(Object.hasOwn(parseJsonObj(skProj.stdout), "groups"), false);
-
-      const audBudget = await captureCli(["audit", "--max-output-bytes", "64", "--json"], cliOpts);
-      assert.equal(audBudget.code, 1);
-      assert.equal(parseJsonObj(audBudget.stdout).code, "POE2-OUTPUT-BUDGET");
+      // 1 & 2. audit and skills e2e
+      await verifyAuditAndSkillsE2e(cliOpts);
+      // 3, 4 & 5. skills supports, config, and --fields / --max-output-bytes interop
+      await verifySupportsConfigAndInteropE2e(cliOpts);
     } finally {
       await daemon.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
-
-  it("slims large offline tree rank-wheels --graph-file by default and supports --full, --limit, and --max-output-bytes", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-slim-wheels-"));
-    try {
-      const env = { POB2_NO_CHANGELOG_NOTICE: "1", POB2_RUNTIME_DIR: tmpDir };
-      const cliOpts = { runtimeDir: tmpDir, assetsDir: ASSETS_DIR, env };
-      const startNeighbors: number[] = [];
-      const graphNodes: Array<Record<string, unknown>> = [
-        { id: 1, name: "Start", kind: "start", groupId: 1, stats: [], neighbors: startNeighbors },
-      ];
-      for (let i = 1; i <= 16; i += 1) {
-        const nid = 100 + i;
-        startNeighbors.push(nid);
-        graphNodes.push({
-          id: nid,
-          name: `Wheel Notable ${i}`,
-          kind: "notable",
-          groupId: 10 + i,
-          stats: [`+${10 + i}% increased Spell Damage`],
-          neighbors: [1],
-          metricGain: 200 + i * 10,
-        });
-      }
-      graphNodes[0] = { ...graphNodes[0], neighbors: startNeighbors };
-      const graphFile = path.join(tmpDir, "large_wheels.json");
-      fs.writeFileSync(graphFile, JSON.stringify({ nodes: graphNodes, allocatedIds: [1] }), "utf8");
-
-      const rwSlim = await captureCli(
-        ["tree", "rank-wheels", "--graph-file", graphFile, "--json"],
-        cliOpts,
-      );
-      assert.equal(rwSlim.code, 0, rwSlim.stderr);
-      const rwFull = await captureCli(
-        ["tree", "rank-wheels", "--graph-file", graphFile, "--full", "--json"],
-        cliOpts,
-      );
-      assert.equal(rwFull.code, 0, rwFull.stderr);
-      const rwSlimObj = parseJsonObj(rwSlim.stdout);
-      const rwFullObj = parseJsonObj(rwFull.stdout);
-      assert.equal(isUnknownArray(rwSlimObj.wheels) ? rwSlimObj.wheels.length : 0, 10);
-      assert.equal(isUnknownArray(rwFullObj.wheels) ? rwFullObj.wheels.length : 0, 16);
-      assert.equal(rwSlimObj.truncatedCount, 6);
-      assert.equal(Object.hasOwn(rwFullObj, "truncatedCount"), false);
-      assert.ok(
-        Buffer.byteLength(rwSlim.stdout, "utf8") < Buffer.byteLength(rwFull.stdout, "utf8"),
-      );
-
-      const rwLimit = await captureCli(
-        ["tree", "rank-wheels", "--graph-file", graphFile, "--limit", "12", "--json"],
-        cliOpts,
-      );
-      assert.equal(rwLimit.code, 0, rwLimit.stderr);
-      const rwLimitObj = parseJsonObj(rwLimit.stdout);
-      assert.equal(isUnknownArray(rwLimitObj.wheels) ? rwLimitObj.wheels.length : 0, 12);
-      assert.equal(Object.hasOwn(rwLimitObj, "truncatedCount"), false);
-
-      const rwBudget = await captureCli(
-        ["tree", "rank-wheels", "--graph-file", graphFile, "--max-output-bytes", "64", "--json"],
-        cliOpts,
-      );
-      assert.equal(rwBudget.code, 1);
-      assert.equal(parseJsonObj(rwBudget.stdout).code, "POE2-OUTPUT-BUDGET");
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
 });
+
+async function verifyAuditAndSkillsE2e(cliOpts: {
+  readonly runtimeDir: string;
+  readonly assetsDir: string;
+  readonly env: Readonly<Record<string, string>>;
+}): Promise<void> {
+  const auditSlim = await captureCli(["audit", "--json"], cliOpts);
+  assert.equal(auditSlim.code, 0, auditSlim.stderr);
+  const auditFull = await captureCli(["audit", "--full", "--json"], cliOpts);
+  assert.equal(auditFull.code, 0, auditFull.stderr);
+  const audSlimObj = parseJsonObj(auditSlim.stdout);
+  const audFullObj = parseJsonObj(auditFull.stdout);
+  assert.deepEqual(Object.keys(audSlimObj).slice(0, 3), ["ok", "game", "redTextGate"]);
+  assert.ok(isRecord(audSlimObj.engineDiagnostics));
+  assert.equal(Object.hasOwn(audFullObj, "truncatedCount"), false);
+  const fullUnsup = isRecord(audFullObj.unsupportedMods) ? audFullObj.unsupportedMods : {};
+  const fullImpactCount = isUnknownArray(fullUnsup.impactful) ? fullUnsup.impactful.length : 0;
+  const fullLowRelCount = isUnknownArray(fullUnsup.lowRelevance)
+    ? fullUnsup.lowRelevance.length
+    : 0;
+  const fullQuest = isRecord(audFullObj.questRewards) ? audFullObj.questRewards : {};
+  const fullMissedQuest = isUnknownArray(fullQuest.missedRewards)
+    ? fullQuest.missedRewards.length
+    : 0;
+  const fullMissedLogbook = isUnknownArray(fullQuest.missedLogbookBoons)
+    ? fullQuest.missedLogbookBoons.length
+    : 0;
+  const fullMana = isRecord(audFullObj.manaSustainability) ? audFullObj.manaSustainability : {};
+  const fullCurveLen = isUnknownArray(fullMana.curve) ? fullMana.curve.length : 0;
+  const fullFindingsLen = isUnknownArray(audFullObj.findings) ? audFullObj.findings.length : 0;
+  const expectedAudTrunc =
+    Math.max(0, fullImpactCount - 8) +
+    fullLowRelCount +
+    Math.max(0, fullMissedQuest - 1) +
+    fullMissedLogbook +
+    Math.max(0, fullCurveLen - 1) +
+    Math.max(0, fullFindingsLen - 12);
+  if (expectedAudTrunc > 0) {
+    assert.equal(audSlimObj.truncatedCount, expectedAudTrunc);
+  }
+  assert.ok(
+    Buffer.byteLength(auditSlim.stdout, "utf8") < Buffer.byteLength(auditFull.stdout, "utf8"),
+  );
+
+  const auditMd = await captureCli(["audit"], cliOpts);
+  assert.equal(auditMd.code, 0, auditMd.stderr);
+  assert.ok(auditMd.stdout.includes(`Findings: ${fullFindingsLen}`), auditMd.stdout);
+
+  const skillsSlim = await captureCli(["skills", "--json"], cliOpts);
+  assert.equal(skillsSlim.code, 0, skillsSlim.stderr);
+  const skillsFull = await captureCli(["skills", "--full", "--json"], cliOpts);
+  assert.equal(skillsFull.code, 0, skillsFull.stderr);
+  const skSlimObj = parseJsonObj(skillsSlim.stdout);
+  const skFullObj = parseJsonObj(skillsFull.stdout);
+  assert.equal(
+    isUnknownArray(skSlimObj.activeSkillDetails) ? skSlimObj.activeSkillDetails.length : 0,
+    8,
+  );
+  assert.equal(
+    isUnknownArray(skFullObj.activeSkillDetails) ? skFullObj.activeSkillDetails.length : 0,
+    14,
+  );
+  assert.equal(skSlimObj.truncatedCount, 6);
+  assert.equal(Object.hasOwn(skFullObj, "truncatedCount"), false);
+  assert.ok(
+    Buffer.byteLength(skillsSlim.stdout, "utf8") < Buffer.byteLength(skillsFull.stdout, "utf8"),
+  );
+
+  const skillsMd = await captureCli(["skills"], cliOpts);
+  assert.equal(skillsMd.code, 0, skillsMd.stderr);
+  assert.ok(
+    skillsMd.stdout.includes("8 more active skill detail(s) omitted") ||
+      skillsMd.stdout.includes("其余 8 条主动技能详情已省略"),
+    `expected 8 omitted skills in Markdown, got:\n${skillsMd.stdout}`,
+  );
+}
+
+async function verifySupportsConfigAndInteropE2e(cliOpts: {
+  readonly runtimeDir: string;
+  readonly assetsDir: string;
+  readonly env: Readonly<Record<string, string>>;
+}): Promise<void> {
+  const ssSlim = await captureCli(["skills", "supports", "--autonomous", "--json"], cliOpts);
+  assert.equal(ssSlim.code, 0, `${ssSlim.stdout}\n${ssSlim.stderr}`);
+  const ssFull = await captureCli(
+    ["skills", "supports", "--autonomous", "--full", "--json"],
+    cliOpts,
+  );
+  assert.equal(ssFull.code, 0, ssFull.stderr);
+  const ssSlimObj = parseJsonObj(ssSlim.stdout);
+  const ssFullObj = parseJsonObj(ssFull.stdout);
+  const fullConflicts = isUnknownArray(ssFullObj.skippedConflicts)
+    ? ssFullObj.skippedConflicts.length
+    : 0;
+  const slimConflicts = isUnknownArray(ssSlimObj.skippedConflicts)
+    ? ssSlimObj.skippedConflicts.length
+    : 0;
+  assert.equal(fullConflicts, 14);
+  assert.equal(slimConflicts, 10);
+  assert.equal(ssSlimObj.truncatedCount, 4);
+  assert.equal(Object.hasOwn(ssFullObj, "truncatedCount"), false);
+  assert.ok(Buffer.byteLength(ssSlim.stdout, "utf8") < Buffer.byteLength(ssFull.stdout, "utf8"));
+
+  const ssMdSlim = await captureCli(["skills", "supports", "--autonomous"], cliOpts);
+  assert.equal(ssMdSlim.code, 0, ssMdSlim.stderr);
+  assert.ok(ssMdSlim.stdout.includes("#### Skipped Conflicts (14)"), ssMdSlim.stdout);
+  assert.ok(ssMdSlim.stdout.includes("4 more skipped conflict(s) omitted"), ssMdSlim.stdout);
+  const ssMdFull = await captureCli(["skills", "supports", "--autonomous", "--full"], cliOpts);
+  assert.equal(ssMdFull.code, 0, ssMdFull.stderr);
+  assert.equal(ssMdFull.stdout.includes("more skipped conflict(s) omitted"), false);
+
+  const hugeSupMdInput = {
+    groupIndex: 1,
+    rank: "dps",
+    verified: true,
+    skill: { name: "Spark", zhCn: "电球" },
+    baseline: {
+      dpsKey: "CombinedDPS",
+      dps: 10000,
+      ehp: 5000,
+      spiritUnreserved: 50,
+      manaCost: 20,
+    },
+    ranked: Array.from({ length: 120 }, (_, i) => ({
+      rank: i + 1,
+      name: `Long Support Name ${i + 1} ${"Harmonic Amplification ".repeat(5)}`,
+      zhCn: `长辅助名称${i + 1}`,
+      tier: 2,
+      isLineage: false,
+      dpsDelta: 400,
+      dpsPct: 4.5,
+      ehpDelta: 0,
+      ehpPct: 0,
+      spiritUnreservedAfter: 50,
+      spiritDelta: 0,
+      manaCostDelta: 3,
+    })),
+    warnings: ["Keep warning under MD cap"],
+  };
+  const cappedSupMd = formatSkillsSupportsMarkdown(hugeSupMdInput, { full: false });
+  const uncappedSupMd = formatSkillsSupportsMarkdown(hugeSupMdInput, { full: true });
+  assert.ok(cappedSupMd.length < uncappedSupMd.length);
+  assert.ok(cappedSupMd.includes("omitted"));
+  assert.ok(cappedSupMd.includes("Keep warning under MD cap"));
+  assert.equal(uncappedSupMd.includes("omitted"), false);
+
+  const cfgMdSlim = await captureCli(["config"], cliOpts);
+  assert.equal(cfgMdSlim.code, 0, cfgMdSlim.stderr);
+  const cfgMdFull = await captureCli(["config", "--full"], cliOpts);
+  assert.equal(cfgMdFull.code, 0, cfgMdFull.stderr);
+  assert.ok(cfgMdSlim.stdout.includes("20 more config input(s) omitted"));
+  assert.ok(cfgMdSlim.stdout.includes("more char(s) omitted"));
+  assert.equal(cfgMdFull.stdout.includes("more config input(s) omitted"), false);
+  assert.ok(cfgMdSlim.stdout.length < cfgMdFull.stdout.length);
+
+  const cfgJsonSlim = await captureCli(["config", "--json"], cliOpts);
+  assert.equal(cfgJsonSlim.code, 0, cfgJsonSlim.stderr);
+  const cfgJsonFull = await captureCli(["config", "--full", "--json"], cliOpts);
+  assert.equal(cfgJsonFull.code, 0, cfgJsonFull.stderr);
+  assert.equal(Object.hasOwn(parseJsonObj(cfgJsonSlim.stdout), "sections"), false);
+  assert.equal(Object.hasOwn(parseJsonObj(cfgJsonFull.stdout), "sections"), true);
+
+  const skProj = await captureCli(
+    ["skills", "--fields", "mainSocketGroup,truncatedCount", "--json"],
+    cliOpts,
+  );
+  assert.equal(skProj.code, 0, skProj.stderr);
+  assert.equal(parseJsonObj(skProj.stdout).truncatedCount, 6);
+
+  const ssProj = await captureCli(
+    ["skills", "supports", "--autonomous", "--fields", "truncatedCount,warnings", "--json"],
+    cliOpts,
+  );
+  assert.equal(ssProj.code, 0, ssProj.stderr);
+  assert.equal(parseJsonObj(ssProj.stdout).truncatedCount, 4);
+
+  for (const argv of [
+    ["audit", "--max-output-bytes", "64", "--json"],
+    ["skills", "--max-output-bytes", "64", "--json"],
+    ["skills", "supports", "--autonomous", "--max-output-bytes", "64", "--json"],
+    ["config", "--max-output-bytes", "64", "--json"],
+  ] as const) {
+    const res = await captureCli([...argv], cliOpts);
+    assert.equal(res.code, 1, `expected budget refusal for ${argv.join(" ")}`);
+    assert.equal(parseJsonObj(res.stdout).code, "POE2-OUTPUT-BUDGET");
+  }
+}

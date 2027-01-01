@@ -301,6 +301,11 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
       ? parseKeyValueConfigOverrides(rawConfigs, "--config", { allowCustomMods: false })
       : undefined;
 
+  const hasProjection =
+    (ctx.flags.fields !== undefined && ctx.flags.fields.trim().length > 0) ||
+    (ctx.flags.section !== undefined && ctx.flags.section.trim().length > 0);
+  const rpcFull = full || (!ctx.flags.json && !hasProjection);
+
   const res = await callDaemon(
     "skills_supports",
     {
@@ -326,7 +331,7 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
       ...(gemQuality !== undefined ? { gem_quality: gemQuality } : {}),
       ...(realm !== undefined ? { realm } : {}),
       ...(configOverrides !== undefined ? { config_overrides: configOverrides } : {}),
-      ...(full ? { full: true } : {}),
+      ...(rpcFull ? { full: true } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },

@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  isPrototypePollutionKey,
-  isRecord,
-  isUnknownArray,
-  ownValue,
-  readNumberOr,
-} from "@pob4agents/core";
+import { isRecord, isUnknownArray, ownValue, readNumberOr, setOwnProperty } from "@pob4agents/core";
 
 export const DEFAULT_TREE_PRUNE_SAFE_CAP = 12;
 export const DEFAULT_TREE_PRUNE_PROTECTED_CAP = 8;
@@ -18,6 +12,12 @@ export const TREE_PRUNE_SUGGESTED_FIELDS: readonly string[] = [
   "safeCandidates",
   "protectedCandidates",
   "socketSummary",
+  "warnings",
+] as const;
+
+export const TREE_PRUNE_FALLBACK_SUGGESTED_FIELDS: readonly string[] = [
+  "candidates",
+  "metric",
   "warnings",
 ] as const;
 
@@ -42,18 +42,6 @@ export const TREE_JEWEL_RADAR_SUGGESTED_FIELDS: readonly string[] = [
   "r01Disclosure",
   "warnings",
 ] as const;
-
-function setOwn(out: Record<string, unknown>, key: string, value: unknown): void {
-  if (isPrototypePollutionKey(key)) {
-    return;
-  }
-  Object.defineProperty(out, key, {
-    value,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
-}
 
 function readRecordProp(
   obj: Readonly<Record<string, unknown>>,
@@ -82,6 +70,24 @@ export function slimTreePruneLivePayload(
   if (options.full) {
     return { ...res };
   }
+  // Fallback / offline prune payloads carry only `candidates` (without `safeCandidates`).
+  if (!Object.hasOwn(res, "safeCandidates")) {
+    if (options.hasExplicitLimit) {
+      return { ...res };
+    }
+    const rawCands = isUnknownArray(res.candidates) ? res.candidates : [];
+    if (rawCands.length <= DEFAULT_TREE_PRUNE_SAFE_CAP) {
+      return { ...res };
+    }
+    const kept = rawCands.slice(0, DEFAULT_TREE_PRUNE_SAFE_CAP);
+    return {
+      ...res,
+      candidates: kept,
+      truncatedCount: rawCands.length - kept.length,
+      suggestedFields: TREE_PRUNE_FALLBACK_SUGGESTED_FIELDS,
+    };
+  }
+
   const rawSafe = isUnknownArray(res.safeCandidates) ? res.safeCandidates : [];
   const rawProt = isUnknownArray(res.protectedCandidates) ? res.protectedCandidates : [];
   const safeCap = options.hasExplicitLimit ? rawSafe.length : DEFAULT_TREE_PRUNE_SAFE_CAP;
@@ -101,31 +107,31 @@ export function slimTreePruneLivePayload(
 
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(res)) {
-    // Omit duplicate `candidates` copy alongside `safeCandidates` when `!full`.
-    if (k === "candidates" && Object.hasOwn(res, "safeCandidates")) {
+    // Omit duplicate `candidates` alias alongside `safeCandidates`/`protectedCandidates` when `!full`.
+    if (k === "candidates") {
       continue;
     }
     if (k === "safeCandidates") {
-      setOwn(out, k, keptSafe);
+      setOwnProperty(out, k, keptSafe);
       continue;
     }
     if (k === "protectedCandidates") {
-      setOwn(out, k, keptProt);
+      setOwnProperty(out, k, keptProt);
       continue;
     }
     if (k === "safeCount") {
-      setOwn(out, k, keptSafe.length);
+      setOwnProperty(out, k, keptSafe.length);
       continue;
     }
     if (k === "protectedCount") {
-      setOwn(out, k, keptProt.length);
+      setOwnProperty(out, k, keptProt.length);
       continue;
     }
-    setOwn(out, k, v);
+    setOwnProperty(out, k, v);
   }
   if (truncatedCount > 0) {
-    setOwn(out, "truncatedCount", truncatedCount);
-    setOwn(out, "suggestedFields", TREE_PRUNE_SUGGESTED_FIELDS);
+    setOwnProperty(out, "truncatedCount", truncatedCount);
+    setOwnProperty(out, "suggestedFields", TREE_PRUNE_SUGGESTED_FIELDS);
   }
   return out;
 }
@@ -239,14 +245,14 @@ export function slimTreeJewelRadarPayload(
       continue;
     }
     if (k === "candidates") {
-      setOwn(out, k, keptCands);
+      setOwnProperty(out, k, keptCands);
       continue;
     }
-    setOwn(out, k, v);
+    setOwnProperty(out, k, v);
   }
   if (truncatedCount > 0) {
-    setOwn(out, "truncatedCount", truncatedCount);
-    setOwn(out, "suggestedFields", TREE_JEWEL_RADAR_SUGGESTED_FIELDS);
+    setOwnProperty(out, "truncatedCount", truncatedCount);
+    setOwnProperty(out, "suggestedFields", TREE_JEWEL_RADAR_SUGGESTED_FIELDS);
   }
   return out;
 }

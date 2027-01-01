@@ -253,8 +253,9 @@ function queryRunes(
   needleLow: string,
   needleFolded: string,
   limit: number,
-): Record<string, unknown>[] {
+): { readonly items: Record<string, unknown>[]; readonly totalMatched: number } {
   const out: Record<string, unknown>[] = [];
+  let totalMatched = 0;
   for (const rune of store.getRuneInstillData().runes) {
     const aliases = RUNE_RENAME_ALIASES_BY_LOWER.get(rune.name.toLowerCase());
     if (
@@ -264,16 +265,16 @@ function queryRunes(
       matchesNeedle(rune.kind, needleLow, needleFolded) ||
       aliases?.some((a) => matchesNeedle(a, needleLow, needleFolded)) === true
     ) {
-      out.push({
-        ...rune,
-        ...(aliases !== undefined ? { aliases } : {}),
-      });
-      if (out.length >= limit) {
-        break;
+      totalMatched += 1;
+      if (out.length < limit) {
+        out.push({
+          ...rune,
+          ...(aliases !== undefined ? { aliases } : {}),
+        });
       }
     }
   }
-  return out;
+  return { items: out, totalMatched };
 }
 
 function queryCompanions(
@@ -386,14 +387,20 @@ function normalizeDataQueryLimit(rawLimit: number | undefined, maxLimit: number)
   return Math.max(1, Math.min(maxLimit, Math.trunc(rawLimit)));
 }
 
+export interface DataQueryWithTotalResult {
+  readonly result: DataQueryResult;
+  readonly realTotalMatched: number;
+}
+
 /**
- * `#40` Unified offline encyclopedia query (`pob2 data <gem|unique|mod|base|rune|companion|translate|tree>`).
+ * Same as `queryGameData`, also returning the exact total match count before `limit`
+ * (including for domains like `gem` and `rune` whose public JSON shape omits `totalMatched`).
  */
-export function queryGameData(
+export function queryGameDataWithTotal(
   kind: DataQueryKind,
   query: string,
   options: DataQueryOptions = {},
-): DataQueryResult {
+): DataQueryWithTotalResult {
   if (!VALID_DATA_KINDS.has(kind)) {
     throw new AppError(
       "POE2-INVALID-ARGS",
@@ -429,56 +436,74 @@ export function queryGameData(
         includeUnobtainable: options.includeUnobtainable,
       });
       return {
-        ...baseEnvelope,
-        count: res.items.length,
-        items: res.items,
-        warnings: res.warnings,
-        ...(res.filteredUnobtainableCount > 0
-          ? {
-              filteredUnobtainableCount: res.filteredUnobtainableCount,
-              filteredUnobtainable: res.filteredUnobtainable,
-            }
-          : {}),
+        realTotalMatched: res.totalMatched,
+        result: {
+          ...baseEnvelope,
+          count: res.items.length,
+          items: res.items,
+          warnings: res.warnings,
+          ...(res.filteredUnobtainableCount > 0
+            ? {
+                filteredUnobtainableCount: res.filteredUnobtainableCount,
+                filteredUnobtainable: res.filteredUnobtainable,
+              }
+            : {}),
+        },
       };
     }
     case "base": {
       const res = queryBases(store, query, realm, limit);
       return {
-        ...baseEnvelope,
-        count: res.items.length,
-        items: res.items,
-        warnings: res.warnings,
-        ...(res.staleBaseWarning !== undefined ? { staleBaseWarning: res.staleBaseWarning } : {}),
+        realTotalMatched: res.items.length,
+        result: {
+          ...baseEnvelope,
+          count: res.items.length,
+          items: res.items,
+          warnings: res.warnings,
+          ...(res.staleBaseWarning !== undefined ? { staleBaseWarning: res.staleBaseWarning } : {}),
+        },
       };
     }
     case "rune": {
-      const items = queryRunes(store, needleLow, needleFolded, limit);
-      return { ...baseEnvelope, count: items.length, items };
+      const res = queryRunes(store, needleLow, needleFolded, limit);
+      return {
+        realTotalMatched: res.totalMatched,
+        result: { ...baseEnvelope, count: res.items.length, items: res.items },
+      };
     }
     case "unique": {
       const res = queryUniquesData(store, query, realm, limit);
       return {
-        ...baseEnvelope,
-        count: res.items.length,
-        ...(res.totalMatched > res.items.length ? { totalMatched: res.totalMatched } : {}),
-        items: res.items,
-        warnings: res.warnings,
+        realTotalMatched: res.totalMatched,
+        result: {
+          ...baseEnvelope,
+          count: res.items.length,
+          ...(res.totalMatched > res.items.length ? { totalMatched: res.totalMatched } : {}),
+          items: res.items,
+          warnings: res.warnings,
+        },
       };
     }
     case "companion": {
       const res = queryCompanions(store, needleLow, needleFolded, options, limit);
       return {
-        ...baseEnvelope,
-        count: res.items.length,
-        items: res.items,
-        warnings: res.warnings,
-        r05Disclosure:
-          "R-05: Factual spirit cost, skills, and spawn areas only; random rare beast aura scoring is intentionally not fabricated.",
+        realTotalMatched: res.items.length,
+        result: {
+          ...baseEnvelope,
+          count: res.items.length,
+          items: res.items,
+          warnings: res.warnings,
+          r05Disclosure:
+            "R-05: Factual spirit cost, skills, and spawn areas only; random rare beast aura scoring is intentionally not fabricated.",
+        },
       };
     }
     case "mod": {
       const items = queryMods(store, needleLow, needleFolded, limit);
-      return { ...baseEnvelope, count: items.length, items };
+      return {
+        realTotalMatched: items.length,
+        result: { ...baseEnvelope, count: items.length, items },
+      };
     }
     case "translate": {
       const res = queryTranslateData(store, query, realm, limit, {
@@ -486,18 +511,21 @@ export function queryGameData(
         includeUnobtainable: options.includeUnobtainable,
       });
       return {
-        ...baseEnvelope,
-        count: res.items.length,
-        ...(res.totalMatched > res.items.length ? { totalMatched: res.totalMatched } : {}),
-        cnStatus: res.cnStatus,
-        items: res.items,
-        ...(res.filteredUnobtainableCount > 0
-          ? {
-              filteredUnobtainableCount: res.filteredUnobtainableCount,
-              filteredUnobtainable: res.filteredUnobtainable,
-            }
-          : {}),
-        missingTranslations: res.missingTranslations,
+        realTotalMatched: res.totalMatched,
+        result: {
+          ...baseEnvelope,
+          count: res.items.length,
+          ...(res.totalMatched > res.items.length ? { totalMatched: res.totalMatched } : {}),
+          cnStatus: res.cnStatus,
+          items: res.items,
+          ...(res.filteredUnobtainableCount > 0
+            ? {
+                filteredUnobtainableCount: res.filteredUnobtainableCount,
+                filteredUnobtainable: res.filteredUnobtainable,
+              }
+            : {}),
+          missingTranslations: res.missingTranslations,
+        },
       };
     }
     case "tree": {
@@ -519,25 +547,42 @@ export function queryGameData(
           classFilter,
         });
         return {
-          ...baseEnvelope,
-          count: byId.items.length,
-          ...(classFilter !== undefined ? { resolvedClass: classFilter.resolvedClass } : {}),
-          ...(byId.missingNodeIds.length > 0 ? { missingNodeIds: byId.missingNodeIds } : {}),
-          items: byId.items,
-          warnings: byId.warnings,
+          realTotalMatched: byId.items.length,
+          result: {
+            ...baseEnvelope,
+            count: byId.items.length,
+            ...(classFilter !== undefined ? { resolvedClass: classFilter.resolvedClass } : {}),
+            ...(byId.missingNodeIds.length > 0 ? { missingNodeIds: byId.missingNodeIds } : {}),
+            items: byId.items,
+            warnings: byId.warnings,
+          },
         };
       }
       const res = queryTreeData(store, query, limit, { classFilter });
       return {
-        ...baseEnvelope,
-        count: res.items.length,
-        ...(classFilter !== undefined ? { resolvedClass: classFilter.resolvedClass } : {}),
-        ...(res.totalMatched !== undefined && res.totalMatched > res.items.length
-          ? { totalMatched: res.totalMatched }
-          : {}),
-        items: res.items,
-        warnings: res.warnings,
+        realTotalMatched: res.totalMatched ?? res.items.length,
+        result: {
+          ...baseEnvelope,
+          count: res.items.length,
+          ...(classFilter !== undefined ? { resolvedClass: classFilter.resolvedClass } : {}),
+          ...(res.totalMatched !== undefined && res.totalMatched > res.items.length
+            ? { totalMatched: res.totalMatched }
+            : {}),
+          items: res.items,
+          warnings: res.warnings,
+        },
       };
     }
   }
+}
+
+/**
+ * `#40` Unified offline encyclopedia query (`pob2 data <gem|unique|mod|base|rune|companion|translate|tree>`).
+ */
+export function queryGameData(
+  kind: DataQueryKind,
+  query: string,
+  options: DataQueryOptions = {},
+): DataQueryResult {
+  return queryGameDataWithTotal(kind, query, options).result;
 }

@@ -32,12 +32,13 @@ import {
   stampRedTextGateDecision,
   updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
+import { slimStandaloneAuditResult } from "@pob4agents/analyzer/slim";
 import { AppError, EXIT_CODES, GAME_ID, isRecord, nonBlankString } from "@pob4agents/core";
 import { type BridgeClient, normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcParsedParams } from "@pob4agents/schema";
 import type { DaemonRpcHost } from "../types.js";
 import { registerAblateHandler } from "./ablate.js";
-import { slimAuditRpcPayload, slimSkillsRpcPayload } from "./audit_skills_slim.js";
+import { slimSkillsRpcPayload } from "./audit_skills_slim.js";
 import { registerCompareDiffRpcHandlers } from "./compare_diff.js";
 import { requireBridgePool } from "./engine.js";
 import { registerItemEvalHandlers } from "./item_eval.js";
@@ -418,7 +419,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         decision.state === "AUTONOMOUS" && decision.warning !== null
           ? [...res.warnings, decision.warning]
           : res.warnings;
-      return slimAuditRpcPayload(
+      return slimStandaloneAuditResult(
         { ...res, redTextGate: foldedSummary, warnings },
         { full: params.full === true, allRed: params.all_red === true },
       );

@@ -3,9 +3,9 @@ import {
   AppError,
   EXIT_CODES,
   echoArg,
-  isPrototypePollutionKey,
   isRecord,
   readStringOr,
+  setOwnProperty,
 } from "@pob4agents/core";
 import type {
   DataQueryKind,
@@ -30,12 +30,14 @@ export const DEFAULT_SUPPORTS_SLIM_LIMIT = 20;
 export const DEFAULT_SUPPORTS_FULL_LIMIT = 500;
 export const MAX_SUPPORTS_MD_CHARS = 14_000;
 
-export const DATA_SUGGESTED_FIELDS: readonly string[] = [
+export const DATA_SUGGESTED_FIELDS_WITH_TOTAL: readonly string[] = [
   "items",
   "count",
   "totalMatched",
   "warnings",
 ] as const;
+
+export const DATA_SUGGESTED_FIELDS: readonly string[] = ["items", "count", "warnings"] as const;
 
 export const SUPPORTS_FORWARD_SUGGESTED_FIELDS: readonly string[] = [
   "skill",
@@ -52,18 +54,6 @@ export const SUPPORTS_REVERSE_SUGGESTED_FIELDS: readonly string[] = [
   "totalCount",
   "warnings",
 ] as const;
-
-function setOwn(out: Record<string, unknown>, key: string, value: unknown): void {
-  if (isPrototypePollutionKey(key)) {
-    return;
-  }
-  Object.defineProperty(out, key, {
-    value,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
-}
 
 export function resolveDataSingleQueryFetchLimit(
   kind: DataQueryKind,
@@ -83,17 +73,14 @@ export function resolveDataSingleQueryFetchLimit(
   if (options.hasExplicitId || !HEAVY_DATA_QUERY_KINDS.has(kind)) {
     return DEFAULT_DATA_FULL_LIMIT;
   }
-  // Fetch the baseline 20 rows from core game-store so display slimming can compute exact
-  // omitted counts even on domains without `totalMatched` (`gem`, `rune`).
-  return DEFAULT_DATA_FULL_LIMIT;
+  return DEFAULT_HEAVY_DATA_SLIM_LIMIT;
 }
 
 function slimHeavyDataItem(
   kind: DataQueryKind,
   item: Readonly<Record<string, unknown>>,
   multiItem: boolean,
-): { readonly item: Record<string, unknown>; readonly foldedCount: number } {
-  let foldedCount = 0;
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const name = readStringOr(item, "name");
   const zhCn = readStringOr(item, "zhCn");
@@ -102,8 +89,7 @@ function slimHeavyDataItem(
     if (kind === "tree" && multiItem && k === "switchVariants" && isRecord(v)) {
       const keys = Object.keys(v);
       if (keys.length > 0) {
-        setOwn(out, "switchVariantKeys", keys);
-        foldedCount += keys.length;
+        setOwnProperty(out, "switchVariantKeys", keys);
         continue;
       }
     }
@@ -118,7 +104,7 @@ function slimHeavyDataItem(
       if (k === "description" && typeof v === "string") {
         const cps = Array.from(v);
         if (cps.length > 160) {
-          setOwn(out, k, `${cps.slice(0, 157).join("")}...`);
+          setOwnProperty(out, k, `${cps.slice(0, 157).join("")}...`);
           continue;
         }
       }
@@ -129,9 +115,9 @@ function slimHeavyDataItem(
     if (kind === "rune" && multiItem && k === "zhTw" && zhCn.length > 0) {
       continue;
     }
-    setOwn(out, k, v);
+    setOwnProperty(out, k, v);
   }
-  return { item: out, foldedCount };
+  return out;
 }
 
 export function slimDataSingleQueryPayload(
@@ -140,6 +126,7 @@ export function slimDataSingleQueryPayload(
     readonly full: boolean;
     readonly explicitLimit: number | undefined;
     readonly hasExplicitId: boolean;
+    readonly realTotalMatched: number;
   },
 ): Record<string, unknown> {
   if (
@@ -154,29 +141,24 @@ export function slimDataSingleQueryPayload(
   const rawItems = res.items;
   const keptRaw = rawItems.slice(0, DEFAULT_HEAVY_DATA_SLIM_LIMIT);
   const multiItem = rawItems.length > 1;
-  let foldedCount = 0;
-  const slimmedItems = keptRaw.map((entry) => {
-    const slimmed = slimHeavyDataItem(res.kind, entry, multiItem);
-    foldedCount += slimmed.foldedCount;
-    return slimmed.item;
-  });
+  const slimmedItems = keptRaw.map((entry) => slimHeavyDataItem(res.kind, entry, multiItem));
 
-  const totalKnown = Math.max(res.totalMatched ?? 0, rawItems.length);
-  const itemsOmitted = Math.max(0, totalKnown - slimmedItems.length);
-  const truncatedCount = itemsOmitted + foldedCount;
+  const totalKnown = Math.max(options.realTotalMatched, res.totalMatched ?? 0, rawItems.length);
+  const truncatedCount = Math.max(0, totalKnown - slimmedItems.length);
 
   if (truncatedCount === 0 && !multiItem) {
     return { ...res };
   }
 
-  const out: Record<string, unknown> = {
+  const suggestedFields = Object.hasOwn(res, "totalMatched")
+    ? DATA_SUGGESTED_FIELDS_WITH_TOTAL
+    : DATA_SUGGESTED_FIELDS;
+  return {
     ...res,
     count: slimmedItems.length,
-    ...(totalKnown > slimmedItems.length ? { totalMatched: totalKnown } : {}),
     items: slimmedItems,
-    ...(truncatedCount > 0 ? { truncatedCount, suggestedFields: DATA_SUGGESTED_FIELDS } : {}),
+    ...(truncatedCount > 0 ? { truncatedCount, suggestedFields } : {}),
   };
-  return out;
 }
 
 export function resolveSupportsSingleQueryLimit(options: {
@@ -210,7 +192,7 @@ function slimSupportsPartSummary(part: Readonly<Record<string, unknown>>): Recor
     ) {
       continue;
     }
-    setOwn(out, k, v);
+    setOwnProperty(out, k, v);
   }
   return out;
 }
@@ -253,7 +235,7 @@ function slimSupportsForwardItem(item: Readonly<Record<string, unknown>>): Recor
     if ((k === "supportedPartIndices" || k === "supportedPartNames") && supportsAll) {
       continue;
     }
-    setOwn(out, k, v);
+    setOwnProperty(out, k, v);
   }
   return out;
 }
@@ -276,7 +258,7 @@ function slimSupportsReverseItem(item: Readonly<Record<string, unknown>>): Recor
     if ((k === "supportedPartIndices" || k === "supportedPartNames") && supportsAll) {
       continue;
     }
-    setOwn(out, k, v);
+    setOwnProperty(out, k, v);
   }
   return out;
 }
@@ -304,8 +286,8 @@ export function slimSupportsForwardPayload(
     items: slimItems,
   };
   if (omitted > 0 && options.explicitLimit === undefined) {
-    setOwn(out, "truncatedCount", omitted);
-    setOwn(out, "suggestedFields", SUPPORTS_FORWARD_SUGGESTED_FIELDS);
+    setOwnProperty(out, "truncatedCount", omitted);
+    setOwnProperty(out, "suggestedFields", SUPPORTS_FORWARD_SUGGESTED_FIELDS);
   }
   return out;
 }
@@ -314,7 +296,9 @@ export function slimSupportsReversePayload(
   res: SupportsReverseQueryResult,
   options: { readonly full: boolean; readonly explicitLimit: number | undefined },
 ): Record<string, unknown> {
-  if (options.full) {
+  // Single-skill reverse diagnosis (`--by <support> --skill <skill>`) carries `targetSkill`
+  // with `items: []` and `totalCount = parts.length`; nothing is omitted.
+  if (options.full || res.targetSkill !== undefined) {
     return { ...res };
   }
   const omitted = Math.max(0, res.totalCount - res.items.length);
@@ -326,8 +310,8 @@ export function slimSupportsReversePayload(
     items: slimItems,
   };
   if (omitted > 0 && options.explicitLimit === undefined) {
-    setOwn(out, "truncatedCount", omitted);
-    setOwn(out, "suggestedFields", SUPPORTS_REVERSE_SUGGESTED_FIELDS);
+    setOwnProperty(out, "truncatedCount", omitted);
+    setOwnProperty(out, "suggestedFields", SUPPORTS_REVERSE_SUGGESTED_FIELDS);
   }
   return out;
 }

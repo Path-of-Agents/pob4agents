@@ -41,6 +41,13 @@ function resolveTarget(
   return resolveTargetSlot(parsed.strings.get("--target") ?? parsed.strings.get("--slot"), env);
 }
 
+function wantsFullRpcForDisplay(ctx: CliCommandContext, full: boolean): boolean {
+  const hasProjection =
+    (ctx.flags.fields !== undefined && ctx.flags.fields.trim().length > 0) ||
+    (ctx.flags.section !== undefined && ctx.flags.section.trim().length > 0);
+  return full || (!ctx.flags.json && !hasProjection);
+}
+
 async function handleSummaryCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
@@ -83,6 +90,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
   });
   const allRed = parsed.booleans.get("--all-red") === true;
   const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullRpcForDisplay(ctx, full);
   const res = await callDaemon(
     "audit",
     {
@@ -90,7 +98,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
       overcap,
       chaos_floor: chaosFloor,
       ...(allRed ? { all_red: true } : {}),
-      ...(full ? { full: true } : {}),
+      ...(rpcFull ? { full: true } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       ...(ctx.flags.json ? { consume_soft_banner: false } : {}),
@@ -309,9 +317,10 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
   );
   const target = resolveTarget(parsed, ctx.env);
   const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullRpcForDisplay(ctx, full);
   const res = await callDaemon(
     "skills",
-    { target, ...(full ? { full: true } : {}) },
+    { target, ...(rpcFull ? { full: true } : {}) },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
   const groups: readonly unknown[] = isUnknownArray(res.groups) ? res.groups : [];

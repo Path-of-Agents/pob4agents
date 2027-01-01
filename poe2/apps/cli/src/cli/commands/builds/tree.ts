@@ -7,15 +7,8 @@ import {
   MAX_WEAPON_SET_POINTS,
   WEAPON_SET_POINTS_CEILING,
 } from "@pob4agents/schema";
-import {
-  planWeaponSetAllocation,
-  pruneNodes,
-  rankWheels,
-  scoreStatLinesOffline,
-  validateProtectedNodeIds,
-} from "@pob4agents/solvers";
+import { planWeaponSetAllocation } from "@pob4agents/solvers";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
-import { slimTreeRankWheelsPayload } from "../../../daemon/handlers/tree_display_slim.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveDisplayLang } from "../../display_lang.js";
@@ -34,7 +27,12 @@ import {
   formatTreeWeaponSetClearMarkdown,
 } from "./tree_format.js";
 import { formatJewelRadarTradeMarkdown, runJewelRadarTradeSearch } from "./tree_jewel_trade.js";
-import { parseIntCsv, parseOfflineGraphDoc } from "./tree_offline.js";
+import {
+  buildOfflinePrunePayloads,
+  buildOfflineRankWheelsPayloads,
+  parseIntCsv,
+  parseOfflineGraphDoc,
+} from "./tree_offline.js";
 import { formatTreePlanMarkdown } from "./tree_plan_format.js";
 import {
   formatTreeJewelRadarMarkdown,
@@ -51,6 +49,13 @@ import {
   fetchLiveTreeContextBestEffort,
 } from "./tree_viz_scenes.js";
 import { finalizeTreeCommandViz, loadBaseMapForCli } from "./tree_viz_store.js";
+
+function wantsFullTreeRpc(ctx: CliCommandContext, full: boolean): boolean {
+  const hasProjection =
+    (ctx.flags.fields !== undefined && ctx.flags.fields.trim().length > 0) ||
+    (ctx.flags.section !== undefined && ctx.flags.section.trim().length > 0);
+  return full || (!ctx.flags.json && !hasProjection);
+}
 
 async function handleTreeInspect(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
@@ -111,6 +116,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
   const protectedNodeIds = parseIntCsv(parsed.strings.get("--protect"), "--protect");
   const emitViz = parsed.booleans.get("--viz") === true;
   const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullTreeRpc(ctx, full);
   const res = await callDaemon(
     "tree_optimize",
     {
@@ -120,7 +126,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
       maxPoints,
       ...(explicitLimit !== undefined ? { limit: explicitLimit } : {}),
       maxClusterSize,
-      ...(full ? { full: true } : {}),
+      ...(rpcFull ? { full: true } : {}),
       ...(protectedNodeIds.length > 0 ? { protectedNodeIds } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
@@ -138,7 +144,9 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
   });
   const payload: Record<string, unknown> =
     vizOut.viz !== undefined ? { ...res, viz: vizOut.viz } : res;
-  const md = `${formatTreePlanMarkdown(res, metric, resolveDisplayLang(ctx))}${vizOut.markdownSuffix}`;
+  const md = `${formatTreePlanMarkdown(res, metric, resolveDisplayLang(ctx), {
+    full: full || explicitLimit !== undefined,
+  })}${vizOut.markdownSuffix}`;
   return emitCommandOutput(ctx, payload, md);
 }
 
@@ -165,40 +173,25 @@ async function handleTreeRankWheels(
     max: 100,
   });
   const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullTreeRpc(ctx, full);
   const graphFile = parsed.strings.get("--graph-file");
 
   if (graphFile !== undefined) {
-    const doc = parseOfflineGraphDoc(parseJsonOrFile(graphFile, ctx.cwd));
-    const gainMap = new Map(doc.metricGains);
-    for (const nd of doc.graph.nodes.values()) {
-      if (!gainMap.has(nd.id)) {
-        gainMap.set(nd.id, scoreStatLinesOffline(nd.stats, metric));
-      }
-    }
-    const wheels = rankWheels({
-      graph: doc.graph,
-      allocatedIds: doc.allocatedIds,
-      metricName: metric,
-      nodeMetricGain: gainMap,
-      maxPointsNeeded: maxPoints,
-      limit: explicitLimit ?? (full ? 100 : 20),
+    const { jsonPayload, fullPayload } = buildOfflineRankWheelsPayloads({
+      graphFile,
+      cwd: ctx.cwd,
+      metric,
+      maxPoints,
+      explicitLimit,
+      full,
+      slimForJson: !rpcFull,
     });
-    const payload = slimTreeRankWheelsPayload(
-      {
-        ok: true,
-        game: GAME_ID,
-        mode: "rank-wheels",
-        topologySource: "offline_graph_file",
-        metric,
-        allocatedCount: doc.allocatedIds.length,
-        wheels,
-      },
-      { full, hasExplicitLimit: explicitLimit !== undefined },
-    );
     return emitCommandOutput(
       ctx,
-      payload,
-      formatTreeRankWheelsMarkdown(payload, metric, resolveDisplayLang(ctx)),
+      jsonPayload,
+      formatTreeRankWheelsMarkdown(fullPayload, metric, resolveDisplayLang(ctx), {
+        full: full || explicitLimit !== undefined,
+      }),
     );
   }
 
@@ -214,7 +207,7 @@ async function handleTreeRankWheels(
       metric,
       maxPoints,
       ...(explicitLimit !== undefined ? { limit: explicitLimit } : {}),
-      ...(full ? { full: true } : {}),
+      ...(rpcFull ? { full: true } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
@@ -223,7 +216,9 @@ async function handleTreeRankWheels(
   return emitCommandOutput(
     ctx,
     res,
-    formatTreeRankWheelsMarkdown(res, metric, resolveDisplayLang(ctx)),
+    formatTreeRankWheelsMarkdown(res, metric, resolveDisplayLang(ctx), {
+      full: full || explicitLimit !== undefined,
+    }),
   );
 }
 
@@ -264,46 +259,26 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
   const protectedNodeIds = parseIntCsv(parsed.strings.get("--protect"), "--protect");
   const emitViz = parsed.booleans.get("--viz") === true;
   const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullTreeRpc(ctx, full);
   const graphFile = parsed.strings.get("--graph-file");
 
   if (graphFile !== undefined) {
-    const doc = parseOfflineGraphDoc(parseJsonOrFile(graphFile, ctx.cwd));
-    const validatedProtect = validateProtectedNodeIds(
-      protectedNodeIds,
-      doc.graph,
-      doc.allocatedIds,
-    );
-    const lossMap = new Map(doc.metricGains);
-    for (const nd of doc.graph.nodes.values()) {
-      if (!lossMap.has(nd.id)) {
-        lossMap.set(nd.id, scoreStatLinesOffline(nd.stats, metric));
-      }
-    }
-    const candidates = pruneNodes({
-      graph: doc.graph,
-      allocatedIds: doc.allocatedIds,
-      characterLevel: level,
-      metricName: metric,
-      nodeMetricLoss: lossMap,
-      protectedNodeIds: new Set(validatedProtect.validIds),
-      maxClusterSize,
-      limit: explicitLimit ?? (full ? 100 : 20),
-    });
-    const basePayload: Record<string, unknown> = {
-      ok: true,
-      game: GAME_ID,
-      mode: "prune",
-      topologySource: "offline_graph_file",
-      characterLevel: level,
+    const { jsonPayload, fullPayload, allocatedIds } = buildOfflinePrunePayloads({
+      graphFile,
+      cwd: ctx.cwd,
       metric,
-      candidates,
-      ...(validatedProtect.warnings.length > 0 ? { warnings: [...validatedProtect.warnings] } : {}),
-    };
+      level,
+      maxClusterSize,
+      explicitLimit,
+      protectedNodeIds,
+      full,
+      slimForJson: !rpcFull,
+    });
     const { sceneInput, anchorNodeIds } = buildSceneFromTreePrune(
-      basePayload,
+      fullPayload,
       metric,
       null,
-      doc.allocatedIds,
+      allocatedIds,
     );
     const vizOut = finalizeTreeCommandViz(ctx, {
       sourceCommand: "tree prune",
@@ -313,11 +288,13 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
       skipBaseMapAnchors: true,
     });
     const payload: Record<string, unknown> =
-      vizOut.viz !== undefined ? { ...basePayload, viz: vizOut.viz } : basePayload;
+      vizOut.viz !== undefined ? { ...jsonPayload, viz: vizOut.viz } : jsonPayload;
     return emitCommandOutput(
       ctx,
       payload,
-      `${formatTreePruneMarkdown(basePayload, metric, resolveDisplayLang(ctx))}${vizOut.markdownSuffix}`,
+      `${formatTreePruneMarkdown(fullPayload, metric, resolveDisplayLang(ctx), {
+        full: full || explicitLimit !== undefined,
+      })}${vizOut.markdownSuffix}`,
     );
   }
 
@@ -334,7 +311,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
       maxClusterSize,
       protectedNodeIds,
       ...(explicitLimit !== undefined ? { limit: explicitLimit } : {}),
-      ...(full ? { full: true } : {}),
+      ...(rpcFull ? { full: true } : {}),
       ...(parsed.booleans.get("--include-unsafe") === true ? { includeUnsafe: true } : {}),
       ...(parsed.booleans.get("--include-occupied-sockets") === true
         ? { includeOccupiedSockets: true }
@@ -358,7 +335,9 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
   return emitCommandOutput(
     ctx,
     payload,
-    `${formatTreePruneMarkdown(res, metric, resolveDisplayLang(ctx))}${vizOut.markdownSuffix}`,
+    `${formatTreePruneMarkdown(res, metric, resolveDisplayLang(ctx), {
+      full: full || explicitLimit !== undefined,
+    })}${vizOut.markdownSuffix}`,
   );
 }
 
@@ -518,6 +497,7 @@ async function handleTreeJewelRadar(
   });
   const emitViz = parsed.booleans.get("--viz") === true;
   const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullTreeRpc(ctx, full);
 
   const res = await callDaemon(
     "tree_jewel_radar",
@@ -529,7 +509,7 @@ async function handleTreeJewelRadar(
         : {}),
       ...(topStage2 !== undefined ? { topStage2 } : {}),
       includeTimelessQuery: includeTimeless,
-      ...(full ? { full: true } : {}),
+      ...(rpcFull ? { full: true } : {}),
       ...(parsed.strings.get("--main-skill") !== undefined
         ? { mainSkillName: parsed.strings.get("--main-skill") }
         : {}),
@@ -538,7 +518,9 @@ async function handleTreeJewelRadar(
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
   );
-  const mdLines = formatTreeJewelRadarMarkdown(res, resolveDisplayLang(ctx));
+  const mdLines = formatTreeJewelRadarMarkdown(res, resolveDisplayLang(ctx), {
+    full: full || topStage2 !== undefined,
+  });
 
   let payload: Record<string, unknown> = { ...res };
   if (parsed.booleans.get("--trade") === true) {

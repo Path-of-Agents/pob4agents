@@ -17,7 +17,7 @@ import {
   getGameDataStore,
   groundBatchQuery,
   groundQuery,
-  queryGameData,
+  queryGameDataWithTotal,
   verifyGroundFactCards,
 } from "@pob4agents/game-store";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
@@ -527,7 +527,7 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     });
   }
 
-  const res = queryGameData(rawKind, query, {
+  const { result: res, realTotalMatched } = queryGameDataWithTotal(rawKind, query, {
     assetsDir: effectiveAssetsDir,
     engineDir,
     runtimeDir: ctx.runtimeDir,
@@ -557,6 +557,7 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     full,
     explicitLimit,
     hasExplicitId,
+    realTotalMatched,
   });
   return emitCommandOutput(ctx, payload, renderSingleDataMarkdown(res, { full, payload }));
 }

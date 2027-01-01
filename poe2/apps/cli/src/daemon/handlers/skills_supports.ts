@@ -62,7 +62,6 @@ export function registerSkillsSupportsHandler(
     const includeUnobtainable = params.include_unobtainable === true;
     const includeRage = params.include_rage === true;
     const full = params.full === true;
-    const hasExplicitTop = params.top !== undefined && params.top !== null;
 
     const rawRes = await runGated(target, { ack, autonomous }, async (worker) =>
       Object.fromEntries(
@@ -94,6 +93,6 @@ export function registerSkillsSupportsHandler(
         ),
       ),
     );
-    return slimSkillsSupportsRpcPayload(rawRes, { full, hasExplicitTop });
+    return slimSkillsSupportsRpcPayload(rawRes, { full });
   });
 }
