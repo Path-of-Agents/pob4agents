@@ -154,6 +154,25 @@ describe("CLI default output slimming for data heavy domains and data supports",
         const explicitObj = parseJsonObj(explicitLimitRun.stdout);
         assert.equal(Object.hasOwn(explicitObj, "truncatedCount"), false);
         assert.equal(isUnknownArray(explicitObj.items) ? explicitObj.items.length : 0, 3);
+
+        // Default Markdown on gem/rune surfaces exact real total & omitted count while --full/--limit stay clean.
+        if (!spec.hasNativeTotalMatched) {
+          const mdSlim = await captureCli(["data", spec.kind, spec.query], { env });
+          assert.equal(mdSlim.code, 0, mdSlim.stderr);
+          assert.ok(mdSlim.stdout.includes(`count=10/${expectedTotal}`), mdSlim.stdout);
+          assert.ok(
+            mdSlim.stdout.includes(`+${expectedTotal - 10} more match(es) omitted`),
+            mdSlim.stdout,
+          );
+          const mdFull = await captureCli(["data", spec.kind, spec.query, "--full"], { env });
+          assert.equal(mdFull.code, 0, mdFull.stderr);
+          assert.equal(mdFull.stdout.includes("more match(es) omitted"), false);
+          const mdLimit = await captureCli(["data", spec.kind, spec.query, "--limit", "3"], {
+            env,
+          });
+          assert.equal(mdLimit.code, 0, mdLimit.stderr);
+          assert.equal(mdLimit.stdout.includes("more match(es) omitted"), false);
+        }
       }
 
       // --full --fields consistency on gem/rune (never fails with POE2-INVALID-FIELD on suggestedFields).

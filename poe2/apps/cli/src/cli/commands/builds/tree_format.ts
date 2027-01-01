@@ -306,9 +306,13 @@ export function formatTreePruneMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
   lang = "en",
-  options: { readonly full?: boolean | undefined } = {},
+  options: {
+    readonly full?: boolean | undefined;
+    readonly hasExplicitLimit?: boolean | undefined;
+  } = {},
 ): string {
   const full = options.full === true;
+  const uncapSafe = full || options.hasExplicitLimit === true;
   const metric = readStringOr(res, "metric").trim() || fallbackMetric;
   const safeCands: readonly unknown[] = isUnknownArray(res.safeCandidates)
     ? res.safeCandidates
@@ -355,7 +359,7 @@ export function formatTreePruneMarkdown(
     ];
   };
 
-  const shownSafe = full ? safeCands : safeCands.slice(0, MAX_PRUNE_SAFE_MD_ROWS);
+  const shownSafe = uncapSafe ? safeCands : safeCands.slice(0, MAX_PRUNE_SAFE_MD_ROWS);
   const rows = shownSafe.flatMap(formatRow);
   const safeCountText =
     safeTotal > shownSafe.length

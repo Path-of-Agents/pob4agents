@@ -380,10 +380,23 @@ export function renderSingleDataMarkdown(
     options.payload !== undefined && Array.isArray(options.payload.items)
       ? options.payload.items.filter((it): it is Record<string, unknown> => isRecord(it))
       : res.items;
-  const displayTotal =
+  const defaultOmitted =
+    !full &&
+    options.payload !== undefined &&
+    typeof options.payload.truncatedCount === "number" &&
+    options.payload.truncatedCount > 0
+      ? Math.trunc(options.payload.truncatedCount)
+      : 0;
+  const nativeTotal =
     options.payload !== undefined && typeof options.payload.totalMatched === "number"
       ? options.payload.totalMatched
       : res.totalMatched;
+  const displayTotal =
+    nativeTotal !== undefined
+      ? nativeTotal
+      : defaultOmitted > 0
+        ? rawDisplayItems.length + defaultOmitted
+        : undefined;
   const countLabel =
     displayTotal !== undefined && displayTotal > rawDisplayItems.length
       ? `${rawDisplayItems.length}/${displayTotal}`
@@ -410,9 +423,13 @@ export function renderSingleDataMarkdown(
       `- ... omitted ${rawDisplayItems.length - renderedCount} additional item(s) from Markdown output (use \`--full\`, \`--json\`, narrow your query, or lower \`--limit\`).`,
     );
   }
-  if (displayTotal !== undefined && displayTotal > rawDisplayItems.length) {
+  if (nativeTotal !== undefined && nativeTotal > rawDisplayItems.length) {
     lines.push(
-      `- Showing ${rawDisplayItems.length} of ${displayTotal} matches; pass \`--limit <N>\` or narrow your query to see more.`,
+      `- Showing ${rawDisplayItems.length} of ${nativeTotal} matches; pass \`--limit <N>\` or narrow your query to see more.`,
+    );
+  } else if (defaultOmitted > 0) {
+    lines.push(
+      `- ... (+${defaultOmitted} more match(es) omitted; pass \`--full\` or \`--limit <N>\` to see more).`,
     );
   }
   if (

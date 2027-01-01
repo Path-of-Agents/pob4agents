@@ -42,7 +42,8 @@ const MAX_PLAN_PROTECTED_MD_ROWS = 4;
 function formatPruneSection(
   prune: Readonly<Record<string, unknown>>,
   lang: string,
-  full: boolean,
+  uncapSafe: boolean,
+  uncapProtected: boolean,
 ): string[] {
   const safe = isUnknownArray(prune.safe)
     ? prune.safe.filter((x): x is Record<string, unknown> => isRecord(x))
@@ -50,7 +51,7 @@ function formatPruneSection(
   const prot = isUnknownArray(prune.protected)
     ? prune.protected.filter((x): x is Record<string, unknown> => isRecord(x))
     : [];
-  const shownSafe = full ? safe : safe.slice(0, MAX_PLAN_SECTION_MD_ROWS);
+  const shownSafe = uncapSafe ? safe : safe.slice(0, MAX_PLAN_SECTION_MD_ROWS);
   const safeTotal = Math.max(
     safe.length,
     Math.trunc(readOptionalNumber(prune, "safeTotalCount") ?? safe.length),
@@ -61,7 +62,7 @@ function formatPruneSection(
   );
   const safeCountStr =
     safeTotal > shownSafe.length ? `${shownSafe.length}/${safeTotal}` : `${shownSafe.length}`;
-  const shownProt = full ? prot : prot.slice(0, MAX_PLAN_PROTECTED_MD_ROWS);
+  const shownProt = uncapProtected ? prot : prot.slice(0, MAX_PLAN_PROTECTED_MD_ROWS);
   const protCountStr =
     protTotal > shownProt.length ? `${shownProt.length}/${protTotal}` : `${shownProt.length}`;
   const evaluatedBranches =
@@ -329,9 +330,13 @@ export function formatTreePlanMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
   lang = "en",
-  options: { readonly full?: boolean | undefined } = {},
+  options: {
+    readonly full?: boolean | undefined;
+    readonly hasExplicitLimit?: boolean | undefined;
+  } = {},
 ): string {
-  const full = options.full !== false;
+  const uncapProtected = options.full !== false;
+  const uncapSections = uncapProtected || options.hasExplicitLimit === true;
   const metric = readStringOr(res, "metric").trim() || fallbackMetric;
   const dpsKey = readStringOr(res, "dpsKey", "CombinedDPS");
   const baseDps = readNumberOr(res, "baseDps", 0);
@@ -344,16 +349,16 @@ export function formatTreePlanMarkdown(
   ];
 
   if (isRecord(res.prune)) {
-    lines.push("", ...formatPruneSection(res.prune, lang, full));
+    lines.push("", ...formatPruneSection(res.prune, lang, uncapSections, uncapProtected));
   }
   if (isRecord(res.globalPassives)) {
-    lines.push("", ...formatGlobalPassivesSection(res.globalPassives, lang, full));
+    lines.push("", ...formatGlobalPassivesSection(res.globalPassives, lang, uncapSections));
   }
   if (isRecord(res.wheels)) {
-    lines.push("", ...formatWheelsSection(res.wheels, lang, full));
+    lines.push("", ...formatWheelsSection(res.wheels, lang, uncapSections));
   }
   if (isRecord(res.jewelSockets)) {
-    lines.push("", ...formatSocketsSection(res.jewelSockets, full));
+    lines.push("", ...formatSocketsSection(res.jewelSockets, uncapSections));
   }
 
   return lines.join("\n");

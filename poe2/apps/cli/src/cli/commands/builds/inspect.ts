@@ -138,6 +138,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
   const includeNodePower = parsed.booleans.get("--node-power") === true;
   const allRed = parsed.booleans.get("--all-red") === true;
   const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullRpcForDisplay(ctx, full);
 
   const useClipboard = parsed.booleans.get("--clipboard") === true;
   const fileFlag = parsed.strings.get("--file");
@@ -151,7 +152,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     node_power: includeNodePower,
     ...(includeSections.length > 0 ? { include: includeSections } : {}),
     ...(allRed ? { all_red: true } : {}),
-    ...(full ? { full: true } : {}),
+    ...(rpcFull ? { full: true } : {}),
     ...(isOffline ? { offline: true } : {}),
     ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
     ...(ctx.flags.autonomous ? { autonomous: true } : {}),
@@ -219,7 +220,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     ...(banner !== null ? [banner] : []),
     ...(banner === null && gateWarns.length > 0 ? [gateWarns.map((w) => `> ${w}`).join("\n")] : []),
     formatSummaryMarkdown(summaryRec, auditRec, lang),
-    formatAuditMarkdown(auditForMd, { includeBanner: false, lang, verbose: full || allRed }),
+    formatAuditMarkdown(auditForMd, { includeBanner: false, lang, verbose: full || allRed, full }),
     ...(includedMd.length > 0 ? [includedMd] : []),
     ...(nodePowerMd.length > 0 ? [nodePowerMd] : []),
     ...(treeHintsLines.length > 0 ? [treeHintsLines.join("\n")] : []),

@@ -145,7 +145,8 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
   const payload: Record<string, unknown> =
     vizOut.viz !== undefined ? { ...res, viz: vizOut.viz } : res;
   const md = `${formatTreePlanMarkdown(res, metric, resolveDisplayLang(ctx), {
-    full: full || explicitLimit !== undefined,
+    full,
+    hasExplicitLimit: explicitLimit !== undefined,
   })}${vizOut.markdownSuffix}`;
   return emitCommandOutput(ctx, payload, md);
 }
@@ -293,7 +294,8 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
       ctx,
       payload,
       `${formatTreePruneMarkdown(fullPayload, metric, resolveDisplayLang(ctx), {
-        full: full || explicitLimit !== undefined,
+        full,
+        hasExplicitLimit: explicitLimit !== undefined,
       })}${vizOut.markdownSuffix}`,
     );
   }
@@ -336,7 +338,8 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
     ctx,
     payload,
     `${formatTreePruneMarkdown(res, metric, resolveDisplayLang(ctx), {
-      full: full || explicitLimit !== undefined,
+      full,
+      hasExplicitLimit: explicitLimit !== undefined,
     })}${vizOut.markdownSuffix}`,
   );
 }
