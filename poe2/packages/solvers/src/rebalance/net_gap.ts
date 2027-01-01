@@ -52,6 +52,7 @@ export interface StatSnapshotFromPobStatsOptions {
   readonly level?: number | undefined;
   readonly ascendancy?: string | undefined;
   readonly giantsBlood?: boolean | undefined;
+  readonly chaosImmune?: boolean | undefined;
   readonly ws2Stats?: Readonly<Record<string, unknown>> | null | undefined;
   readonly maxItemOrGemReq?:
     | { readonly str?: number; readonly dex?: number; readonly int?: number }
@@ -94,10 +95,24 @@ export function statSnapshotFromPobStats(
 
   const chaosRes = readStatNum(stats, "ChaosResist", 0);
   const chaosOver = readStatNum(stats, "ChaosResistOverCap", 0);
-  const chaosMax = resolveResMax(stats, "Chaos", chaosRes, chaosOver);
-  const chaosTotal = hasStatNum(stats, "ChaosResistTotal")
-    ? readStatNum(stats, "ChaosResistTotal", chaosRes + chaosOver)
-    : chaosRes + chaosOver;
+  const rawChaosMaxHit = stats.ChaosMaximumHitTaken;
+  const chaosHitInf =
+    rawChaosMaxHit === Number.POSITIVE_INFINITY ||
+    (typeof rawChaosMaxHit === "string" && /^inf(?:inity)?$/i.test(rawChaosMaxHit.trim()));
+  const lifeVal = hasStatNum(stats, "Life") ? readStatNum(stats, "Life", 0) : null;
+  const esVal = readStatNum(stats, "EnergyShield", 0);
+  const chaosImmune =
+    options.chaosImmune === true ||
+    stats.chaosImmune === true ||
+    stats.isCI === true ||
+    chaosHitInf ||
+    (lifeVal !== null && lifeVal > 0 && lifeVal <= 1 && (esVal > 0 || chaosRes >= 100));
+  const chaosMax = chaosImmune ? 100 : resolveResMax(stats, "Chaos", chaosRes, chaosOver);
+  const chaosTotal = chaosImmune
+    ? 100
+    : hasStatNum(stats, "ChaosResistTotal")
+      ? readStatNum(stats, "ChaosResistTotal", chaosRes + chaosOver)
+      : chaosRes + chaosOver;
 
   const spiritTotal = readStatNum(stats, "Spirit", 0);
   const spiritUnres = readStatNum(stats, "SpiritUnreserved", spiritTotal);
@@ -144,6 +159,7 @@ export function statSnapshotFromPobStats(
     lightningMax,
     chaosTotal,
     chaosMax,
+    ...(chaosImmune ? { chaosImmune: true as const } : {}),
     spiritTotal,
     spiritReserved,
     spiritUnreserved: trueUnreserved,

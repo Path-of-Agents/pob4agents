@@ -53,19 +53,35 @@ function buildIntakePanel(
   const dehydration = diagnoseResult.audit.dehydration;
   const scenarios = readRecord(dehydration, "scenarios");
   const pinSc = readRecord(scenarios, "PinnacleSustained");
+  const sameEnemySc = readOptionalRecord(scenarios, "SameEnemySustained");
   const rawSc = readOptionalRecord(scenarios, "asLoaded") ?? readRecord(scenarios, "Raw");
   const pinDps = readFiniteNumber(pinSc, "dps", Number.NaN);
+  const sameEnemyDps = readFiniteNumber(sameEnemySc ?? {}, "dps", Number.NaN);
   const pinEhp = readFiniteNumber(pinSc, "totalEhp", Number.NaN);
   const rawDps = readFiniteNumber(rawSc, "dps", Number.NaN);
   const dpsRatio = readFiniteNumber(dehydration, "dpsInflationRatio", Number.NaN);
   const ehpRatio = readFiniteNumber(dehydration, "ehpInflationRatio", Number.NaN);
+  const condDpsRatio = readFiniteNumber(dehydration, "conditionDependencyDpsRatio", Number.NaN);
+  const scenDpsRatio = readFiniteNumber(dehydration, "scenarioDeltaDpsRatio", Number.NaN);
 
   const resistsRaw = diagnoseResult.audit.resistances.elements;
+  const energyShield = readFiniteNumber(def, "EnergyShield", 0);
+  const esChaosCi = diagnoseResult.audit.esChaosCi;
+  const isCI =
+    readBooleanOr(def, "chaosImmune", false) ||
+    readBooleanOr(esChaosCi, "chaosImmune", false) ||
+    readBooleanOr(esChaosCi, "isCI", false) ||
+    (summary.life > 0 && summary.life <= 1 && (energyShield > 0 || resistsRaw.Chaos.final === 100));
+  const rawChaosMaxHit = readFiniteNumber(def, "ChaosMaximumHitTaken", 0);
+  const chaosImmune =
+    readBooleanOr(def, "chaosImmune", false) ||
+    readBooleanOr(esChaosCi, "chaosImmune", false) ||
+    (isCI && rawChaosMaxHit <= 0);
   const resists = {
     Fire: `${resistsRaw.Fire.final}/${resistsRaw.Fire.cap}${resistsRaw.Fire.overcapBuffer > 0 ? `(+${Math.round(resistsRaw.Fire.overcapBuffer)})` : ""}`,
     Cold: `${resistsRaw.Cold.final}/${resistsRaw.Cold.cap}${resistsRaw.Cold.overcapBuffer > 0 ? `(+${Math.round(resistsRaw.Cold.overcapBuffer)})` : ""}`,
     Lightning: `${resistsRaw.Lightning.final}/${resistsRaw.Lightning.cap}${resistsRaw.Lightning.overcapBuffer > 0 ? `(+${Math.round(resistsRaw.Lightning.overcapBuffer)})` : ""}`,
-    Chaos: `${resistsRaw.Chaos.final}/${resistsRaw.Chaos.cap}`,
+    Chaos: isCI || chaosImmune ? "100% (CI)" : `${resistsRaw.Chaos.final}/${resistsRaw.Chaos.cap}`,
   };
 
   const spiritSummary = diagnoseResult.spirit;
@@ -78,7 +94,6 @@ function buildIntakePanel(
       : rawStats !== undefined
         ? readFiniteNumber(rawStats, "Mana", 0)
         : 0;
-  const energyShield = readFiniteNumber(def, "EnergyShield", 0);
   const spiritUnreserved =
     spiritSummary?.unreserved ??
     (rawStats !== undefined
@@ -88,17 +103,6 @@ function buildIntakePanel(
 
   const physMaxHit = readFiniteNumber(def, "PhysicalMaximumHitTaken", 0);
   const eleMaxHit = readFiniteNumber(def, "EleMaxHit", 0);
-  const esChaosCi = diagnoseResult.audit.esChaosCi;
-  const isCI =
-    readBooleanOr(def, "chaosImmune", false) ||
-    readBooleanOr(esChaosCi, "chaosImmune", false) ||
-    readBooleanOr(esChaosCi, "isCI", false) ||
-    (summary.life <= 1 && (energyShield > 0 || resistsRaw.Chaos.final === 100));
-  const rawChaosMaxHit = readFiniteNumber(def, "ChaosMaximumHitTaken", 0);
-  const chaosImmune =
-    readBooleanOr(def, "chaosImmune", false) ||
-    readBooleanOr(esChaosCi, "chaosImmune", false) ||
-    (isCI && rawChaosMaxHit <= 0);
   const chaosMaxHit = chaosImmune ? 0 : rawChaosMaxHit;
   const attrDeficits =
     diagnoseResult.attrDeficits ??
@@ -107,9 +111,18 @@ function buildIntakePanel(
   return {
     dpsKey: summary.primaryDpsKey,
     dps: Math.round(summary.primaryDps),
+    ...(Number.isFinite(sameEnemyDps) && sameEnemyDps > 0
+      ? { sameEnemySustainedDps: Math.round(sameEnemyDps) }
+      : {}),
     ...(Number.isFinite(pinDps) && pinDps > 0 ? { pinnacleDps: Math.round(pinDps) } : {}),
     ...(Number.isFinite(rawDps) && rawDps > 0 && Number.isFinite(dpsRatio) && dpsRatio >= 1.2
       ? { dpsInflationRatio: dpsRatio }
+      : {}),
+    ...(Number.isFinite(condDpsRatio) && condDpsRatio >= 1.2
+      ? { conditionDependencyDpsRatio: condDpsRatio }
+      : {}),
+    ...(Number.isFinite(scenDpsRatio) && scenDpsRatio >= 1.2
+      ? { scenarioDeltaDpsRatio: scenDpsRatio }
       : {}),
     totalEhp: Math.round(summary.totalEhp),
     ...(Number.isFinite(pinEhp) && pinEhp > 0 ? { pinnacleEhp: Math.round(pinEhp) } : {}),

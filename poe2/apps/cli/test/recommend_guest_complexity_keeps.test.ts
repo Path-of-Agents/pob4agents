@@ -370,8 +370,8 @@ describe("CLI trade recommend Guest complexity retry protection and keeps reconc
       const loadRes = await captureCli(["load", sampleCode, "--json"], { runtimeDir: tmp, env });
       assert.equal(loadRes.code, 0, `${loadRes.stdout}\n${loadRes.stderr}`);
 
-      // Scenario A: 1st POST fails with complexity error -> Guest trims soft `count` group FIRST,
-      // preserving ALL 3 mandatory `and` resistance keeps!
+      // Scenario A: 1st POST fails with complexity error -> single-search cap (1 Search POST)
+      // stops immediately and falls back to strict L0 shortlink with ALL 3 mandatory keeps intact.
       const postedA: Record<string, unknown>[] = [];
       const resA = await captureCli(
         ["trade", "recommend", "--slot", "Ring 1", "--league", "Standard", "--json"],
@@ -382,27 +382,27 @@ describe("CLI trade recommend Guest complexity retry protection and keeps reconc
         },
       );
       assert.equal(resA.code, 0, `${resA.stdout}\n${resA.stderr}`);
-      assert.equal(postedA.length, 2, "expected 1 complexity retry trimming soft count group");
+      assert.equal(postedA.length, 1, "single-search intent must fire at most 1 Search POST");
       const firstCounts = countStatsFilters(postedA[0] ?? {});
-      const secondCounts = countStatsFilters(postedA[1] ?? {});
-      assert.equal(firstCounts.andCount, 3);
-      assert.equal(secondCounts.andCount, 3, "mandatory 3-resist and group must stay intact");
-      assert.ok(
-        secondCounts.countFilters < firstCounts.countFilters,
-        `expected soft count group trimmed (${firstCounts.countFilters} -> ${secondCounts.countFilters})`,
-      );
+      assert.equal(firstCounts.andCount, 3, "mandatory 3-resist and group must stay intact");
       const jsonA: unknown = JSON.parse(resA.stdout);
       assert.ok(isRecord(jsonA));
-      assert.deepEqual(jsonA.queryPayload, postedA[1], "JSON queryPayload must match 2nd POST");
+      assert.equal(jsonA.tier, "L0");
+      assert.equal(jsonA.degradedReason, "guest_complexity_cap");
       const wpA = isRecord(jsonA.weightedPlan) ? jsonA.weightedPlan : {};
       const keepsA = isUnknownArray(wpA.keeps) ? wpA.keeps.filter(isRecord) : [];
       assert.deepEqual(
         keepsA.map((k) => k.id),
         [FIRE_RES_ID, COLD_RES_ID, LIGHT_RES_ID],
       );
+      const warningsA = isUnknownArray(jsonA.warnings) ? jsonA.warnings.map(String) : [];
+      assert.ok(
+        warningsA.some((w) => w.includes("[search-post-cap]")),
+        `expected [search-post-cap] warning, got: ${warningsA.join(" | ")}`,
+      );
 
-      // Scenario B: Server rejects any query with >2 total filters -> soft count is minimized & dropped
-      // before hard `and` is truncated 3->2; CLI reconciles weightedPlan.keeps to 2 & warns explicitly!
+      // Scenario B: Server rejects any query with >2 total filters -> Guest MUST NEVER drop the 3rd
+      // mandatory resistance; fires at most 1 POST and fails closed to L0 strict shortlink!
       const postedB: Record<string, unknown>[] = [];
       const resB = await captureCli(
         ["trade", "recommend", "--slot", "Ring 1", "--league", "Standard", "--json"],
@@ -413,31 +413,18 @@ describe("CLI trade recommend Guest complexity retry protection and keeps reconc
         },
       );
       assert.equal(resB.code, 0, `${resB.stdout}\n${resB.stderr}`);
-      assert.ok(postedB.length >= 3, "expected soft-reduction steps before hard and truncation");
-      // Every retry before the final hard-truncation step must still preserve all 3 keeps.
-      for (const body of postedB.slice(0, -1)) {
-        assert.equal(countStatsFilters(body).andCount, 3);
-      }
-      const finalPostedB = postedB[postedB.length - 1] ?? {};
-      assert.equal(countStatsFilters(finalPostedB).andCount, 2);
+      assert.equal(postedB.length, 1, "must not fire extra POSTs that truncate hard and filters");
+      assert.equal(countStatsFilters(postedB[0] ?? {}).andCount, 3);
       const jsonB: unknown = JSON.parse(resB.stdout);
       assert.ok(isRecord(jsonB));
-      assert.deepEqual(
-        jsonB.queryPayload,
-        finalPostedB,
-        "JSON queryPayload must match final successful POST",
-      );
+      assert.equal(jsonB.tier, "L0");
+      assert.equal(jsonB.degradedReason, "guest_complexity_cap");
       const wpB = isRecord(jsonB.weightedPlan) ? jsonB.weightedPlan : {};
       const keepsB = isUnknownArray(wpB.keeps) ? wpB.keeps.filter(isRecord) : [];
       assert.deepEqual(
         keepsB.map((k) => k.id),
-        [FIRE_RES_ID, COLD_RES_ID],
-        "weightedPlan.keeps must drop the omitted 3rd keep to match final POST 100%",
-      );
-      const warningsB = isUnknownArray(jsonB.warnings) ? jsonB.warnings.map(String) : [];
-      assert.ok(
-        warningsB.some((w) => w.includes("[keeps-downgrade]") && w.includes(LIGHT_RES_ID)),
-        `expected explicit [keeps-downgrade] warning naming ${LIGHT_RES_ID}, got: ${warningsB.join(" | ")}`,
+        [FIRE_RES_ID, COLD_RES_ID, LIGHT_RES_ID],
+        "all 3 mandatory resistance keeps must remain preserved on L0 fallback",
       );
     } finally {
       await daemon.stop();
@@ -445,7 +432,7 @@ describe("CLI trade recommend Guest complexity retry protection and keeps reconc
     }
   });
 
-  it("drops split-bound keep when Guest truncation leaves only max on the same stat ID, and weakens min when lowered", async () => {
+  it("refuses to collapse split-bound hard and filter to max-only on Guest complexity rejection, while keeping reconciliation unit checks intact", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-rec-split-bounds-"));
     const sampleCode = xmlToShareCode(SAMPLE_BUILD_XML);
     // Same Fire Res stat ID split into upper bound (max=60) first, Cold Res (min=20) second,
@@ -500,8 +487,8 @@ describe("CLI trade recommend Guest complexity retry protection and keeps reconc
       const loadRes = await captureCli(["load", sampleCode, "--json"], { runtimeDir: tmp, env });
       assert.equal(loadRes.code, 0, `${loadRes.stdout}\n${loadRes.stderr}`);
 
-      // Server rejects >2 filters -> Guest truncates hard `and` to [Fire max=60, Cold min=20],
-      // dropping Fire min=30 while Fire ID still exists with max=60!
+      // Server rejects >2 filters -> Guest MUST NEVER drop Fire min=30 leaving only Fire max=60!
+      // Instead fires at most 1 POST and fails closed to L0 strict shortlink with all 3 filters intact.
       const postedJson: Record<string, unknown>[] = [];
       const jsonRun = await captureCli(
         ["trade", "recommend", "--slot", "Ring 1", "--league", "Standard", "--json"],
@@ -512,34 +499,35 @@ describe("CLI trade recommend Guest complexity retry protection and keeps reconc
         },
       );
       assert.equal(jsonRun.code, 0, `${jsonRun.stdout}\n${jsonRun.stderr}`);
-      const finalPost = postedJson[postedJson.length - 1] ?? {};
-      const finalQueryObj = isRecord(finalPost.query) ? finalPost.query : {};
-      const finalStats = Array.isArray(finalQueryObj.stats)
-        ? finalQueryObj.stats.filter(isRecord)
+      assert.equal(postedJson.length, 1);
+      const sentPost = postedJson[0] ?? {};
+      const sentQueryObj = isRecord(sentPost.query) ? sentPost.query : {};
+      const sentStats = Array.isArray(sentQueryObj.stats)
+        ? sentQueryObj.stats.filter(isRecord)
         : [];
-      const finalAnd = finalStats.find((g) => g.type === "and");
-      assert.deepEqual(finalAnd?.filters, [
+      const sentAnd = sentStats.find((g) => g.type === "and");
+      assert.deepEqual(sentAnd?.filters, [
         { id: FIRE_RES_ID, value: { max: 60 } },
         { id: COLD_RES_ID, value: { min: 20 } },
+        { id: FIRE_RES_ID, value: { min: 30 } },
       ]);
 
       const out: unknown = JSON.parse(jsonRun.stdout);
       assert.ok(isRecord(out));
-      assert.deepEqual(out.queryPayload, finalPost);
+      assert.equal(out.tier, "L0");
+      assert.equal(out.degradedReason, "guest_complexity_cap");
       const wp = isRecord(out.weightedPlan) ? out.weightedPlan : {};
       const keeps = isUnknownArray(wp.keeps) ? wp.keeps.filter(isRecord) : [];
       assert.deepEqual(
         keeps.map((k) => ({ id: k.id, min: k.min })),
-        [{ id: COLD_RES_ID, min: 20 }],
-        "Fire Res keep (min=30) must be dropped when only max=60 survived truncation",
-      );
-      const warns = isUnknownArray(out.warnings) ? out.warnings.map(String) : [];
-      assert.ok(
-        warns.some((w) => w.includes("[keeps-downgrade]") && w.includes(FIRE_RES_ID)),
-        `expected [keeps-downgrade] warning for ${FIRE_RES_ID}, got: ${warns.join(" | ")}`,
+        [
+          { id: FIRE_RES_ID, min: 30 },
+          { id: COLD_RES_ID, min: 20 },
+        ],
+        "both mandatory keeps must remain preserved on L0 strict fallback",
       );
 
-      // Markdown output must also report keeps=1 (not keeps=2) and include [keeps-downgrade].
+      // Markdown output also preserves keeps=2 and shows L0 fallback cleanly.
       const postedMd: Record<string, unknown>[] = [];
       const mdRun = await captureCli(
         ["trade", "recommend", "--slot", "Ring 1", "--league", "Standard"],
@@ -550,11 +538,7 @@ describe("CLI trade recommend Guest complexity retry protection and keeps reconc
         },
       );
       assert.equal(mdRun.code, 0, `${mdRun.stdout}\n${mdRun.stderr}`);
-      assert.ok(mdRun.stdout.includes("keeps=1"), `expected keeps=1 in MD:\n${mdRun.stdout}`);
-      assert.ok(
-        mdRun.stdout.includes("[keeps-downgrade]") && mdRun.stdout.includes(FIRE_RES_ID),
-        `expected [keeps-downgrade] warning in MD:\n${mdRun.stdout}`,
-      );
+      assert.ok(mdRun.stdout.includes("keeps=2"), `expected keeps=2 in MD:\n${mdRun.stdout}`);
 
       // Direct unit check: weakened lower bound (executedMin < k.min) updates min & emits [keeps-downgrade].
       const weakenedQuery = lockSecurableQuery({

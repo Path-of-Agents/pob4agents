@@ -293,6 +293,7 @@ describe("Trade2 optional currency filters, inner-query passthrough, and bounded
             league: "Standard",
             queryBody: makeQuery(),
             fetchLimit: 5,
+            maxSearchPosts: 3,
           });
           assert.equal(res.tier, "L1");
           assert.equal(res.total, 1);
@@ -402,6 +403,7 @@ describe("Trade2 optional currency filters, inner-query passthrough, and bounded
             realm: "cn",
             league: "Standard",
             queryBody: makeQuery(),
+            maxSearchPosts: 3,
           });
           assert.equal(exhaustedRes.tier, "L0");
           assert.equal(exhaustedRes.httpStatus, 429);

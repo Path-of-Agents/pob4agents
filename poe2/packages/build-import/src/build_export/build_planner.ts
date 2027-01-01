@@ -265,6 +265,9 @@ export function exportPob2XmlToBuildPlanner(
       ...(mergeStages && treeResult.stageSummaries.length > 0
         ? { stages: treeResult.stageSummaries }
         : {}),
+      ...(treeResult.parallelVariants !== undefined
+        ? { parallelVariants: treeResult.parallelVariants }
+        : {}),
     },
     warnings,
   };

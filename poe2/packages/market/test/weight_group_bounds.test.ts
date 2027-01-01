@@ -671,6 +671,7 @@ describe("Trade2 per-group min/max validation for multi-weight guest queries", (
       realm: "intl",
       league: "Standard",
       queryBody,
+      maxSearchPosts: 2,
     });
     assert.equal(fallbackRes.authTier, "guest");
     assert.equal(fallbackRes.authFallback, true);

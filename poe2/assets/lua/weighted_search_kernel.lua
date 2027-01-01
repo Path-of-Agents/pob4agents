@@ -13,6 +13,7 @@ local DEFAULT_MAX_FILTERS = 35
 local DEFAULT_MIN_WEIGHT_RATIO = 0.05
 local DEFAULT_TOP_BASES = 5
 local DEFAULT_SECANT_THRESHOLD = 0.12
+local SINGLE_SLOT_ELE_RES_RECOVERY_CAP = 45
 local EPS = 1e-9
 
 local function is_finite(v)
@@ -216,6 +217,54 @@ function M.compute_secant_weights(candidates, stripped_score, eval_fn, options)
 		end
 	end
 	return normalize_weights(raw, options)
+end
+
+--- Collect load-bearing resistance / attribute / Spirit deficits from stripping a slot.
+--- Elemental resists target `cap` (not broken uncapped current resist) whenever this slot
+--- contributes to that element; recovery on deficit builds is capped at a single-slot-achievable
+--- ceiling unless preserving the slot's own contribution already requires more. Chaos resist is
+--- excluded from forced 75% cap recovery (non-CI builds rarely cap Chaos on one slot; CI = 100%).
+function M.collect_stripped_deficits(base_out, stripped_out)
+	local deficits = {}
+	if type(base_out) ~= "table" or type(stripped_out) ~= "table" then return deficits end
+	local function push(id, deficit, label, reason)
+		deficits[#deficits + 1] = { statId = id, deficit = deficit, label = label, reason = reason, clampToEquipped = false }
+	end
+	for _, s in ipairs({
+		{ "FireResist", "FireResistMax", "pseudo.pseudo_total_fire_resistance", "Fire Resistance" },
+		{ "ColdResist", "ColdResistMax", "pseudo.pseudo_total_cold_resistance", "Cold Resistance" },
+		{ "LightningResist", "LightningResistMax", "pseudo.pseudo_total_lightning_resistance", "Lightning Resistance" },
+	}) do
+		local cur = tonumber(base_out[s[1]])
+		local cap = tonumber(base_out[s[2]]) or 75
+		local stripped = tonumber(stripped_out[s[1]])
+		if is_finite(cur) and is_finite(stripped) and stripped < cur and stripped < cap then
+			local preserve = math.max(0, math.min(cur, cap) - stripped)
+			local gap_to_cap = cap - stripped
+			local need = cur < cap
+				and math.max(preserve, math.min(gap_to_cap, SINGLE_SLOT_ELE_RES_RECOVERY_CAP))
+				or gap_to_cap
+			if need > 0 then
+				push(s[3], need, s[4], "resist_cap")
+			end
+		end
+	end
+	for _, s in ipairs({
+		{ "Str", "ReqStr", "pseudo.pseudo_total_strength", "Strength" },
+		{ "Dex", "ReqDex", "pseudo.pseudo_total_dexterity", "Dexterity" },
+		{ "Int", "ReqInt", "pseudo.pseudo_total_intelligence", "Intelligence" },
+	}) do
+		local sv = tonumber(stripped_out[s[1]])
+		local rv = tonumber(stripped_out[s[2]]) or tonumber(base_out[s[2]]) or 0
+		if is_finite(sv) and is_finite(rv) and sv < rv then
+			push(s[3], rv - sv, s[4], "attr_req")
+		end
+	end
+	local ss, bs = tonumber(stripped_out.SpiritUnreserved), tonumber(base_out.SpiritUnreserved)
+	if is_finite(ss) and ss < 0 and (not is_finite(bs) or bs >= 0 or ss < bs) then
+		push("explicit.stat_3981240776", -ss, "Spirit", "spirit_reservation")
+	end
+	return deficits
 end
 
 --- Compute mandatory `keeps()` floor filters from stripped-slot deficits and explicit keep rules.

@@ -38,6 +38,7 @@ export interface StatSnapshot {
   readonly lightningMax: number;
   readonly chaosTotal: number;
   readonly chaosMax: number;
+  readonly chaosImmune?: boolean | undefined;
   readonly spiritTotal: number;
   readonly spiritReserved: number;
   readonly spiritUnreserved: number;
@@ -212,6 +213,7 @@ export interface FixGapsReport {
   readonly policy: ResistancePolicy;
   readonly overcapTarget: number;
   readonly chaosTarget: number;
+  readonly chaosImmune?: boolean | undefined;
   readonly allHardFloorsMet: boolean;
   readonly totalGoldCost: number;
   readonly totalExCost: number;
@@ -268,7 +270,7 @@ export function resistanceHardDeficits(
     fire: Math.max(0, Math.round(snap.fireMax - snap.fireTotal)),
     cold: Math.max(0, Math.round(snap.coldMax - snap.coldTotal)),
     lightning: Math.max(0, Math.round(snap.lightningMax - snap.lightningTotal)),
-    chaos: Math.max(0, Math.round(chaosTarget - snap.chaosTotal)),
+    chaos: snap.chaosImmune === true ? 0 : Math.max(0, Math.round(chaosTarget - snap.chaosTotal)),
   };
 }
 
@@ -349,16 +351,27 @@ export function auditResistances(
       capped: snap.lightningTotal >= snap.lightningMax,
       overcapMet: snap.lightningTotal >= snap.lightningMax + overcapTargetPct,
     },
-    {
-      element: "chaos",
-      total: snap.chaosTotal,
-      maxCap: snap.chaosMax,
-      overcap: snap.chaosTotal - snap.chaosMax,
-      hardDeficit: Math.max(0, Math.round(chaosFloorPct - snap.chaosTotal)),
-      overcapGap: 0,
-      capped: snap.chaosTotal >= chaosFloorPct,
-      overcapMet: snap.chaosTotal >= chaosFloorPct,
-    },
+    snap.chaosImmune === true
+      ? {
+          element: "chaos",
+          total: 100,
+          maxCap: 100,
+          overcap: 0,
+          hardDeficit: 0,
+          overcapGap: 0,
+          capped: true,
+          overcapMet: true,
+        }
+      : {
+          element: "chaos",
+          total: snap.chaosTotal,
+          maxCap: snap.chaosMax,
+          overcap: snap.chaosTotal - snap.chaosMax,
+          hardDeficit: Math.max(0, Math.round(chaosFloorPct - snap.chaosTotal)),
+          overcapGap: 0,
+          capped: snap.chaosTotal >= chaosFloorPct,
+          overcapMet: snap.chaosTotal >= chaosFloorPct,
+        },
   ];
 
   const eleRows = rows.filter((r) => r.element !== "chaos");

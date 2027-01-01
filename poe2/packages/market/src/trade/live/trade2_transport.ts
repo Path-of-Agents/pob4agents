@@ -73,10 +73,16 @@ function isAnomalousNullTotalSearchPayload(
   return typeof total !== "number" || !Number.isFinite(total);
 }
 
+export interface SearchPostBudget {
+  used: number;
+  readonly max: number;
+}
+
 export interface RawSearchDispatchResult {
   readonly authTierUsed: Trade2AuthTier;
   readonly hostRejected?: boolean | undefined;
   readonly hostRejectedMsg?: string | undefined;
+  readonly searchPostCapReached?: boolean | undefined;
   readonly outcome?: RawSearchCallOutcome | undefined;
   readonly submittedQuery?: Trade2QueryBody | undefined;
 }
@@ -94,6 +100,7 @@ export async function postRawTrade2Search(
   realm: Trade2Realm,
   league: string,
   body: Trade2QueryBody,
+  searchPostBudget?: SearchPostBudget | undefined,
 ): Promise<RawSearchDispatchResult> {
   const locked = applyTradeFilters(lockSecurableQuery(withoutRejectedTrade2Sort(body, realm)), {
     collapse: true,
@@ -109,13 +116,34 @@ export async function postRawTrade2Search(
     };
   }
 
+  if (searchPostBudget !== undefined && searchPostBudget.used >= searchPostBudget.max) {
+    return {
+      authTierUsed: authRes.authTier,
+      searchPostCapReached: true,
+      submittedQuery: locked,
+    };
+  }
+
+  const remainingExtra =
+    searchPostBudget !== undefined
+      ? Math.max(0, searchPostBudget.max - searchPostBudget.used - 1)
+      : undefined;
+  const effective429Retries =
+    remainingExtra !== undefined ? Math.min(ctx.max429Retries, remainingExtra) : ctx.max429Retries;
+  const effective5xxRetries =
+    remainingExtra !== undefined ? Math.min(2, remainingExtra) : undefined;
+
   const limiter = ctx.getLimiter(realm);
   const { value, retryAfterSec } = await runWithBounded429Retry<RawSearchDispatchResult>({
     policy: "search",
-    maxRetries: ctx.max429Retries,
+    maxRetries: effective429Retries,
     maxRetryWaitSec: ctx.maxRetryWaitSec,
+    ...(effective5xxRetries !== undefined ? { max5xxRetries: effective5xxRetries } : {}),
     sleepMs: ctx.sleepMs,
     executeAttempt: async () => {
+      if (searchPostBudget !== undefined) {
+        searchPostBudget.used += 1;
+      }
       const inFlightId = await limiter.beforeRequest("search");
       let respHeaders: Readonly<Record<string, string>> | undefined;
       try {

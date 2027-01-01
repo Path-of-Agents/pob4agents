@@ -458,7 +458,10 @@ io.stdout:write(dkjson.encode({
   restoredModFlag = fake_build.itemsTab.modFlag,
   baselineMode = res.baselineMode,
   dpsInflationRatio = res.dpsInflationRatio,
+  conditionDependencyDpsRatio = res.conditionDependencyDpsRatio,
+  scenarioDeltaDpsRatio = res.scenarioDeltaDpsRatio,
   asLoadedDps = res.scenarios.asLoaded.dps,
+  sameEnemyDps = res.scenarios.SameEnemySustained.dps,
   rawDps = res.scenarios.Raw.dps,
   pinDps = res.scenarios.PinnacleSustained.dps,
   fullBuffedDps = res.scenarios.fullBuffedCeiling.dps,
@@ -471,6 +474,7 @@ io.stdout:flush()
     { c1: false, c2: false, a1: false, modFlag: true },
     { c1: false, c2: false, a1: false, modFlag: true },
     { c1: false, c2: false, a1: false, modFlag: true },
+    { c1: false, c2: false, a1: false, modFlag: true },
     { c1: true, c2: false, a1: true, modFlag: true },
   ]);
   assert.equal(ownValue(charmRes, "restoredC1"), true);
@@ -479,7 +483,10 @@ io.stdout:flush()
   assert.equal(ownValue(charmRes, "restoredModFlag"), false);
   assert.equal(ownValue(charmRes, "baselineMode"), "asLoaded");
   assert.equal(ownValue(charmRes, "dpsInflationRatio"), 2);
+  assert.equal(ownValue(charmRes, "conditionDependencyDpsRatio"), 2);
+  assert.equal(ownValue(charmRes, "scenarioDeltaDpsRatio"), 1);
   assert.equal(ownValue(charmRes, "asLoadedDps"), 200);
+  assert.equal(ownValue(charmRes, "sameEnemyDps"), 100);
   assert.equal(ownValue(charmRes, "pinDps"), 100);
   assert.equal(ownValue(charmRes, "fullBuffedDps"), 400);
   assert.equal(ownValue(charmRes, "rawDps"), 400);

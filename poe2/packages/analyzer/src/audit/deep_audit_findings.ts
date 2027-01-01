@@ -153,6 +153,78 @@ function buildSpiritOverloadedFinding(
   };
 }
 
+function appendDehydrationDeltaFinding(
+  dehydration: Readonly<Record<string, unknown>>,
+  currentPrimaryDps: number,
+  findings: DiagnoseFinding[],
+): void {
+  const dpsRatio = readFiniteNumber(dehydration, "dpsInflationRatio", 0);
+  const ehpRatio = readFiniteNumber(dehydration, "ehpInflationRatio", 0);
+  if (dpsRatio < 1.5 && ehpRatio < 1.5) {
+    return;
+  }
+  const scenarios = readRecord(dehydration, "scenarios");
+  const asLoadedSc = readOptionalRecord(scenarios, "asLoaded");
+  const sameEnemySc = readOptionalRecord(scenarios, "SameEnemySustained");
+  const rawSc = asLoadedSc ?? readRecord(scenarios, "Raw");
+  const pinSc = readRecord(scenarios, "PinnacleSustained");
+  const rawDps = readFiniteNumber(rawSc, "dps", 0);
+  const sameEnemyDps = readFiniteNumber(sameEnemySc ?? {}, "dps", 0);
+  const pinDps = readFiniteNumber(pinSc, "dps", 0);
+  const rawEhp = readFiniteNumber(rawSc, "totalEhp", 0);
+  const sameEnemyEhp = readFiniteNumber(sameEnemySc ?? {}, "totalEhp", 0);
+  const pinEhp = readFiniteNumber(pinSc, "totalEhp", 0);
+  const condDpsRatio = readFiniteNumber(dehydration, "conditionDependencyDpsRatio", 0);
+  const condEhpRatio = readFiniteNumber(dehydration, "conditionDependencyEhpRatio", 0);
+  const scenDpsRatio = readFiniteNumber(dehydration, "scenarioDeltaDpsRatio", 0);
+  const scenEhpRatio = readFiniteNumber(dehydration, "scenarioDeltaEhpRatio", 0);
+  const dpsPart =
+    rawDps > 0 && pinDps > 0
+      ? `DPS ${rawDps.toFixed(0)} -> PinnacleSustained ${pinDps.toFixed(0)} (${dpsRatio}x)`
+      : `DPS ${dpsRatio}x`;
+  const ehpPart =
+    rawEhp > 0 && pinEhp > 0
+      ? `EHP ${rawEhp.toFixed(0)} -> PinnacleSustained ${pinEhp.toFixed(0)} (${ehpRatio}x)`
+      : `EHP ${ehpRatio}x`;
+  const sliceParts: string[] = [];
+  if (condDpsRatio > 0 || condEhpRatio > 0) {
+    sliceParts.push(
+      `条件依赖/Condition: ${condDpsRatio > 0 ? `${condDpsRatio}x DPS` : "n/a"}, ${condEhpRatio > 0 ? `${condEhpRatio}x EHP` : "n/a"}`,
+    );
+  }
+  if (scenDpsRatio > 0 || scenEhpRatio > 0) {
+    sliceParts.push(
+      `场景差/Scenario: ${scenDpsRatio > 0 ? `${scenDpsRatio}x DPS` : "n/a"}, ${scenEhpRatio > 0 ? `${scenEhpRatio}x EHP` : "n/a"}`,
+    );
+  }
+  const sliceNote = sliceParts.length > 0 ? ` [${sliceParts.join(" | ")}]` : "";
+  const headlineMatchesPin =
+    pinDps > 0 && currentPrimaryDps > 0 && Math.abs(currentPrimaryDps - pinDps) / pinDps <= 0.02;
+  const baselineNote = headlineMatchesPin
+    ? `; current headline CombinedDPS (${currentPrimaryDps.toFixed(0)}) is ALREADY PinnacleSustained (do not divide again).`
+    : pinDps > 0
+      ? `; use PinnacleSustained (${pinDps.toFixed(0)}) as Pinnacle Boss baseline.`
+      : ".";
+  findings.push({
+    category: "panel_inflation",
+    severity: "warning",
+    message: `Panel delta vs PinnacleSustained (${dpsPart}; ${ehpPart})${sliceNote}${baselineNote}`,
+    details: {
+      dpsInflationRatio: dpsRatio,
+      ehpInflationRatio: ehpRatio,
+      ...(condDpsRatio > 0 ? { conditionDependencyDpsRatio: condDpsRatio } : {}),
+      ...(condEhpRatio > 0 ? { conditionDependencyEhpRatio: condEhpRatio } : {}),
+      ...(scenDpsRatio > 0 ? { scenarioDeltaDpsRatio: scenDpsRatio } : {}),
+      ...(scenEhpRatio > 0 ? { scenarioDeltaEhpRatio: scenEhpRatio } : {}),
+      ...(rawDps > 0 ? { rawDps, pinnacleSustainedDps: pinDps } : {}),
+      ...(sameEnemyDps > 0 ? { sameEnemySustainedDps: sameEnemyDps } : {}),
+      ...(rawEhp > 0 ? { rawEhp, pinnacleSustainedEhp: pinEhp } : {}),
+      ...(sameEnemyEhp > 0 ? { sameEnemySustainedEhp: sameEnemyEhp } : {}),
+      headlineAlreadyPinnacleSustained: headlineMatchesPin,
+    },
+  });
+}
+
 export function appendCoreProbeFindings(
   probe: Readonly<Record<string, unknown>>,
   dehydration: Readonly<Record<string, unknown>>,
@@ -294,45 +366,7 @@ export function appendCoreProbeFindings(
     });
   }
 
-  const dpsRatio = readFiniteNumber(dehydration, "dpsInflationRatio", 0);
-  const ehpRatio = readFiniteNumber(dehydration, "ehpInflationRatio", 0);
-  if (dpsRatio >= 1.5 || ehpRatio >= 1.5) {
-    const scenarios = readRecord(dehydration, "scenarios");
-    const asLoadedSc = readOptionalRecord(scenarios, "asLoaded");
-    const rawSc = asLoadedSc ?? readRecord(scenarios, "Raw");
-    const pinSc = readRecord(scenarios, "PinnacleSustained");
-    const rawDps = readFiniteNumber(rawSc, "dps", 0);
-    const pinDps = readFiniteNumber(pinSc, "dps", 0);
-    const rawEhp = readFiniteNumber(rawSc, "totalEhp", 0);
-    const pinEhp = readFiniteNumber(pinSc, "totalEhp", 0);
-    const dpsPart =
-      rawDps > 0 && pinDps > 0
-        ? `DPS Raw ${rawDps.toFixed(0)} -> PinnacleSustained ${pinDps.toFixed(0)} (${dpsRatio}x)`
-        : `DPS ${dpsRatio}x`;
-    const ehpPart =
-      rawEhp > 0 && pinEhp > 0
-        ? `EHP Raw ${rawEhp.toFixed(0)} -> PinnacleSustained ${pinEhp.toFixed(0)} (${ehpRatio}x)`
-        : `EHP ${ehpRatio}x`;
-    const headlineMatchesPin =
-      pinDps > 0 && currentPrimaryDps > 0 && Math.abs(currentPrimaryDps - pinDps) / pinDps <= 0.02;
-    const baselineNote = headlineMatchesPin
-      ? `; current headline CombinedDPS (${currentPrimaryDps.toFixed(0)}) is ALREADY PinnacleSustained (do not divide again).`
-      : pinDps > 0
-        ? `; use PinnacleSustained (${pinDps.toFixed(0)}) as Pinnacle Boss baseline.`
-        : ".";
-    findings.push({
-      category: "panel_inflation",
-      severity: "warning",
-      message: `Raw panel is inflated vs PinnacleSustained (${dpsPart}; ${ehpPart})${baselineNote}`,
-      details: {
-        dpsInflationRatio: dpsRatio,
-        ehpInflationRatio: ehpRatio,
-        ...(rawDps > 0 ? { rawDps, pinnacleSustainedDps: pinDps } : {}),
-        ...(rawEhp > 0 ? { rawEhp, pinnacleSustainedEhp: pinEhp } : {}),
-        headlineAlreadyPinnacleSustained: headlineMatchesPin,
-      },
-    });
-  }
+  appendDehydrationDeltaFinding(dehydration, currentPrimaryDps, findings);
 
   appendEnemyResistAndInversionFindings(probe, dehydration, findings, qualityBreakpoints);
 }

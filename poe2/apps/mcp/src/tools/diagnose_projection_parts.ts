@@ -181,8 +181,13 @@ export function compactDehydration(
 ): Record<string, unknown> {
   const out = pickOwnKeys(raw, [
     "flagged",
+    "baselineMode",
     "dpsInflationRatio",
     "ehpInflationRatio",
+    "conditionDependencyDpsRatio",
+    "conditionDependencyEhpRatio",
+    "scenarioDeltaDpsRatio",
+    "scenarioDeltaEhpRatio",
     "rawPrimaryDps",
     "dehydratedPrimaryDps",
     "rawTotalEhp",
@@ -195,8 +200,15 @@ export function compactDehydration(
   const rawScenarios = ownValue(raw, "scenarios");
   if (isRecord(rawScenarios)) {
     const scenarioNames = includeNotes
-      ? (["Raw", "PinnacleSustained", "Burst", "WorstHit"] as const)
-      : (["Raw", "PinnacleSustained"] as const);
+      ? ([
+          "asLoaded",
+          "SameEnemySustained",
+          "PinnacleSustained",
+          "Raw",
+          "Burst",
+          "WorstHit",
+        ] as const)
+      : (["asLoaded", "SameEnemySustained", "PinnacleSustained", "Raw"] as const);
     const scenarios: Record<string, unknown> = {};
     for (const scName of scenarioNames) {
       const scVal = ownValue(rawScenarios, scName);

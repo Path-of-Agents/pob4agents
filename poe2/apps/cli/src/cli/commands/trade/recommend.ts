@@ -110,13 +110,21 @@ function renderTradeRecommendMarkdown(
   queriedAt: string,
   weightedPlan?: WeightedPlanSummary | undefined,
 ): string {
-  const evalSuffix = rec.tier === "L1" && !rec.luaEvaluated ? " (Lua eval not run)" : "";
+  const isUnsimulatedL1 = rec.tier === "L1" && !rec.luaEvaluated;
+  const evalSuffix = isUnsimulatedL1 ? " (Lua eval not run)" : "";
+  const heading = isUnsimulatedL1
+    ? `### PoE2 Trade2 搜索命中（未试穿） — ${rec.slot} (${rec.tier} | realm=${rec.realm} | authTier=${rec.authTier})`
+    : `### PoE2 Trade2 Upgrades — ${rec.slot} (${rec.tier} | realm=${rec.realm} | authTier=${rec.authTier})`;
+  const relaxedLine =
+    rec.relaxedTradeUrl !== null
+      ? `- Relaxed Link (gzip): ${rec.relaxedTradeUrl}`
+      : "- Relaxed Link: withdrawn (hard load-bearing constraints could not be verified; use Strict Link above)";
   const lines: string[] = [
-    `### PoE2 Trade2 Upgrades — ${rec.slot} (${rec.tier} | realm=${rec.realm} | authTier=${rec.authTier})`,
+    heading,
     `- Total: ${rec.total ?? "N/A"} | Evaluated: ${rec.evaluated}${evalSuffix} | Upgrades: ${rec.upgrades}`,
     `- URL: ${rec.searchUrl ?? rec.tradeUrl}`,
     `- Strict Link (gzip): ${rec.strictTradeUrl}`,
-    `- Relaxed Link (gzip): ${rec.relaxedTradeUrl}`,
+    relaxedLine,
     `- Snapshot: ${queriedAt} (live point-in-time; do not cache or reuse)`,
   ];
   if (weightedPlan !== undefined) {
@@ -136,7 +144,7 @@ function renderTradeRecommendMarkdown(
   if (rec.results.length > 0) {
     if (!rec.luaEvaluated) {
       lines.push(
-        "- Note: Lua DPS/EHP evaluation was not run; listings below are unverified search hits, not confirmed upgrades.",
+        "- Note: 以下候选项仅为「搜索命中（未试穿）」（未走 PoB2 Lua 引擎试穿实算），非已验证升级 / Lua DPS/EHP evaluation was not run; listings below are unverified search hits, not confirmed upgrades.",
       );
       lines.push(
         "",
@@ -146,7 +154,7 @@ function renderTradeRecommendMarkdown(
       for (const row of rec.results) {
         const tag = escapeMdTableCell(formatListingEmotionTag(row));
         lines.push(
-          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | N/A | N/A | unverified${tag} |`,
+          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | N/A | N/A | 搜索命中（未试穿） (unverified)${tag} |`,
         );
       }
     } else {
@@ -156,8 +164,14 @@ function renderTradeRecommendMarkdown(
         "| --- | --- | --- | --- | --- | --- | --- |",
       );
       for (const row of rec.results) {
-        const status = !row.valid ? "invalid" : row.scoreDelta > 0 ? "upgrade" : "no-upgrade";
         const tag = escapeMdTableCell(formatListingEmotionTag(row));
+        if (!row.simulated) {
+          lines.push(
+            `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | N/A | N/A | N/A | 搜索命中（未试穿） (unverified)${tag} |`,
+          );
+          continue;
+        }
+        const status = !row.valid ? "invalid" : row.scoreDelta > 0 ? "upgrade" : "no-upgrade";
         lines.push(
           `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | ${formatSignedPct(row.dpsPct)} | ${formatSignedPct(row.ehpPct)} | ${formatSignedScore(row.scoreDelta)} | ${status}${tag} |`,
         );
@@ -523,17 +537,27 @@ export async function handleTradeRecommend(
           },
         );
         const rows = Array.isArray(res.results) ? res.results : [];
-        return rows.map((r, idx): EvaluatedCandidateItem => {
+        const allowPositionalFallback = rows.length === items.length;
+        const mapped: EvaluatedCandidateItem[] = [];
+        for (let idx = 0; idx < rows.length; idx += 1) {
+          const r: unknown = rows[idx];
           const rec = isRecord(r) ? r : {};
-          return {
-            id: readStringOr(rec, "id") || items[idx]?.id || String(idx),
+          const id =
+            readStringOr(rec, "id").trim() ||
+            (allowPositionalFallback ? (items[idx]?.id ?? "") : "");
+          if (id.length === 0) {
+            continue;
+          }
+          mapped.push({
+            id,
             valid: rec.valid === true,
             reason: readStringOr(rec, "reason"),
             scoreDelta: readOptionalNumber(rec, "scoreDelta") ?? 0,
             dpsPct: readOptionalNumber(rec, "dpsPct") ?? null,
             ehpPct: readOptionalNumber(rec, "ehpPct") ?? null,
-          };
-        });
+          });
+        }
+        return mapped;
       }
     : undefined;
 

@@ -115,6 +115,7 @@ describe("@pob4agents/market Trade2 fetch session expiry, partial truncation, an
               realm: "intl",
               league: "Standard",
               queryBody,
+              maxSearchPosts: 2,
             });
             assert.equal(intlRes.tier, "L1", testCase.label);
             assert.equal(intlRes.authTier, "guest", testCase.label);
@@ -133,7 +134,12 @@ describe("@pob4agents/market Trade2 fetch session expiry, partial truncation, an
           // TW fetch localized "請先登入" expires session and retries as Guest L1
           activeCase = code2TwCase;
           const twClient = makeTradeClient(tmp, baseUrl, { POB2_POESESSID: intlSecret }, "tw");
-          const twRes = await twClient.search({ realm: "tw", league: "Standard", queryBody });
+          const twRes = await twClient.search({
+            realm: "tw",
+            league: "Standard",
+            queryBody,
+            maxSearchPosts: 2,
+          });
           assert.equal(twRes.tier, "L1");
           assert.equal(twRes.authTier, "guest");
           assert.equal(twRes.authFallback, true);

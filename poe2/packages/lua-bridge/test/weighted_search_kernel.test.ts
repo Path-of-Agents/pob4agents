@@ -448,4 +448,201 @@ io.stdout:write(dkjson.encode({
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("computes non-locked resistance recovery deficits for uncapped builds without polluting zero-contribution slots or Chaos resist", {
+    skip: engineDir.length === 0,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-wsk-deficits-"));
+    try {
+      const parsed = runLuajitHarness(
+        engineDir,
+        runtimeDir,
+        "wsk-deficits",
+        `
+local WSK = require("weighted_search_kernel")
+
+-- 1. Capped build (75/75), stripping +35 Fire Ring -> 40 -> needs 35
+local d_capped = WSK.collect_stripped_deficits(
+  { FireResist = 75, FireResistMax = 75, ColdResist = 75, ColdResistMax = 75, LightningResist = 75, LightningResistMax = 75, ChaosResist = 20, ChaosResistMax = 75 },
+  { FireResist = 40, ColdResist = 75, LightningResist = 75, ChaosResist = 0 }
+)
+
+-- 2. Moderate deficit build (55/75), stripping +20 Fire Ring -> 35 -> must recover toward 75 cap (needs 40, NOT locked at 20!)
+local d_deficit = WSK.collect_stripped_deficits(
+  { FireResist = 55, FireResistMax = 75, ColdResist = 50, ColdResistMax = 75, LightningResist = 75, LightningResistMax = 75 },
+  { FireResist = 35, ColdResist = 50, LightningResist = 75 }
+)
+
+-- 3. Severe deficit build (10/75), stripping +20 Fire Ring -> -10 (gap=85) -> clamped to single-slot cap 45 (recovers +25 without demanding impossible +85)
+local d_severe = WSK.collect_stripped_deficits(
+  { FireResist = 10, FireResistMax = 75 },
+  { FireResist = -10 }
+)
+
+-- 4. Capped build with massive +60 Ruby Ring (75/75 -> 15) -> preserves full 60 (never below slot preservation)
+local d_big_ruby = WSK.collect_stripped_deficits(
+  { FireResist = 75, FireResistMax = 75 },
+  { FireResist = 15 }
+)
+
+-- 5. Already slightly short on Spirit (-5) and stripping +30 Spirit amulet (-35) -> recovers full 35 Spirit;
+--    stripping non-Spirit ring (-5 -> -5) does NOT demand Spirit on the ring!
+local d_spirit_amulet = WSK.collect_stripped_deficits({ SpiritUnreserved = -5 }, { SpiritUnreserved = -35 })
+local d_spirit_ring = WSK.collect_stripped_deficits({ SpiritUnreserved = -5 }, { SpiritUnreserved = -5 })
+
+io.stdout:write(dkjson.encode({
+  capped = d_capped,
+  deficit = d_deficit,
+  severe = d_severe,
+  big_ruby = d_big_ruby,
+  spirit_amulet = d_spirit_amulet,
+  spirit_ring = d_spirit_ring,
+}), "\\n")
+`,
+      );
+
+      const pick = (raw: unknown): Array<{ statId: unknown; deficit: unknown }> =>
+        Array.isArray(raw)
+          ? raw.filter(isRecord).map((d) => ({ statId: d.statId, deficit: d.deficit }))
+          : [];
+
+      assert.deepEqual(pick(parsed.capped), [
+        { statId: "pseudo.pseudo_total_fire_resistance", deficit: 35 },
+      ]);
+      // Deficit build: Fire recovers 40 (to reach 75 cap), Cold untouched (slot contributed 0)
+      assert.deepEqual(pick(parsed.deficit), [
+        { statId: "pseudo.pseudo_total_fire_resistance", deficit: 40 },
+      ]);
+      assert.deepEqual(pick(parsed.severe), [
+        { statId: "pseudo.pseudo_total_fire_resistance", deficit: 45 },
+      ]);
+      assert.deepEqual(pick(parsed.big_ruby), [
+        { statId: "pseudo.pseudo_total_fire_resistance", deficit: 60 },
+      ]);
+      assert.deepEqual(pick(parsed.spirit_amulet), [
+        { statId: "explicit.stat_3981240776", deficit: 35 },
+      ]);
+      assert.deepEqual(pick(parsed.spirit_ring), []);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("recovers toward Fire Resistance cap instead of locking at uncapped current resist in live trade_generate_query", {
+    skip: engineDir.length === 0,
+  }, async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-trade-deficit-live-"));
+    const client = new BridgeClient({ engineDir, runtimeDir, slotName: "wsk-deficit-live" });
+    const deficitXml = LIVE_RESIST_RING_BUILD_XML.replace(
+      "+35% to Fire Resistance",
+      "+15% to Fire Resistance",
+    ).replace("+25% to Fire Resistance", "+10% to Fire Resistance");
+    try {
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(deficitXml), mode: "replace" },
+        30_000,
+      );
+      const stats = await client.call("get_stats", {}, 15_000);
+      const curFire = readOptionalNumber(stats, "FireResist") ?? 0;
+      assert.ok(curFire < 75, `expected uncapped FireResist < 75, got ${curFire}`);
+      const res = await client.call(
+        "trade_generate_query",
+        { slotName: "Ring 1", league: "Standard", weightedKernel: true },
+        60_000,
+      );
+      assert.equal(res.error ?? null, null);
+      const plan = isRecord(res.weightedPlan) ? res.weightedPlan : {};
+      const keeps = Array.isArray(plan.keeps) ? plan.keeps.filter(isRecord) : [];
+      const fireKeep = keeps.find((k) => k.id === "pseudo.pseudo_total_fire_resistance");
+      assert.ok(fireKeep !== undefined, "expected Fire Resistance keep on deficit build");
+      const fireMin = readOptionalNumber(fireKeep, "min") ?? 0;
+      // Ring contributes 25% Fire Res; old buggy min(cur, cap)-stripped locked keep at 25%.
+      // Fixed recovery asks for > 25% (up to single-slot cap 45%) to help recover toward 75% cap!
+      assert.ok(
+        fireMin > 25 && fireMin <= 45,
+        `expected deficit Fire Resistance keep in (25, 45], got ${fireMin}`,
+      );
+    } finally {
+      await client.close().catch(() => {});
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves stripped resist, attribute, and Spirit floors in trade_kernel.lua inline fallback when WSK.collect_stripped_deficits is absent", {
+    skip: engineDir.length === 0,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-trade-fallback-"));
+    try {
+      const parsed = runLuajitHarness(
+        engineDir,
+        runtimeDir,
+        "trade-kernel-fallback",
+        `
+local real_wsk = require("weighted_search_kernel")
+local partial_wsk = {}
+for k, v in pairs(real_wsk) do
+  if k ~= "collect_stripped_deficits" then partial_wsk[k] = v end
+end
+package.loaded["weighted_search_kernel"] = partial_wsk
+
+local fake_tqg = {
+  tradeTypeIndex = 1,
+  WeightedRatioOutputs = function(_base, out) return (out and out.CombinedDPS) or 1000 end,
+  StartQuery = function(self)
+    self.requesterCallback(self.requesterContext, {
+      query = {
+        status = { option = "securable" },
+        stats = {
+          { type = "weight", value = { min = 1 }, filters = { { id = "explicit.stat_life", value = { weight = 10 } } } },
+        },
+      },
+    }, nil)
+  end,
+  statLabels = { ["explicit.stat_life"] = "+# to maximum Life" },
+}
+local base_out = { FireResist = 60, FireResistMax = 75, Str = 120, ReqStr = 110, SpiritUnreserved = 10, CombinedDPS = 1000 }
+local stripped_out = { FireResist = 35, FireResistMax = 75, Str = 95, ReqStr = 110, SpiritUnreserved = -25, CombinedDPS = 800 }
+_G.data = {
+  powerStatList = { { stat = "CombinedDPS", label = "Combined DPS" } },
+}
+local fake_build = {
+  data = {
+    powerStatList = { { stat = "CombinedDPS", label = "Combined DPS" } },
+    itemBases = {},
+  },
+  itemsTab = {
+    slots = { ["Ring 1"] = { selItemId = 1 } },
+    items = { [1] = { name = "Test Ring", baseName = "Ruby Ring", explicitModLines = {} } },
+  },
+  calcsTab = {
+    mainOutput = base_out,
+    GetMiscCalculator = function()
+      return function() return stripped_out end, base_out
+    end,
+  },
+}
+package.loaded["pob_host"] = {
+  json_obj = function(t) return t or {} end,
+  now_ms = function() return 1 end,
+  get_build = function() return fake_build end,
+}
+package.loaded["Classes.TradeQueryGenerator"] = nil
+local tk = require("trade_kernel")
+tk._cached_tqg = fake_tqg
+local res = tk.rpc_handlers.trade_generate_query({ slotName = "Ring 1", league = "Standard", weightedKernel = true })
+io.stdout:write(dkjson.encode({ keeps = res.weightedPlan and res.weightedPlan.keeps or {} }), "\\n")
+`,
+      );
+      const keeps = Array.isArray(parsed.keeps) ? parsed.keeps.filter(isRecord) : [];
+      const byId = new Map(keeps.map((k) => [String(k.id), readOptionalNumber(k, "min")]));
+      assert.equal(byId.get("pseudo.pseudo_total_fire_resistance"), 40);
+      assert.equal(byId.get("pseudo.pseudo_total_strength"), 15);
+      assert.equal(byId.get("explicit.stat_3981240776"), 25);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });

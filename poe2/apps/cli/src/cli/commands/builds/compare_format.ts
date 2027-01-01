@@ -163,13 +163,37 @@ function appendPrereqDiffMarkdown(
   lines.push(
     `- Progression: Lv ${readNumberOr(lv, "main", 1)} -> ${readNumberOr(lv, "ref", 1)} (${formatSignedInt(readNumberOr(lv, "delta", 0))}) | Passives: ${readNumberOr(passives, "main", 0)} -> ${readNumberOr(passives, "ref", 0)} (${formatSignedInt(readNumberOr(passives, "delta", 0))})${ascPart}`,
   );
+  const gearSpDelta = readNumberOr(spirit, "gearSpiritDelta", 0);
+  const postEquipSpNote =
+    gearSpDelta !== 0
+      ? ` (post-equip total ${readNumberOr(spirit, "mainPostEquipTotal", 0)}, net margin ${formatSignedInt(Math.round(readNumberOr(spirit, "netMarginAfterEquip", 0)))})`
+      : "";
   const spiritAlert =
     spirit.refReservedExceedsMainTotal === true
-      ? ` [SHORTFALL: ref uses ${readNumberOr(spirit, "shortfallForRefSetup", 0)} more than Main total]`
+      ? ` [SHORTFALL: ref uses ${readNumberOr(spirit, "shortfallForRefSetup", 0)} more than ${gearSpDelta !== 0 ? "Main post-equip total" : "Main total"}]`
       : "";
   lines.push(
-    `- Spirit: Main ${readNumberOr(spirit, "mainUsed", 0)}/${readNumberOr(spirit, "mainTotal", 0)} (free ${readNumberOr(spirit, "mainUnreserved", 0)}) vs Ref ${readNumberOr(spirit, "refUsed", 0)}/${readNumberOr(spirit, "refTotal", 0)} (free ${readNumberOr(spirit, "refUnreserved", 0)})${spiritAlert}`,
+    `- Spirit: Main ${readNumberOr(spirit, "mainUsed", 0)}/${readNumberOr(spirit, "mainTotal", 0)} (free ${readNumberOr(spirit, "mainUnreserved", 0)})${postEquipSpNote} vs Ref ${readNumberOr(spirit, "refUsed", 0)}/${readNumberOr(spirit, "refTotal", 0)} (free ${readNumberOr(spirit, "refUnreserved", 0)})${spiritAlert}`,
   );
+  if (isRecord(prereq.attributes) && prereq.attributes.hasShortfall === true) {
+    const gaps: string[] = [];
+    for (const [label, key] of [
+      ["Str", "str"],
+      ["Dex", "dex"],
+      ["Int", "int"],
+    ] as const) {
+      const entry = isRecord(prereq.attributes[key]) ? prereq.attributes[key] : null;
+      const sf = entry !== null ? readNumberOr(entry, "shortfall", 0) : 0;
+      if (entry !== null && sf > 0) {
+        gaps.push(
+          `${label} ${readNumberOr(entry, "mainPostEquip", 0)}/${readNumberOr(entry, "required", 0)} (-${sf})`,
+        );
+      }
+    }
+    if (gaps.length > 0) {
+      lines.push(`- Attribute shortfall after equipping Ref gear: ${gaps.join(", ")}`);
+    }
+  }
   if (missingUtil.length > 0) {
     const items = missingUtil
       .filter(isRecord)

@@ -399,12 +399,13 @@ describe("@pob4agents/market 1.0 usability, alignment, polarity, transport, and 
     const dual = buildStrictAndRelaxedLinks("intl", "Standard", strictQuery);
     assert.equal(dual.format, "gzip_path");
     assert.ok(!dual.strictUrl.includes("?q="));
-    assert.ok(!dual.relaxedUrl.includes("?q="));
+    assert.ok(dual.relaxedUrl !== null && !dual.relaxedUrl.includes("?q="));
     const decStrict = decodeTrade2Shortlink(dual.strictUrl);
     const decRelax = decodeTrade2Shortlink(dual.relaxedUrl);
     assert.equal(decStrict.query.status.option, "securable");
     assert.equal(decRelax.query.status.option, "securable");
-    assert.equal(decRelax.query.stats?.[0]?.filters[0]?.value?.min, 85);
+    // Hard `and` floor MUST remain untouched (100, never relaxed to 85); soft `count.min` relaxes 2->1.
+    assert.equal(decRelax.query.stats?.[0]?.filters[0]?.value?.min, 100);
     assert.equal(decRelax.query.stats?.[1]?.value?.min, 1);
 
     // I-4: fixture source MUST NOT block unknown stat IDs; live/cache MUST fail or skip!
@@ -489,6 +490,7 @@ describe("@pob4agents/market 1.0 usability, alignment, polarity, transport, and 
           realm: "intl",
           league: "Standard",
           queryBody: makeQuery(),
+          maxSearchPosts: 3,
         });
         assert.equal(state.hits, 2);
         assert.equal(r502.tier, "L1");
@@ -524,6 +526,7 @@ describe("@pob4agents/market 1.0 usability, alignment, polarity, transport, and 
           realm: "intl",
           league: "Standard",
           queryBody: makeHeavyWeightQuery(10),
+          maxSearchPosts: 3,
         });
         assert.equal(state.hits, 2);
         assert.equal(guestRetryRes.tier, "L1");
@@ -534,6 +537,7 @@ describe("@pob4agents/market 1.0 usability, alignment, polarity, transport, and 
           realm: "intl",
           league: "Standard",
           queryBody: makeQuery(),
+          maxSearchPosts: 3,
         });
         assert.equal(state.hits, 3);
         assert.equal(nullRes.anomalousNullTotal, true);
@@ -561,7 +565,7 @@ describe("@pob4agents/market 1.0 usability, alignment, polarity, transport, and 
           client: authClient,
         });
         assert.ok(rec.strictTradeUrl.includes("/trade2/search/poe2/"));
-        assert.ok(rec.relaxedTradeUrl.includes("/trade2/search/poe2/"));
+        assert.ok(rec.relaxedTradeUrl?.includes("/trade2/search/poe2/"));
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -736,15 +740,16 @@ describe("@pob4agents/market 1.0 usability, alignment, polarity, transport, and 
         realm: "intl",
         league: "Standard",
         queryBody: threeCondQuery,
+        maxSearchPosts: 4,
       });
-      assert.equal(postedBodies.length, 2);
-      assert.equal(res.tier, "L1");
-      assert.deepEqual(res.queryPayload, postedBodies[1]);
-      assert.equal(res.queryPayload.query.stats?.[0]?.filters.length, 2);
+      // Guest complexity degradation MUST NEVER drop the 3rd mandatory `and` constraint:
+      // fires 1 POST and fails closed to L0 strict shortlink with all 3 constraints intact.
+      assert.equal(postedBodies.length, 1);
+      assert.equal(res.tier, "L0");
+      assert.equal(res.degradedReason, "guest_complexity_cap");
+      assert.equal(res.queryPayload.query.stats?.[0]?.filters.length, 3);
       assert.ok(
-        res.warnings.some(
-          (w) => w.includes("explicit.stat_4220027924") && w.includes("hard 'and' group truncated"),
-        ),
+        res.warnings.some((w) => w.includes("[hard-floor-guard]") && w.includes("refused to drop")),
       );
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -830,8 +835,9 @@ describe("@pob4agents/market 1.0 usability, alignment, polarity, transport, and 
       },
     });
     const dualFrac = buildStrictAndRelaxedLinks("intl", "Standard", fractionalQuery);
+    assert.ok(dualFrac.relaxedQuery !== null);
     const relaxedVal = dualFrac.relaxedQuery.query.stats?.[0]?.filters[0]?.value;
-    assert.ok(relaxedVal?.min !== undefined && relaxedVal.min <= 0.5);
+    assert.equal(relaxedVal?.min, 0.5);
     assert.equal(relaxedVal?.max, 0.5);
 
     assert.equal(

@@ -5,7 +5,12 @@
  * transitive import graph (safe for Web / Browser / Extension reuse).
  */
 
-export type { CxPriceBook } from "./prices/cx_valuation.js";
+export {
+  type CxPriceBook,
+  DEFAULT_CHAOS_RATE_EX,
+  DEFAULT_DIVINE_RATE_EX,
+  resolveCxCanonicalKey,
+} from "./prices/cx_valuation.js";
 export {
   buildKnownRageUniqueTradeWarning,
   filterDarknessConflictingTradeQuery,

@@ -330,7 +330,18 @@ export function extractOfflineFixGapsFromXml(
   const fireMax = pstats.get("FireResistMax") ?? 75;
   const coldMax = pstats.get("ColdResistMax") ?? 75;
   const lightningMax = pstats.get("LightningResistMax") ?? 75;
-  const chaosMax = pstats.get("ChaosResistMax") ?? 75;
+  const rawChaosMaxHitInf = scanXmlOpenTags(xml, "PlayerStat", { caseInsensitive: true }).some(
+    (tag) =>
+      readXmlAttr(tag.header, "stat")?.trim() === "ChaosMaximumHitTaken" &&
+      /^inf(?:inity)?$/i.test(readXmlAttr(tag.header, "value")?.trim() ?? ""),
+  );
+  const xmlLife = pstats.get("Life");
+  const xmlEs = pstats.get("EnergyShield") ?? 0;
+  const rawChaosTotal = hasPlayerStats ? (pstats.get("ChaosResist") ?? 0) : acc.chaos;
+  const chaosImmune =
+    rawChaosMaxHitInf ||
+    (xmlLife !== undefined && xmlLife > 0 && xmlLife <= 1 && (xmlEs > 0 || rawChaosTotal >= 100));
+  const chaosMax = chaosImmune ? 100 : (pstats.get("ChaosResistMax") ?? 75);
 
   const fireTotal = hasPlayerStats
     ? (pstats.get("FireResist") ?? 0) + Math.max(0, pstats.get("FireOvercap") ?? 0)
@@ -341,7 +352,7 @@ export function extractOfflineFixGapsFromXml(
   const lightningTotal = hasPlayerStats
     ? (pstats.get("LightningResist") ?? 0) + Math.max(0, pstats.get("LightningOvercap") ?? 0)
     : acc.lightning;
-  const chaosTotal = hasPlayerStats ? (pstats.get("ChaosResist") ?? 0) : acc.chaos;
+  const chaosTotal = chaosImmune ? 100 : rawChaosTotal;
 
   const spiritTotal = pstats.get("Spirit") ?? acc.spirit;
   const spiritUnreserved = pstats.get("SpiritUnreserved") ?? spiritTotal;
@@ -363,6 +374,7 @@ export function extractOfflineFixGapsFromXml(
     lightningMax,
     chaosTotal,
     chaosMax,
+    ...(chaosImmune ? { chaosImmune: true as const } : {}),
     spiritTotal,
     spiritReserved: Math.max(0, spiritTotal - spiritUnreserved),
     spiritUnreserved,
@@ -503,7 +515,7 @@ export function statSnapshotFromBuildSummary(raw: unknown): StatSnapshot {
     ["lightningResist", "LightningResist", "lightning"],
     ["lightningOvercap", "LightningResistOverCap", "LightningOvercap"],
   );
-  const chaosTotal =
+  const rawChaosTotal =
     readAuditElem("Chaos", "total") ??
     pickSummaryNum(
       root,
@@ -511,6 +523,22 @@ export function statSnapshotFromBuildSummary(raw: unknown): StatSnapshot {
       ["chaosTotal", "ChaosResistTotal", "chaosResist", "ChaosResist"],
       0,
     );
+  const auditEsCi = audit !== undefined && isRecord(audit.esChaosCi) ? audit.esChaosCi : undefined;
+  const summaryLife = pickOptionalSummaryNum(root, mergedDef, ["life", "Life"]);
+  const summaryEs = pickOptionalSummaryNum(root, mergedDef, ["energyShield", "EnergyShield", "es"]);
+  const chaosImmune =
+    root.isCI === true ||
+    root.chaosImmune === true ||
+    mergedDef.isCI === true ||
+    mergedDef.chaosImmune === true ||
+    auditEsCi?.isCI === true ||
+    auditEsCi?.chaosImmune === true ||
+    (summaryLife !== undefined &&
+      summaryLife > 0 &&
+      summaryLife <= 1 &&
+      ((summaryEs !== undefined && summaryEs > 0) || rawChaosTotal >= 100));
+  const chaosTotal = chaosImmune ? 100 : rawChaosTotal;
+  const effectiveChaosMax = chaosImmune ? 100 : chaosMax;
 
   const spiritTotal = pickSummaryNum(root, mergedDef, ["spiritTotal", "Spirit", "spirit"], 100);
   const spiritReserved = pickSummaryNum(root, mergedDef, ["spiritReserved", "SpiritReserved"], 0);
@@ -558,7 +586,8 @@ export function statSnapshotFromBuildSummary(raw: unknown): StatSnapshot {
     lightningTotal,
     lightningMax,
     chaosTotal,
-    chaosMax,
+    chaosMax: effectiveChaosMax,
+    ...(chaosImmune ? { chaosImmune: true as const } : {}),
     spiritTotal,
     spiritReserved,
     spiritUnreserved,

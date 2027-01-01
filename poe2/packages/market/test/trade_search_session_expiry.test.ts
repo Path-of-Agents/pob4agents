@@ -91,7 +91,7 @@ describe("@pob4agents/market Trade2 search session expiry and code 2 alignment",
             mode = nextMode;
             const intlRes = await makeTradeClient(tmp, baseUrl, {
               POB2_POESESSID: secretIntl,
-            }).search({ realm: "intl", league: "Standard", queryBody });
+            }).search({ realm: "intl", league: "Standard", queryBody, maxSearchPosts: 2 });
             assert.equal(intlRes.tier, "L1");
             assert.equal(intlRes.authTier, "guest");
             assert.equal(intlRes.authFallback, true);
@@ -183,6 +183,7 @@ describe("@pob4agents/market Trade2 search session expiry and code 2 alignment",
             realm: "intl",
             league: "Standard",
             queryBody: makeHeavyWeightQuery(15),
+            maxSearchPosts: 3,
           });
           assert.equal(searchHits, 3);
           assert.equal(complexRes.tier, "L0");
@@ -295,6 +296,7 @@ describe("@pob4agents/market Trade2 search session expiry and code 2 alignment",
               realm: "intl",
               league: "Standard",
               queryBody: makeHeavyWeightQuery(15),
+              maxSearchPosts: 2,
             });
             assert.equal(authSearchHits, 1, `Expected single auth attempt for '${msg}'`);
             assert.equal(res.tier, "L1");
@@ -316,6 +318,7 @@ describe("@pob4agents/market Trade2 search session expiry and code 2 alignment",
               realm: "tw",
               league: "Standard",
               queryBody: makeHeavyWeightQuery(15),
+              maxSearchPosts: 2,
             });
             assert.equal(authSearchHits, 1, `Expected single TW auth attempt for '${msg}'`);
             assert.equal(twRes.tier, "L1");
@@ -425,6 +428,7 @@ describe("@pob4agents/market Trade2 search session expiry and code 2 alignment",
             realm: "intl",
             league: "Standard",
             queryBody: makeQuery(),
+            maxSearchPosts: 2,
           });
           assert.equal(res1.tier, "L0");
           assert.equal(res1.authTier, "guest");
@@ -446,6 +450,7 @@ describe("@pob4agents/market Trade2 search session expiry and code 2 alignment",
             realm: "intl",
             league: "Standard",
             queryBody: makeHeavyWeightQuery(15),
+            maxSearchPosts: 2,
           });
           assert.equal(searchHits, 2);
           assert.equal(res2.tier, "L1");
@@ -461,6 +466,7 @@ describe("@pob4agents/market Trade2 search session expiry and code 2 alignment",
             realm: "intl",
             league: "Standard",
             queryBody: makeHeavyWeightQuery(15),
+            maxSearchPosts: 3,
           });
           assert.equal(searchHits, 3);
           assert.equal(res3.tier, "L0");

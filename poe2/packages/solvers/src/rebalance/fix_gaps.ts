@@ -41,8 +41,9 @@ export interface SolveFixGapsInput {
 
 export function solveFixGaps(input: SolveFixGapsInput): FixGapsReport {
   const overcapTarget = input.overcapTarget ?? 20;
-  const chaosTarget = input.chaosTarget ?? 75;
   const bare = input.bareNet;
+  const isChaosImmune = bare.chaosImmune === true || input.current.chaosImmune === true;
+  const chaosTarget = isChaosImmune ? 0 : (input.chaosTarget ?? 75);
   const isShaman = bare.ascendancy.toLowerCase() === "shaman";
 
   const s1 = solveAttributeRespec(bare, input.attrNodes, input.catalog.goldRespecPrices);
@@ -154,6 +155,7 @@ export function solveFixGaps(input: SolveFixGapsInput): FixGapsReport {
     policy: RESISTANCE_POLICY,
     overcapTarget,
     chaosTarget,
+    ...(isChaosImmune ? { chaosImmune: true as const } : {}),
     allHardFloorsMet: allHardFloorsMet(after, chaosTarget, overcapTarget),
     totalGoldCost: s1.goldCost,
     totalExCost: roundDecimals(s2.totalCostEx + s3.totalCostEx, 2),

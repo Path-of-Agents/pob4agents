@@ -17,6 +17,8 @@ export const IDEAL_OVERCAP_UPPER = 30;
 export interface EvaluateResistancesOptions {
   readonly overcapTarget?: number | undefined;
   readonly chaosFloor?: number | undefined;
+  readonly chaosImmune?: boolean | undefined;
+  readonly esChaosCi?: unknown;
 }
 
 function buildElementAudit(
@@ -25,6 +27,7 @@ function buildElementAudit(
   overcapTarget: number,
   chaosFloor: number,
   issues: ResistanceIssue[],
+  chaosImmune = false,
 ): ResistanceElementAudit {
   const finalVal = readFiniteNumber(rec, "final", 0);
   const totalVal = readFiniteNumber(rec, "total", finalVal);
@@ -86,6 +89,17 @@ function buildElementAudit(
     };
   }
 
+  if (chaosImmune) {
+    return {
+      final: 100,
+      total: 100,
+      cap: 100,
+      overcapBuffer: 0,
+      capped: true,
+      status: "healthy",
+    };
+  }
+
   const healthy = finalVal >= chaosFloor;
   if (!healthy) {
     issues.push({
@@ -142,12 +156,18 @@ export function evaluateResistancesCapOvercap(
     chaosFloor,
     issues,
   );
+  const esCi = isRecord(options.esChaosCi) ? options.esChaosCi : null;
+  const chaosImmune =
+    options.chaosImmune === true ||
+    (esCi !== null &&
+      (readBooleanOr(esCi, "chaosImmune", false) || readBooleanOr(esCi, "isCI", false)));
   const chaos = buildElementAudit(
     "Chaos",
     readRecord(resists, "Chaos"),
     overcapTarget,
     chaosFloor,
     issues,
+    chaosImmune,
   );
 
   return {

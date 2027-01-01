@@ -2,12 +2,7 @@
 import { roundDecimals as roundTo } from "@pob4agents/core";
 import { detectUniqueOnlyVerisiumBase, formatUniqueOnlyBaseMessage } from "@pob4agents/game-data";
 import type { Trade2Currency, Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
-import {
-  type CxPriceBook,
-  DEFAULT_CHAOS_RATE_EX,
-  DEFAULT_DIVINE_RATE_EX,
-  resolveCxCanonicalKey,
-} from "../prices/cx_valuation.js";
+import type { CxPriceBook } from "../prices/cx_valuation.js";
 import {
   buildWeightedQueryFromGradients,
   type GradDimEntry,
@@ -17,10 +12,29 @@ import {
 } from "./grad_mapper.js";
 import { applyTradeFilters, buildTrade2Shortlink, lockSecurableQuery } from "./securable.js";
 import {
+  buildLineageSupportEntries,
+  convertExToCurrency,
+  detectHighVarianceUniqueWarning,
+  determineShoppingEconomyBasis,
+  extractCleanUniqueName,
+  localizeTermWithFallback,
+  lookupShoppingPriceEx,
+  type ShoppingEconomyBasis,
+  type ShoppingLineageSupportEntry,
+  type ShoppingMissingTranslation,
+} from "./shopping_guardrails.js";
+import {
   aggregateConsumables,
   type StrippedItemConsumables,
   stripConsumablesFromItemRaw,
 } from "./strip_consumables.js";
+
+export {
+  extractCleanUniqueName,
+  type ShoppingEconomyBasis,
+  type ShoppingLineageSupportEntry,
+  type ShoppingMissingTranslation,
+};
 
 export interface ShoppingItemInput {
   readonly slot: string;
@@ -49,6 +63,7 @@ export interface ShoppingGemInput {
 export interface ShoppingLocalizationMap {
   readonly uniqueToLocal?: Readonly<Record<string, string>> | undefined;
   readonly baseToLocal?: Readonly<Record<string, string>> | undefined;
+  readonly gemToLocal?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface ShoppingListInput {
@@ -90,6 +105,7 @@ export interface ShoppingListItemEntry {
   readonly strippedAnointNotable: string | null;
   readonly lockedAnointNotable: string | null;
   readonly levelExceedsMaxLevel: boolean;
+  readonly highVarianceWarning?: string | undefined;
 }
 
 export interface ShoppingConsumableRow {
@@ -109,13 +125,6 @@ export interface ShoppingGemAlert {
   readonly note: string;
 }
 
-export interface ShoppingMissingTranslation {
-  readonly slot: string;
-  readonly kind: "unique" | "base";
-  readonly englishName: string;
-  readonly realm: Trade2Realm;
-}
-
 export interface ShoppingListResult {
   readonly ok: true;
   readonly game: "poe2";
@@ -124,10 +133,11 @@ export interface ShoppingListResult {
   readonly realm: Trade2Realm;
   readonly league: string;
   readonly currency: Trade2Currency;
-  readonly economyBasis: "intl_cx_live" | "intl_cx_reference" | "offline_baseline";
+  readonly economyBasis: ShoppingEconomyBasis;
   readonly maxLevel: number | null;
   readonly items: readonly ShoppingListItemEntry[];
   readonly consumables: readonly ShoppingConsumableRow[];
+  readonly lineageSupports?: readonly ShoppingLineageSupportEntry[] | undefined;
   readonly gemLevelAlerts: readonly ShoppingGemAlert[];
   readonly missingTranslations: readonly ShoppingMissingTranslation[];
   readonly warnings: readonly string[];
@@ -141,6 +151,7 @@ export interface PricedUniqueSlotEntry {
   readonly priceDisplay: number;
   readonly source: "cache" | "poe_ninja_l0";
   readonly tradeUrl: string;
+  readonly highVarianceWarning?: string | undefined;
 }
 
 export interface AppraiseReportResult {
@@ -151,7 +162,7 @@ export interface AppraiseReportResult {
   readonly realm: Trade2Realm;
   readonly league: string;
   readonly displayCurrency: Trade2Currency;
-  readonly economyBasis: "intl_cx_live" | "intl_cx_reference" | "offline_baseline";
+  readonly economyBasis: ShoppingEconomyBasis;
   readonly consumablesTotalEx: number;
   readonly consumablesTotalDisplay: number;
   readonly uniquesKnownTotalEx: number;
@@ -170,126 +181,9 @@ export interface AppraiseReportResult {
     readonly loadBearingTags: readonly string[];
   }[];
   readonly consumables: readonly ShoppingConsumableRow[];
+  readonly lineageSupports?: readonly ShoppingLineageSupportEntry[] | undefined;
   readonly missingTranslations: readonly ShoppingMissingTranslation[];
   readonly warnings: readonly string[];
-}
-
-function convertExToCurrency(
-  amountEx: number,
-  currency: Trade2Currency,
-  priceBook?: CxPriceBook | undefined,
-): number {
-  if (currency === "exalted") {
-    return roundTo(amountEx, 2);
-  }
-  if (currency === "chaos") {
-    const rate = priceBook?.chaosRateEx ?? DEFAULT_CHAOS_RATE_EX;
-    return roundTo(amountEx / Math.max(0.0001, rate), 2);
-  }
-  const divRate = priceBook?.divineRateEx ?? DEFAULT_DIVINE_RATE_EX;
-  return roundTo(amountEx / Math.max(0.0001, divRate), 3);
-}
-
-/**
- * Extract the clean unique item title (e.g. `"Hoghunt"` instead of `"Hoghunt, Runemastered Felled Greatclub"`).
- */
-export function extractCleanUniqueName(item: {
-  readonly name: string;
-  readonly title?: string | undefined;
-  readonly baseType: string;
-  readonly rarity: string;
-  readonly rawText?: string | undefined;
-}): string {
-  const rawName = item.name.trim();
-  if (item.rarity.trim().toLowerCase() !== "unique") {
-    return rawName;
-  }
-  const base = item.baseType.trim();
-  const stripTrailingBase = (text: string): string => {
-    const trimmed = text.trim();
-    if (base.length === 0) {
-      return trimmed;
-    }
-    const suffix = `, ${base}`;
-    if (trimmed.length > suffix.length && trimmed.toLowerCase().endsWith(suffix.toLowerCase())) {
-      return trimmed.slice(0, trimmed.length - suffix.length).trim();
-    }
-    return trimmed;
-  };
-
-  if (item.title !== undefined && item.title.trim().length > 0) {
-    return stripTrailingBase(item.title);
-  }
-  if (item.rawText !== undefined && item.rawText.trim().length > 0) {
-    const lines = item.rawText
-      .replaceAll("\r\n", "\n")
-      .replaceAll("\r", "\n")
-      .split("\n")
-      .map((ln) => ln.trim())
-      .filter((ln) => ln.length > 0);
-    const rarIdx = lines.findIndex((ln) => /^Rarity:\s*UNIQUE\b/i.test(ln));
-    if (rarIdx >= 0 && lines[rarIdx + 1] !== undefined) {
-      const titleLine = lines[rarIdx + 1] ?? "";
-      if (titleLine.length > 0 && titleLine.toLowerCase() !== base.toLowerCase()) {
-        return stripTrailingBase(titleLine);
-      }
-    }
-  }
-  return stripTrailingBase(rawName);
-}
-
-function lookupPriceEx(name: string, priceBook?: CxPriceBook | undefined): number | null {
-  if (priceBook === undefined) {
-    return null;
-  }
-  const trimmed = name.trim();
-  const key = resolveCxCanonicalKey(trimmed);
-  const direct = priceBook.pricesByKey[key];
-  if (direct !== undefined && direct > 0) {
-    return direct;
-  }
-  const distKey = resolveCxCanonicalKey(`distilled_${trimmed}`);
-  const distHit = priceBook.pricesByKey[distKey];
-  if (distHit !== undefined && distHit > 0) {
-    return distHit;
-  }
-  if (/^liquid\s+/i.test(trimmed)) {
-    const swapped = resolveCxCanonicalKey(trimmed.replace(/^liquid\s+/i, "distilled "));
-    const swappedHit = priceBook.pricesByKey[swapped];
-    if (swappedHit !== undefined && swappedHit > 0) {
-      return swappedHit;
-    }
-  }
-  return null;
-}
-
-function determineEconomyBasis(
-  realm: Trade2Realm,
-  priceBook?: CxPriceBook | undefined,
-): "intl_cx_live" | "intl_cx_reference" | "offline_baseline" {
-  if (priceBook === undefined || priceBook.sourceSummary === "offline_baseline") {
-    return "offline_baseline";
-  }
-  return realm === "intl" ? "intl_cx_live" : "intl_cx_reference";
-}
-
-function localizeTermWithFallback(
-  enName: string,
-  kind: "unique" | "base",
-  slot: string,
-  realm: Trade2Realm,
-  map: Readonly<Record<string, string>> | undefined,
-  missing: ShoppingMissingTranslation[],
-): string {
-  if (realm === "intl" || enName.trim().length === 0) {
-    return enName;
-  }
-  const hit = map?.[enName];
-  if (hit !== undefined && hit.trim().length > 0) {
-    return hit;
-  }
-  missing.push({ slot, kind, englishName: enName, realm });
-  return enName;
 }
 
 function buildShoppingItemEntry(
@@ -310,8 +204,19 @@ function buildShoppingItemEntry(
   let queryKind: "unique_exact" | "rare_weighted";
   let loadBearingTags: readonly string[] = [];
 
+  let highVarianceWarning: string | undefined;
+
   if (item.rarity === "Unique") {
     queryKind = "unique_exact";
+    highVarianceWarning = detectHighVarianceUniqueWarning({
+      slot: item.slot,
+      cleanName,
+      baseType: item.baseType,
+      rawText: item.rawText,
+    });
+    if (highVarianceWarning !== undefined) {
+      warnings.push(highVarianceWarning);
+    }
     const localName = localizeTermWithFallback(
       cleanName,
       "unique",
@@ -395,6 +300,7 @@ function buildShoppingItemEntry(
       strippedAnointNotable: stripped.strippedAnointNotable,
       lockedAnointNotable: stripped.lockedAnointNotable,
       levelExceedsMaxLevel,
+      ...(highVarianceWarning !== undefined ? { highVarianceWarning } : {}),
     },
   };
 }
@@ -426,7 +332,7 @@ export function buildShoppingList(input: ShoppingListInput): ShoppingListResult 
     if (quantity <= 0) {
       return;
     }
-    const unitEx = lookupPriceEx(name, input.priceBook);
+    const unitEx = lookupShoppingPriceEx(name, input.priceBook);
     const totalEx = unitEx !== null ? roundTo(unitEx * quantity, 2) : null;
     const q = applyTradeFilters(
       lockSecurableQuery({
@@ -487,11 +393,28 @@ export function buildShoppingList(input: ShoppingListInput): ShoppingListResult 
     }
   }
 
-  const economyBasis = determineEconomyBasis(input.realm, input.priceBook);
+  const lineage = buildLineageSupportEntries(
+    input.gems,
+    input.realm,
+    input.league,
+    currency,
+    input.localization?.gemToLocal ?? input.localization?.baseToLocal,
+    missingTranslations,
+  );
+  warnings.push(...lineage.warnings);
+
+  const economyBasis = determineShoppingEconomyBasis(input.realm, input.priceBook);
   if (economyBasis === "intl_cx_reference") {
     warnings.push(
       `Realm '${input.realm}' uses INTL GGG CDN CX ratios as relative reference (economyBasis: 'intl_cx_reference').`,
     );
+  }
+  if (input.priceBook !== undefined) {
+    for (const w of input.priceBook.warnings) {
+      if (w.trim().length > 0 && !warnings.includes(w)) {
+        warnings.push(w);
+      }
+    }
   }
 
   return {
@@ -506,6 +429,7 @@ export function buildShoppingList(input: ShoppingListInput): ShoppingListResult 
     maxLevel: input.maxLevel ?? null,
     items: itemEntries,
     consumables,
+    ...(lineage.entries.length > 0 ? { lineageSupports: lineage.entries } : {}),
     gemLevelAlerts,
     missingTranslations,
     warnings,
@@ -567,6 +491,9 @@ export function buildAppraiseReport(input: ShoppingListInput): AppraiseReportRes
           priceDisplay: convertExToCurrency(cached.priceEx, displayCurrency, input.priceBook),
           source: cached.source,
           tradeUrl: entry.tradeUrl,
+          ...(entry.highVarianceWarning !== undefined
+            ? { highVarianceWarning: entry.highVarianceWarning }
+            : {}),
         });
       } else {
         unpricedUniqueSlots.push({
@@ -586,12 +513,20 @@ export function buildAppraiseReport(input: ShoppingListInput): AppraiseReportRes
   }
   uniquesKnownTotalEx = roundTo(uniquesKnownTotalEx, 2);
 
+  const highVarianceCount = pricedUniqueSlots.filter(
+    (u) => u.highVarianceWarning !== undefined,
+  ).length;
+  const varianceSuffix =
+    highVarianceCount > 0
+      ? ` Warning: ${highVarianceCount} priced unique(s) have high roll/variant variance — floor/overview totals do not reflect high-roll or corrupted copy cost.`
+      : "";
   const uniquePricingNote =
-    unpricedUniqueSlots.length > 0
+    (unpricedUniqueSlots.length > 0
       ? `GGG CDN CX covers stackable currency/socketables/emotions only; ${unpricedUniqueSlots.length} unpriced unique(s) provide 1-click securable L0 trade links without burning Trade2 search quota.`
       : pricedUniqueSlots.length > 0
         ? `All ${pricedUniqueSlots.length} unique(s) priced via L0 cache/poe.ninja overview (0 Trade2 search API calls); GGG CDN CX covers stackable consumables.`
-        : "No equipped uniques; GGG CDN CX covers stackable currency/socketables/emotions (0 Trade2 search API calls).";
+        : "No equipped uniques; GGG CDN CX covers stackable currency/socketables/emotions (0 Trade2 search API calls).") +
+    varianceSuffix;
 
   return {
     ok: true,
@@ -619,6 +554,7 @@ export function buildAppraiseReport(input: ShoppingListInput): AppraiseReportRes
     uniquePricingNote,
     rareSlotLinks,
     consumables: list.consumables,
+    ...(list.lineageSupports !== undefined ? { lineageSupports: list.lineageSupports } : {}),
     missingTranslations: list.missingTranslations,
     warnings: list.warnings,
   };

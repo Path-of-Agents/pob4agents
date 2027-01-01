@@ -62,6 +62,13 @@ export interface BuildPlannerStageSummary {
   readonly passiveCount: number;
 }
 
+export interface BuildPlannerParallelVariant {
+  readonly index: number;
+  readonly title: string;
+  readonly passiveCount: number;
+  readonly isActive: boolean;
+}
+
 export interface ExportPoe2BuildStats {
   readonly stageCount: number;
   readonly passiveCount: number;
@@ -76,6 +83,7 @@ export interface ExportPoe2BuildStats {
   readonly uniqueNamesOmittedForLocale: number;
   readonly treeNodeIndexSize: number;
   readonly stages?: readonly BuildPlannerStageSummary[] | undefined;
+  readonly parallelVariants?: readonly BuildPlannerParallelVariant[] | undefined;
 }
 
 export interface ExportPoe2BuildOptions {

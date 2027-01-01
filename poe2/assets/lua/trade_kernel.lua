@@ -220,19 +220,24 @@ local function group_labels(groups)
 end
 
 local function collect_stripped_deficits(base_out, stripped_out)
+	if ok_wsk and type(WSK) == "table" and type(WSK.collect_stripped_deficits) == "function" then
+		return WSK.collect_stripped_deficits(base_out, stripped_out)
+	end
 	local deficits = {}
 	if type(base_out) ~= "table" or type(stripped_out) ~= "table" then return deficits end
-	local function push(id, deficit, label, reason)
-		deficits[#deficits + 1] = { statId = id, deficit = deficit, label = label, reason = reason, clampToEquipped = false }
+	local function push(id, need, label, reason)
+		deficits[#deficits + 1] = { statId = id, deficit = need, label = label, reason = reason, clampToEquipped = false }
 	end
 	for _, s in ipairs({
 		{ "FireResist", "FireResistMax", "pseudo.pseudo_total_fire_resistance", "Fire Resistance" },
 		{ "ColdResist", "ColdResistMax", "pseudo.pseudo_total_cold_resistance", "Cold Resistance" },
 		{ "LightningResist", "LightningResistMax", "pseudo.pseudo_total_lightning_resistance", "Lightning Resistance" },
 	}) do
-		local cur, cap, stripped = tonumber(base_out[s[1]]), tonumber(base_out[s[2]]) or 75, tonumber(stripped_out[s[1]])
-		if finite(cur) and finite(stripped) and stripped < math.min(cur, cap) then
-			push(s[3], math.min(cur, cap) - stripped, s[4], "resist_cap")
+		local cur, cap, st = tonumber(base_out[s[1]]), tonumber(base_out[s[2]]) or 75, tonumber(stripped_out[s[1]])
+		if finite(cur) and finite(st) and st < cur and st < cap then
+			local gap = cap - st
+			local need = cur < cap and math.max(math.max(0, cur - st), math.min(gap, 45)) or gap
+			if need > 0 then push(s[3], need, s[4], "resist_cap") end
 		end
 	end
 	for _, s in ipairs({
@@ -244,7 +249,7 @@ local function collect_stripped_deficits(base_out, stripped_out)
 		if finite(sv) and finite(rv) and sv < rv then push(s[3], rv - sv, s[4], "attr_req") end
 	end
 	local ss, bs = tonumber(stripped_out.SpiritUnreserved), tonumber(base_out.SpiritUnreserved)
-	if finite(ss) and ss < 0 and (not finite(bs) or bs >= 0) then
+	if finite(ss) and ss < 0 and (not finite(bs) or bs >= 0 or ss < bs) then
 		push("explicit.stat_3981240776", -ss, "Spirit", "spirit_reservation")
 	end
 	return deficits
