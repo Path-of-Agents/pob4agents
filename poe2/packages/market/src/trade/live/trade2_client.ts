@@ -10,27 +10,16 @@ import type {
 import type { CxPriceBook } from "../../prices/cx_valuation.js";
 import { type DualModePreparedQuery, prepareDualModeQuery } from "../complexity.js";
 import {
-  isDegradedCorruptedConversionUnique,
-  isProsperoCoinListing,
-  queryExplicitlyRequestsCorrupted,
-  queryExplicitlyTargetsProspero,
-} from "../query_builders.js";
-import {
   buildTrade2Shortlink,
-  buildTrade2WebResultUrl,
-  hasCustomTrade2Sort,
   lockSecurableQuery,
   realmRejectsTrade2Sort,
   withDefaultTrade2Sort,
 } from "../securable.js";
 import { createTrade2AuthProvider, type Trade2AuthProvider } from "./auth_guard.js";
-import { buildComplexityRetrySteps } from "./complexity_retry.js";
 import {
-  type CompactListingRow,
-  compactTradeListing,
-  deduplicateListingsByAccount,
-  rerankListingsByWeightGroups,
-} from "./listings_valuation.js";
+  buildComplexityRetrySteps,
+  verifyQueryPreservesHardAndFloors,
+} from "./complexity_retry.js";
 import {
   DEFAULT_MAX_429_RETRIES,
   DEFAULT_MAX_429_RETRY_WAIT_SEC,
@@ -44,15 +33,22 @@ import {
   isTrade2SessionRejected,
 } from "./session_errors.js";
 import {
+  buildL1LiveSearchResult,
+  makeL0SearchResult,
+  type Trade2LiveSearchResult,
+} from "./trade2_result_builder.js";
+import {
   type FetchEntriesOutcome,
   fetchTrade2EntriesWithOutcome,
   MAX_FETCH_BATCH_IDS,
   postRawTrade2Search,
   type RawSearchDispatchResult,
+  type SearchPostBudget,
   type Trade2TransportContext,
 } from "./trade2_transport.js";
 
-export { MAX_FETCH_BATCH_IDS };
+export { MAX_FETCH_BATCH_IDS, type Trade2LiveSearchResult };
+export const DEFAULT_MAX_SEARCH_POSTS = 1;
 
 export interface Trade2ClientOptions {
   readonly authProvider?: Trade2AuthProvider | undefined;
@@ -61,6 +57,7 @@ export interface Trade2ClientOptions {
   readonly timeoutMs?: number | undefined;
   readonly max429Retries?: number | undefined;
   readonly maxRetryWaitSec?: number | undefined;
+  readonly maxSearchPosts?: number | undefined;
   readonly sleepMs?: ((ms: number) => Promise<void>) | undefined;
 }
 
@@ -71,77 +68,14 @@ export interface Trade2LiveSearchOptions {
   readonly fetchLimit?: number | undefined;
   readonly offline?: boolean | undefined;
   readonly priceBook?: CxPriceBook | undefined;
-}
-
-export interface Trade2LiveSearchResult {
-  readonly ok: true;
-  readonly game: "poe2";
-  readonly tier: "L0" | "L1";
-  readonly realm: Trade2Realm;
-  readonly league: string;
-  readonly authTier: Trade2AuthTier;
-  readonly authFallback: boolean;
-  readonly httpStatus?: number | undefined;
-  readonly errorCode?: number | undefined;
-  readonly errorMessage?: string | undefined;
-  readonly anomalousNullTotal?: boolean | undefined;
-  readonly degradedReason?: Trade2DegradedReason | undefined;
-  readonly queryId: string | null;
-  readonly total: number | null;
-  readonly queryPayload: Trade2QueryBody;
-  readonly tradeUrl: string;
-  readonly searchUrl: string | null;
-  readonly rawFetchedCount: number;
-  readonly distinctAccounts: number;
-  readonly listings: readonly CompactListingRow[];
-  readonly rawEntries: readonly Record<string, unknown>[];
-  readonly warnings: readonly string[];
-}
-
-function makeL0Result(params: {
-  readonly realm: Trade2Realm;
-  readonly league: string;
-  readonly authTier: Trade2AuthTier;
-  readonly authFallback: boolean;
-  readonly httpStatus?: number | undefined;
-  readonly errorCode?: number | undefined;
-  readonly errorMessage?: string | undefined;
-  readonly anomalousNullTotal?: boolean | undefined;
-  readonly degradedReason?: Trade2DegradedReason | undefined;
-  readonly queryPayload: Trade2QueryBody;
-  readonly tradeUrl: string;
-  readonly warnings: readonly string[];
-}): Trade2LiveSearchResult {
-  return {
-    ok: true,
-    game: "poe2",
-    tier: "L0",
-    realm: params.realm,
-    league: params.league,
-    authTier: params.authTier,
-    authFallback: params.authFallback,
-    ...(params.httpStatus !== undefined ? { httpStatus: params.httpStatus } : {}),
-    ...(params.errorCode !== undefined ? { errorCode: params.errorCode } : {}),
-    ...(params.errorMessage !== undefined ? { errorMessage: params.errorMessage } : {}),
-    ...(params.anomalousNullTotal === true ? { anomalousNullTotal: true } : {}),
-    ...(params.degradedReason !== undefined ? { degradedReason: params.degradedReason } : {}),
-    queryId: null,
-    total: null,
-    queryPayload: params.queryPayload,
-    tradeUrl: params.tradeUrl,
-    searchUrl: null,
-    rawFetchedCount: 0,
-    distinctAccounts: 0,
-    listings: [],
-    rawEntries: [],
-    warnings: params.warnings,
-  };
+  readonly maxSearchPosts?: number | undefined;
 }
 
 /**
  * Unified `#21` Trade2 live client.
  * - Consumes ONLY `Trade2AuthProvider` (NEVER reads session env vars or cookies directly).
  * - Permanently enforces `securable` on every search & shortlink.
+ * - Hard-caps single-search intent at `DEFAULT_MAX_SEARCH_POSTS` (`1`) Search POST unless overridden.
  * - Coordinates cross-process rate limits via `GGGRateLimiter` with bounded HTTP 429 retry.
  * - Gracefully degrades on `401`/`403`/`code=8`/`code=2` login rejection/`429`/offline with zero cookie leak.
  */
@@ -152,8 +86,13 @@ interface ComplexityRetryResult extends RawSearchDispatchResult {
 
 export class Trade2Client {
   private readonly transport: Trade2TransportContext;
+  private readonly defaultMaxSearchPosts: number;
 
   constructor(options: Trade2ClientOptions = {}) {
+    this.defaultMaxSearchPosts = Math.max(
+      1,
+      Math.trunc(options.maxSearchPosts ?? DEFAULT_MAX_SEARCH_POSTS),
+    );
     this.transport = {
       auth: options.authProvider ?? createTrade2AuthProvider(),
       http: options.httpClient ?? createNetHttpClient(),
@@ -188,8 +127,10 @@ export class Trade2Client {
   private async runWithComplexityRetries(
     realm: Trade2Realm,
     league: string,
+    originalQuery: Trade2QueryBody,
     query: Trade2QueryBody,
     isAuthWeight: boolean,
+    searchPostBudget: SearchPostBudget,
   ): Promise<ComplexityRetryResult> {
     const retrySteps = buildComplexityRetrySteps(query, isAuthWeight);
     let current = query;
@@ -198,145 +139,69 @@ export class Trade2Client {
     for (let attempt = 0; attempt <= retrySteps.length; attempt += 1) {
       if (attempt > 0) {
         const step = retrySteps[attempt - 1];
-        if (step !== undefined) {
-          current = step.query;
-          downgradeWarnings = step.warnings;
+        if (
+          step === undefined ||
+          !verifyQueryPreservesHardAndFloors(originalQuery, step.query).ok
+        ) {
+          continue;
         }
+        current = step.query;
+        downgradeWarnings = step.warnings;
       }
-      const res = await postRawTrade2Search(this.transport, realm, league, current);
-      if (res.hostRejected === true || res.outcome === undefined) {
-        return { ...res, effectiveQuery: res.submittedQuery ?? current, downgradeWarnings };
-      }
+      const res = await postRawTrade2Search(
+        this.transport,
+        realm,
+        league,
+        current,
+        searchPostBudget,
+      );
       if (
-        res.outcome.ok ||
-        !isTrade2ComplexityError(res.outcome) ||
-        attempt === retrySteps.length
+        res.hostRejected === true ||
+        res.searchPostCapReached === true ||
+        res.outcome === undefined
       ) {
         return { ...res, effectiveQuery: res.submittedQuery ?? current, downgradeWarnings };
       }
+      const complexityErr = !res.outcome.ok && isTrade2ComplexityError(res.outcome);
+      if (res.outcome.ok || !complexityErr || attempt === retrySteps.length) {
+        return { ...res, effectiveQuery: res.submittedQuery ?? current, downgradeWarnings };
+      }
+      if (searchPostBudget.used >= searchPostBudget.max) {
+        return {
+          ...res,
+          searchPostCapReached: true,
+          effectiveQuery: res.submittedQuery ?? current,
+          downgradeWarnings,
+        };
+      }
     }
-    const finalRes = await postRawTrade2Search(this.transport, realm, league, current);
-    return { ...finalRes, effectiveQuery: finalRes.submittedQuery ?? current, downgradeWarnings };
+    return {
+      authTierUsed: this.getAuthTier(realm),
+      searchPostCapReached: true,
+      effectiveQuery: current,
+      downgradeWarnings,
+    };
   }
 
-  private async executePreparedPlan(
+  private async fetchAndBuildL1Result(
     plan: DualModePreparedQuery,
     options: Trade2LiveSearchOptions,
+    rawRes: ComplexityRetryResult,
+    outcome: NonNullable<ComplexityRetryResult["outcome"]>,
     state: {
       authFallback: boolean;
       httpStatus?: number | undefined;
       degradedReason?: Trade2DegradedReason | undefined;
       warnings: string[];
     },
-  ): Promise<Trade2LiveSearchResult | "retry_guest"> {
-    const toL0 = (
+    onSessionRejected: (httpStatus?: number) => Trade2LiveSearchResult | "retry_guest",
+    toL0: (
       authTier: Trade2AuthTier,
       degradedReason: Trade2DegradedReason | undefined,
-      authFallback = state.authFallback,
-      httpStatus = state.httpStatus,
-      extra?: {
-        readonly errorCode?: number | undefined;
-        readonly errorMessage?: string | undefined;
-        readonly anomalousNullTotal?: boolean | undefined;
-      },
-    ): Trade2LiveSearchResult =>
-      makeL0Result({
-        realm: options.realm,
-        league: options.league,
-        authTier,
-        authFallback,
-        httpStatus,
-        errorCode: extra?.errorCode,
-        errorMessage: extra?.errorMessage,
-        anomalousNullTotal: extra?.anomalousNullTotal,
-        degradedReason,
-        queryPayload: plan.l0Query,
-        tradeUrl: plan.l0Shortlink,
-        warnings: state.warnings,
-      });
-
-    const onSessionRejected = (httpStatus?: number): Trade2LiveSearchResult | "retry_guest" => {
-      state.degradedReason = this.transport.auth.markSessionExpired(options.realm);
-      state.authFallback = true;
-      if (httpStatus !== undefined) {
-        state.httpStatus = httpStatus;
-      }
-      if (this.transport.auth.hasConfiguredSession(options.realm)) {
-        const notice = this.transport.auth.getSessionExpiredNotice(options.realm);
-        if (!state.warnings.includes(notice)) {
-          state.warnings.push(notice);
-        }
-      }
-      if (options.realm === "cn") {
-        return toL0("none", state.degradedReason, true, httpStatus);
-      }
-      if (plan.mode === "auth_l1") {
-        return "retry_guest";
-      }
-      return toL0("guest", state.degradedReason, true, httpStatus);
-    };
-
-    if (plan.liveQuery === null) {
-      return toL0(this.getAuthTier(options.realm), state.degradedReason);
-    }
-
-    let rawRes: ComplexityRetryResult;
-    try {
-      rawRes = await this.runWithComplexityRetries(
-        options.realm,
-        options.league,
-        plan.liveQuery,
-        plan.mode === "auth_l1",
-      );
-    } catch (err) {
-      const isRate = err instanceof AppError && err.code === "POE2-RATE-LIMITED";
-      const safeErrMsg = formatTrade2ErrorMessage(
-        err instanceof Error ? err.message : undefined,
-        (text) => this.transport.auth.redact(text),
-      );
-      state.warnings.push(safeErrMsg ?? "Trade2 request failed; degraded to L0.");
-      return toL0(this.getAuthTier(options.realm), isRate ? "rate_limited" : "http_error");
-    }
-
-    if (rawRes.hostRejected === true || rawRes.outcome === undefined) {
-      const safeHostMsg = formatTrade2ErrorMessage(rawRes.hostRejectedMsg, (text) =>
-        this.transport.auth.redact(text),
-      );
-      state.warnings.push(safeHostMsg ?? "Blocked non-whitelisted host; degraded to L0.");
-      return toL0(rawRes.authTierUsed, "host_rejected", true);
-    }
-
-    const outcome = rawRes.outcome;
-    state.httpStatus = outcome.httpStatus;
-
-    if (outcome.httpStatus === 429) {
-      state.warnings.push(
-        formatRateLimitedWarning("search", outcome.retryAfterSec, outcome.errorMessage),
-      );
-      return toL0(rawRes.authTierUsed, "rate_limited", state.authFallback, 429);
-    }
-
-    if (isTrade2SessionRejected(rawRes.authTierUsed, outcome)) {
-      return onSessionRejected(outcome.httpStatus);
-    }
-
-    if (!outcome.ok) {
-      state.warnings.push(
-        `Trade2 search HTTP ${outcome.httpStatus}${outcome.errorMessage ? `: ${outcome.errorMessage}` : ""}; degraded to L0 shortlink.`,
-      );
-      return toL0(
-        rawRes.authTierUsed,
-        state.degradedReason ?? "http_error",
-        state.authFallback,
-        outcome.httpStatus,
-        {
-          errorCode: outcome.errorCode,
-          errorMessage: outcome.errorMessage,
-          anomalousNullTotal: outcome.anomalousNullTotal,
-        },
-      );
-    }
-
+      authFallback?: boolean,
+      httpStatus?: number | undefined,
+    ) => Trade2LiveSearchResult,
+  ): Promise<Trade2LiveSearchResult | "retry_guest"> {
     const queryId = readOptionalString(outcome.payload, "id") ?? null;
     const total = readOptionalNumber(outcome.payload, "total") ?? 0;
     const rawIds = isUnknownArray(outcome.payload.result)
@@ -397,7 +262,7 @@ export class Trade2Client {
       }
     }
 
-    return this.buildL1SearchResult(plan, options, state, {
+    return buildL1LiveSearchResult(plan, options, state, {
       liveQuery: rawRes.effectiveQuery,
       authTierUsed: rawRes.authTierUsed,
       httpStatus: outcome.httpStatus,
@@ -407,118 +272,167 @@ export class Trade2Client {
     });
   }
 
-  private buildL1SearchResult(
+  private async executePreparedPlan(
+    lockedInput: Trade2QueryBody,
     plan: DualModePreparedQuery,
     options: Trade2LiveSearchOptions,
+    searchPostBudget: SearchPostBudget,
     state: {
-      readonly authFallback: boolean;
-      readonly degradedReason?: Trade2DegradedReason | undefined;
-      readonly warnings: readonly string[];
+      authFallback: boolean;
+      httpStatus?: number | undefined;
+      degradedReason?: Trade2DegradedReason | undefined;
+      warnings: string[];
     },
-    meta: {
-      readonly liveQuery: Trade2QueryBody;
-      readonly authTierUsed: Trade2AuthTier;
-      readonly httpStatus: number;
-      readonly queryId: string | null;
-      readonly total: number;
-      readonly rawEntries: readonly Record<string, unknown>[];
-    },
-  ): Trade2LiveSearchResult {
-    const compactAll = meta.rawEntries
-      .map((e) => compactTradeListing(e, options.priceBook?.pricesByKey))
-      .filter((r): r is CompactListingRow => r !== null);
-
-    const allowProspero = queryExplicitlyTargetsProspero(meta.liveQuery);
-    const allowCorrupted = queryExplicitlyRequestsCorrupted(meta.liveQuery);
-    const compact: CompactListingRow[] = [];
-    let filteredProsperoCount = 0;
-    let filteredDegradedUniqueCount = 0;
-    for (const row of compactAll) {
-      if (!allowProspero && isProsperoCoinListing(row)) {
-        filteredProsperoCount += 1;
-        continue;
-      }
-      if (!allowCorrupted && isDegradedCorruptedConversionUnique(row)) {
-        filteredDegradedUniqueCount += 1;
-        continue;
-      }
-      compact.push(row);
-    }
-
-    const resultWarnings = [...state.warnings];
-    if (filteredProsperoCount > 0) {
-      resultWarnings.push(
-        `Filtered ${filteredProsperoCount} Assassin-exclusive Prospero's Coin listing(s) from generic search.`,
-      );
-    }
-    if (filteredDegradedUniqueCount > 0) {
-      resultWarnings.push(
-        `Filtered ${filteredDegradedUniqueCount} corrupted listing(s) with degraded (<100%) conversion roll (e.g. bricked Blueflame Bracers).`,
-      );
-    }
-    if (meta.total === 0) {
-      resultWarnings.push(
-        "0 Instant Buyout (securable) listings matched; try relaxing one stat threshold, widening --budget, or using the relaxed shortlink (in-person whisper mode is permanently disabled).",
-      );
-    }
-
-    const hasWeightGroups = plan.weightGroups.length > 0;
-    let ranked: readonly CompactListingRow[] = compact;
-    if (plan.mode === "guest_l1" && hasWeightGroups) {
-      const evaluated = rerankListingsByWeightGroups(compact, plan.weightGroups, {
-        sortGroupIndex: plan.weightSortGroupIndex,
-        sortDirection: plan.weightSortDirection,
+  ): Promise<Trade2LiveSearchResult | "retry_guest"> {
+    const toL0 = (
+      authTier: Trade2AuthTier,
+      degradedReason: Trade2DegradedReason | undefined,
+      authFallback = state.authFallback,
+      httpStatus = state.httpStatus,
+      extra?: {
+        readonly errorCode?: number | undefined;
+        readonly errorMessage?: string | undefined;
+        readonly anomalousNullTotal?: boolean | undefined;
+      },
+    ): Trade2LiveSearchResult =>
+      makeL0SearchResult({
+        realm: options.realm,
+        league: options.league,
+        authTier,
+        authFallback,
+        httpStatus,
+        errorCode: extra?.errorCode,
+        errorMessage: extra?.errorMessage,
+        anomalousNullTotal: extra?.anomalousNullTotal,
+        degradedReason,
+        queryPayload: plan.l0Query,
+        tradeUrl: plan.l0Shortlink,
+        warnings: state.warnings,
       });
-      ranked = evaluated.rows;
-      if (evaluated.filteredCount > 0) {
-        resultWarnings.push(
-          `Filtered ${evaluated.filteredCount} guest listing(s) failing weighted stat-group min/max bounds.`,
-        );
-      }
-      if (evaluated.unverifiedOptionStatIds.length > 0) {
-        resultWarnings.push(
-          `Skipped crediting un-optioned roll(s) for optioned weight filter(s) (${evaluated.unverifiedOptionStatIds.join(", ")}); local Guest L1 cannot verify value.option without option-tagged rolls (use Auth L1 or L0 shortlink).`,
-        );
-      }
-    }
-    const dedup = deduplicateListingsByAccount(
-      ranked,
-      plan.mode === "guest_l1" && hasWeightGroups
-        ? "first"
-        : hasCustomTrade2Sort(meta.liveQuery)
-          ? "first"
-          : "price",
-    );
 
-    return {
-      ok: true,
-      game: "poe2",
-      tier: "L1",
-      realm: options.realm,
-      league: options.league,
-      authTier: meta.authTierUsed,
-      authFallback: state.authFallback,
-      httpStatus: meta.httpStatus,
-      ...(state.degradedReason !== undefined ? { degradedReason: state.degradedReason } : {}),
-      queryId: meta.queryId,
-      total: meta.total,
-      queryPayload: meta.liveQuery,
-      tradeUrl: plan.l0Shortlink,
-      searchUrl:
-        meta.queryId !== null
-          ? buildTrade2WebResultUrl(options.realm, options.league, meta.queryId)
-          : null,
-      rawFetchedCount: compact.length,
-      distinctAccounts: dedup.distinctAccounts,
-      listings: dedup.rows,
-      rawEntries: meta.rawEntries,
-      warnings: resultWarnings,
+    const onSessionRejected = (httpStatus?: number): Trade2LiveSearchResult | "retry_guest" => {
+      state.degradedReason = this.transport.auth.markSessionExpired(options.realm);
+      state.authFallback = true;
+      if (httpStatus !== undefined) {
+        state.httpStatus = httpStatus;
+      }
+      if (this.transport.auth.hasConfiguredSession(options.realm)) {
+        const notice = this.transport.auth.getSessionExpiredNotice(options.realm);
+        if (!state.warnings.includes(notice)) {
+          state.warnings.push(notice);
+        }
+      }
+      if (options.realm === "cn") {
+        return toL0("none", state.degradedReason, true, httpStatus);
+      }
+      if (plan.mode === "auth_l1") {
+        return "retry_guest";
+      }
+      return toL0("guest", state.degradedReason, true, httpStatus);
     };
+
+    if (plan.liveQuery === null) {
+      return toL0(this.getAuthTier(options.realm), state.degradedReason);
+    }
+
+    const hardAudit = verifyQueryPreservesHardAndFloors(lockedInput, plan.liveQuery);
+    if (!hardAudit.ok) {
+      state.warnings.push(
+        `[hard-floor-guard] Refused to execute degraded Trade2 search (${hardAudit.violations.join("; ")}); fell back to strict Instant Buyout (securable) shortlink.`,
+      );
+      return toL0(this.getAuthTier(options.realm), "guest_complexity_cap");
+    }
+
+    let rawRes: ComplexityRetryResult;
+    try {
+      rawRes = await this.runWithComplexityRetries(
+        options.realm,
+        options.league,
+        lockedInput,
+        plan.liveQuery,
+        plan.mode === "auth_l1",
+        searchPostBudget,
+      );
+    } catch (err) {
+      const isRate = err instanceof AppError && err.code === "POE2-RATE-LIMITED";
+      const safeErrMsg = formatTrade2ErrorMessage(
+        err instanceof Error ? err.message : undefined,
+        (text) => this.transport.auth.redact(text),
+      );
+      state.warnings.push(safeErrMsg ?? "Trade2 request failed; degraded to L0.");
+      return toL0(this.getAuthTier(options.realm), isRate ? "rate_limited" : "http_error");
+    }
+
+    if (rawRes.hostRejected === true || rawRes.outcome === undefined) {
+      if (rawRes.searchPostCapReached === true && rawRes.hostRejected !== true) {
+        state.warnings.push(
+          `[search-post-cap] Single-search cap (${searchPostBudget.max} Search POST) reached; returned strict Instant Buyout (securable) shortlink.`,
+        );
+        return toL0(rawRes.authTierUsed, state.degradedReason ?? "guest_complexity_cap");
+      }
+      const safeHostMsg = formatTrade2ErrorMessage(rawRes.hostRejectedMsg, (text) =>
+        this.transport.auth.redact(text),
+      );
+      state.warnings.push(safeHostMsg ?? "Blocked non-whitelisted host; degraded to L0.");
+      return toL0(rawRes.authTierUsed, "host_rejected", true);
+    }
+
+    const outcome = rawRes.outcome;
+    state.httpStatus = outcome.httpStatus;
+
+    if (outcome.httpStatus === 429) {
+      state.warnings.push(
+        formatRateLimitedWarning("search", outcome.retryAfterSec, outcome.errorMessage),
+      );
+      return toL0(rawRes.authTierUsed, "rate_limited", state.authFallback, 429);
+    }
+
+    if (isTrade2SessionRejected(rawRes.authTierUsed, outcome)) {
+      return onSessionRejected(outcome.httpStatus);
+    }
+
+    if (!outcome.ok) {
+      const isComplexity = isTrade2ComplexityError(outcome);
+      if (rawRes.searchPostCapReached === true && isComplexity) {
+        state.warnings.push(
+          `[search-post-cap] Single-search cap (${searchPostBudget.max} Search POST) reached on complexity limit; returned strict Instant Buyout (securable) shortlink instead of firing extra Search POSTs.`,
+        );
+      } else if (isComplexity && plan.mode === "guest_l1") {
+        state.warnings.push(
+          "[hard-floor-guard] Guest complexity limit exceeded while keeping all mandatory 'and' constraints intact; refused to drop hard floors and returned strict Instant Buyout (securable) shortlink.",
+        );
+      }
+      state.warnings.push(
+        `Trade2 search HTTP ${outcome.httpStatus}${outcome.errorMessage ? `: ${outcome.errorMessage}` : ""}; degraded to L0 shortlink.`,
+      );
+      return toL0(
+        rawRes.authTierUsed,
+        state.degradedReason ??
+          (isComplexity && plan.mode === "guest_l1" ? "guest_complexity_cap" : "http_error"),
+        state.authFallback,
+        outcome.httpStatus,
+        {
+          errorCode: outcome.errorCode,
+          errorMessage: outcome.errorMessage,
+          anomalousNullTotal: outcome.anomalousNullTotal,
+        },
+      );
+    }
+
+    return this.fetchAndBuildL1Result(
+      plan,
+      options,
+      rawRes,
+      outcome,
+      state,
+      onSessionRejected,
+      toL0,
+    );
   }
 
   /**
    * Execute dual-mode `#21` live search (Auth L1 `weight <= 160`, Guest L1 `count <= 45` + local rerank,
-   * or L0 shortlink fallback on CN no-cookie / 401 / 403 / 429 / offline).
+   * or L0 shortlink fallback on CN no-cookie / 401 / 403 / 429 / offline / Search POST cap).
    */
   async search(options: Trade2LiveSearchOptions): Promise<Trade2LiveSearchResult> {
     const lockedInput = withDefaultTrade2Sort(lockSecurableQuery(options.queryBody), options.realm);
@@ -535,7 +449,7 @@ export class Trade2Client {
 
     if (options.offline === true || this.transport.http.offline) {
       const built = buildTrade2Shortlink(options.realm, options.league, lockedInput);
-      return makeL0Result({
+      return makeL0SearchResult({
         realm: options.realm,
         league: options.league,
         authTier: ctx.authTier,
@@ -558,7 +472,7 @@ export class Trade2Client {
     if (prepared.liveQuery === null) {
       const reason: Trade2DegradedReason =
         ctx.degradedReason ?? (options.realm === "cn" ? "missing_cookie" : "offline_blocked");
-      return makeL0Result({
+      return makeL0SearchResult({
         realm: options.realm,
         league: options.league,
         authTier: ctx.authTier,
@@ -581,10 +495,37 @@ export class Trade2Client {
       degradedReason?: Trade2DegradedReason | undefined;
       warnings: string[];
     } = { authFallback: false, warnings: [...sortWarning] };
+    const searchPostBudget: SearchPostBudget = {
+      used: 0,
+      max: Math.max(1, Math.trunc(options.maxSearchPosts ?? this.defaultMaxSearchPosts)),
+    };
 
-    const first = await this.executePreparedPlan(prepared, options, state);
+    const first = await this.executePreparedPlan(
+      lockedInput,
+      prepared,
+      options,
+      searchPostBudget,
+      state,
+    );
     if (first !== "retry_guest") {
       return first;
+    }
+
+    if (searchPostBudget.used >= searchPostBudget.max) {
+      state.warnings.push(
+        `[search-post-cap] Single-search cap (${searchPostBudget.max} Search POST) reached after session rejection; returned strict Instant Buyout (securable) shortlink instead of firing a second Search POST.`,
+      );
+      return makeL0SearchResult({
+        realm: options.realm,
+        league: options.league,
+        authTier: "guest",
+        authFallback: true,
+        httpStatus: state.httpStatus,
+        degradedReason: state.degradedReason,
+        queryPayload: prepared.l0Query,
+        tradeUrl: prepared.l0Shortlink,
+        warnings: state.warnings,
+      });
     }
 
     // Seamless INTL/TW Auth -> Guest L1 degradation on 401/403/code=8/code=2 login rejection
@@ -593,11 +534,17 @@ export class Trade2Client {
       league: options.league,
       authTier: "guest",
     });
-    const second = await this.executePreparedPlan(guestPlan, options, state);
+    const second = await this.executePreparedPlan(
+      lockedInput,
+      guestPlan,
+      options,
+      searchPostBudget,
+      state,
+    );
     if (second !== "retry_guest") {
       return second;
     }
-    return makeL0Result({
+    return makeL0SearchResult({
       realm: options.realm,
       league: options.league,
       authTier: "guest",

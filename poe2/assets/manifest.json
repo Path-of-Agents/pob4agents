@@ -65,8 +65,8 @@
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
-      "bytes": 23331,
-      "sha256": "d2664e3aa0e12c754369b1326d974651ecc1df4dc7f409b930d5c217a7fc662c"
+      "bytes": 23418,
+      "sha256": "84d1236369374eef68e57e81b481e8e9be0ca1ec1e236c3cd8e4946cc5e728df"
     },
     {
       "file": "lua/direct_calc_kernel.lua",
@@ -215,8 +215,8 @@
     },
     {
       "file": "lua/trade_kernel.lua",
-      "bytes": 22884,
-      "sha256": "2ddf9fa9be0ace7f0e1e6e359dac6f80876f490e026ed9fa96bc1dccaad1ecf6"
+      "bytes": 21478,
+      "sha256": "a28c25f8e3974fc15fb343c0ebdb5ff8a26d27e5cc22f2479042f811720a27a5"
     },
     {
       "file": "lua/tree_eval_kernel.lua",
@@ -250,8 +250,8 @@
     },
     {
       "file": "lua/weighted_search_kernel.lua",
-      "bytes": 16616,
-      "sha256": "5d424f9a723f03d6310a365e338809f052728819bf258c63353dc8826205f83d"
+      "bytes": 19072,
+      "sha256": "7c5aff5cc067edeed251c61e991f8ad09a1559f000a0078a5c800a87159f8ede"
     },
     {
       "file": "lua/win32_ffi.lua",

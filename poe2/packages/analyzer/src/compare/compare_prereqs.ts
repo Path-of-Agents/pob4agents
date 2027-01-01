@@ -14,6 +14,14 @@ import {
   parseActiveTreeSpecFromXml,
   parseXmlAttributes,
 } from "../xml_utils.js";
+import {
+  type CompareAttributePrereqEntry,
+  type CompareAttributesPrereqDiff,
+  computePostEquipPrereqMargins,
+} from "./compare_prereq_margins.js";
+import type { CompareSlotAttributionReport } from "./compare_slots.js";
+
+export type { CompareAttributePrereqEntry, CompareAttributesPrereqDiff };
 
 export interface SupportGemLevelDiff {
   readonly name: string;
@@ -69,6 +77,9 @@ export interface CompareSpiritPrereqDiff {
   readonly refUnreserved: number;
   readonly totalDelta: number;
   readonly usedDelta: number;
+  readonly gearSpiritDelta: number;
+  readonly mainPostEquipTotal: number;
+  readonly netMarginAfterEquip: number;
   readonly refReservedExceedsMainTotal: boolean;
   readonly shortfallForRefSetup: number;
 }
@@ -105,6 +116,7 @@ export interface ComparePrereqDiffReport {
   readonly mainSkill: CompareMainSkillPrereqDiff;
   readonly progression: CompareProgressionPrereqDiff;
   readonly spirit: CompareSpiritPrereqDiff;
+  readonly attributes?: CompareAttributesPrereqDiff | undefined;
   readonly missingUtilityGroups: readonly MissingUtilitySkillGroup[];
   readonly staleBuild: CompareStaleBuildReport;
 }
@@ -115,6 +127,7 @@ export interface ComputeComparePrereqDiffOptions {
   readonly refLevel?: number | undefined;
   readonly mainStats?: Readonly<Record<string, unknown>> | undefined;
   readonly refStats?: Readonly<Record<string, unknown>> | undefined;
+  readonly slotAttribution?: CompareSlotAttributionReport | undefined;
 }
 
 interface ParsedGemEntry {
@@ -436,7 +449,17 @@ export function computeComparePrereqDiff(
 
   const mainSpirit = readSpiritFromSide(mainXml, options.mainStats);
   const refSpirit = readSpiritFromSide(refXml, options.refStats);
-  const shortfallForRefSetup = Math.max(0, roundTo(refSpirit.used - mainSpirit.total, 2));
+  const postEquipMargins = computePostEquipPrereqMargins({
+    mainXml,
+    refXml,
+    mainStats: options.mainStats,
+    refStats: options.refStats,
+    slotAttribution: options.slotAttribution,
+    extractPlayerStat: extractPlayerStatFromXml,
+  });
+  const mainPostEquipTotal = roundTo(mainSpirit.total + postEquipMargins.gearSpiritDelta, 2);
+  const netMarginAfterEquip = roundTo(mainPostEquipTotal - refSpirit.used, 2);
+  const shortfallForRefSetup = Math.max(0, roundTo(refSpirit.used - mainPostEquipTotal, 2));
 
   const mainActiveBySkill = new Map<string, boolean>();
   for (const grp of mainSkills.groups) {
@@ -532,9 +555,15 @@ export function computeComparePrereqDiff(
       refUnreserved: refSpirit.unreserved,
       totalDelta: roundTo(refSpirit.total - mainSpirit.total, 2),
       usedDelta: roundTo(refSpirit.used - mainSpirit.used, 2),
-      refReservedExceedsMainTotal: refSpirit.used > mainSpirit.total,
+      gearSpiritDelta: postEquipMargins.gearSpiritDelta,
+      mainPostEquipTotal,
+      netMarginAfterEquip,
+      refReservedExceedsMainTotal: refSpirit.used > mainPostEquipTotal,
       shortfallForRefSetup,
     },
+    ...(postEquipMargins.attributes !== undefined
+      ? { attributes: postEquipMargins.attributes }
+      : {}),
     missingUtilityGroups,
     staleBuild: {
       anyStale: mainStale.isStale || refStale.isStale,

@@ -4,11 +4,94 @@ import { lockSecurableQuery } from "../securable.js";
 
 const AUTH_RETRY_FILTER_CAPS = [12, 6] as const;
 const GUEST_SOFT_RETRY_FILTER_CAPS = [4, 2] as const;
-const GUEST_HARD_RETRY_FILTER_CAPS = [4, 2] as const;
 
 export interface ComplexityRetryStep {
   readonly query: Trade2QueryBody;
   readonly warnings: readonly string[];
+}
+
+export interface HardAndAuditResult {
+  readonly ok: boolean;
+  readonly violations: readonly string[];
+}
+
+function hardAndKey(id: string, option: string | number | undefined): string {
+  return `${id}\0${option === undefined ? "" : `${typeof option}:${String(option)}`}`;
+}
+
+interface HardAndFloorSummary {
+  count: number;
+  maxMin: number | undefined;
+  minMax: number | undefined;
+}
+
+function indexEnabledAndConstraints(
+  query: Trade2QueryBody,
+): ReadonlyMap<string, HardAndFloorSummary> {
+  const byKey = new Map<string, HardAndFloorSummary>();
+  for (const grp of query.query.stats ?? []) {
+    if (grp.disabled === true || grp.type !== "and") {
+      continue;
+    }
+    for (const f of grp.filters) {
+      if (f.disabled === true) {
+        continue;
+      }
+      const key = hardAndKey(f.id, f.value?.option);
+      const cur = byKey.get(key) ?? { count: 0, maxMin: undefined, minMax: undefined };
+      cur.count += 1;
+      const minVal = f.value?.min;
+      if (typeof minVal === "number" && Number.isFinite(minVal)) {
+        cur.maxMin = cur.maxMin === undefined ? minVal : Math.max(cur.maxMin, minVal);
+      }
+      const maxVal = f.value?.max;
+      if (typeof maxVal === "number" && Number.isFinite(maxVal)) {
+        cur.minMax = cur.minMax === undefined ? maxVal : Math.min(cur.minMax, maxVal);
+      }
+      byKey.set(key, cur);
+    }
+  }
+  return byKey;
+}
+
+/**
+ * Audit a degraded/executed Trade2 query against the original query to guarantee that NO enabled
+ * hard `and` constraint (resistance, attribute, Spirit, explicit floor) was dropped, lowered,
+ * or collapsed to `max`-only.
+ */
+export function verifyQueryPreservesHardAndFloors(
+  originalQuery: Trade2QueryBody,
+  candidateQuery: Trade2QueryBody,
+): HardAndAuditResult {
+  const expected = indexEnabledAndConstraints(originalQuery);
+  if (expected.size === 0) {
+    return { ok: true, violations: [] };
+  }
+  const actual = indexEnabledAndConstraints(candidateQuery);
+  const violations: string[] = [];
+  for (const [key, req] of expected.entries()) {
+    const id = key.split("\0")[0] ?? key;
+    const got = actual.get(key);
+    if (got === undefined || got.count === 0) {
+      violations.push(`dropped mandatory 'and' constraint '${id}'`);
+      continue;
+    }
+    if (req.maxMin !== undefined) {
+      if (got.maxMin === undefined) {
+        violations.push(`collapsed '${id}' (min>=${req.maxMin}) to max-only / no lower bound`);
+      } else if (got.maxMin < req.maxMin) {
+        violations.push(`weakened '${id}' lower bound (${req.maxMin}->${got.maxMin})`);
+      }
+    }
+    if (req.minMax !== undefined) {
+      if (got.minMax === undefined) {
+        violations.push(`dropped '${id}' upper bound (max<=${req.minMax})`);
+      } else if (got.minMax > req.minMax) {
+        violations.push(`loosened '${id}' upper bound (${req.minMax}->${got.minMax})`);
+      }
+    }
+  }
+  return { ok: violations.length === 0, violations };
 }
 
 function trimStatGroup(
@@ -37,17 +120,16 @@ function trimStatGroup(
     };
   }
 
-  const warning =
-    group.type === "and"
-      ? `Trade2 query complexity limit exceeded (${modeLabel}); hard 'and' group truncated ${origFilters.length}->${trimmedFilters.length}${droppedSummary} — mandatory constraints could not all be preserved.`
-      : `Trade2 query complexity limit exceeded (${modeLabel}); '${group.type}' group trimmed ${origFilters.length}->${trimmedFilters.length}${droppedSummary}${minChangeNote}.`;
+  const warning = `Trade2 query complexity limit exceeded (${modeLabel}); '${group.type}' group trimmed ${origFilters.length}->${trimmedFilters.length}${droppedSummary}${minChangeNote}.`;
   return { group: nextGroup, warning };
 }
 
 /**
  * Build deterministic complexity-reduction retry steps:
- * - Stage 1 ALWAYS reduces soft `weight` / `count` groups first, keeping mandatory `and` groups intact.
- * - Stage 2 truncates hard `and` groups ONLY after all reducible soft groups are already minimized.
+ * - ONLY reduces or drops soft `weight` / `count` groups.
+ * - NEVER truncates, drops, or weakens mandatory `and` groups (e.g. 3rd resistance or split-bound
+ *   `min` floors). If soft reduction still cannot satisfy complexity limits, callers fail closed
+ *   to the strict L0 shortlink rather than executing a broken search.
  */
 export function buildComplexityRetrySteps(
   query: Trade2QueryBody,
@@ -61,7 +143,6 @@ export function buildComplexityRetrySteps(
   const steps: ComplexityRetryStep[] = [];
   const modeLabel: "auth" | "guest" = isAuthWeight ? "auth" : "guest";
   let workingStats: Trade2StatGroup[] = [...baseStats];
-  let cumulativeWarnings: string[] = [];
 
   if (isAuthWeight) {
     const weightIdx = baseStats.findIndex((g) => g.disabled !== true && g.type === "weight");
@@ -71,10 +152,13 @@ export function buildComplexityRetrySteps(
       for (const cap of caps) {
         const trimmed = trimStatGroup(weightGroup, cap, modeLabel);
         const nextStats = baseStats.map((g, idx) => (idx === weightIdx ? trimmed.group : g));
-        steps.push({
-          query: lockSecurableQuery({ ...query, query: { ...query.query, stats: nextStats } }),
-          warnings: [trimmed.warning],
+        const nextQuery = lockSecurableQuery({
+          ...query,
+          query: { ...query.query, stats: nextStats },
         });
+        if (verifyQueryPreservesHardAndFloors(query, nextQuery).ok) {
+          steps.push({ query: nextQuery, warnings: [trimmed.warning] });
+        }
       }
     }
     return steps;
@@ -84,7 +168,7 @@ export function buildComplexityRetrySteps(
     (g) => g.disabled !== true && g.type === "and" && g.filters.length > 0,
   );
 
-  // Stage 1: reduce soft `weight` / `count` groups first (never touch hard `and` while soft groups can shrink).
+  // Reduce ONLY soft `weight` / `count` groups; mandatory `and` groups are strictly immutable.
   const softIndices: number[] = [];
   for (let i = 0; i < baseStats.length; i += 1) {
     const g = baseStats[i];
@@ -121,7 +205,6 @@ export function buildComplexityRetrySteps(
         stepWarnings.push(
           `Trade2 query complexity limit exceeded (${modeLabel}); dropped soft '${origGroup.type}' group (${origGroup.filters.length} filter(s): ${droppedIds.join(", ")}) to preserve mandatory 'and' constraints.`,
         );
-        // Keep a disabled placeholder? No: omit the dropped soft group from POST while preserving index alignment in next loop.
         continue;
       }
       const trimmed = trimStatGroup(origGroup, cap, modeLabel);
@@ -130,60 +213,18 @@ export function buildComplexityRetrySteps(
     }
     if (changed) {
       if (cap === 0) {
-        // After dropping soft groups, rebuild workingStats without them and clear softIndices.
         workingStats = nextStats;
         softIndices.length = 0;
       } else {
         workingStats = nextStats;
       }
-      cumulativeWarnings = stepWarnings;
-      steps.push({
-        query: lockSecurableQuery({ ...query, query: { ...query.query, stats: workingStats } }),
-        warnings: [...cumulativeWarnings],
+      const nextQuery = lockSecurableQuery({
+        ...query,
+        query: { ...query.query, stats: workingStats },
       });
-    }
-  }
-
-  // Stage 2: last-resort truncation of hard `and` groups (>2 filters) after soft groups are minimized.
-  const hardIndices: number[] = [];
-  for (let i = 0; i < workingStats.length; i += 1) {
-    const g = workingStats[i];
-    if (g !== undefined && g.disabled !== true && g.type === "and" && g.filters.length > 2) {
-      hardIndices.push(i);
-    }
-  }
-
-  const origHardByIdx = new Map<number, Trade2StatGroup>();
-  for (const idx of hardIndices) {
-    const g = workingStats[idx];
-    if (g !== undefined) {
-      origHardByIdx.set(idx, g);
-    }
-  }
-
-  const softStageWarnings = [...cumulativeWarnings];
-  for (const cap of GUEST_HARD_RETRY_FILTER_CAPS) {
-    let changed = false;
-    const hardWarnings: string[] = [];
-    const nextStats = workingStats.map((g, idx) => {
-      if (!hardIndices.includes(idx)) {
-        return g;
+      if (verifyQueryPreservesHardAndFloors(query, nextQuery).ok) {
+        steps.push({ query: nextQuery, warnings: [...stepWarnings] });
       }
-      const origGroup = origHardByIdx.get(idx);
-      if (origGroup === undefined || origGroup.filters.length <= cap || g.filters.length <= cap) {
-        return g;
-      }
-      changed = true;
-      const trimmed = trimStatGroup(origGroup, cap, modeLabel);
-      hardWarnings.push(trimmed.warning);
-      return trimmed.group;
-    });
-    if (changed) {
-      workingStats = nextStats;
-      steps.push({
-        query: lockSecurableQuery({ ...query, query: { ...query.query, stats: workingStats } }),
-        warnings: [...softStageWarnings, ...hardWarnings],
-      });
     }
   }
 

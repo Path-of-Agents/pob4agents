@@ -53,12 +53,16 @@ function buildIntakePanel(
   const dehydration = diagnoseResult.audit.dehydration;
   const scenarios = readRecord(dehydration, "scenarios");
   const pinSc = readRecord(scenarios, "PinnacleSustained");
+  const sameEnemySc = readOptionalRecord(scenarios, "SameEnemySustained");
   const rawSc = readOptionalRecord(scenarios, "asLoaded") ?? readRecord(scenarios, "Raw");
   const pinDps = readFiniteNumber(pinSc, "dps", Number.NaN);
+  const sameEnemyDps = readFiniteNumber(sameEnemySc ?? {}, "dps", Number.NaN);
   const pinEhp = readFiniteNumber(pinSc, "totalEhp", Number.NaN);
   const rawDps = readFiniteNumber(rawSc, "dps", Number.NaN);
   const dpsRatio = readFiniteNumber(dehydration, "dpsInflationRatio", Number.NaN);
   const ehpRatio = readFiniteNumber(dehydration, "ehpInflationRatio", Number.NaN);
+  const condDpsRatio = readFiniteNumber(dehydration, "conditionDependencyDpsRatio", Number.NaN);
+  const scenDpsRatio = readFiniteNumber(dehydration, "scenarioDeltaDpsRatio", Number.NaN);
 
   const resistsRaw = diagnoseResult.audit.resistances.elements;
   const resists = {
@@ -107,9 +111,18 @@ function buildIntakePanel(
   return {
     dpsKey: summary.primaryDpsKey,
     dps: Math.round(summary.primaryDps),
+    ...(Number.isFinite(sameEnemyDps) && sameEnemyDps > 0
+      ? { sameEnemySustainedDps: Math.round(sameEnemyDps) }
+      : {}),
     ...(Number.isFinite(pinDps) && pinDps > 0 ? { pinnacleDps: Math.round(pinDps) } : {}),
     ...(Number.isFinite(rawDps) && rawDps > 0 && Number.isFinite(dpsRatio) && dpsRatio >= 1.2
       ? { dpsInflationRatio: dpsRatio }
+      : {}),
+    ...(Number.isFinite(condDpsRatio) && condDpsRatio >= 1.2
+      ? { conditionDependencyDpsRatio: condDpsRatio }
+      : {}),
+    ...(Number.isFinite(scenDpsRatio) && scenDpsRatio >= 1.2
+      ? { scenarioDeltaDpsRatio: scenDpsRatio }
       : {}),
     totalEhp: Math.round(summary.totalEhp),
     ...(Number.isFinite(pinEhp) && pinEhp > 0 ? { pinnacleEhp: Math.round(pinEhp) } : {}),

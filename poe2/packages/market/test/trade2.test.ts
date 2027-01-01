@@ -275,7 +275,12 @@ describe("@pob4agents/market Trade2 (#22 L0, #21 Live, auth_guard, securable, me
             httpClient: createNetHttpClient({ cacheDir: tmp }),
             rateLimiterFactory: makeLimiter,
           });
-          const intlRes = await intlClient.search({ realm: "intl", league: "Standard", queryBody });
+          const intlRes = await intlClient.search({
+            realm: "intl",
+            league: "Standard",
+            queryBody,
+            maxSearchPosts: 2,
+          });
           assert.equal(intlRes.tier, "L1");
           assert.equal(intlRes.authTier, "guest");
           assert.equal(intlRes.authFallback, true);

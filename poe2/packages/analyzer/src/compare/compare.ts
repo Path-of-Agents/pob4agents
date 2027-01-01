@@ -493,6 +493,7 @@ export async function compareBuilds(
     refLevel,
     mainStats: mainDigest.stats,
     refStats: refDigest.stats,
+    slotAttribution,
   });
 
   const classLocale = resolvePoe2ClassLocale(mainWorker.getLocale?.());

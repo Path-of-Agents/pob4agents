@@ -76,6 +76,8 @@ export interface RecommendForSlotOptions extends Trade2LiveSearchOptions {
 export interface RecommendedListingRow extends CompactListingRow {
   readonly rank: number;
   readonly valid: boolean;
+  readonly simulated: boolean;
+  readonly statusLabel?: string | undefined;
   readonly scoreDelta: number;
   readonly dpsPct: number | null;
   readonly ehpPct: number | null;
@@ -100,7 +102,8 @@ export interface RecommendForSlotResult {
   readonly tradeUrl: string;
   readonly queryPayload: Trade2QueryBody;
   readonly strictTradeUrl: string;
-  readonly relaxedTradeUrl: string;
+  readonly relaxedTradeUrl: string | null;
+  readonly relaxedWithdrawn?: boolean | undefined;
   readonly relaxedSummary: readonly string[];
   readonly results: readonly RecommendedListingRow[];
   readonly byBase: readonly RecommendedListingRow[];
@@ -203,13 +206,16 @@ function rankEvaluatedListings(
   const combined: RecommendedListingRow[] = listings.map((row, idx) => {
     const ev = evalMap.get(row.id);
     const ec = conflictById.get(row.id);
+    const simulated = ev !== undefined;
     return {
       ...row,
       rank: idx + 1,
-      valid: ev !== undefined ? ev.valid : false,
-      scoreDelta: ev !== undefined ? ev.scoreDelta : 0,
-      dpsPct: ev !== undefined ? ev.dpsPct : null,
-      ehpPct: ev !== undefined ? ev.ehpPct : null,
+      valid: simulated ? ev.valid : false,
+      simulated,
+      ...(!simulated ? { statusLabel: "搜索命中（未试穿）" } : {}),
+      scoreDelta: simulated ? ev.scoreDelta : 0,
+      dpsPct: simulated ? ev.dpsPct : null,
+      ehpPct: simulated ? ev.ehpPct : null,
       ...(ec !== undefined ? { emotionConflict: ec } : {}),
     };
   });
@@ -265,6 +271,8 @@ function buildUnverifiedListingRows(
       ...row,
       rank: idx + 1,
       valid: false,
+      simulated: false,
+      statusLabel: "搜索命中（未试穿）",
       scoreDelta: 0,
       dpsPct: null,
       ehpPct: null,
@@ -323,6 +331,54 @@ function filterEligibleRecommendListings(listings: readonly CompactListingRow[])
   return { eligibleListings, warnings };
 }
 
+async function runRecommendItemEvaluation(
+  eligibleListings: readonly CompactListingRow[],
+  rawById: ReadonlyMap<string, Record<string, unknown>>,
+  evaluateItems: RecommendForSlotOptions["evaluateItems"],
+  baseWarnings: readonly string[],
+): Promise<{
+  readonly evalMap: ReadonlyMap<string, EvaluatedCandidateItem>;
+  readonly evalWarnings: string[];
+}> {
+  const evalMap = new Map<string, EvaluatedCandidateItem>();
+  const evalWarnings: string[] = [...baseWarnings];
+  if (evaluateItems === undefined) {
+    evalWarnings.push(
+      "PoB2 engine evaluation (trade_eval_items) was skipped because no live daemon build is available; DPS/EHP deltas were not calculated.",
+    );
+    return { evalMap, evalWarnings };
+  }
+  const payload = eligibleListings.map((row) => ({
+    id: row.id,
+    itemText: tradeListingToPob2ItemText(rawById.get(row.id) ?? {}),
+  }));
+  try {
+    const evalResults = await evaluateItems(payload);
+    if (evalResults !== undefined) {
+      for (const ev of evalResults) {
+        evalMap.set(ev.id, ev);
+      }
+    }
+    if (evalMap.size === 0) {
+      evalWarnings.push(
+        "PoB2 engine evaluation (trade_eval_items) returned 0 results; DPS/EHP deltas were not calculated.",
+      );
+    }
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err);
+    const clean = boundLongTokens(
+      redactSecrets(raw)
+        .replace(/[\r\n\u2028\u2029]+/g, " ")
+        .trim(),
+    );
+    const detail = clean.length > 240 ? `${clean.slice(0, 237)}...` : clean;
+    evalWarnings.push(
+      `PoB2 engine evaluation (trade_eval_items) failed (${detail}); DPS/EHP deltas were not calculated.`,
+    );
+  }
+  return { evalMap, evalWarnings };
+}
+
 /**
  * `#21` Live slot upgrade recommender (`trade recommend`) supporting both Auth L1 and Guest L1
  * with optional PoB2 engine evaluation callback (`trade_eval_items`) + per-base best summary.
@@ -332,6 +388,12 @@ export async function recommendForSlot(
 ): Promise<RecommendForSlotResult> {
   const client = options.client ?? createTrade2Client();
   const dualLinks = buildStrictAndRelaxedLinks(options.realm, options.league, options.queryBody);
+  const relaxWithdrawnWarnings =
+    dualLinks.relaxedWithdrawn === true
+      ? [
+          `[relax-link-withdrawn] Relaxed Trade2 shortlink was withdrawn because hard 'and' constraints could not be verified (${dualLinks.relaxedWithdrawnReason ?? "verification failed"}); use Strict Link instead.`,
+        ]
+      : [];
   const searchRes = await client.search(options);
   const limit = Math.max(1, Math.min(20, options.limit ?? 5));
 
@@ -357,10 +419,11 @@ export async function recommendForSlot(
       queryPayload: searchRes.queryPayload,
       strictTradeUrl: dualLinks.strictUrl,
       relaxedTradeUrl: dualLinks.relaxedUrl,
+      ...(dualLinks.relaxedWithdrawn === true ? { relaxedWithdrawn: true } : {}),
       relaxedSummary: dualLinks.relaxedSummary,
       results: [],
       byBase: [],
-      warnings: searchRes.warnings,
+      warnings: [...searchRes.warnings, ...relaxWithdrawnWarnings],
     };
   }
 
@@ -390,10 +453,11 @@ export async function recommendForSlot(
       queryPayload: searchRes.queryPayload,
       strictTradeUrl: dualLinks.strictUrl,
       relaxedTradeUrl: dualLinks.relaxedUrl,
+      ...(dualLinks.relaxedWithdrawn === true ? { relaxedWithdrawn: true } : {}),
       relaxedSummary: dualLinks.relaxedSummary,
       results: [],
       byBase: [],
-      warnings: [...searchRes.warnings, ...uniqueOnlyFilterWarnings],
+      warnings: [...searchRes.warnings, ...relaxWithdrawnWarnings, ...uniqueOnlyFilterWarnings],
     };
   }
 
@@ -405,42 +469,12 @@ export async function recommendForSlot(
     }
   }
 
-  const evalMap = new Map<string, EvaluatedCandidateItem>();
-  const evalWarnings: string[] = [...uniqueOnlyFilterWarnings];
-  if (options.evaluateItems === undefined) {
-    evalWarnings.push(
-      "PoB2 engine evaluation (trade_eval_items) was skipped because no live daemon build is available; DPS/EHP deltas were not calculated.",
-    );
-  } else {
-    const payload = eligibleListings.map((row) => ({
-      id: row.id,
-      itemText: tradeListingToPob2ItemText(rawById.get(row.id) ?? {}),
-    }));
-    try {
-      const evalResults = await options.evaluateItems(payload);
-      if (evalResults !== undefined) {
-        for (const ev of evalResults) {
-          evalMap.set(ev.id, ev);
-        }
-      }
-      if (evalMap.size === 0) {
-        evalWarnings.push(
-          "PoB2 engine evaluation (trade_eval_items) returned 0 results; DPS/EHP deltas were not calculated.",
-        );
-      }
-    } catch (err) {
-      const raw = err instanceof Error ? err.message : String(err);
-      const clean = boundLongTokens(
-        redactSecrets(raw)
-          .replace(/[\r\n\u2028\u2029]+/g, " ")
-          .trim(),
-      );
-      const detail = clean.length > 240 ? `${clean.slice(0, 237)}...` : clean;
-      evalWarnings.push(
-        `PoB2 engine evaluation (trade_eval_items) failed (${detail}); DPS/EHP deltas were not calculated.`,
-      );
-    }
-  }
+  const { evalMap, evalWarnings } = await runRecommendItemEvaluation(
+    eligibleListings,
+    rawById,
+    options.evaluateItems,
+    uniqueOnlyFilterWarnings,
+  );
 
   const darknessGuard =
     options.darknessGuardrail?.active === true ? options.darknessGuardrail : null;
@@ -478,10 +512,11 @@ export async function recommendForSlot(
       queryPayload: searchRes.queryPayload,
       strictTradeUrl: dualLinks.strictUrl,
       relaxedTradeUrl: dualLinks.relaxedUrl,
+      ...(dualLinks.relaxedWithdrawn === true ? { relaxedWithdrawn: true } : {}),
       relaxedSummary: dualLinks.relaxedSummary,
       results: unverifiedRows,
       byBase: [],
-      warnings: [...searchRes.warnings, ...evalWarnings],
+      warnings: [...searchRes.warnings, ...relaxWithdrawnWarnings, ...evalWarnings],
     };
   }
 
@@ -515,9 +550,10 @@ export async function recommendForSlot(
     queryPayload: searchRes.queryPayload,
     strictTradeUrl: dualLinks.strictUrl,
     relaxedTradeUrl: dualLinks.relaxedUrl,
+    ...(dualLinks.relaxedWithdrawn === true ? { relaxedWithdrawn: true } : {}),
     relaxedSummary: dualLinks.relaxedSummary,
     results: rankedResults,
     byBase,
-    warnings: [...searchRes.warnings, ...evalWarnings],
+    warnings: [...searchRes.warnings, ...relaxWithdrawnWarnings, ...evalWarnings],
   };
 }

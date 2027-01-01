@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
+import { fetchCnPoeCurrencyBook } from "@pob4agents/atlas";
 import {
   AppError,
   EXIT_CODES,
@@ -9,6 +10,7 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { SQUIRE_ANTI_PRUNING_ADVISORY } from "@pob4agents/game-data";
+import { buildSupportMetaLookup, getGameDataStore } from "@pob4agents/game-store";
 import {
   fetchPoeNinjaUniquePrices,
   inferUniqueOverviewCategoryForSlot,
@@ -18,14 +20,19 @@ import {
   type AppraiseReportResult,
   buildAppraiseReport,
   buildShoppingList,
+  type CxPriceBook,
+  DEFAULT_CHAOS_RATE_EX,
+  DEFAULT_DIVINE_RATE_EX,
   extractCleanUniqueName,
   type GradDimEntry,
+  resolveCxCanonicalKey,
   type ShoppingGemInput,
   type ShoppingItemInput,
   type ShoppingListInput,
   type ShoppingListResult,
   type TradeFocusMode,
 } from "@pob4agents/market/pure";
+import { createNetHttpClient } from "@pob4agents/platform";
 import { loadRuneInstillCatalog, parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
@@ -122,7 +129,94 @@ function parseOfflineItems(rawList: unknown): ShoppingItemInput[] {
   return out;
 }
 
-function parseOfflineGems(rawList: unknown): ShoppingGemInput[] {
+function loadLineageGemNames(ctx: CliCommandContext): ReadonlySet<string> {
+  const names = new Set<string>();
+  try {
+    const store = getGameDataStore({
+      assetsDir: ctx.options.assetsDir,
+      env: ctx.env,
+    });
+    const lookup = buildSupportMetaLookup(store);
+    for (const [key, entry] of lookup.entries()) {
+      if (entry.isLineage) {
+        names.add(key);
+      }
+    }
+  } catch {
+    // Optional lineage catalog enrichment.
+  }
+  return names;
+}
+
+async function resolveShoppingPriceBook(
+  ctx: CliCommandContext,
+  league: string,
+  realm: ShoppingListInput["realm"],
+): Promise<CxPriceBook> {
+  if (realm !== "cn") {
+    return resolveCliCxPriceBook(ctx, league, realm);
+  }
+  const offline = isEffectiveOffline(ctx);
+  const envCacheDir = ctx.env.POB2_CACHE_DIR?.trim();
+  const cacheDir =
+    envCacheDir !== undefined && envCacheDir.length > 0
+      ? envCacheDir
+      : path.join(ctx.runtimeDir, "cache");
+  const client =
+    ctx.options.httpTransport !== undefined
+      ? createNetHttpClient({
+          env: ctx.env,
+          offline,
+          cacheDir,
+          transport: ctx.options.httpTransport,
+        })
+      : undefined;
+  const cnBook = await fetchCnPoeCurrencyBook({
+    offline,
+    env: ctx.env,
+    cacheDir,
+    timeoutMs: 5_000,
+    ...(client !== undefined ? { client } : {}),
+  });
+  if (cnBook.quotesByKey.size <= 1) {
+    return {
+      league,
+      divineRateEx: cnBook.divineRateEx ?? DEFAULT_DIVINE_RATE_EX,
+      chaosRateEx: cnBook.chaosRateEx ?? DEFAULT_CHAOS_RATE_EX,
+      pricesByKey: {},
+      quotesByKey: {},
+      sourceSummary: "offline_baseline",
+      stale: false,
+      hoursAggregated: [],
+      warnings: cnBook.warnings,
+    };
+  }
+  const pricesByKey: Record<string, number> = {};
+  for (const [rawKey, q] of cnBook.quotesByKey.entries()) {
+    if (!Number.isFinite(q.exalted) || q.exalted <= 0) continue;
+    pricesByKey[rawKey] = q.exalted;
+    pricesByKey[resolveCxCanonicalKey(rawKey)] = q.exalted;
+    if (q.en !== undefined && q.en.trim().length > 0) {
+      pricesByKey[resolveCxCanonicalKey(q.en)] = q.exalted;
+    }
+  }
+  return {
+    league,
+    divineRateEx: cnBook.divineRateEx ?? DEFAULT_DIVINE_RATE_EX,
+    chaosRateEx: cnBook.chaosRateEx ?? DEFAULT_CHAOS_RATE_EX,
+    pricesByKey,
+    quotesByKey: {},
+    sourceSummary: "poecurrency_cn",
+    stale: false,
+    hoursAggregated: [cnBook.hourBucketTs],
+    warnings: cnBook.warnings,
+  };
+}
+
+function parseOfflineGems(
+  rawList: unknown,
+  lineageGemNames: ReadonlySet<string>,
+): ShoppingGemInput[] {
   if (!Array.isArray(rawList)) {
     return [];
   }
@@ -131,13 +225,18 @@ function parseOfflineGems(rawList: unknown): ShoppingGemInput[] {
     if (!isRecord(entry)) continue;
     const name = readStringOr(entry, "name").trim();
     if (name.length === 0) continue;
+    const skillId = readStringOr(entry, "skillId", "").trim();
+    const isLineage =
+      entry.isLineage === true ||
+      lineageGemNames.has(name.toLowerCase()) ||
+      (skillId.length > 0 && lineageGemNames.has(skillId.toLowerCase()));
     out.push({
       name,
       isSupport: entry.isSupport === true,
       level: Math.max(1, Math.trunc(readOptionalNumber(entry, "level") ?? 1)),
       levelReq: readOptionalNumber(entry, "levelReq"),
       quality: readOptionalNumber(entry, "quality"),
-      isLineage: entry.isLineage === true,
+      isLineage,
     });
   }
   return out;
@@ -254,20 +353,40 @@ function collectDaemonShoppingItems(
 
 function collectDaemonShoppingGems(
   skillsRes: Readonly<Record<string, unknown>>,
+  lineageGemNames: ReadonlySet<string>,
 ): ShoppingGemInput[] {
   const gems: ShoppingGemInput[] = [];
   if (Array.isArray(skillsRes.groups)) {
     for (const grp of skillsRes.groups) {
-      if (!isRecord(grp) || !Array.isArray(grp.gems)) continue;
-      for (const g of grp.gems) {
+      if (!isRecord(grp)) continue;
+      const rawGems = Array.isArray(grp.gems)
+        ? grp.gems
+        : Array.isArray(grp.gemList)
+          ? grp.gemList
+          : [];
+      for (const g of rawGems) {
         if (!isRecord(g)) continue;
         const name = readStringOr(g, "name", readStringOr(g, "nameSpec", "")).trim();
         if (name.length === 0) continue;
+        const skillId = readStringOr(g, "skillId", "").trim();
+        const tags = isRecord(g.tags) ? g.tags : undefined;
+        const lowerName = name.toLowerCase();
+        const strippedName = lowerName.endsWith(" support")
+          ? lowerName.slice(0, -" support".length).trim()
+          : lowerName;
+        const isLineage =
+          g.isLineage === true ||
+          tags?.lineage === true ||
+          lineageGemNames.has(lowerName) ||
+          lineageGemNames.has(strippedName) ||
+          (skillId.length > 0 && lineageGemNames.has(skillId.toLowerCase()));
         gems.push({
           name,
           isSupport: g.isSupport === true,
           level: Math.max(1, Math.trunc(readOptionalNumber(g, "level") ?? 1)),
+          levelReq: readOptionalNumber(g, "levelReq"),
           quality: readOptionalNumber(g, "quality"),
+          isLineage,
         });
       }
     }
@@ -318,7 +437,8 @@ async function resolveShoppingListInput(
     // Optional enrichment.
   }
 
-  const priceBook = await resolveCliCxPriceBook(ctx, league, realm);
+  const lineageGemNames = loadLineageGemNames(ctx);
+  const priceBook = await resolveShoppingPriceBook(ctx, league, realm);
   const buildFileRaw = parsed.strings.get("--build-file");
   if (buildFileRaw !== undefined) {
     const doc = parseJsonOrFile(buildFileRaw, ctx.cwd);
@@ -341,7 +461,7 @@ async function resolveShoppingListInput(
           priceBook,
         )
       : parseOfflineItems(doc.items);
-    const gems = parseOfflineGems(doc.gems);
+    const gems = parseOfflineGems(doc.gems, lineageGemNames);
     const gradients = parseGradientsMap(doc.gradients);
     return {
       squireActive: hasSquireInOfflineBuildDoc(doc, gems),
@@ -388,7 +508,7 @@ async function resolveShoppingListInput(
 
   const loadBearingBySlot = extractLoadBearingBySlot(probeRes);
   const items = collectDaemonShoppingItems(itemsRes, loadBearingBySlot);
-  const gems = collectDaemonShoppingGems(skillsRes);
+  const gems = collectDaemonShoppingGems(skillsRes, lineageGemNames);
 
   const gradients = parseGradientsMap(isRecord(gradRes) ? gradRes.weights : {});
   const buildContext = extractDaemonBuildContext({
@@ -439,6 +559,9 @@ function formatShoppingListMarkdown(res: ShoppingListResult): string {
       `- [Consumable:${c.kind}] ${c.name} x${c.quantity} (~${c.totalPriceEx ?? "?"} Ex) -> ${c.tradeUrl}`,
     );
   }
+  for (const ls of res.lineageSupports ?? []) {
+    lines.push(`- [LineageSupport] ${ls.name} (Lv${ls.level}/${ls.quality}%) -> ${ls.tradeUrl}`);
+  }
   for (const w of res.warnings) {
     lines.push(`- [warning] ${w}`);
   }
@@ -452,6 +575,9 @@ function formatAppraiseMarkdown(res: AppraiseReportResult): string {
     `- Known uniques total: **${res.uniquesKnownTotalEx} Ex** (${res.uniquesKnownTotalDisplay} ${res.displayCurrency}) | Priced uniques: ${res.pricedUniqueSlots.length} | Unpriced uniques: ${res.unpricedUniqueSlots.length} | Rare slot links: ${res.rareSlotLinks.length}`,
     `- Pricing note: ${res.uniquePricingNote}`,
   ];
+  for (const ls of res.lineageSupports ?? []) {
+    lines.push(`- [LineageSupport] ${ls.name} (drop-only) -> ${ls.tradeUrl}`);
+  }
   for (const w of res.warnings) {
     lines.push(`- [warning] ${w}`);
   }

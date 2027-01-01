@@ -142,24 +142,23 @@ local function handle_eval_honest_dehydration(_params)
 			end
 		end
 
+		local off = {
+			conditionKilledRecently = false, conditionUsingCharm = false,
+			usePowerCharges = false, useFrenzyCharges = false, useEnduranceCharges = false,
+		}
+		local function with_ov(base, extra)
+			local t = copy_scenario(base)
+			for k, v in pairs(extra) do t[k] = v end
+			return t
+		end
+		local on = { conditionHitRecently = true, usePowerCharges = true, useFrenzyCharges = true, useEnduranceCharges = true }
 		local scenarios = {
 			{ name = "asLoaded", disableCharms = false, overlay = nil },
-			{ name = "PinnacleSustained", disableCharms = true, overlay = {
-				enemyIsBoss = "Pinnacle", conditionKilledRecently = false, conditionUsingCharm = false,
-				usePowerCharges = false, useFrenzyCharges = false, useEnduranceCharges = false,
-			} },
-			{ name = "Burst", disableCharms = true, overlay = {
-				enemyIsBoss = "Pinnacle", conditionKilledRecently = false, conditionHitRecently = true,
-				conditionUsingCharm = false, usePowerCharges = true, useFrenzyCharges = true, useEnduranceCharges = true,
-			} },
-			{ name = "WorstHit", disableCharms = true, overlay = {
-				enemyIsBoss = "Pinnacle", enemyDamageRollRange = 100, conditionKilledRecently = false,
-				conditionUsingCharm = false,
-			} },
-			{ name = "fullBuffedCeiling", disableCharms = false, overlay = {
-				enemyIsBoss = "None", conditionKilledRecently = true, conditionHitRecently = true,
-				usePowerCharges = true, useFrenzyCharges = true, useEnduranceCharges = true,
-			} },
+			{ name = "SameEnemySustained", disableCharms = true, overlay = off },
+			{ name = "PinnacleSustained", disableCharms = true, overlay = with_ov(off, { enemyIsBoss = "Pinnacle" }) },
+			{ name = "Burst", disableCharms = true, overlay = with_ov(on, { enemyIsBoss = "Pinnacle", conditionKilledRecently = false, conditionUsingCharm = false }) },
+			{ name = "WorstHit", disableCharms = true, overlay = { enemyIsBoss = "Pinnacle", enemyDamageRollRange = 100, conditionKilledRecently = false, conditionUsingCharm = false } },
+			{ name = "fullBuffedCeiling", disableCharms = false, overlay = with_ov(on, { enemyIsBoss = "None", conditionKilledRecently = true }) },
 		}
 
 		local out_sc = {}
@@ -197,10 +196,9 @@ local function handle_eval_honest_dehydration(_params)
 
 		out_sc.Raw = copy_scenario(out_sc.fullBuffedCeiling)
 
-		local as_loaded_d = (out_sc.asLoaded and out_sc.asLoaded.dps) or 0
-		local pin_d = (out_sc.PinnacleSustained and out_sc.PinnacleSustained.dps) or 0
-		local as_loaded_e = (out_sc.asLoaded and out_sc.asLoaded.totalEhp) or 0
-		local pin_e = (out_sc.PinnacleSustained and out_sc.PinnacleSustained.totalEhp) or 0
+		local function ratio(a, b) return (b > 0) and (math.floor((a / b) * 100 + 0.5) / 100) or 0 end
+		local d1, d2, d3 = (out_sc.asLoaded and out_sc.asLoaded.dps) or 0, (out_sc.SameEnemySustained and out_sc.SameEnemySustained.dps) or 0, (out_sc.PinnacleSustained and out_sc.PinnacleSustained.dps) or 0
+		local e1, e2, e3 = (out_sc.asLoaded and out_sc.asLoaded.totalEhp) or 0, (out_sc.SameEnemySustained and out_sc.SameEnemySustained.totalEhp) or 0, (out_sc.PinnacleSustained and out_sc.PinnacleSustained.totalEhp) or 0
 		return {
 			game = "poe2",
 			preservedQuestRewards = true,
@@ -208,8 +206,12 @@ local function handle_eval_honest_dehydration(_params)
 			strippedCharmAndUtopiaBloat = true,
 			baselineMode = "asLoaded",
 			scenarios = out_sc,
-			dpsInflationRatio = (pin_d > 0) and (math.floor((as_loaded_d / pin_d) * 100 + 0.5) / 100) or 0,
-			ehpInflationRatio = (pin_e > 0) and (math.floor((as_loaded_e / pin_e) * 100 + 0.5) / 100) or 0,
+			dpsInflationRatio = ratio(d1, d3),
+			ehpInflationRatio = ratio(e1, e3),
+			conditionDependencyDpsRatio = ratio(d1, d2),
+			conditionDependencyEhpRatio = ratio(e1, e2),
+			scenarioDeltaDpsRatio = ratio(d2, d3),
+			scenarioDeltaEhpRatio = ratio(e2, e3),
 			elapsedMs = now_ms() - t0,
 		}
 	end)
@@ -471,36 +473,23 @@ local function collect_spirit_breakdown(build)
 			local supports_out = {}
 			local active_reserved_flat = total_flat
 
+			local function sup_row(s, alloc)
+				return { name = s.name, nameZh = gem_tr_zh(s.skillId, s.name), skillId = s.skillId, baseFlat = s.baseFlat, reservedFlat = alloc }
+			end
 			if #raw_supports > 0 then
 				if active_base_flat + sup_base_sum == flat_pool then
 					active_reserved_flat = active_base_flat + pct_flat
 					for _, s in ipairs(raw_supports) do
-						supports_out[#supports_out + 1] = {
-							name = s.name,
-							nameZh = gem_tr_zh(s.skillId, s.name),
-							skillId = s.skillId,
-							baseFlat = s.baseFlat,
-							reservedFlat = s.baseFlat,
-						}
+						supports_out[#supports_out + 1] = sup_row(s, s.baseFlat)
 					end
 				elseif active_base_flat == 0 then
 					active_reserved_flat = pct_flat
 					local remaining = flat_pool
 					for si, s in ipairs(raw_supports) do
-						local alloc
-						if si == #raw_supports then
-							alloc = math.max(0, remaining)
-						else
-							alloc = math.min(remaining, math.floor(s.baseFlat * flat_pool / math.max(1, sup_base_sum) + 0.5))
-						end
+						local alloc = (si == #raw_supports) and math.max(0, remaining)
+							or math.min(remaining, math.floor(s.baseFlat * flat_pool / math.max(1, sup_base_sum) + 0.5))
 						remaining = math.max(0, remaining - alloc)
-						supports_out[#supports_out + 1] = {
-							name = s.name,
-							nameZh = gem_tr_zh(s.skillId, s.name),
-							skillId = s.skillId,
-							baseFlat = s.baseFlat,
-							reservedFlat = alloc,
-						}
+						supports_out[#supports_out + 1] = sup_row(s, alloc)
 					end
 				else
 					local denom = math.max(1, active_base_flat + sup_base_sum)
@@ -508,13 +497,7 @@ local function collect_spirit_breakdown(build)
 					for _, s in ipairs(raw_supports) do
 						local alloc = math.min(math.max(0, flat_pool - sup_alloc_sum), math.floor(s.baseFlat * flat_pool / denom + 0.5))
 						sup_alloc_sum = sup_alloc_sum + alloc
-						supports_out[#supports_out + 1] = {
-							name = s.name,
-							nameZh = gem_tr_zh(s.skillId, s.name),
-							skillId = s.skillId,
-							baseFlat = s.baseFlat,
-							reservedFlat = alloc,
-						}
+						supports_out[#supports_out + 1] = sup_row(s, alloc)
 					end
 					active_reserved_flat = pct_flat + math.max(0, flat_pool - sup_alloc_sum)
 				end
