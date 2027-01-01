@@ -218,20 +218,27 @@ function collectActiveGearGrants(snap: ActiveItemSetSnapshot): ParsedGearGrants 
  * a non-zero equip-order shortfall.
  */
 function simulateEquipOrderShortfalls(
-  base: { readonly str: number; readonly dex: number; readonly int: number },
+  base: {
+    readonly str: number | null;
+    readonly dex: number | null;
+    readonly int: number | null;
+  },
   refItems: readonly ParsedItemAttrProfile[],
 ): {
-  readonly availStr: number;
-  readonly availDex: number;
-  readonly availInt: number;
+  readonly availStr: number | null;
+  readonly availDex: number | null;
+  readonly availInt: number | null;
   readonly strShortfall: number;
   readonly dexShortfall: number;
   readonly intShortfall: number;
 } {
-  let curStr = base.str;
-  let curDex = base.dex;
-  let curInt = base.int;
+  let curStr: number | null = base.str !== null ? Math.max(0, base.str) : null;
+  let curDex: number | null = base.dex !== null ? Math.max(0, base.dex) : null;
+  let curInt: number | null = base.int !== null ? Math.max(0, base.int) : null;
   const pending = [...refItems];
+
+  const meets = (req: number, cur: number | null): boolean =>
+    req <= 0 || cur === null || req <= cur;
 
   let progressed = true;
   while (progressed && pending.length > 0) {
@@ -239,10 +246,10 @@ function simulateEquipOrderShortfalls(
     for (let i = pending.length - 1; i >= 0; i -= 1) {
       const it = pending[i];
       if (it === undefined) continue;
-      if (it.reqStr <= curStr && it.reqDex <= curDex && it.reqInt <= curInt) {
-        curStr += it.str;
-        curDex += it.dex;
-        curInt += it.int;
+      if (meets(it.reqStr, curStr) && meets(it.reqDex, curDex) && meets(it.reqInt, curInt)) {
+        if (curStr !== null) curStr += it.str;
+        if (curDex !== null) curDex += it.dex;
+        if (curInt !== null) curInt += it.int;
         pending.splice(i, 1);
         progressed = true;
       }
@@ -253,14 +260,20 @@ function simulateEquipOrderShortfalls(
   let dexShortfall = 0;
   let intShortfall = 0;
   for (const it of pending) {
-    if (it.reqStr > curStr) strShortfall = Math.max(strShortfall, it.reqStr - curStr);
-    if (it.reqDex > curDex) dexShortfall = Math.max(dexShortfall, it.reqDex - curDex);
-    if (it.reqInt > curInt) intShortfall = Math.max(intShortfall, it.reqInt - curInt);
+    if (curStr !== null && it.reqStr > 0 && it.reqStr > curStr) {
+      strShortfall = Math.max(strShortfall, it.reqStr - curStr);
+    }
+    if (curDex !== null && it.reqDex > 0 && it.reqDex > curDex) {
+      dexShortfall = Math.max(dexShortfall, it.reqDex - curDex);
+    }
+    if (curInt !== null && it.reqInt > 0 && it.reqInt > curInt) {
+      intShortfall = Math.max(intShortfall, it.reqInt - curInt);
+    }
   }
   return {
-    availStr: roundTo(curStr, 2),
-    availDex: roundTo(curDex, 2),
-    availInt: roundTo(curInt, 2),
+    availStr: curStr !== null ? roundTo(curStr, 2) : null,
+    availDex: curDex !== null ? roundTo(curDex, 2) : null,
+    availInt: curInt !== null ? roundTo(curInt, 2) : null,
     strShortfall: roundTo(strShortfall, 2),
     dexShortfall: roundTo(dexShortfall, 2),
     intShortfall: roundTo(intShortfall, 2),
@@ -358,20 +371,30 @@ export function computePostEquipPrereqMargins(params: {
 
   const equipOrder = simulateEquipOrderShortfalls(
     {
-      str: (mainStr ?? 0) - mainGrants.str,
-      dex: (mainDex ?? 0) - mainGrants.dex,
-      int: (mainInt ?? 0) - mainGrants.int,
+      str: mainStr !== null ? mainStr - mainGrants.str : null,
+      dex: mainDex !== null ? mainDex - mainGrants.dex : null,
+      int: mainInt !== null ? mainInt - mainGrants.int : null,
     },
     refGrants.items,
   );
 
   const buildEntry = (
-    mainCurrent: number,
+    mainCurrent: number | null,
     gearDelta: number,
     required: number,
-    preEquipAvailable: number,
+    preEquipAvailable: number | null,
     equipShortfall: number,
   ): CompareAttributePrereqEntry => {
+    if (mainCurrent === null) {
+      return {
+        mainCurrent: 0,
+        gearDelta: roundTo(gearDelta, 2),
+        mainPostEquip: Math.max(0, roundTo(gearDelta, 2)),
+        required: roundTo(required, 2),
+        netMarginAfterEquip: 0,
+        shortfall: 0,
+      };
+    }
     const mainPostEquip = roundTo(mainCurrent + gearDelta, 2);
     const postEquipShortfall = Math.max(0, roundTo(required - mainPostEquip, 2));
     const shortfall = Math.max(postEquipShortfall, equipShortfall);
@@ -385,26 +408,28 @@ export function computePostEquipPrereqMargins(params: {
       required: roundTo(required, 2),
       netMarginAfterEquip,
       shortfall,
-      ...(equipShortfall > 0 ? { preEquipAvailable, equipShortfall } : {}),
+      ...(equipShortfall > 0 && preEquipAvailable !== null
+        ? { preEquipAvailable, equipShortfall }
+        : {}),
     };
   };
 
   const str = buildEntry(
-    mainStr ?? 0,
+    mainStr,
     refGrants.str - mainGrants.str,
     reqStr,
     equipOrder.availStr,
     equipOrder.strShortfall,
   );
   const dex = buildEntry(
-    mainDex ?? 0,
+    mainDex,
     refGrants.dex - mainGrants.dex,
     reqDex,
     equipOrder.availDex,
     equipOrder.dexShortfall,
   );
   const int = buildEntry(
-    mainInt ?? 0,
+    mainInt,
     refGrants.int - mainGrants.int,
     reqInt,
     equipOrder.availInt,

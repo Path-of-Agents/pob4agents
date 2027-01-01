@@ -71,7 +71,7 @@ function buildIntakePanel(
     readBooleanOr(def, "chaosImmune", false) ||
     readBooleanOr(esChaosCi, "chaosImmune", false) ||
     readBooleanOr(esChaosCi, "isCI", false) ||
-    (summary.life <= 1 && (energyShield > 0 || resistsRaw.Chaos.final === 100));
+    (summary.life > 0 && summary.life <= 1 && (energyShield > 0 || resistsRaw.Chaos.final === 100));
   const rawChaosMaxHit = readFiniteNumber(def, "ChaosMaximumHitTaken", 0);
   const chaosImmune =
     readBooleanOr(def, "chaosImmune", false) ||

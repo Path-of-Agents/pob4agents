@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { Trade2QueryBody, Trade2StatGroup } from "@pob4agents/schema";
-import {
-  type HardFloorVerificationResult as HardAndAuditResult,
-  verifyQueryPreservesHardAndFloors,
-} from "../relax_link.js";
+import { verifyQueryPreservesHardAndFloors } from "../relax_link.js";
 import { lockSecurableQuery } from "../securable.js";
 
-export { type HardAndAuditResult, verifyQueryPreservesHardAndFloors };
+export { verifyQueryPreservesHardAndFloors };
 
 const AUTH_RETRY_FILTER_CAPS = [12, 6] as const;
 const GUEST_SOFT_RETRY_FILTER_CAPS = [4, 2] as const;

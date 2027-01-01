@@ -333,14 +333,14 @@ export function extractOfflineFixGapsFromXml(
   const rawChaosMaxHitInf = scanXmlOpenTags(xml, "PlayerStat", { caseInsensitive: true }).some(
     (tag) =>
       readXmlAttr(tag.header, "stat")?.trim() === "ChaosMaximumHitTaken" &&
-      /^inf/i.test(readXmlAttr(tag.header, "value")?.trim() ?? ""),
+      /^inf(?:inity)?$/i.test(readXmlAttr(tag.header, "value")?.trim() ?? ""),
   );
   const xmlLife = pstats.get("Life");
   const xmlEs = pstats.get("EnergyShield") ?? 0;
   const rawChaosTotal = hasPlayerStats ? (pstats.get("ChaosResist") ?? 0) : acc.chaos;
   const chaosImmune =
     rawChaosMaxHitInf ||
-    (xmlLife !== undefined && xmlLife <= 1 && (xmlEs > 0 || rawChaosTotal >= 100));
+    (xmlLife !== undefined && xmlLife > 0 && xmlLife <= 1 && (xmlEs > 0 || rawChaosTotal >= 100));
   const chaosMax = chaosImmune ? 100 : (pstats.get("ChaosResistMax") ?? 75);
 
   const fireTotal = hasPlayerStats
@@ -534,6 +534,7 @@ export function statSnapshotFromBuildSummary(raw: unknown): StatSnapshot {
     auditEsCi?.isCI === true ||
     auditEsCi?.chaosImmune === true ||
     (summaryLife !== undefined &&
+      summaryLife > 0 &&
       summaryLife <= 1 &&
       ((summaryEs !== undefined && summaryEs > 0) || rawChaosTotal >= 100));
   const chaosTotal = chaosImmune ? 100 : rawChaosTotal;

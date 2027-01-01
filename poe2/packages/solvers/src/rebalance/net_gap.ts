@@ -97,8 +97,8 @@ export function statSnapshotFromPobStats(
   const chaosOver = readStatNum(stats, "ChaosResistOverCap", 0);
   const rawChaosMaxHit = stats.ChaosMaximumHitTaken;
   const chaosHitInf =
-    (typeof rawChaosMaxHit === "number" && !Number.isFinite(rawChaosMaxHit)) ||
-    (typeof rawChaosMaxHit === "string" && /^inf/i.test(rawChaosMaxHit.trim()));
+    rawChaosMaxHit === Number.POSITIVE_INFINITY ||
+    (typeof rawChaosMaxHit === "string" && /^inf(?:inity)?$/i.test(rawChaosMaxHit.trim()));
   const lifeVal = hasStatNum(stats, "Life") ? readStatNum(stats, "Life", 0) : null;
   const esVal = readStatNum(stats, "EnergyShield", 0);
   const chaosImmune =
@@ -106,7 +106,7 @@ export function statSnapshotFromPobStats(
     stats.chaosImmune === true ||
     stats.isCI === true ||
     chaosHitInf ||
-    (lifeVal !== null && lifeVal <= 1 && (esVal > 0 || chaosRes >= 100));
+    (lifeVal !== null && lifeVal > 0 && lifeVal <= 1 && (esVal > 0 || chaosRes >= 100));
   const chaosMax = chaosImmune ? 100 : resolveResMax(stats, "Chaos", chaosRes, chaosOver);
   const chaosTotal = chaosImmune
     ? 100

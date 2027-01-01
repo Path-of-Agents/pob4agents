@@ -63,7 +63,7 @@ function spiritCompatContextFromBuildSummary(
   const isCI =
     root.isCI === true ||
     mergedDef.isCI === true ||
-    (life !== undefined && life <= 1 && energyShield !== undefined && energyShield > 0);
+    (life !== undefined && life > 0 && life <= 1 && energyShield !== undefined && energyShield > 0);
   const mainSkillName =
     typeof root.mainSkillName === "string" && root.mainSkillName.trim().length > 0
       ? root.mainSkillName.trim()

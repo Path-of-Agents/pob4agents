@@ -26,6 +26,7 @@ import {
   type BridgeClientFactory,
 } from "@pob4agents/lua-bridge";
 import { startDaemonServer } from "@pob4agents/pob2-cli";
+import { statSnapshotFromPobStats } from "@pob4agents/solvers";
 import { formatLoadIntakeMarkdown } from "../src/cli/commands/builds/intake_format.js";
 import { captureCli } from "./support/cli.js";
 
@@ -488,6 +489,181 @@ describe("Chaos Inoculation (CI) handling in load --intake and fix-gaps", () => 
       assert.equal(nonCiJson.allHardFloorsMet, false);
     } finally {
       await daemon.stop();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("never misclassifies Life=0 (uncomputed) or NaN/-Infinity ChaosMaximumHitTaken as Chaos Immune", async () => {
+    // 1. statSnapshotFromPobStats: Life=0 + ES=5000 must NOT be Chaos Immune.
+    const zeroLifeSnap = statSnapshotFromPobStats({
+      Life: 0,
+      EnergyShield: 5000,
+      FireResist: 75,
+      ColdResist: 75,
+      LightningResist: 75,
+      ChaosResist: 4,
+    });
+    assert.notEqual(zeroLifeSnap.chaosImmune, true);
+    assert.equal(zeroLifeSnap.chaosTotal, 4);
+
+    // 2. statSnapshotFromPobStats: NaN, -Infinity, and "-inf" ChaosMaximumHitTaken must NOT be Chaos Immune;
+    //    only strict +Infinity / "inf" qualifies.
+    for (const badHit of [Number.NaN, Number.NEGATIVE_INFINITY, "-inf", "-Infinity"] as const) {
+      const snap = statSnapshotFromPobStats({
+        Life: 2000,
+        EnergyShield: 5000,
+        ChaosResist: 4,
+        ChaosMaximumHitTaken: badHit,
+      });
+      assert.notEqual(
+        snap.chaosImmune,
+        true,
+        `ChaosMaximumHitTaken=${String(badHit)} must not trigger chaosImmune`,
+      );
+      assert.equal(snap.chaosTotal, 4);
+    }
+    const posInfSnap = statSnapshotFromPobStats({
+      Life: 1,
+      EnergyShield: 5000,
+      ChaosResist: 4,
+      ChaosMaximumHitTaken: Number.POSITIVE_INFINITY,
+    });
+    assert.equal(posInfSnap.chaosImmune, true);
+    assert.equal(posInfSnap.chaosTotal, 100);
+
+    // 3. Offline fix-gaps XML & build-summary with Life=0, ES=5000 must NOT suppress ChaosTarget=75%!
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ci-neg-"));
+    try {
+      const zeroLifeXml = path.join(tmp, "zero_life.xml");
+      const zeroLifeSummary = path.join(tmp, "zero_life_summary.json");
+      fs.writeFileSync(
+        zeroLifeXml,
+        NON_CI_BUILD_XML.replace(
+          '<PlayerStat stat="Life" value="2800"/>',
+          '<PlayerStat stat="Life" value="0"/>',
+        ).replace(
+          '<PlayerStat stat="EnergyShield" value="0"/>',
+          '<PlayerStat stat="EnergyShield" value="5000"/>',
+        ),
+        "utf8",
+      );
+      fs.writeFileSync(
+        zeroLifeSummary,
+        JSON.stringify({
+          summary: {
+            level: 90,
+            life: 0,
+            defence: {
+              EnergyShield: 5000,
+              FireResist: 75,
+              FireOvercap: 25,
+              ColdResist: 75,
+              ColdOvercap: 25,
+              LightningResist: 75,
+              LightningOvercap: 25,
+              ChaosResist: 4,
+            },
+          },
+        }),
+        "utf8",
+      );
+      const env: NodeJS.ProcessEnv = { POB2_NO_CHANGELOG_NOTICE: "1" };
+
+      const xmlRes = await captureCli(["fix-gaps", "--build", zeroLifeXml, "--json"], { env });
+      assert.equal(xmlRes.code, 0, `${xmlRes.stdout}\n${xmlRes.stderr}`);
+      const xmlJson: unknown = JSON.parse(xmlRes.stdout);
+      assert.ok(isRecord(xmlJson));
+      assert.notEqual(xmlJson.chaosImmune, true);
+      assert.equal(xmlJson.chaosTarget, 75);
+
+      const sumRes = await captureCli(["fix-gaps", "--build-summary", zeroLifeSummary, "--json"], {
+        env,
+      });
+      assert.equal(sumRes.code, 0, `${sumRes.stdout}\n${sumRes.stderr}`);
+      const sumJson: unknown = JSON.parse(sumRes.stdout);
+      assert.ok(isRecord(sumJson));
+      assert.notEqual(sumJson.chaosImmune, true);
+      assert.equal(sumJson.chaosTarget, 75);
+
+      // 4. load --intake payload with Life=0, ES=5000 (and no esChaosCi.isCI) must keep Chaos 4/75, NOT 100% (CI).
+      const zeroLifeTransport: BridgeTransport = {
+        async start() {
+          return ok(undefined);
+        },
+        async request(req) {
+          if (req.method === "get_build_info") {
+            return ok({
+              id: req.id,
+              result: {
+                classId: 7,
+                className: "Sorceress",
+                ascendClassName: "Stormweaver",
+                level: 90,
+                treeVersion: "1_0",
+              },
+              durationMs: 1,
+            });
+          }
+          if (req.method === "get_stats") {
+            return ok({
+              id: req.id,
+              result: {
+                stats: {
+                  CombinedDPS: 10000,
+                  TotalEHP: 20000,
+                  Life: 0,
+                  EnergyShield: 5000,
+                  FireResist: 75,
+                  ColdResist: 75,
+                  LightningResist: 75,
+                  ChaosResist: 4,
+                  ChaosResistMax: 75,
+                },
+              },
+              durationMs: 1,
+            });
+          }
+          if (req.method === "deep_audit_probe") {
+            return ok({
+              id: req.id,
+              result: {
+                esChaosCi: { isCI: false, chaosImmune: false },
+                resists: {
+                  Fire: { final: 75, total: 95, cap: 75 },
+                  Cold: { final: 75, total: 95, cap: 75 },
+                  Lightning: { final: 75, total: 95, cap: 75 },
+                  Chaos: { final: 4, total: 4, cap: 75 },
+                },
+              },
+              durationMs: 1,
+            });
+          }
+          if (req.method === "eval_honest_dehydration") {
+            return ok({ id: req.id, result: { scenarios: {} }, durationMs: 1 });
+          }
+          if (req.method === "list_items") {
+            return ok({ id: req.id, result: { items: [], slots: [] }, durationMs: 1 });
+          }
+          if (req.method === "list_skills") {
+            return ok({ id: req.id, result: { mainSocketGroup: 1, groups: [] }, durationMs: 1 });
+          }
+          return ok({ id: req.id, result: { ok: true }, durationMs: 1 });
+        },
+        async health() {
+          return ok({ ready: true, backend: "luajit", engineVersion: "0.28.1" });
+        },
+        async close() {},
+      };
+      const diag = await diagnoseBuild(zeroLifeTransport);
+      const payload = buildCompactIntakePayload({
+        loadResult: { target: "main", sourceKind: "pob2_xml", sourceLabel: "zero.xml" },
+        diagnoseResult: diag,
+        redTextGate: diag.redTextGate,
+      });
+      const panel = isRecord(payload.panel) ? payload.panel : {};
+      const resists = isRecord(panel.resists) ? panel.resists : {};
+      assert.equal(resists.Chaos, "4/75");
+    } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

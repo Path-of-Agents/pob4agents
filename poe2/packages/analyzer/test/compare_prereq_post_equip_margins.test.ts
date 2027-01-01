@@ -185,4 +185,65 @@ describe("compare_prereqs post-equip net Spirit and attribute margins", () => {
     assert.equal(prereq.attributes.str.netMarginAfterEquip, 45);
     assert.equal(prereq.attributes.hasShortfall, false);
   });
+
+  it("avoids phantom shortfalls when a main attribute stat is missing/null while gear grants that attribute", () => {
+    const mainXml = makeXml({
+      spirit: 100,
+      spiritUnreserved: 50,
+      // mainStr intentionally omitted (null) while main gear grants +40 Str!
+      int: 160,
+      itemsXml: `<Item id="1">Rarity: RARE\nBrawn Band\nHeavy Belt\nImplicits: 0\n+40 to Strength\n</Item>`,
+      slotsXml: `<Slot name="Belt" itemId="1"/>`,
+    });
+    const refXml = makeXml({
+      spirit: 100,
+      spiritUnreserved: 50,
+      int: 160,
+      itemsXml: `<Item id="1">Rarity: RARE\nCloth Sash\nCloth Belt\nImplicits: 0\n+60 to maximum Energy Shield\n</Item>`,
+      slotsXml: `<Slot name="Belt" itemId="1"/>`,
+    });
+
+    const prereq = computeComparePrereqDiff(mainXml, refXml);
+    assert.ok(prereq.attributes !== undefined);
+    assert.equal(prereq.attributes.str.shortfall, 0);
+    assert.equal(prereq.attributes.str.equipShortfall, undefined);
+    assert.equal(prereq.attributes.dex.shortfall, 0);
+    assert.equal(prereq.attributes.int.shortfall, 0);
+    assert.equal(prereq.attributes.hasShortfall, false);
+  });
+
+  it("detects a 2-item circular attribute deadlock where each item requires the other item's grant", () => {
+    const mainXml = makeXml({
+      spirit: 100,
+      spiritUnreserved: 50,
+      str: 100,
+      dex: 100,
+      int: 80,
+      itemsXml: `<Item id="1">Rarity: RARE\nPlain Gloves\nLinen Wraps\nImplicits: 0\n+20 to maximum Life\n</Item>`,
+      slotsXml: `<Slot name="Gloves" itemId="1"/>`,
+    });
+    const refXml = makeXml({
+      spirit: 100,
+      spiritUnreserved: 50,
+      str: 130,
+      dex: 130,
+      int: 80,
+      itemsXml: [
+        `<Item id="1">Rarity: RARE\nItem A\nFull Plate\nRequires Level 70, 130 Dex\nImplicits: 0\n+30 to Strength\n</Item>`,
+        `<Item id="2">Rarity: RARE\nItem B\nFalcon Jacket\nRequires Level 70, 130 Str\nImplicits: 0\n+30 to Dexterity\n</Item>`,
+      ].join("\n    "),
+      slotsXml: `<Slot name="Body Armour" itemId="1"/>\n      <Slot name="Gloves" itemId="2"/>`,
+    });
+
+    const prereq = computeComparePrereqDiff(mainXml, refXml);
+    assert.ok(prereq.attributes !== undefined);
+    // Post-equip totals would be 130/130, but starting at 100/100 neither Item A nor Item B can be equipped first!
+    assert.equal(prereq.attributes.str.mainPostEquip, 130);
+    assert.equal(prereq.attributes.dex.mainPostEquip, 130);
+    assert.equal(prereq.attributes.str.equipShortfall, 30);
+    assert.equal(prereq.attributes.dex.equipShortfall, 30);
+    assert.equal(prereq.attributes.str.shortfall, 30);
+    assert.equal(prereq.attributes.dex.shortfall, 30);
+    assert.equal(prereq.attributes.hasShortfall, true);
+  });
 });

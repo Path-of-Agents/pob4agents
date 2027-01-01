@@ -2,7 +2,7 @@
 import { isRecord, ownValue, readNonBlankString, readOptionalNumber } from "@pob4agents/core";
 import type { AttributeKey, AttributeNodeInfo } from "@pob4agents/solvers";
 
-export function parseOverrideAttr(rawOv: unknown): AttributeKey | null {
+function parseOverrideAttr(rawOv: unknown): AttributeKey | null {
   if (typeof rawOv === "number") {
     if (rawOv === 1) return "str";
     if (rawOv === 2) return "dex";
