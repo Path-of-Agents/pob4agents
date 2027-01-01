@@ -159,7 +159,10 @@ export function replayBlueflame(events: readonly BlueflameEvent[], rules: Bluefl
 /**
  * Experimental alternative to dischargeDamage. Call once per actual trigger, passing
  * that trigger's own base rolls. The caller checks weapon cooldown and supplies any
- * conversion and gain together, before output filtering. No target multipliers here.
+ * conversion and gain for ONE complete roll, before filtering each hit's outputs.
+ * Resolves deterministic per-hit expectations once. damage sums the trigger, groups
+ * holds per-hit values and counts for target multipliers. Top-level flags describe
+ * the first hit. This does not simulate damage variance or new applications.
  * Only the three tracked ailments are considered. The shock condition for increased
  * damage is independent of how many shocks still increase damage taken.
  */
@@ -171,9 +174,9 @@ export function estimateDischargeHit(
   },
   source: "support" | "weapon",
   shockCondition: "before" | "remaining",
-  resolveHit: (
-    scaled: Readonly<DischargeDamage>,
-  ) => DischargeDamage & { convertedChaos?: number } = (scaled) => scaled,
+  resolveHit: (roll: Readonly<DischargeDamage>) => DischargeDamage & { convertedChaos?: number } = (
+    roll,
+  ) => roll,
 ) {
   validateDamage(base);
   const { before, spent } = event;
@@ -187,30 +190,46 @@ export function estimateDischargeHit(
   if (!spent.ignite && (weapon || (!spent.shock && !spent.freeze))) return null;
 
   const copies = weapon ? 1 : Math.max(1, spent.freeze);
-  const scaled = {
-    fire: base.fire * copies,
-    lightning: base.lightning * copies,
-    cold: base.cold * copies,
-  };
-  validateDamage(scaled);
-  const hit = resolveHit(scaled);
+  const hit = resolveHit({ ...base });
   validateDamage(hit);
   const chaos = hit.convertedChaos ?? 0;
   if (!Number.isFinite(chaos) || chaos < 0) throw new RangeError("Invalid converted chaos damage");
 
   const shocksForTaken = weapon ? before.shocks : before.shocks - spent.shock;
-  const shocksForCondition = shockCondition === "before" ? before.shocks : shocksForTaken;
-  const frozen = before.freezeUses > 0;
-  return {
-    copies,
+  const remainingFreeze = before.freezeUses - spent.freeze;
+  const group = (first: boolean, frozen: boolean, count: number) => ({
+    count,
+    frozen,
+    hasElementalAilment:
+      frozen ||
+      (first && shockCondition === "before" ? before.shocks : shocksForTaken) > 0 ||
+      (before.ignited && !spent.ignite),
     damage: {
-      fire: spent.ignite ? hit.fire : 0,
-      lightning: !weapon && spent.shock ? hit.lightning : 0,
+      fire: first && spent.ignite ? hit.fire : 0,
+      lightning: first && !weapon && spent.shock ? hit.lightning : 0,
       cold: !weapon && spent.freeze ? hit.cold : 0,
       chaos,
     },
+  });
+
+  // Weapon keeps its separate timing hypothesis. Support spends one Freeze use
+  // before each hit. Group identical middle hits without allocating per use.
+  const first = group(true, before.freezeUses > Number(!weapon && spent.freeze > 0), 1);
+  const groups = [first];
+  if (copies > 1) {
+    const middle = copies - 1 - Number(remainingFreeze === 0);
+    if (middle > 0) groups.push(group(false, true, middle));
+    if (!remainingFreeze) groups.push(group(false, false, 1));
+  }
+  const damage = { ...first.damage, cold: first.damage.cold * copies, chaos: chaos * copies };
+  validateDamage(damage);
+  if (!Number.isFinite(damage.chaos)) throw new RangeError("Invalid converted chaos damage");
+  return {
+    copies,
+    damage,
+    groups,
     shocksForTaken,
-    frozen,
-    hasElementalAilment: frozen || shocksForCondition > 0 || (before.ignited && !spent.ignite),
+    frozen: first.frozen,
+    hasElementalAilment: first.hasElementalAilment,
   };
 }

@@ -13,6 +13,11 @@ export {
   replayBlueflame,
 } from "./blueflame.js";
 export {
+  type DualDischargeEvent,
+  type DualDischargeOptions,
+  estimateDualDischarge,
+} from "./dual-discharge.js";
+export {
   type EarthshatterDpsEstimate,
   type EarthshatterDpsInput,
   estimateEarthshatterDps,
