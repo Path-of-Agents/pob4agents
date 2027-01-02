@@ -282,9 +282,11 @@ Huge thanks to everyone who contributed PRs, in-game mechanics verification, and
 
 ### Community Contributors (Most Recent First)
 
-- [**@crazydb911**](https://github.com/crazydb911): Fixed `item inspect` parsing for PoB2 `Crafted: true` headers, `{prefix}`/`{suffix}` tags, and unrolled modifier ranges.
-- [**@lifan-builds**](https://github.com/lifan-builds): Fixed Trade2 structured modifier rolled-value extraction and local reranking scoring.
-- [**@liuzhanhao-923**](https://github.com/liuzhanhao-923): Blueflame Bracers & Elemental Discharge ailment-replay experimental module and in-game frame verification.
+- [**@liuzhanhao-923**](https://github.com/liuzhanhao-923): Blueflame Bracers & Elemental Discharge ailment-replay experimental module and in-game frame verification, Elemental Discharge base-before-gain fix, support/weapon hit comparison, and per-Freeze Elemental Discharge / dual-trigger DPS estimate.
+- [**@L61**](https://github.com/L61): Reject unsupported `spirit --apply` before contacting the daemon.
+- [**@lifan-builds**](https://github.com/lifan-builds): Fixed Trade2 structured modifier rolled-value extraction and local reranking scoring, preserved socket/rune headers in Trade2 item text, and validated per-group min/max bounds on multi-weight guest Trade2 queries.
+- [**@crazydb911**](https://github.com/crazydb911): Fixed `item inspect` parsing for PoB2 `Crafted: true` headers, `{prefix}`/`{suffix}` tags, and unrolled modifier ranges; added local `zh-rTW` runtime dictionary lookup for `instill lookup` / `ground` and optional multilingual offline Ground reference pack.
+- [**@MYTH-D817**](https://github.com/MYTH-D817): Experimental Earthshatter expected-DPS estimate.
 - [**@sdwjh**](https://github.com/sdwjh): `--max-output-bytes` output guardrail, CN Trade2 `sort` fix, and Skill anti-guesswork guardrails.
 - [**@wow121**](https://github.com/wow121): GGG rate-limit response header merging fix.
 - [**@gio-XD**](https://github.com/gio-XD): Explicit engine ref handling and legacy Ward flag fix.
