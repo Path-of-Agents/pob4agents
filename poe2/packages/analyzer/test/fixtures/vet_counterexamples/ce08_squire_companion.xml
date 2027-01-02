@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" mainSocketGroup="1" className="Duelist" ascendClassName="Knight" characterLevelAutoMode="false"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="3" classInternalId="3" ascendClassId="2" secondaryAscendClassId="nil" ascendancyInternalId="Duelist2" nodes="39383,15395,52006" masteryEffects="">
+      <WeaponSet1 nodes=""/>
+      <WeaponSet2 nodes=""/>
+      <Sockets/>
+      <Overrides/>
+    </Spec>
+  </Tree>
+  <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="nil" label="">
+        <Gem count="1" skillId="LeapSlamPlayer" gemId="Metadata/Items/Gems/SkillGemLeapSlam" variantId="LeapSlam" nameSpec="Leap Slam" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="nil" includeInFullDPS="nil" label="Summon Squire">
+        <Gem count="1" skillId="SquireCompanionPlayer" gemId="Metadata/Items/Gems/SkillGemAscendancySquireCompanion" variantId="SquireCompanion" nameSpec="Summon Squire" level="20" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+        <Gem count="1" skillId="RapidAssaultPlayer" gemId="Metadata/Items/Gems/SkillGemRapidAssault" variantId="RapidAssault" nameSpec="Rapid Assault" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+        <Gem count="1" skillId="IntimidatePlayer" gemId="Metadata/Items/Gems/SkillGemIntimidate" variantId="Intimidate" nameSpec="Intimidate" level="20" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+        <Gem count="1" skillId="SupportRagePlayerThree" gemId="Metadata/Items/Gems/SkillGemRageSupportThree" variantId="RageSupportThree" nameSpec="Rage III" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+      </Skill>
+      <Skill enabled="false" mainActiveSkill="nil" includeInFullDPS="nil" label="" source="Tree:52006">
+        <Gem count="1" skillId="SquireCompanionPlayer" gemId="Metadata/Items/Gems/SkillGemAscendancySquireCompanion" variantId="SquireCompanion" nameSpec="Summon Squire" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default"/>
+  </Config>
+  <Items activeItemSet="1" useSecondWeaponSet="false" weaponSet="1" showStatDifferences="true">
+    <Item id="1">
+Rarity: RARE
+Player Baseline Sword
+Broadsword
+Implicits: 0
++20 to Strength
+Adds 20 to 40 Physical Damage
+    </Item>
+    <Item id="101">
+Rarity: RARE
+Squire Extreme Blade
+Broadsword
+Implicits: 0
++500 to Strength
+Adds 500 to 1000 Physical Damage
+    </Item>
+    <Item id="102">
+Rarity: RARE
+Squire Extreme Shield
+Braced Tower Shield
+Implicits: 0
++5000 to maximum Life
++200% to Fire Resistance
+    </Item>
+    <Item id="103">
+Rarity: RARE
+Squire Extreme Helm
+Soldier Greathelm
+Implicits: 0
++500 to Dexterity
++200% to Cold Resistance
+    </Item>
+    <Item id="104">
+Rarity: RARE
+Squire Extreme Chest
+Maraketh Cuirass
+Implicits: 0
++5000 to maximum Energy Shield
++200% to Lightning Resistance
+    </Item>
+    <Item id="105">
+Rarity: RARE
+Squire Extreme Gloves
+Baroque Gloves
+Implicits: 0
++500 to Intelligence
++200% to Chaos Resistance
+    </Item>
+    <Item id="106">
+Rarity: RARE
+Squire Extreme Boots
+Cinched Boots
+Implicits: 0
++100 to Spirit
+50% increased Movement Speed
+    </Item>
+    <ItemSet id="1" useSecondWeaponSet="false" weaponSet="1" title="Default">
+      <Slot name="Weapon 1" itemId="1"/>
+    </ItemSet>
+    <ItemSet id="2" useSecondWeaponSet="false" weaponSet="1" title="[Squire] Equipment">
+      <Slot name="Weapon 1" itemId="101"/>
+      <Slot name="Weapon 2" itemId="102"/>
+      <Slot name="Helmet" itemId="103"/>
+      <Slot name="Body Armour" itemId="104"/>
+      <Slot name="Gloves" itemId="105"/>
+      <Slot name="Boots" itemId="106"/>
+    </ItemSet>
+  </Items>
+  <Notes></Notes>
+</PathOfBuilding2>

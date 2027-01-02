@@ -257,9 +257,10 @@ export function alignChaosInoculationMaxHit(
     ? parseNumericOrNull(rawCoreStats.ChaosMaximumHitTaken)
     : null;
   const isChaosInoculation =
-    (life <= 1 &&
+    (life > 0 &&
+      life <= 1 &&
       (energyShield > 0 || chaosResist === 100 || rawChaosMaxHit === Number.POSITIVE_INFINITY)) ||
-    (rawChaosMaxHit !== null && !Number.isFinite(rawChaosMaxHit));
+    rawChaosMaxHit === Number.POSITIVE_INFINITY;
   if (!isChaosInoculation) {
     return;
   }

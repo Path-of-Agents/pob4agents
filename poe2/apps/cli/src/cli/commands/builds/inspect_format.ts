@@ -102,7 +102,7 @@ export function formatSummaryMarkdown(
   };
   const isCI =
     (auditEsCi !== null && readBooleanOr(auditEsCi, "isCI", false)) ||
-    (life <= 1 && (energyShield > 0 || chRes === 100));
+    (life > 0 && life <= 1 && (energyShield > 0 || chRes === 100));
 
   const resistLine = [
     formatSingleResist("Fire", fRes, resolveOvercap("Fire")),

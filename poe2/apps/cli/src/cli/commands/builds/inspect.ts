@@ -33,6 +33,13 @@ import {
   formatSquireItemsSectionMarkdown,
   formatSquireSkillsSectionMarkdown,
 } from "./squire_format.js";
+import {
+  emitVetShortCardOutput,
+  isPlainNoLinkGuideText,
+  normalizeOptionalCardFlagArgs,
+  parseCardFlags,
+  tryRecoverRawXml,
+} from "./vet_card_helper.js";
 
 function resolveTarget(
   parsed: ReturnType<typeof parseSubFlags>,
@@ -114,11 +121,20 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
 
 async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
-    ctx.subArgs,
+    normalizeOptionalCardFlagArgs(ctx.subArgs),
     {
       positionals: 1,
       booleans: ["--clipboard", "--node-power", "--all-red", "--full"],
-      strings: ["--target", "--slot", "--overcap", "--chaos-floor", "--file", "--include"],
+      strings: [
+        "--target",
+        "--slot",
+        "--overcap",
+        "--chaos-floor",
+        "--file",
+        "--include",
+        "--card",
+        "--card-format",
+      ],
     },
     "diagnose",
   );
@@ -138,27 +154,37 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
   const includeNodePower = parsed.booleans.get("--node-power") === true;
   const allRed = parsed.booleans.get("--all-red") === true;
   const full = parsed.booleans.get("--full") === true;
-  const rpcFull = wantsFullRpcForDisplay(ctx, full);
+  const cardFlags = parseCardFlags(
+    parsed.strings.get("--card"),
+    parsed.strings.get("--card-format"),
+    "diagnose",
+  );
+  const rpcFull = cardFlags.enabled || wantsFullRpcForDisplay(ctx, full);
 
   const useClipboard = parsed.booleans.get("--clipboard") === true;
   const fileFlag = parsed.strings.get("--file");
   const inlinePos = parsed.positionals[0];
 
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
+  const effectiveInclude = cardFlags.enabled
+    ? (["items", "skills", "spirit"] as const)
+    : includeSections;
   const rpcParams: DaemonRpcParams<"diagnose"> = {
     target,
     overcap,
     chaos_floor: chaosFloor,
     node_power: includeNodePower,
-    ...(includeSections.length > 0 ? { include: includeSections } : {}),
+    ...(effectiveInclude.length > 0 ? { include: effectiveInclude } : {}),
     ...(allRed ? { all_red: true } : {}),
     ...(rpcFull ? { full: true } : {}),
     ...(isOffline ? { offline: true } : {}),
     ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
     ...(ctx.flags.autonomous ? { autonomous: true } : {}),
-    ...(ctx.flags.json ? { consume_soft_banner: false } : {}),
+    ...(ctx.flags.json || cardFlags.enabled ? { consume_soft_banner: false } : {}),
   };
 
+  let rawXmlForCard: string | undefined;
+  let cardSourceLabel = target;
   if (useClipboard || fileFlag !== undefined || inlinePos !== undefined) {
     const resolvedInput = resolveCliInput({
       inline: inlinePos,
@@ -173,20 +199,69 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
       !resolvedInput.fromClipboard &&
       resolvedInput.sourceLabel.toLowerCase().endsWith(".json") &&
       fs.existsSync(resolvedInput.sourceLabel);
-    rpcParams.source = isJsonFile ? resolvedInput.sourceLabel : resolvedInput.content;
-    rpcParams.sourceLabel =
+    const label =
       resolvedInput.sourceLabel !== "inline" &&
       resolvedInput.sourceLabel !== "stdin" &&
       !resolvedInput.fromClipboard
         ? path.basename(resolvedInput.sourceLabel)
         : resolvedInput.sourceLabel;
+    cardSourceLabel = label;
+    if (cardFlags.enabled && !isJsonFile && isPlainNoLinkGuideText(resolvedInput.content)) {
+      return emitVetShortCardOutput({
+        ctx,
+        cardFlags,
+        sourceKind: "no_link_guide",
+        sourceLabel: label,
+        rawText: resolvedInput.content,
+      });
+    }
+    rawXmlForCard = isJsonFile ? undefined : tryRecoverRawXml(resolvedInput.content);
+    rpcParams.source = isJsonFile ? resolvedInput.sourceLabel : resolvedInput.content;
+    rpcParams.sourceLabel = label;
   }
 
-  const res = await callDaemon("diagnose", rpcParams, {
-    runtimeDir: ctx.runtimeDir,
-    env: ctx.env,
-    platform: ctx.options.platform,
-  });
+  let res: Record<string, unknown> | undefined;
+  try {
+    res = await callDaemon("diagnose", rpcParams, {
+      runtimeDir: ctx.runtimeDir,
+      env: ctx.env,
+      platform: ctx.options.platform,
+    });
+  } catch (err) {
+    if (cardFlags.enabled && isOffline && rawXmlForCard !== undefined) {
+      return emitVetShortCardOutput({
+        ctx,
+        cardFlags,
+        sourceKind: "xml",
+        sourceLabel: cardSourceLabel,
+        rawXml: rawXmlForCard,
+      });
+    }
+    throw err;
+  }
+
+  if (cardFlags.enabled) {
+    if (rawXmlForCard === undefined) {
+      try {
+        const exp = await callDaemon(
+          "export",
+          { target, include_xml: true, format: "xml" },
+          { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
+        );
+        rawXmlForCard = readStringOr(exp, "xml") || tryRecoverRawXml(readStringOr(exp, "code"));
+      } catch {
+        // Fallback cleanly to DiagnoseResult-only pre-compression extraction.
+      }
+    }
+    return emitVetShortCardOutput({
+      ctx,
+      cardFlags,
+      sourceKind: "xml",
+      sourceLabel: cardSourceLabel,
+      rawXml: rawXmlForCard,
+      diagnoseRaw: res,
+    });
+  }
   const summaryRec = isRecord(res.summary) ? res.summary : {};
   const auditRec = isRecord(res.audit) ? res.audit : {};
   const auditForMd = {

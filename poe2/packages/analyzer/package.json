@@ -12,6 +12,10 @@
     "./slim": {
       "types": "./dist/src/slim.d.ts",
       "default": "./dist/src/slim.js"
+    },
+    "./vet": {
+      "types": "./dist/src/vet/index.d.ts",
+      "default": "./dist/src/vet/index.js"
     }
   },
   "scripts": {

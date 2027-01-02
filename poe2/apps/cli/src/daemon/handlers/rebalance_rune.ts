@@ -210,7 +210,7 @@ export async function runLiveSpiritAudit(
   const mana = readOptionalNumber(rawStats, "Mana") ?? 0;
   const life = readOptionalNumber(rawStats, "Life") ?? 0;
   const energyShield = readOptionalNumber(rawStats, "EnergyShield") ?? 0;
-  const isCI = life <= 1 && energyShield > 0;
+  const isCI = life > 0 && life <= 1 && energyShield > 0;
   const hasBloodMagic = mana <= 0;
 
   const currentReservations = breakdownProbeOk

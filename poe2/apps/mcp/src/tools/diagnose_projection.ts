@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { diagnoseBuild } from "@pob4agents/analyzer";
+import { extractVetFactsSync, renderVetShortCard } from "@pob4agents/analyzer/vet";
 import { normalizeResponseLimit } from "../security.js";
 import {
   compactCookbookNotes,
@@ -178,6 +179,7 @@ function prioritizeWarnings(warnings: readonly string[], maxCount: number): read
 }
 
 interface ProjectionBudgetState {
+  includeVetCard: boolean;
   includeSecondaryAudit: boolean;
   includeNotesPreview: boolean;
   impactfulSummaryLimit: number;
@@ -198,6 +200,7 @@ function assembleProjectedDiagnose(
   diag: DiagnoseBuildOutput,
   buildId: string,
   baseWarnings: readonly string[],
+  vetCardText: string,
   state: ProjectionBudgetState,
 ): Record<string, unknown> {
   const findingSlice = compactFindings(diag.findings, state.findingsLimit, state.allowedSeverities);
@@ -244,6 +247,7 @@ function assembleProjectedDiagnose(
     versionStamp: diag.versionStamp,
     ...(diag.reviewFlag !== undefined ? { reviewFlag: diag.reviewFlag } : {}),
     agent_rules: MCP_COMPACT_AGENT_RULES,
+    ...(state.includeVetCard && vetCardText.length > 0 ? { vetCard: vetCardText } : {}),
     redTextGate: diag.redTextGate,
     summary: compactSummary(diag.summary, {
       includeCoreStats: state.includeCoreStats,
@@ -271,6 +275,14 @@ function buildProjectionTrimSteps(
   state: ProjectionBudgetState,
 ): ReadonlyArray<{ readonly label: string; readonly apply: () => boolean }> {
   return [
+    {
+      label: "vetCard",
+      apply: () => {
+        if (!state.includeVetCard) return false;
+        state.includeVetCard = false;
+        return true;
+      },
+    },
     {
       label: "notes.preview+secondaryAudit",
       apply: () => {
@@ -413,7 +425,18 @@ export function projectDiagnoseForMcp(
   const baseWarnings = options.warnings ?? diag.warnings ?? [];
   const droppedSections: string[] = [];
 
+  const vetCardText = renderVetShortCard(
+    extractVetFactsSync({
+      mode: "vet",
+      sourceKind: "xml",
+      sourceLabel: options.buildId,
+      diagnoseResult: diag,
+    }),
+    { projection: "qq", maxBytes: 900 },
+  ).text;
+
   const state: ProjectionBudgetState = {
+    includeVetCard: true,
     includeSecondaryAudit: true,
     includeNotesPreview: diag.notes.hasNotes,
     impactfulSummaryLimit: 8,
@@ -430,14 +453,14 @@ export function projectDiagnoseForMcp(
     includeResistanceElements: true,
   };
 
-  let payload = assembleProjectedDiagnose(diag, options.buildId, baseWarnings, state);
+  let payload = assembleProjectedDiagnose(diag, options.buildId, baseWarnings, vetCardText, state);
   for (const step of buildProjectionTrimSteps(state)) {
     if (utf8JsonBytes(payload) <= limit) {
       break;
     }
     if (step.apply()) {
       droppedSections.push(step.label);
-      payload = assembleProjectedDiagnose(diag, options.buildId, baseWarnings, state);
+      payload = assembleProjectedDiagnose(diag, options.buildId, baseWarnings, vetCardText, state);
     }
   }
 

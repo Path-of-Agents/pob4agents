@@ -11,6 +11,7 @@ import {
   resolveFullPoe2BuildSource,
   updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
+import { extractVetFactsSync, renderVetShortCard } from "@pob4agents/analyzer/vet";
 import { classifyImportInput, extractEquippedItemsFromXml } from "@pob4agents/build-import";
 import { GAME_ID, readStringOr } from "@pob4agents/core";
 import { translatePoe2ClassOrAscendancy } from "@pob4agents/game-data";
@@ -175,11 +176,23 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
           missingWarnings,
         );
 
+        const vetFacts = extractVetFactsSync({
+          mode: "vet",
+          sourceKind: resolved.sourceKind === "pob2_xml" ? "xml" : "share_link",
+          sourceLabel: resolved.sourceLabel,
+          rawXml: resolved.xml,
+        });
+        const vetCardText = renderVetShortCard(vetFacts, {
+          projection: "qq",
+          maxBytes: 900,
+        }).text;
+
         const basePayload: Record<string, unknown> = {
           ok: true,
           game: GAME_ID,
           build_id: cached.buildId,
           summary_zh: buildLocalizedSummaryLine(mergedInfo, lang),
+          vetCard: vetCardText,
           agent_rules: MCP_COMPACT_AGENT_RULES,
           sourceKind: resolved.sourceKind,
           sourceLabel: resolved.sourceLabel,

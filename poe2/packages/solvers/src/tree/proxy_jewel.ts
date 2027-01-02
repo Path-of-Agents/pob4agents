@@ -93,7 +93,7 @@ export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildPr
   const hasMindOverMatter =
     input.hasMindOverMatter === true || keystonesLow.has("mind over matter");
 
-  const isCi = life <= 1 && es > 0;
+  const isCi = life > 0 && life <= 1 && es > 0;
   const isEsPrimary = isCi || (es >= life * 0.8 && es >= 500);
   const isManaPrimary =
     hasEldritchBattery ||
