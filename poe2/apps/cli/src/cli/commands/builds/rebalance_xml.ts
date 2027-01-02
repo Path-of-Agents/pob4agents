@@ -4,7 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseBuildInfoFromXml } from "@pob4agents/analyzer";
 import { decodeXmlEntities, readXmlAttr } from "@pob4agents/build-import/pure";
-import { AppError, EXIT_CODES, echoPath, isRecord, shareCodeToXml } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  echoPath,
+  isChaosInoculationFromStats,
+  isRecord,
+  shareCodeToXml,
+} from "@pob4agents/core";
 import { scanXmlOpenTags, scanXmlTagBlocks, validateBuildXml } from "@pob4agents/game-data";
 import {
   type EquippedSlotAudit,
@@ -526,17 +533,18 @@ export function statSnapshotFromBuildSummary(raw: unknown): StatSnapshot {
   const auditEsCi = audit !== undefined && isRecord(audit.esChaosCi) ? audit.esChaosCi : undefined;
   const summaryLife = pickOptionalSummaryNum(root, mergedDef, ["life", "Life"]);
   const summaryEs = pickOptionalSummaryNum(root, mergedDef, ["energyShield", "EnergyShield", "es"]);
-  const chaosImmune =
-    root.isCI === true ||
-    root.chaosImmune === true ||
-    mergedDef.isCI === true ||
-    mergedDef.chaosImmune === true ||
-    auditEsCi?.isCI === true ||
-    auditEsCi?.chaosImmune === true ||
-    (summaryLife !== undefined &&
-      summaryLife > 0 &&
-      summaryLife <= 1 &&
-      ((summaryEs !== undefined && summaryEs > 0) || rawChaosTotal >= 100));
+  const chaosImmune = isChaosInoculationFromStats({
+    life: summaryLife,
+    energyShield: summaryEs,
+    chaosResist: Math.min(rawChaosTotal, 100),
+    explicitFlag:
+      root.isCI === true ||
+      root.chaosImmune === true ||
+      mergedDef.isCI === true ||
+      mergedDef.chaosImmune === true ||
+      auditEsCi?.isCI === true ||
+      auditEsCi?.chaosImmune === true,
+  });
   const chaosTotal = chaosImmune ? 100 : rawChaosTotal;
   const effectiveChaosMax = chaosImmune ? 100 : chaosMax;
 

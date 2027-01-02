@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, isRecord } from "@pob4agents/core";
+import { AppError, EXIT_CODES, isChaosInoculationFromStats, isRecord } from "@pob4agents/core";
 import {
   buildOfflineSpiritPackOptions,
   type FixGapsReport,
@@ -60,10 +60,11 @@ function spiritCompatContextFromBuildSummary(
     root.hasBloodMagic === true ||
     mergedDef.hasBloodMagic === true ||
     (mana !== undefined && mana <= 0);
-  const isCI =
-    root.isCI === true ||
-    mergedDef.isCI === true ||
-    (life !== undefined && life > 0 && life <= 1 && energyShield !== undefined && energyShield > 0);
+  const isCI = isChaosInoculationFromStats({
+    life,
+    energyShield,
+    explicitFlag: root.isCI === true || mergedDef.isCI === true,
+  });
   const mainSkillName =
     typeof root.mainSkillName === "string" && root.mainSkillName.trim().length > 0
       ? root.mainSkillName.trim()

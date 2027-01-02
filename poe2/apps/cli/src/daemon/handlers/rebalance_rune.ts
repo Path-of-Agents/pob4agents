@@ -18,6 +18,7 @@ import {
   AppError,
   EXIT_CODES,
   GAME_ID,
+  isChaosInoculationFromStats,
   isRecord,
   nonBlankString,
   readNonBlankString,
@@ -210,7 +211,7 @@ export async function runLiveSpiritAudit(
   const mana = readOptionalNumber(rawStats, "Mana") ?? 0;
   const life = readOptionalNumber(rawStats, "Life") ?? 0;
   const energyShield = readOptionalNumber(rawStats, "EnergyShield") ?? 0;
-  const isCI = life <= 1 && energyShield > 0;
+  const isCI = isChaosInoculationFromStats({ life, energyShield });
   const hasBloodMagic = mana <= 0;
 
   const currentReservations = breakdownProbeOk

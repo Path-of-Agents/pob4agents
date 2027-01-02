@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ownValue } from "@pob4agents/core";
+import { isChaosInoculationFromStats, ownValue } from "@pob4agents/core";
 
 export type PrimaryDamageType = "physical" | "fire" | "cold" | "lightning" | "chaos";
 
@@ -93,7 +93,7 @@ export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildPr
   const hasMindOverMatter =
     input.hasMindOverMatter === true || keystonesLow.has("mind over matter");
 
-  const isCi = life <= 1 && es > 0;
+  const isCi = isChaosInoculationFromStats({ life, energyShield: es });
   const isEsPrimary = isCi || (es >= life * 0.8 && es >= 500);
   const isManaPrimary =
     hasEldritchBattery ||

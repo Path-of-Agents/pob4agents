@@ -50,6 +50,13 @@ import {
   truncateWarningChars,
 } from "./intake_budget.js";
 import { formatLoadIntakeMarkdown } from "./intake_format.js";
+import {
+  emitVetShortCardOutput,
+  isPlainNoLinkGuideText,
+  normalizeOptionalCardFlagArgs,
+  parseCardFlags,
+  runLoadVetCardMode,
+} from "./vet_card_helper.js";
 
 export { formatLoadMarkdown };
 
@@ -110,13 +117,121 @@ export function mergePreResolvedLoadResult(
   };
 }
 
+async function preResolveLoadInput(params: {
+  readonly ctx: CliCommandContext;
+  readonly isJsonFile: boolean;
+  readonly isBuildFile: boolean;
+  readonly resolvedInput: ReturnType<typeof resolveCliInput>;
+  readonly effectiveContent: string;
+  readonly sourceLabel: string;
+  readonly isOffline: boolean;
+  readonly effectiveProxy: string | null;
+  readonly strictImport: boolean;
+}): Promise<ResolvedBuildSource | null> {
+  const {
+    ctx,
+    isJsonFile,
+    isBuildFile,
+    resolvedInput,
+    effectiveContent,
+    sourceLabel,
+    isOffline,
+    effectiveProxy,
+    strictImport,
+  } = params;
+  // Fail fast on PoE1 XML/URL/share-code, .build planner JSON, AND pre-resolve remote URLs BEFORE contacting or auto-starting a daemon.
+  if (isJsonFile && isBuildFile) {
+    const engineDir = resolveEngineRoot(ctx.runtimeDir, {
+      env: ctx.env,
+      platform: ctx.options.platform,
+    });
+    return resolvePoe2BuildSource(resolvedInput.sourceLabel, {
+      engineDir,
+      env: ctx.env,
+      proxy: effectiveProxy ?? undefined,
+      offline: isOffline ? true : undefined,
+      strict: strictImport ? true : undefined,
+    });
+  }
+  if (isJsonFile) {
+    return null;
+  }
+  const trimmed = effectiveContent.trim();
+  validateUrl(trimmed, { expectedGame: "poe2", cliSubcommand: "load" });
+  if (trimmed.startsWith("<")) {
+    validateBuildXml(trimmed, { expectedGame: "poe2", sourceHint: sourceLabel });
+    return null;
+  }
+  if (/^[A-Za-z0-9_-]{32,}$/.test(trimmed)) {
+    try {
+      validateBuildXml(shareCodeToXml(trimmed), {
+        expectedGame: "poe2",
+        sourceHint: sourceLabel,
+      });
+    } catch (err) {
+      if (err instanceof AppError && err.category === "CrossGameBlock") {
+        throw err;
+      }
+    }
+    return null;
+  }
+  if (
+    !(
+      trimmed.startsWith("{") ||
+      /^https?:\/\//i.test(trimmed) ||
+      /^pob2:\/\//i.test(trimmed) ||
+      isWeGameShareUrl(trimmed) ||
+      isD2CoreUrl(trimmed)
+    )
+  ) {
+    return null;
+  }
+  let delegateWeGameToDaemon = false;
+  if (isWeGameShareUrl(trimmed) && !isOffline) {
+    try {
+      parseWeGameShareUrl(trimmed);
+      delegateWeGameToDaemon = await hasRunningDaemon({
+        runtimeDir: ctx.runtimeDir,
+        env: ctx.env,
+        platform: ctx.options.platform,
+      }).catch(() => false);
+    } catch (err) {
+      if (resolvedInput.fromClipboard && err instanceof AppError) {
+        throw sanitizeClipboardBuildImportError(err);
+      }
+      throw err;
+    }
+  }
+  if (delegateWeGameToDaemon) {
+    return null;
+  }
+  try {
+    const engineDir = resolveEngineRoot(ctx.runtimeDir, {
+      env: ctx.env,
+      platform: ctx.options.platform,
+    });
+    return await resolvePoe2BuildSource(trimmed, {
+      engineDir,
+      env: ctx.env,
+      proxy: effectiveProxy ?? undefined,
+      offline: isOffline ? true : undefined,
+      strict: strictImport ? true : undefined,
+    });
+  } catch (err) {
+    if (resolvedInput.fromClipboard && err instanceof AppError) {
+      throw sanitizeClipboardBuildImportError(err);
+    }
+    throw err;
+  }
+}
+
 async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
-    ctx.subArgs,
+    normalizeOptionalCardFlagArgs(ctx.subArgs),
     {
       positionals: 1,
       booleans: ["--clipboard", "--force", "--strict", "--intake"],
-      strings: ["--target", "--slot", "--file", "--builds-dir", "--var"],
+      strings: ["--target", "--slot", "--file", "--builds-dir", "--var", "--card", "--card-format"],
     },
     "load",
   );
@@ -125,6 +240,11 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
   const forceReload = parsed.booleans.get("--force") === true;
   const strictImport = parsed.booleans.get("--strict") === true;
   const intake = parsed.booleans.get("--intake") === true;
+  const cardFlags = parseCardFlags(
+    parsed.strings.get("--card"),
+    parsed.strings.get("--card-format"),
+    "load",
+  );
   const variantFlag = parseIntFlag(parsed.strings.get("--var"), "--var", { min: 1 });
   const fileFlag = parsed.strings.get("--file");
   const inlinePos = parsed.positionals[0];
@@ -146,6 +266,22 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     !resolvedInput.fromClipboard &&
     (lowerSourceLabel.endsWith(".json") || isBuildFile) &&
     fs.existsSync(resolvedInput.sourceLabel);
+
+  if (cardFlags.enabled && !isJsonFile && isPlainNoLinkGuideText(resolvedInput.content)) {
+    const label =
+      resolvedInput.sourceLabel !== "inline" &&
+      resolvedInput.sourceLabel !== "stdin" &&
+      !resolvedInput.fromClipboard
+        ? path.basename(resolvedInput.sourceLabel)
+        : resolvedInput.sourceLabel;
+    return emitVetShortCardOutput({
+      ctx,
+      cardFlags,
+      sourceKind: "no_link_guide",
+      sourceLabel: label,
+      rawText: resolvedInput.content,
+    });
+  }
 
   if (isJsonFile && variantFlag !== undefined) {
     throw new AppError(
@@ -171,87 +307,37 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
 
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
   const effectiveProxy = resolveProxy(undefined, ctx.env);
-  let preResolved: ResolvedBuildSource | null = null;
-  // Fail fast on PoE1 XML/URL/share-code, .build planner JSON, AND pre-resolve remote URLs BEFORE contacting or auto-starting a daemon.
-  if (isJsonFile && isBuildFile) {
-    const engineDir = resolveEngineRoot(ctx.runtimeDir, {
-      env: ctx.env,
-      platform: ctx.options.platform,
-    });
-    preResolved = await resolvePoe2BuildSource(resolvedInput.sourceLabel, {
-      engineDir,
-      env: ctx.env,
-      proxy: effectiveProxy ?? undefined,
-      offline: isOffline ? true : undefined,
-      strict: strictImport ? true : undefined,
-    });
-  } else if (!isJsonFile) {
-    const trimmed = effectiveContent.trim();
-    validateUrl(trimmed, { expectedGame: "poe2", cliSubcommand: "load" });
-    if (trimmed.startsWith("<")) {
-      validateBuildXml(trimmed, { expectedGame: "poe2", sourceHint: sourceLabel });
-    } else if (/^[A-Za-z0-9_-]{32,}$/.test(trimmed)) {
-      try {
-        validateBuildXml(shareCodeToXml(trimmed), {
-          expectedGame: "poe2",
-          sourceHint: sourceLabel,
-        });
-      } catch (err) {
-        if (err instanceof AppError && err.category === "CrossGameBlock") {
-          throw err;
-        }
-      }
-    } else if (
-      trimmed.startsWith("{") ||
-      /^https?:\/\//i.test(trimmed) ||
-      /^pob2:\/\//i.test(trimmed) ||
-      isWeGameShareUrl(trimmed) ||
-      isD2CoreUrl(trimmed)
-    ) {
-      let delegateWeGameToDaemon = false;
-      if (isWeGameShareUrl(trimmed) && !isOffline) {
-        try {
-          parseWeGameShareUrl(trimmed);
-          delegateWeGameToDaemon = await hasRunningDaemon({
-            runtimeDir: ctx.runtimeDir,
-            env: ctx.env,
-            platform: ctx.options.platform,
-          }).catch(() => false);
-        } catch (err) {
-          if (resolvedInput.fromClipboard && err instanceof AppError) {
-            throw sanitizeClipboardBuildImportError(err);
-          }
-          throw err;
-        }
-      }
-      if (!delegateWeGameToDaemon) {
-        try {
-          const engineDir = resolveEngineRoot(ctx.runtimeDir, {
-            env: ctx.env,
-            platform: ctx.options.platform,
-          });
-          preResolved = await resolvePoe2BuildSource(trimmed, {
-            engineDir,
-            env: ctx.env,
-            proxy: effectiveProxy ?? undefined,
-            offline: isOffline ? true : undefined,
-            strict: strictImport ? true : undefined,
-          });
-        } catch (err) {
-          if (resolvedInput.fromClipboard && err instanceof AppError) {
-            throw sanitizeClipboardBuildImportError(err);
-          }
-          throw err;
-        }
-      }
-    }
-  }
+  const preResolved = await preResolveLoadInput({
+    ctx,
+    isJsonFile,
+    isBuildFile,
+    resolvedInput,
+    effectiveContent,
+    sourceLabel,
+    isOffline,
+    effectiveProxy,
+    strictImport,
+  });
 
   const effectiveSourcePayload = preResolved !== null ? preResolved.code : sourcePayload;
   const effectiveSourceLabel =
     preResolved !== null && preResolved.sourceLabel.trim().length > 0
       ? preResolved.sourceLabel
       : sourceLabel;
+
+  if (cardFlags.enabled) {
+    return runLoadVetCardMode({
+      ctx,
+      cardFlags,
+      target,
+      effectiveSourcePayload,
+      effectiveSourceLabel,
+      preResolvedXml: preResolved?.xml,
+      fromClipboard: resolvedInput.fromClipboard,
+      isOffline,
+    });
+  }
+
   let rawRes: Record<string, unknown>;
   try {
     rawRes = await callDaemon(

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import {
+  isChaosInoculationFromStats,
   isRecord,
   isUnknownArray,
   ownValue,
@@ -100,9 +101,12 @@ export function formatSummaryMarkdown(
     }
     return null;
   };
-  const isCI =
-    (auditEsCi !== null && readBooleanOr(auditEsCi, "isCI", false)) ||
-    (life <= 1 && (energyShield > 0 || chRes === 100));
+  const isCI = isChaosInoculationFromStats({
+    life,
+    energyShield,
+    chaosResist: chRes,
+    explicitFlag: auditEsCi !== null && readBooleanOr(auditEsCi, "isCI", false),
+  });
 
   const resistLine = [
     formatSingleResist("Fire", fRes, resolveOvercap("Fire")),

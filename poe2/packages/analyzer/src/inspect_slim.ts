@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isPrototypePollutionKey, isRecord, readStringOr } from "@pob4agents/core";
+import {
+  isChaosInoculationFromStats,
+  isPrototypePollutionKey,
+  isRecord,
+  readStringOr,
+} from "@pob4agents/core";
 import { parseNumericOrNull } from "@pob4agents/lua-bridge";
 import {
   type EngineDiagnostics,
@@ -253,13 +258,19 @@ export function alignChaosInoculationMaxHit(
 ): void {
   const energyShield = defence.EnergyShield ?? 0;
   const chaosResist = defence.ChaosResist ?? 0;
-  const rawChaosMaxHit = isRecord(rawCoreStats)
-    ? parseNumericOrNull(rawCoreStats.ChaosMaximumHitTaken)
-    : null;
-  const isChaosInoculation =
-    (life <= 1 &&
-      (energyShield > 0 || chaosResist === 100 || rawChaosMaxHit === Number.POSITIVE_INFINITY)) ||
-    (rawChaosMaxHit !== null && !Number.isFinite(rawChaosMaxHit));
+  const rawChaosMaxHitVal = isRecord(rawCoreStats) ? rawCoreStats.ChaosMaximumHitTaken : undefined;
+  const rawChaosMaxHit =
+    typeof rawChaosMaxHitVal === "string"
+      ? rawChaosMaxHitVal
+      : isRecord(rawCoreStats)
+        ? parseNumericOrNull(rawChaosMaxHitVal)
+        : null;
+  const isChaosInoculation = isChaosInoculationFromStats({
+    life,
+    energyShield,
+    chaosResist,
+    rawChaosMaxHit,
+  });
   if (!isChaosInoculation) {
     return;
   }

@@ -18,7 +18,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   "PoE2 1.0 Headless PoB2 MCP Rules (mandatory across all tools):",
   "1. Tool Truth Only: Report DPS, EHP, resists, Spirit, passives, skills, and item mods ONLY from tool outputs; never guess.",
   "2. Verbatim Guard: Never fabricate unseen gem, quality, ascendancy, keystone, or unique text. Separate `inherentQualityStats`, `gemlingAltQualityStats` (`Advanced Thaumaturgy`, `active=true`), and `externalQualitySources`. Verify via `poe2_inspect_build`/`poe2_ground` (batch `queries` for multi-term); if `enginePatch` lags the asked patch, stop after 1-2 misses and mark `[PoB2未模拟]`.",
-  "3. Red-Text Two-Stage Gate: When `redTextGate.required=true` or `coreSuspects` is non-empty, STOP before optimization/commit. Show source, verbatim `lines`, and `nativeConfigHints` (PoB2 native toggles) and wait for explicit confirmation. NEVER auto-fill `red_text_ack` or guess `custom_mods`.",
+  "3. Red-Text Two-Stage Gate: When `redTextGate.required=true` or `coreSuspects` is non-empty, STOP before optimization/commit. Show source, verbatim `lines`, and `nativeConfigHints` and wait for explicit confirmation. NEVER auto-fill `red_text_ack`, guess `custom_mods`, or expose raw `gateKey` to novices. Use returned `vetCard` for third-party build first-screen vetting.",
   "4. Non-Destructive Trials: `poe2_what_if` defaults to `commit=false`; pass `commit=true` ONLY when saving is requested. Use `poe2_inspect_build(view='sets')` and `poe2_what_if(action='switch_set')` for multi-set builds.",
   "5. Chinese-First & PoE2 1.0 Rules: Reply in Chinese for Chinese prompts using official CN terms (`termGlossary`/translate truth; never paraphrase EN proper nouns or mix TW terms). Follow PoE2 1.0 (native TreeData/1_0, 10 classes/27 ascendancies, 3 weapon sets, Spirit, 6 Charms, 50% quality cap, 63 jewel sockets/-30% radius, Poison 4s, no Volatility/Scouring/Alteration/Homogenising/Recombinator); never assume PoE1. Call `poe2_get_guide` for details.",
   "6. Cookbook Submission: Call `poe2_submit_cookbook` ONLY when PoB2 miscalculates/omits a verified mechanic AND the player approved the shown draft; never fabricate `game_patch` or `repro_steps`.",
@@ -29,7 +29,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
  * and `poe2_diagnose_build` payloads for web clients that ignore server `instructions`.
  */
 export const MCP_COMPACT_AGENT_RULES = [
-  "1.以工具真值为准，禁编升华/基石/品质/暗金（分inherentQualityStats、古灵gemlingAltQualityStats查active=true、externalQualitySources）；多词用poe2_ground(queries)，enginePatch落后1-2查无果标[PoB2未模拟]；2.redTextGate.required=true列coreSuspects/nativeConfigHints停机，禁自填red_text_ack/custom_mods；3.what_if默认commit=false；4.中文按PoE2 1.0口径（原生TreeData/1_0）禁套PoE1，详规调poe2_get_guide。",
+  "1.以工具真值为准，禁编升华/基石/品质/暗金（分inherentQualityStats、古灵gemlingAltQualityStats查active=true、externalQualitySources）；多词用poe2_ground(queries)，enginePatch落后1-2查无果标[PoB2未模拟]；2.redTextGate.required=true列coreSuspects停机，禁自填red_text_ack/custom_mods及向新手透原始gateKey；第三方车优先读vetCard；3.what_if默认commit=false；4.中文按PoE2 1.0口径禁套PoE1，详规调poe2_get_guide。",
   "5.国服专名以termGlossary/translate官译真源为准，禁意译英文专名或混用台服术语，无官译保留英文。",
 ].join("\n");
 
@@ -44,8 +44,8 @@ const GUIDE_CORE = [
   "5. **中文汇报与 PoE2 1.0 边界**：中文提问默认全中文作答，遵循 PoE2 1.0（6 章战役、10 职业/27 升华、3 武器套、原生 `TreeData/1_0`、macOS 独立与 Steam 支持）官方口径，严禁套用 PoE1；若 PoB2 引擎尚未建模某项 1.0 机制或宿主机运行于旧版引擎，须如实标注 `[PoB2未模拟]`。",
   "",
   "## 标准调用顺序",
-  "- 导入：`poe2_import_build` -> 获取 `build_id`、缺失核心槽位告警与基础摘要。",
-  "- 体检：`poe2_diagnose_build` -> 获取精简后的摘要、红字 `coreSuspects`/`nativeConfigHints`、抗性/脱水与高优先级 `findings`。",
+  "- 导入：`poe2_import_build` -> 获取 `build_id`、缺失核心槽位告警、基础摘要与零模型确定性验车短卡（`vetCard`，第三方车首屏直读，支持四态诚实语义：未知/缺槽/省略/确认为零）。",
+  "- 体检：`poe2_diagnose_build` -> 获取精简后的摘要、三段切片（条件依赖 vs 场景差）、红字 `coreSuspects`/`nativeConfigHints`、确定性短卡 `vetCard` 与高优先级 `findings`；向新手提问时绝不暴露原始 `gateKey` 或 `red_text_ack` 内部参数。",
   "- 细查：`poe2_inspect_build`（`tree`/`skills`/`items`/`sets`/`config`/`notes`/`uniques`/`item_ablate`）与 `poe2_ground`（多词优先 `queries: [...]` 单次批量查询）。",
   "- 试算与导出：`poe2_what_if`（`equip`/`tree`/`skill`/`config`/`switch_set`）-> 明确确认后 `commit=true` -> `poe2_export_build`（支持 `share='poe2db'` 生成在线分享链接）。",
   "- 专题细则：`poe2_get_guide(topic='audit'|'craft'|'trade'|'mechanics')`。",
