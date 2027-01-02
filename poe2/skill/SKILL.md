@@ -29,7 +29,7 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 - **1.0 实况**：6 章、10 职业/27 升华（Duelist 3 套/Shadow）、6 护符、63 珠宝槽（半径 -30%）、Poison 4s、无 Volatility；常规辅助（Rapid Attacks II）同组同族限 1 可跨组，唯一仅 Lineage Support/全局保留。
 - **共享起点与切换点**：6 组共享起点与 `isSwitchable` 按职业/升华切词缀；`data tree` 支 `--class`、透 `switchVariants`、标 `classesStart`/`shared:`，禁凭起点反推职业。
 - **抗性/精魂**：满抗+溢抗（Exposure `-30%`）禁配平；未保留精魂 `<0` 先核多套/重复组/6 护符。
-- **做装**：`T1` 最强，品上 50%，破溃 `>=4` 可分裂词（`Desecrated` 不可分裂），限 1 `Crafted`（破裂占槽，含 `Essence of the Breach`；`Desecrated` 限 1），无重铸/改造/同化/合成器及 4 Ritual 预兆；优先 `plan-v2`。
+- **做装**：`T1` 最强，品上 50%，破溃 `>=4` 可分裂词（`Desecrated` 不可分裂），限 1 `Crafted`（破裂占槽，含 `Essence of the Breach`；`Desecrated` 限 1），无重铸/改造/同化/合成器及 4 Ritual 混沌预兆；优先 `plan-v2`。
 - **市集 `securable` 铁律**：`trade`/`tablet`/`relic` 锁 `securable` 直购，禁 `--status`；`trade search` 支 `--stat "<中/英词条>"` 解 ID，整套用 `trade shopping-list`；Cookie 仅 `POB2_POESESSID`/`POB2_CN_POESESSID`，禁落盘 `.md`。
 
 ## 3. 核心命令入口（`--target` 槽位，`--slot` 装备，`--want` 做装）

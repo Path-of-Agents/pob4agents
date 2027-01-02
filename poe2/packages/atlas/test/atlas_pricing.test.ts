@@ -328,6 +328,68 @@ describe("@pob4agents/atlas poecurrency.top OCR cleaning, caching, and realm iso
     assert.equal(noChaos.quotesByKey.has("auric_gold"), false);
     assert.ok(noChaos.warnings.some((w) => w.includes("混沌石(c)")));
 
+    // Uppercase/whitespace currency_unit (" C " / " D ") and chaos_orb quoted in "d"
+    const chaosInDivine = parsePoeCurrencySummary(
+      [
+        {
+          category_label: "通货仓库",
+          items: [
+            {
+              item_name: "神圣石",
+              engname: "Divine Orb",
+              latest_buy1: 1020,
+              latest_sell1: 980,
+              buy_avg_12h: 1000,
+              sell_avg_12h: 1000,
+              buy_avg_24h: 1000,
+              sell_avg_24h: 1000,
+              error: false,
+              error_info: "",
+              currency_unit: " E ",
+            },
+            {
+              item_name: "混沌石",
+              engname: "Chaos Orb",
+              latest_buy1: 0.11,
+              latest_sell1: 0.09,
+              buy_avg_12h: 0.1,
+              sell_avg_12h: 0.1,
+              buy_avg_24h: 0.1,
+              sell_avg_24h: 0.1,
+              error: false,
+              error_info: "",
+              currency_unit: " D ",
+            },
+          ],
+        },
+        {
+          category_label: "征服者通货",
+          items: [
+            {
+              item_name: "纯黄之金",
+              engname: "Auric Gold",
+              latest_buy1: 26,
+              latest_sell1: 24,
+              buy_avg_12h: 25,
+              sell_avg_12h: 25,
+              buy_avg_24h: 25,
+              sell_avg_24h: 25,
+              error: false,
+              error_info: "",
+              currency_unit: " C ",
+            },
+          ],
+        },
+      ],
+      store,
+    );
+    assert.equal(chaosInDivine.divineRateEx, 1000);
+    assert.equal(chaosInDivine.chaosRateEx, 100);
+    const auricFromDChaos = chaosInDivine.quotesByKey.get("auric_gold");
+    assert.equal(auricFromDChaos?.exalted, 2500);
+    assert.equal(auricFromDChaos?.divine, 2.5);
+    assert.equal(Number.isFinite(auricFromDChaos?.exalted), true);
+
     // Array-root payload caches and replays cleanly via fetchCnPoeCurrencyBook
     await withTempDir(async (cacheDir) => {
       let hits = 0;

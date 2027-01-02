@@ -157,8 +157,11 @@ function sanitizeIntakeMarkdownGateText(text: string, rawGateKey: string): strin
     .replace(/\(\s*gateKey\s*=\s*`?[A-Za-z0-9_-]+`?\s*\)/gi, "")
     .replace(/\bgateKey\s*=\s*`?[A-Za-z0-9_-]+`?\s*;\s*/gi, "")
     .replace(/\bgateKey\s*=\s*`?[A-Za-z0-9_-]+`?/gi, "")
-    .replace(/;\s*pass\s+--red-text-ack[^)]*/gi, "")
-    .replace(/--red-text-ack(?:\s+(?:<gateKey>|[A-Za-z0-9_-]+))?/gi, "")
+    .replace(/;\s*pass\s+(?:--)?red[-_]text[-_]ack[^)]*/gi, "")
+    .replace(
+      /(?:--red[-_]text[-_]ack|\bred_text_ack\b)(?:(?:\s*=\s*|\s+)(?:<gateKey>|`?[A-Za-z0-9_-]+`?))?/gi,
+      "",
+    )
     .replace(/\(\s*\)/g, "")
     .replace(/\s{2,}/g, " ")
     .replace(/\s+([;,.])/g, "$1")
@@ -167,6 +170,44 @@ function sanitizeIntakeMarkdownGateText(text: string, rawGateKey: string): strin
     out = out.replaceAll(rawGateKey, "[redacted]");
   }
   return out;
+}
+
+function sanitizeProjectedValue(val: unknown, rawGateKey: string): unknown {
+  if (typeof val === "string") {
+    return sanitizeIntakeMarkdownGateText(val, rawGateKey);
+  }
+  if (isUnknownArray(val)) {
+    return val.map((item) => sanitizeProjectedValue(item, rawGateKey));
+  }
+  if (isRecord(val)) {
+    const next: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (k === "gateKey" || k === "__proto__") {
+        continue;
+      }
+      next[k] = sanitizeProjectedValue(v, rawGateKey);
+    }
+    return next;
+  }
+  return val;
+}
+
+/**
+ * Redact raw `gateKey` hashes and `--red-text-ack` / `red_text_ack` snippets from
+ * non-JSON projected `load --intake --section/--fields` Markdown payloads while leaving
+ * `--json` output untouched.
+ */
+export function sanitizeIntakeProjectedPayload(
+  projected: Readonly<Record<string, unknown>>,
+  original: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const rawGateKey = isRecord(original.redTextGate)
+    ? readStringOr(original.redTextGate, "gateKey", "")
+    : isRecord(projected.redTextGate)
+      ? readStringOr(projected.redTextGate, "gateKey", "")
+      : "";
+  const sanitized = sanitizeProjectedValue(projected, rawGateKey);
+  return isRecord(sanitized) ? sanitized : projected;
 }
 
 export function formatLoadIntakeMarkdown(
@@ -180,9 +221,15 @@ export function formatLoadIntakeMarkdown(
   const lvl = typeof build.level === "number" ? String(build.level) : "?";
   const srcKind = readStringOr(res, "sourceKind", "build");
   const rawGateKey = isRecord(res.redTextGate) ? readStringOr(res.redTextGate, "gateKey", "") : "";
+  const redText = isRecord(res.redText) ? res.redText : null;
+  const coreSuspects =
+    redText !== null && isUnknownArray(redText.coreSuspects)
+      ? redText.coreSuspects.filter((c): c is Record<string, unknown> => isRecord(c))
+      : [];
+  const hasDetailList = res.intakeDegraded !== true && coreSuspects.length > 0;
   const blocks: string[] = [];
 
-  const banner = formatRedTextBanner(res.redTextGate, { redactGateKey: true });
+  const banner = formatRedTextBanner(res.redTextGate, { redactGateKey: true, hasDetailList });
   if (banner !== null) blocks.push(banner);
 
   if (res.intakeDegraded === true) {
@@ -261,24 +308,18 @@ export function formatLoadIntakeMarkdown(
   }
   blocks.push(headerLines.join("\n"));
 
-  const redText = isRecord(res.redText) ? res.redText : null;
-  if (redText !== null) {
-    const core = isUnknownArray(redText.coreSuspects)
-      ? redText.coreSuspects.filter((c): c is Record<string, unknown> => isRecord(c))
-      : [];
-    if (core.length > 0) {
-      const rtLines = [
-        `#### Core Red-Text (${core.length} core / ${readNumberOr(redText, "impactfulCount", 0)} impactful)`,
-      ];
-      for (const c of core) {
-        const slot = readStringOr(c, "slot");
-        const src = pickLocalizedField(c, ["sourceNameZh"], ["sourceName"], lang, "Unknown");
-        const lbl = slot.length > 0 ? `${slot}/${src}` : src;
-        const q = readStringOr(c, "gateQuestionZh");
-        rtLines.push(`- [CORE] ${lbl}: ${readStringOr(c, "line")}${q ? ` | 待确认: ${q}` : ""}`);
-      }
-      blocks.push(rtLines.join("\n"));
+  if (redText !== null && coreSuspects.length > 0) {
+    const rtLines = [
+      `#### Core Red-Text (${coreSuspects.length} core / ${readNumberOr(redText, "impactfulCount", 0)} impactful)`,
+    ];
+    for (const c of coreSuspects) {
+      const slot = readStringOr(c, "slot");
+      const src = pickLocalizedField(c, ["sourceNameZh"], ["sourceName"], lang, "Unknown");
+      const lbl = slot.length > 0 ? `${slot}/${src}` : src;
+      const q = readStringOr(c, "gateQuestionZh");
+      rtLines.push(`- [CORE] ${lbl}: ${readStringOr(c, "line")}${q ? ` | 待确认: ${q}` : ""}`);
     }
+    blocks.push(rtLines.join("\n"));
   }
 
   const affBlock = formatAffinityAuditMarkdown(res.affinity, lang, { compact: true });

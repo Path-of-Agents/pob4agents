@@ -131,6 +131,12 @@ function writeFinalSinkText(ctx: CliCommandContext, safeText: string): void {
 
 export interface EmitCommandOutputOptions {
   readonly bypassOutputValve?: boolean | undefined;
+  readonly sanitizeProjectedMarkdownPayload?:
+    | ((
+        projected: Readonly<Record<string, unknown>>,
+        original: Readonly<Record<string, unknown>>,
+      ) => Readonly<Record<string, unknown>>)
+    | undefined;
 }
 
 export function emitCommandOutput(
@@ -156,7 +162,11 @@ export function emitCommandOutput(
       envelopeKeys,
     });
     if (!ctx.flags.json) {
-      effectiveMd = renderProjectedMarkdown(effectivePayload, {
+      const mdPayload =
+        options?.sanitizeProjectedMarkdownPayload !== undefined
+          ? options.sanitizeProjectedMarkdownPayload(effectivePayload, payload)
+          : effectivePayload;
+      effectiveMd = renderProjectedMarkdown(mdPayload, {
         sectionsRaw: ctx.flags.section,
         fieldsRaw: ctx.flags.fields,
       });

@@ -15,42 +15,37 @@ import { formatSquireAuditSectionMarkdown } from "./squire_format.js";
 
 export interface FormatRedTextBannerOptions {
   readonly redactGateKey?: boolean | undefined;
+  readonly hasDetailList?: boolean | undefined;
 }
 
 export function formatRedTextBanner(
   rawGate: unknown,
   options: FormatRedTextBannerOptions = {},
 ): string | null {
-  if (!isRecord(rawGate) || readBooleanOr(rawGate, "required", false) !== true) {
-    return null;
-  }
+  if (!isRecord(rawGate) || readBooleanOr(rawGate, "required", false) !== true) return null;
   const coreCount = readNumberOr(rawGate, "coreCount", 0);
   const gateKey = readStringOr(rawGate, "gateKey", "");
-  if (coreCount <= 0 || gateKey.length === 0) {
-    return null;
-  }
-  const redactGateKey = options.redactGateKey === true;
+  if (coreCount <= 0 || gateKey.length === 0) return null;
+  const redact = options.redactGateKey === true;
+  const hasList = options.hasDetailList !== false;
+  const keyTag = redact ? "" : `（gateKey=\`${gateKey}\`）`;
   const state = readStringOr(rawGate, "state", "").toUpperCase();
-  const acknowledged = state === "ACKNOWLEDGED" || readBooleanOr(rawGate, "acknowledged", false);
-  if (acknowledged) {
-    return redactGateKey
-      ? `> **[RED-TEXT-GATE: ACKNOWLEDGED]** 已确认 ${coreCount} 条核心红字/未模拟机制；下游寻优已放行，但 PoB2 面板仍不含以下未模拟机制，相关改动请以游戏内实测为准。`
-      : `> **[RED-TEXT-GATE: ACKNOWLEDGED]** 已确认 ${coreCount} 条核心红字/未模拟机制（gateKey=\`${gateKey}\`）；下游寻优已放行，但 PoB2 面板仍不含以下未模拟机制，相关改动请以游戏内实测为准。`;
+  if (state === "ACKNOWLEDGED" || readBooleanOr(rawGate, "acknowledged", false)) {
+    return `> **[RED-TEXT-GATE: ACKNOWLEDGED]** 已确认 ${coreCount} 条核心红字/未模拟机制${keyTag}；下游寻优已放行，但 PoB2 面板仍不含${hasList ? "以下" : "上述"}未模拟机制，相关改动请以游戏内实测为准。`;
   }
-  const autonomous = state === "AUTONOMOUS" || readBooleanOr(rawGate, "autonomous", false);
-  if (autonomous) {
-    return redactGateKey
-      ? `> **[RED-TEXT-GATE: AUTONOMOUS]** 无人值守模式已显式授权放行 ${coreCount} 条核心红字/未模拟机制；严禁静默注入 \`--custom-mods\`，所有受影响结论均附 \`NEEDS-IN-GAME-CHECK\` 边界提示。`
-      : `> **[RED-TEXT-GATE: AUTONOMOUS]** 无人值守模式已显式授权放行 ${coreCount} 条核心红字/未模拟机制（gateKey=\`${gateKey}\`）；严禁静默注入 \`--custom-mods\`，所有受影响结论均附 \`NEEDS-IN-GAME-CHECK\` 边界提示。`;
+  if (state === "AUTONOMOUS" || readBooleanOr(rawGate, "autonomous", false)) {
+    return `> **[RED-TEXT-GATE: AUTONOMOUS]** 无人值守模式已显式授权放行 ${coreCount} 条核心红字/未模拟机制${keyTag}；严禁静默注入 \`--custom-mods\`，所有受影响结论均附 \`NEEDS-IN-GAME-CHECK\` 边界提示。`;
   }
   if (readBooleanOr(rawGate, "bannerFolded", false)) {
-    return redactGateKey
-      ? `> **[RED-TEXT-GATE]** ${coreCount} 条核心红字未确认（已折叠；请先向用户展示红字清单并等待明确确认保护范围，未获回复前严禁推进下游优化）。`
-      : `> **[RED-TEXT-GATE]** ${coreCount} 条核心红字未确认（gateKey=\`${gateKey}\`，已折叠；详见 \`pob2 diagnose\`，用户确认后传 \`--red-text-ack ${gateKey}\`）。`;
+    const foldBody = redact
+      ? "已折叠；请先向用户展示红字清单并等待明确确认，未获回复前严禁推进下游优化"
+      : `gateKey=\`${gateKey}\`，已折叠；详见 \`pob2 diagnose\`，用户确认后传 \`--red-text-ack ${gateKey}\``;
+    return `> **[RED-TEXT-GATE]** ${coreCount} 条核心红字未确认（${foldBody}）。`;
   }
-  return redactGateKey
-    ? `> **[RED-TEXT-GATE]** 检测到 ${coreCount} 条核心红字/未模拟机制未计入 PoB2 面板；优化/换装/改天赋/市集推荐前请先向用户展示下方红字清单并等待明确确认保护范围，未获用户明确回复前严禁推进下游优化。`
-    : `> **[RED-TEXT-GATE]** 检测到 ${coreCount} 条核心红字/未模拟机制未计入 PoB2 面板（gateKey=\`${gateKey}\`）；优化/换装/改天赋/市集推荐前请先向用户确认保护范围（详见下方红字清单）；未获用户明确回复前严禁跑下游优化或自填 \`--red-text-ack\`。`;
+  const detail = redact
+    ? `请先向用户展示${hasList ? "下方红字清单" : "红字清单（运行 `pob2 diagnose` 查看）"}并等待明确确认保护范围，未获用户明确回复前严禁推进下游优化。`
+    : "请先向用户确认保护范围（详见下方红字清单）；未获用户明确回复前严禁跑下游优化或自填 `--red-text-ack`。";
+  return `> **[RED-TEXT-GATE]** 检测到 ${coreCount} 条核心红字/未模拟机制未计入 PoB2 面板${keyTag}；优化/换装/改天赋/市集推荐前${detail}`;
 }
 
 const GENERIC_RED_TEXT_SUMMARY_RE = /^PoB2 未解析该词条，/;
