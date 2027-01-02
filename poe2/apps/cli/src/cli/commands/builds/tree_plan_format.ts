@@ -36,17 +36,35 @@ function formatHealthHintLines(healthHints: unknown): string[] {
   return [`- Attribute deficits: ${parts.join(", ")}`];
 }
 
-function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: string): string[] {
+const MAX_PLAN_SECTION_MD_ROWS = 6;
+const MAX_PLAN_PROTECTED_MD_ROWS = 4;
+
+function formatPruneSection(
+  prune: Readonly<Record<string, unknown>>,
+  lang: string,
+  uncapSafe: boolean,
+  uncapProtected: boolean,
+): string[] {
   const safe = isUnknownArray(prune.safe)
     ? prune.safe.filter((x): x is Record<string, unknown> => isRecord(x))
     : [];
   const prot = isUnknownArray(prune.protected)
     ? prune.protected.filter((x): x is Record<string, unknown> => isRecord(x))
     : [];
-  const safeTotal = Math.trunc(readOptionalNumber(prune, "safeTotalCount") ?? safe.length);
-  const protTotal = Math.trunc(readOptionalNumber(prune, "protectedTotalCount") ?? prot.length);
-  const safeCountStr = safeTotal > safe.length ? `${safe.length}/${safeTotal}` : `${safe.length}`;
-  const protCountStr = protTotal > prot.length ? `${prot.length}/${protTotal}` : `${prot.length}`;
+  const shownSafe = uncapSafe ? safe : safe.slice(0, MAX_PLAN_SECTION_MD_ROWS);
+  const safeTotal = Math.max(
+    safe.length,
+    Math.trunc(readOptionalNumber(prune, "safeTotalCount") ?? safe.length),
+  );
+  const protTotal = Math.max(
+    prot.length,
+    Math.trunc(readOptionalNumber(prune, "protectedTotalCount") ?? prot.length),
+  );
+  const safeCountStr =
+    safeTotal > shownSafe.length ? `${shownSafe.length}/${safeTotal}` : `${shownSafe.length}`;
+  const shownProt = uncapProtected ? prot : prot.slice(0, MAX_PLAN_PROTECTED_MD_ROWS);
+  const protCountStr =
+    protTotal > shownProt.length ? `${shownProt.length}/${protTotal}` : `${shownProt.length}`;
   const evaluatedBranches =
     readOptionalNumber(prune, "evaluatedBranches") ?? readOptionalNumber(prune, "evaluatedCount");
   const totalEnumerated =
@@ -61,10 +79,10 @@ function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: stri
   const lines = [
     `#### (a) Safe Prune & Waste Cleanup (${safeCountStr} safe, ${protCountStr} protected${evalScopeSuffix})`,
   ];
-  if (safe.length === 0) {
+  if (shownSafe.length === 0) {
     lines.push("- No zero-cost dead twigs, empty sockets, or low-ROI detours detected.");
   } else {
-    for (const item of safe) {
+    for (const item of shownSafe) {
       const tier = readStringOr(item, "priorityTier", "safe");
       const name = pickLocalizedField(
         item,
@@ -87,14 +105,13 @@ function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: stri
         `- [${tier}] ${name}${emptySockSuffix}${idStr}: frees ${pts} pt${pts === 1 ? "" : "s"} | DPS ${fmtSigned(dpsPct)}% | EHP ${fmtSigned(ehpPct)}% | gold=${gold}${parentNote}`,
       );
     }
-    if (safeTotal > safe.length) {
+    if (safeTotal > shownSafe.length) {
       lines.push(
-        `- ... and ${safeTotal - safe.length} more safe candidate(s) (use \`--limit\` or \`pob2 tree prune\`).`,
+        `- ... and ${safeTotal - shownSafe.length} more safe candidate(s) (use \`--full\`, \`--limit\`, or \`pob2 tree prune\`).`,
       );
     }
   }
-  if (prot.length > 0) {
-    const shownProt = prot.slice(0, 4);
+  if (shownProt.length > 0) {
     const protNotes = shownProt.map((p) => {
       const nm = pickLocalizedField(p, ["labelZh", "nameZh"], ["label", "name"], lang, "Branch");
       const tag =
@@ -111,6 +128,7 @@ function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: stri
 function formatGlobalPassivesSection(
   globalSec: Readonly<Record<string, unknown>>,
   lang: string,
+  full: boolean,
 ): string[] {
   const near = isUnknownArray(globalSec.near)
     ? globalSec.near.filter((x): x is Record<string, unknown> => isRecord(x))
@@ -121,9 +139,18 @@ function formatGlobalPassivesSection(
   const far = isUnknownArray(globalSec.far)
     ? globalSec.far.filter((x): x is Record<string, unknown> => isRecord(x))
     : [];
-  const nearTotal = Math.trunc(readOptionalNumber(globalSec, "nearTotal") ?? near.length);
-  const midTotal = Math.trunc(readOptionalNumber(globalSec, "midTotal") ?? mid.length);
-  const farTotal = Math.trunc(readOptionalNumber(globalSec, "farTotal") ?? far.length);
+  const nearTotal = Math.max(
+    near.length,
+    Math.trunc(readOptionalNumber(globalSec, "nearTotal") ?? near.length),
+  );
+  const midTotal = Math.max(
+    mid.length,
+    Math.trunc(readOptionalNumber(globalSec, "midTotal") ?? mid.length),
+  );
+  const farTotal = Math.max(
+    far.length,
+    Math.trunc(readOptionalNumber(globalSec, "farTotal") ?? far.length),
+  );
   const scanned = Math.trunc(readNumberOr(globalSec, "scannedCount", 0));
   const lines = [`#### (b) Global Core Passives (Distance-Tiered, scanned=${scanned})`];
 
@@ -134,7 +161,7 @@ function formatGlobalPassivesSection(
     isFar: boolean,
   ): void => {
     if (rows.length === 0) return;
-    const shown = rows;
+    const shown = full ? rows : rows.slice(0, MAX_PLAN_SECTION_MD_ROWS);
     const countTag = total > shown.length ? ` (showing ${shown.length} of ${total})` : "";
     lines.push(`- **${label}**${countTag}:`);
     for (const r of shown) {
@@ -181,19 +208,24 @@ function formatGlobalPassivesSection(
   return lines;
 }
 
-function formatWheelsSection(wheelsSec: Readonly<Record<string, unknown>>, lang: string): string[] {
+function formatWheelsSection(
+  wheelsSec: Readonly<Record<string, unknown>>,
+  lang: string,
+  full: boolean,
+): string[] {
   const wheels = isUnknownArray(wheelsSec.wheels)
     ? wheelsSec.wheels.filter((x): x is Record<string, unknown> => isRecord(x))
     : [];
-  const lines = [
-    `#### (c) Nearest High-ROI Wheels (Minimal Notable Packages, top ${wheels.length})`,
-  ];
-  if (wheels.length === 0) {
+  const shown = full ? wheels : wheels.slice(0, MAX_PLAN_SECTION_MD_ROWS);
+  const countLabel =
+    wheels.length > shown.length ? `${shown.length}/${wheels.length}` : `${wheels.length}`;
+  const lines = [`#### (c) Nearest High-ROI Wheels (Minimal Notable Packages, top ${countLabel})`];
+  if (shown.length === 0) {
     lines.push("- (no reachable wheel packages within point budget)");
     return lines;
   }
-  for (let i = 0; i < wheels.length; i += 1) {
-    const w = wheels[i];
+  for (let i = 0; i < shown.length; i += 1) {
+    const w = shown[i];
     if (w === undefined) continue;
     const enNames = readStringArray(w, "notableNames");
     const zhNames = isUnknownArray(w.notableNamesZh)
@@ -213,6 +245,11 @@ function formatWheelsSection(wheelsSec: Readonly<Record<string, unknown>>, lang:
       : "";
     lines.push(
       `- #${i + 1} ${label}${bonus}: ${pts} pt${pts === 1 ? "" : "s"} | DPS ${fmtSigned(dpsPct)}% | EHP ${fmtSigned(ehpPct)}% | ${fmtSigned(gpp)}%/pt | path=[${ids.join(",")}]`,
+    );
+  }
+  if (wheels.length > shown.length) {
+    lines.push(
+      `- ... and ${wheels.length - shown.length} more wheel(s) (pass \`--full\` or \`--limit\` to view all).`,
     );
   }
   return lines;
@@ -242,10 +279,14 @@ function formatSocketMetricBreakdown(s: Readonly<Record<string, unknown>>, cost:
   return `DPS ${fmtSigned(dpsPct)}%, EHP ${fmtSigned(ehpPct)}%`;
 }
 
-function formatSocketsSection(socketsSec: Readonly<Record<string, unknown>>): string[] {
+function formatSocketsSection(
+  socketsSec: Readonly<Record<string, unknown>>,
+  full: boolean,
+): string[] {
   const sockets = isUnknownArray(socketsSec.sockets)
     ? socketsSec.sockets.filter((x): x is Record<string, unknown> => isRecord(x))
     : [];
+  const shown = full ? sockets : sockets.slice(0, MAX_PLAN_SECTION_MD_ROWS);
   const tpl = isRecord(socketsSec.proxyTemplate)
     ? readStringOr(socketsSec.proxyTemplate, "summary", "[Proxy Benchmark] Rare Jewel")
     : "[Proxy Benchmark] Rare Jewel";
@@ -253,11 +294,11 @@ function formatSocketsSection(socketsSec: Readonly<Record<string, unknown>>): st
   const lines = [
     `#### (d) Jewel Socket ROI Traffic Light (${tpl} vs best wheel ${fmtSigned(bestWheel)}%/pt)`,
   ];
-  if (sockets.length === 0) {
+  if (shown.length === 0) {
     lines.push("- (no empty, nearby <=8pt, or long-detour jewel sockets detected)");
     return lines;
   }
-  for (const s of sockets) {
+  for (const s of shown) {
     const sid = Math.trunc(readNumberOr(s, "socketNodeId", 0));
     const light = readStringOr(s, "trafficLight", "yellow").toUpperCase();
     const cost = Math.trunc(readNumberOr(s, "travelCost", 0));
@@ -277,6 +318,11 @@ function formatSocketsSection(socketsSec: Readonly<Record<string, unknown>>): st
       `- [${light}] Socket #${sid}${bonusPart} (${cost} pt${cost === 1 ? "" : "s"}): ${metricsPart}, ${fmtSigned(spp)}%/pt — ${verdict}`,
     );
   }
+  if (sockets.length > shown.length) {
+    lines.push(
+      `- ... and ${sockets.length - shown.length} more socket(s) (pass \`--full\` or \`--limit\` to view all).`,
+    );
+  }
   return lines;
 }
 
@@ -284,7 +330,13 @@ export function formatTreePlanMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
   lang = "en",
+  options: {
+    readonly full?: boolean | undefined;
+    readonly hasExplicitLimit?: boolean | undefined;
+  } = {},
 ): string {
+  const uncapProtected = options.full !== false;
+  const uncapSections = uncapProtected || options.hasExplicitLimit === true;
   const metric = readStringOr(res, "metric").trim() || fallbackMetric;
   const dpsKey = readStringOr(res, "dpsKey", "CombinedDPS");
   const baseDps = readNumberOr(res, "baseDps", 0);
@@ -297,16 +349,16 @@ export function formatTreePlanMarkdown(
   ];
 
   if (isRecord(res.prune)) {
-    lines.push("", ...formatPruneSection(res.prune, lang));
+    lines.push("", ...formatPruneSection(res.prune, lang, uncapSections, uncapProtected));
   }
   if (isRecord(res.globalPassives)) {
-    lines.push("", ...formatGlobalPassivesSection(res.globalPassives, lang));
+    lines.push("", ...formatGlobalPassivesSection(res.globalPassives, lang, uncapSections));
   }
   if (isRecord(res.wheels)) {
-    lines.push("", ...formatWheelsSection(res.wheels, lang));
+    lines.push("", ...formatWheelsSection(res.wheels, lang, uncapSections));
   }
   if (isRecord(res.jewelSockets)) {
-    lines.push("", ...formatSocketsSection(res.jewelSockets));
+    lines.push("", ...formatSocketsSection(res.jewelSockets, uncapSections));
   }
 
   return lines.join("\n");

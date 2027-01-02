@@ -43,7 +43,7 @@
     {
       "name": "audit",
       "summary": "Run PoE2 deep audit (4-dim dehydration, red-text/unsimulated triage, QuestRewards, Lineage conflicts, OOM curve, Vaal limbs).",
-      "usage": "[--target main|compare] [--overcap 15] [--chaos-floor 0] [--all-red]"
+      "usage": "[--target main|compare] [--overcap 15] [--chaos-floor 0] [--all-red] [--full]"
     },
     {
       "name": "bootstrap",

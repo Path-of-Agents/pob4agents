@@ -41,6 +41,13 @@ function resolveTarget(
   return resolveTargetSlot(parsed.strings.get("--target") ?? parsed.strings.get("--slot"), env);
 }
 
+function wantsFullRpcForDisplay(ctx: CliCommandContext, full: boolean): boolean {
+  const hasProjection =
+    (ctx.flags.fields !== undefined && ctx.flags.fields.trim().length > 0) ||
+    (ctx.flags.section !== undefined && ctx.flags.section.trim().length > 0);
+  return full || (!ctx.flags.json && !hasProjection);
+}
+
 async function handleSummaryCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
@@ -65,7 +72,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
-      booleans: ["--all-red"],
+      booleans: ["--all-red", "--full"],
       strings: ["--target", "--slot", "--overcap", "--chaos-floor"],
     },
     "audit",
@@ -82,6 +89,8 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
     fallback: 0,
   });
   const allRed = parsed.booleans.get("--all-red") === true;
+  const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullRpcForDisplay(ctx, full);
   const res = await callDaemon(
     "audit",
     {
@@ -89,6 +98,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
       overcap,
       chaos_floor: chaosFloor,
       ...(allRed ? { all_red: true } : {}),
+      ...(rpcFull ? { full: true } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
       ...(ctx.flags.json ? { consume_soft_banner: false } : {}),
@@ -98,7 +108,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(
     ctx,
     res,
-    formatAuditMarkdown(res, { lang: resolveDisplayLang(ctx), verbose: allRed }),
+    formatAuditMarkdown(res, { lang: resolveDisplayLang(ctx), verbose: allRed, full }),
   );
 }
 
@@ -128,6 +138,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
   const includeNodePower = parsed.booleans.get("--node-power") === true;
   const allRed = parsed.booleans.get("--all-red") === true;
   const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullRpcForDisplay(ctx, full);
 
   const useClipboard = parsed.booleans.get("--clipboard") === true;
   const fileFlag = parsed.strings.get("--file");
@@ -141,7 +152,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     node_power: includeNodePower,
     ...(includeSections.length > 0 ? { include: includeSections } : {}),
     ...(allRed ? { all_red: true } : {}),
-    ...(full ? { full: true } : {}),
+    ...(rpcFull ? { full: true } : {}),
     ...(isOffline ? { offline: true } : {}),
     ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
     ...(ctx.flags.autonomous ? { autonomous: true } : {}),
@@ -209,7 +220,7 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     ...(banner !== null ? [banner] : []),
     ...(banner === null && gateWarns.length > 0 ? [gateWarns.map((w) => `> ${w}`).join("\n")] : []),
     formatSummaryMarkdown(summaryRec, auditRec, lang),
-    formatAuditMarkdown(auditForMd, { includeBanner: false, lang, verbose: full || allRed }),
+    formatAuditMarkdown(auditForMd, { includeBanner: false, lang, verbose: full || allRed, full }),
     ...(includedMd.length > 0 ? [includedMd] : []),
     ...(nodePowerMd.length > 0 ? [nodePowerMd] : []),
     ...(treeHintsLines.length > 0 ? [treeHintsLines.join("\n")] : []),
@@ -307,9 +318,10 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
   );
   const target = resolveTarget(parsed, ctx.env);
   const full = parsed.booleans.get("--full") === true;
+  const rpcFull = wantsFullRpcForDisplay(ctx, full);
   const res = await callDaemon(
     "skills",
-    { target, ...(full ? { full: true } : {}) },
+    { target, ...(rpcFull ? { full: true } : {}) },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
   const groups: readonly unknown[] = isUnknownArray(res.groups) ? res.groups : [];
@@ -405,6 +417,9 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(ctx, res, lines.join("\n"));
 }
 
+const DEFAULT_CONFIG_MD_INPUTS_CAP = 40;
+const DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS = 1024;
+
 async function handleConfigCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
@@ -422,11 +437,31 @@ async function handleConfigCommand(ctx: CliCommandContext): Promise<number> {
   const inputEntries = Object.entries(inputs).sort(([a], [b]) => a.localeCompare(b));
   const customMods = readStringOr(res, "customMods");
   const lines = [`### PoB2 Configuration (inputs=${inputEntries.length})`];
-  for (const [k, v] of inputEntries) {
+  const shownInputs = full ? inputEntries : inputEntries.slice(0, DEFAULT_CONFIG_MD_INPUTS_CAP);
+  for (const [k, v] of shownInputs) {
     const rendered = typeof v === "string" ? v.replace(/\s*\r?\n\s*/g, " ; ") : String(v);
     lines.push(`- \`${k}\` = ${rendered}`);
   }
-  lines.push(customMods.length > 0 ? `- Custom Mods:\n${customMods}` : "- Custom Mods: (none)");
+  if (!full && inputEntries.length > DEFAULT_CONFIG_MD_INPUTS_CAP) {
+    const omittedInputs = inputEntries.length - DEFAULT_CONFIG_MD_INPUTS_CAP;
+    lines.push(
+      `- ... ${omittedInputs} more config input(s) omitted; pass \`--full\` or \`--json\` to view all.`,
+    );
+  }
+  if (customMods.length > 0) {
+    const codepoints = Array.from(customMods);
+    if (!full && codepoints.length > DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS) {
+      const preview = codepoints.slice(0, DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS).join("");
+      const omittedChars = codepoints.length - DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS;
+      lines.push(
+        `- Custom Mods (preview ${DEFAULT_CONFIG_MD_CUSTOM_MODS_MAX_CHARS}/${codepoints.length} chars):\n${preview}\n... (${omittedChars} more char(s) omitted; pass \`--full\` to view all)`,
+      );
+    } else {
+      lines.push(`- Custom Mods:\n${customMods}`);
+    }
+  } else {
+    lines.push("- Custom Mods: (none)");
+  }
   const configSets = isUnknownArray(res.configSets)
     ? res.configSets.filter((s): s is Record<string, unknown> => isRecord(s))
     : [];

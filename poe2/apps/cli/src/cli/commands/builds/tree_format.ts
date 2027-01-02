@@ -14,7 +14,10 @@ import {
 } from "../../display_lang.js";
 import { formatEngineWarningText } from "./engine_warnings_format.js";
 
-const MAX_RANK_WHEELS_MD_ROWS = 20;
+const MAX_RANK_WHEELS_MD_ROWS = 10;
+const MAX_PRUNE_SAFE_MD_ROWS = 12;
+const MAX_PRUNE_PROTECTED_MD_ROWS = 8;
+const MAX_ALLOCATED_NODES_MD_COMPACT = 30;
 
 function formatCompactMetric(value: number): string {
   if (!Number.isFinite(value)) {
@@ -131,7 +134,9 @@ function formatPointsBreakdownLine(rawPoints: unknown): string | null {
 export function formatTreeInspectMarkdown(
   res: Readonly<Record<string, unknown>>,
   lang = "en",
+  options: { readonly full?: boolean | undefined } = {},
 ): string {
+  const full = options.full === true;
   const cls = pickLocalizedClassField(res, "classNameZh", "className", lang, "Unknown");
   const asc = pickLocalizedClassField(res, "ascendClassNameZh", "ascendClassName", lang, "None");
   const lines = [
@@ -176,7 +181,15 @@ export function formatTreeInspectMarkdown(
         .map((n) => Math.trunc(n))
     : [];
   if (allocIds.length > 0) {
-    lines.push(`- Allocated node IDs (${allocIds.length}): ${allocIds.join(", ")}`);
+    if (!full && allocIds.length > MAX_ALLOCATED_NODES_MD_COMPACT) {
+      const shown = allocIds.slice(0, MAX_ALLOCATED_NODES_MD_COMPACT);
+      const omitted = allocIds.length - shown.length;
+      lines.push(
+        `- Allocated node IDs (${allocIds.length}): ${shown.join(", ")}, ... (+${omitted} more; pass \`--full\` to show all)`,
+      );
+    } else {
+      lines.push(`- Allocated node IDs (${allocIds.length}): ${allocIds.join(", ")}`);
+    }
   }
   const engWarns: readonly unknown[] = isUnknownArray(res.engineWarnings) ? res.engineWarnings : [];
   const seenEngWarns = new Set<string>();
@@ -200,14 +213,17 @@ export function formatTreeRankWheelsMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
   lang = "en",
+  options: { readonly full?: boolean | undefined } = {},
 ): string {
+  const full = options.full === true;
   const metric = readStringOr(res, "metric").trim() || fallbackMetric;
   const wheels: readonly unknown[] = isUnknownArray(res.wheels) ? res.wheels : [];
+  const rowCap = full ? wheels.length : MAX_RANK_WHEELS_MD_ROWS;
   const lines = [`### PoE2 Tree Wheel Ranking (${metric}, ${wheels.length} wheel(s))`];
   if (wheels.length === 0) {
     lines.push("- (no reachable unallocated wheels within point budget)");
   } else {
-    for (let i = 0; i < Math.min(wheels.length, MAX_RANK_WHEELS_MD_ROWS); i += 1) {
+    for (let i = 0; i < Math.min(wheels.length, rowCap); i += 1) {
       const wheel = wheels[i];
       if (!isRecord(wheel)) continue;
       const wheelId = readStringOr(wheel, "wheelId").trim();
@@ -234,9 +250,9 @@ export function formatTreeRankWheelsMarkdown(
           : `${formatSignedMetric(gain)} ${rowMetric} | ${pts} pt${pts === 1 ? "" : "s"} | ${formatCompactMetric(gpp)}/pt`;
       lines.push(`- #${i + 1} ${label}${idTag}${bonusTag}: ${detail}`);
     }
-    if (wheels.length > MAX_RANK_WHEELS_MD_ROWS) {
+    if (wheels.length > rowCap) {
       lines.push(
-        `- ... ${wheels.length - MAX_RANK_WHEELS_MD_ROWS} more wheel(s) (use --limit or --json)`,
+        `- ... ${wheels.length - rowCap} more wheel(s) (use \`--full\`, \`--limit\`, or \`--json\`)`,
       );
     }
   }
@@ -290,7 +306,13 @@ export function formatTreePruneMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
   lang = "en",
+  options: {
+    readonly full?: boolean | undefined;
+    readonly hasExplicitLimit?: boolean | undefined;
+  } = {},
 ): string {
+  const full = options.full === true;
+  const uncapSafe = full || options.hasExplicitLimit === true;
   const metric = readStringOr(res, "metric").trim() || fallbackMetric;
   const safeCands: readonly unknown[] = isUnknownArray(res.safeCandidates)
     ? res.safeCandidates
@@ -337,7 +359,7 @@ export function formatTreePruneMarkdown(
     ];
   };
 
-  const shownSafe = safeCands;
+  const shownSafe = uncapSafe ? safeCands : safeCands.slice(0, MAX_PRUNE_SAFE_MD_ROWS);
   const rows = shownSafe.flatMap(formatRow);
   const safeCountText =
     safeTotal > shownSafe.length
@@ -361,11 +383,11 @@ export function formatTreePruneMarkdown(
   ];
   if (safeTotal > shownSafe.length) {
     lines.push(
-      `- ... and ${safeTotal - shownSafe.length} more safe candidate(s) (use \`--limit\`)`,
+      `- ... and ${safeTotal - shownSafe.length} more safe candidate(s) (use \`--full\` or \`--limit\`)`,
     );
   }
   if (protectedCands.length > 0) {
-    const shownProt = protectedCands.slice(0, 8);
+    const shownProt = full ? protectedCands : protectedCands.slice(0, MAX_PRUNE_PROTECTED_MD_ROWS);
     const protCountText =
       protTotal > shownProt.length
         ? `showing ${shownProt.length} of ${protTotal}`
@@ -374,6 +396,11 @@ export function formatTreePruneMarkdown(
       `#### Protected Branches (${protCountText}, NOT safe zero-cost prunes)`,
       ...shownProt.flatMap(formatRow),
     );
+    if (protTotal > shownProt.length) {
+      lines.push(
+        `- ... and ${protTotal - shownProt.length} more protected branch(es) (pass \`--full\` to view all)`,
+      );
+    }
   }
   return lines.join("\n");
 }

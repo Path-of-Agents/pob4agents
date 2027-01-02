@@ -15,6 +15,7 @@ import { parseIntFlag, parseSubFlags, requireNonBlankFlag, resolveTargetSlot } f
 import { emitCommandOutput, escapeMdTableCell } from "../../output.js";
 import { parseTrade2RealmFlag } from "../../realm_flag.js";
 import type { CliCommandContext } from "../../types.js";
+import { MAX_SUPPORTS_MD_CHARS } from "../data_display_slim.js";
 
 function parseRankFlag(raw: string | undefined): "dps" | "ehp" {
   if (raw === undefined) {
@@ -37,7 +38,11 @@ function fmtSigned(val: number, digits = 1): string {
   return `${sign}${val.toFixed(digits)}`;
 }
 
-export function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknown>>): string {
+export function formatSkillsSupportsMarkdown(
+  res: Readonly<Record<string, unknown>>,
+  options: { readonly full?: boolean | undefined } = {},
+): string {
+  const full = options.full === true;
   const skill = isRecord(res.skill) ? res.skill : {};
   const base = isRecord(res.baseline) ? res.baseline : {};
   const groupIdx = readNumberOr(res, "groupIndex", 1);
@@ -112,6 +117,8 @@ export function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknow
       "| # | Support | Tier | DPS Delta | EHP Delta | Spirit After | Mana Delta | Flags |",
       "|---|---|---|---|---|---|---|---|",
     );
+    let renderedChars = lines.reduce((sum, ln) => sum + ln.length + 1, 0);
+    let renderedRows = 0;
     for (const row of ranked) {
       const nm = readStringOr(row, "name");
       const zh = readStringOr(row, "zhCn");
@@ -146,8 +153,17 @@ export function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknow
       const safeLabel = escapeMdTableCell(label);
       const safeTier = escapeMdTableCell(tierStr);
       const safeTags = escapeMdTableCell(tags.join(" ")) || "-";
+      const line = `| ${readNumberOr(row, "rank", 0)} | ${safeLabel} | ${safeTier} | ${fmtSigned(dpsDelta)} (${fmtSigned(dpsPct)}%) | ${fmtSigned(ehpDelta)} (${fmtSigned(ehpPct)}%) | ${spAfter.toFixed(0)} (${fmtSigned(spDelta, 0)}) | ${fmtSigned(manaDelta)} | ${safeTags} |`;
+      if (!full && renderedRows > 0 && renderedChars + line.length + 1 > MAX_SUPPORTS_MD_CHARS) {
+        break;
+      }
+      lines.push(line);
+      renderedChars += line.length + 1;
+      renderedRows += 1;
+    }
+    if (!full && renderedRows < ranked.length) {
       lines.push(
-        `| ${readNumberOr(row, "rank", 0)} | ${safeLabel} | ${safeTier} | ${fmtSigned(dpsDelta)} (${fmtSigned(dpsPct)}%) | ${fmtSigned(ehpDelta)} (${fmtSigned(ehpPct)}%) | ${spAfter.toFixed(0)} (${fmtSigned(spDelta, 0)}) | ${fmtSigned(manaDelta)} | ${safeTags} |`,
+        `- ... omitted ${ranked.length - renderedRows} ranked support row(s) from Markdown output; pass \`--full\` or \`--json\` to view all.`,
       );
     }
   }
@@ -156,12 +172,18 @@ export function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknow
     ? res.skippedConflicts.filter((c): c is Record<string, unknown> => isRecord(c))
     : [];
   if (conflicts.length > 0) {
+    const shownConflicts = full ? conflicts : conflicts.slice(0, 10);
     lines.push("", `#### Skipped Conflicts (${conflicts.length})`);
-    for (const c of conflicts.slice(0, 10)) {
+    for (const c of shownConflicts) {
       const grpNum = readNumberOr(c, "conflictGroupIndex", 0);
       const grpSuffix = grpNum > 0 ? ` in Group #${grpNum}` : "";
       lines.push(
         `- **${readStringOr(c, "name")}**: ${readStringOr(c, "reason")} (conflicts with ${readStringOr(c, "conflictWith")}${grpSuffix})`,
+      );
+    }
+    if (!full && conflicts.length > shownConflicts.length) {
+      lines.push(
+        `- ... ${conflicts.length - shownConflicts.length} more skipped conflict(s) omitted; pass \`--full\` to view all.`,
       );
     }
   }
@@ -189,6 +211,7 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
         "--no-lineage",
         "--include-unobtainable",
         "--include-rage",
+        "--full",
       ],
       multiples: ["--config"],
       strings: [
@@ -228,6 +251,7 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
   const noLineage = parsed.booleans.get("--no-lineage") === true;
   const includeUnobtainable = parsed.booleans.get("--include-unobtainable") === true;
   const includeRage = parsed.booleans.get("--include-rage") === true;
+  const full = parsed.booleans.get("--full") === true;
 
   if (lineage && noLineage) {
     throw new AppError(
@@ -277,6 +301,11 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
       ? parseKeyValueConfigOverrides(rawConfigs, "--config", { allowCustomMods: false })
       : undefined;
 
+  const hasProjection =
+    (ctx.flags.fields !== undefined && ctx.flags.fields.trim().length > 0) ||
+    (ctx.flags.section !== undefined && ctx.flags.section.trim().length > 0);
+  const rpcFull = full || (!ctx.flags.json && !hasProjection);
+
   const res = await callDaemon(
     "skills_supports",
     {
@@ -302,6 +331,7 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
       ...(gemQuality !== undefined ? { gem_quality: gemQuality } : {}),
       ...(realm !== undefined ? { realm } : {}),
       ...(configOverrides !== undefined ? { config_overrides: configOverrides } : {}),
+      ...(rpcFull ? { full: true } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       ...(ctx.flags.autonomous ? { autonomous: true } : {}),
     },
@@ -312,5 +342,5 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
       timeoutMs: 300_000,
     },
   );
-  return emitCommandOutput(ctx, res, formatSkillsSupportsMarkdown(res));
+  return emitCommandOutput(ctx, res, formatSkillsSupportsMarkdown(res, { full }));
 }

@@ -387,7 +387,7 @@ export const DOMAIN_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "supports",
         usage:
-          '"<skill>" | -q "<skill>"... [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] [--full] | --by "<support>" [--skill "<skill>"]',
+          '"<skill>" | -q "<skill>"... [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] [--limit 20] [--full] | --by "<support>" [--skill "<skill>"] [--limit 20] [--full]',
         summary:
           "Offline sub-skill support matcher (--part includes all-part supports; --only-part is exclusive to that part; bounded addSkillTypes fixed-point).",
       },

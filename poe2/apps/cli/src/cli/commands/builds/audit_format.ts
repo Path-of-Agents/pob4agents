@@ -450,10 +450,13 @@ export function formatAuditMarkdown(
     readonly includeBanner?: boolean;
     readonly lang?: string | undefined;
     readonly verbose?: boolean | undefined;
+    readonly full?: boolean | undefined;
   } = {},
 ): string {
   const lang = options.lang ?? "en";
   const verbose = options.verbose === true;
+  const full = options.full === true;
+  const expanded = verbose || full;
   const resAudit = isRecord(res.resistances) ? res.resistances : {};
   const policy = readStringOr(resAudit, "policy", "cap_plus_overcap_buffer_no_equalization");
   const rawFindings: readonly unknown[] = isUnknownArray(res.findings) ? res.findings : [];
@@ -475,7 +478,9 @@ export function formatAuditMarkdown(
   }
   blocks.push(headerLines.join("\n"));
 
-  const affinitySection = formatAffinityAuditMarkdown(res.affinityAudit, lang);
+  const affinitySection = formatAffinityAuditMarkdown(res.affinityAudit, lang, {
+    compact: !verbose && !full,
+  });
   if (affinitySection.length > 0) {
     blocks.push(affinitySection);
   }
@@ -493,18 +498,18 @@ export function formatAuditMarkdown(
   const redTextSection = formatUnsupportedModsMarkdown(
     res.unsupportedMods,
     lang,
-    verbose,
+    expanded,
     gateAcknowledged,
   );
   if (redTextSection.length > 0) {
     blocks.push(redTextSection);
   }
-  const cookbookSection = formatCookbookNotesMarkdown(res.cookbookNotes, lang, verbose ? 5 : 3);
+  const cookbookSection = formatCookbookNotesMarkdown(res.cookbookNotes, lang, expanded ? 5 : 3);
   if (cookbookSection.length > 0) {
     blocks.push(cookbookSection);
   }
 
-  const findingLimit = verbose ? 25 : 12;
+  const findingLimit = full ? findings.length : verbose ? 25 : 12;
   const findingLines: string[] = [];
   const renderedCategories = new Set<string>();
   for (const item of findings.slice(0, findingLimit)) {

@@ -32,16 +32,19 @@ import {
   stampRedTextGateDecision,
   updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
+import { slimStandaloneAuditResult } from "@pob4agents/analyzer/slim";
 import { AppError, EXIT_CODES, GAME_ID, isRecord, nonBlankString } from "@pob4agents/core";
 import { type BridgeClient, normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcParsedParams } from "@pob4agents/schema";
 import type { DaemonRpcHost } from "../types.js";
 import { registerAblateHandler } from "./ablate.js";
+import { slimSkillsRpcPayload } from "./audit_skills_slim.js";
 import { registerCompareDiffRpcHandlers } from "./compare_diff.js";
 import { requireBridgePool } from "./engine.js";
 import { registerItemEvalHandlers } from "./item_eval.js";
 import { registerSkillsSupportsHandler } from "./skills_supports.js";
 import { handleTreeApplyRpc } from "./tree_apply.js";
+import { slimTreeJewelRadarPayload } from "./tree_display_slim.js";
 import { handleTreeOptimizeRpc } from "./tree_optimize.js";
 import { runKeepingRev, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
 
@@ -300,13 +303,13 @@ function registerInspectAndTreeRpcHandlers(
     ),
   );
 
-  host.registerRpcHandler("skills", async (params) =>
-    runAnalyzerOnSlot(host, nonBlankString(params.target), (worker) =>
-      inspectSkillGroups(worker, {
-        full: params.full === true,
-      }),
-    ),
-  );
+  host.registerRpcHandler("skills", async (params) => {
+    const full = params.full === true;
+    const res = await runAnalyzerOnSlot(host, nonBlankString(params.target), (worker) =>
+      inspectSkillGroups(worker, { full }),
+    );
+    return slimSkillsRpcPayload(res, { full });
+  });
 
   const configHandler = async (
     params: Readonly<DaemonRpcParsedParams<"config">>,
@@ -334,8 +337,10 @@ function registerInspectAndTreeRpcHandlers(
     ),
   );
 
-  host.registerRpcHandler("tree_jewel_radar", async (params) =>
-    runGated(
+  host.registerRpcHandler("tree_jewel_radar", async (params) => {
+    const full = params.full === true;
+    const hasExplicitTopStage2 = params.topStage2 !== undefined && params.topStage2 !== null;
+    const res = await runGated(
       nonBlankString(params.target),
       {
         ack: nonBlankString(params.red_text_ack),
@@ -354,8 +359,9 @@ function registerInspectAndTreeRpcHandlers(
             }),
           ),
         ),
-    ),
-  );
+    );
+    return slimTreeJewelRadarPayload(res, { full, hasExplicitTopStage2 });
+  });
 
   host.registerRpcHandler("tree_optimize", async (params) =>
     handleTreeOptimizeRpc(host, params, runAnalyzerOnSlot),
@@ -413,7 +419,10 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         decision.state === "AUTONOMOUS" && decision.warning !== null
           ? [...res.warnings, decision.warning]
           : res.warnings;
-      return { ...res, redTextGate: foldedSummary, warnings };
+      return slimStandaloneAuditResult(
+        { ...res, redTextGate: foldedSummary, warnings },
+        { full: params.full === true, allRed: params.all_red === true },
+      );
     });
   });
 

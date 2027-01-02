@@ -13,6 +13,12 @@ import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import { parseIntFlag, parseSubFlags, requireNonBlankFlag } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext } from "../types.js";
+import {
+  MAX_SUPPORTS_MD_CHARS,
+  resolveSupportsSingleQueryLimit,
+  slimSupportsForwardPayload,
+  slimSupportsReversePayload,
+} from "./data_display_slim.js";
 import { parseTrade2RealmFlag } from "./trade/helpers.js";
 
 function formatDualName(name: string, localizedName: string, zhCn: string): string {
@@ -32,7 +38,11 @@ function formatTierBadge(tier: number | undefined, isLineage: boolean): string {
   return tier !== undefined ? `T${tier}` : "T?";
 }
 
-function renderSupportsForwardMarkdown(res: SupportsForwardQueryResult): string {
+export function renderSupportsForwardMarkdown(
+  res: SupportsForwardQueryResult,
+  options: { readonly full?: boolean | undefined } = {},
+): string {
+  const full = options.full === true;
   const skillLabel = formatDualName(res.skill.name, res.skill.localizedName, res.skill.zhCn);
   const lines: string[] = [
     `### PoE2 Offline Supports — **${skillLabel}** (parts=${res.skill.partCount}, matched=${res.totalCount}/${res.totalMatchedBeforeFilters}, allParts=${res.allPartsCount}, realm=${res.realm})`,
@@ -68,6 +78,8 @@ function renderSupportsForwardMarkdown(res: SupportsForwardQueryResult): string 
   if (res.items.length === 0) {
     lines.push("- (no matching supports)");
   }
+  let renderedChars = lines.reduce((sum, ln) => sum + ln.length + 1, 0);
+  let renderedItems = 0;
   for (const item of res.items) {
     const label = formatDualName(item.name, item.localizedName, item.zhCn);
     const badge = formatTierBadge(item.tier, item.isLineage);
@@ -94,8 +106,18 @@ function renderSupportsForwardMarkdown(res: SupportsForwardQueryResult): string 
         ? ` | ${UNOBTAINABLE_1_0_LABEL} (${item.unobtainableReasons.join(",")})`
         : ` | [UNOBTAINABLE: ${item.unobtainableReasons.join(",")}]`
       : "";
+    const line = `- **${label}** [${badge}${fam}] — parts: ${partsTag} | req: \`${req}\`${unlockTag}${unobtTag}`;
+    if (!full && renderedItems > 0 && renderedChars + line.length + 1 > MAX_SUPPORTS_MD_CHARS) {
+      break;
+    }
+    lines.push(line);
+    renderedChars += line.length + 1;
+    renderedItems += 1;
+  }
+  const omittedCount = Math.max(0, res.totalCount - renderedItems);
+  if (!full && omittedCount > 0) {
     lines.push(
-      `- **${label}** [${badge}${fam}] — parts: ${partsTag} | req: \`${req}\`${unlockTag}${unobtTag}`,
+      `- ... omitted ${omittedCount} additional support(s) (showing ${renderedItems} of ${res.totalCount}; pass \`--full\` or \`--limit <N>\` to see all).`,
     );
   }
 
@@ -108,7 +130,11 @@ function renderSupportsForwardMarkdown(res: SupportsForwardQueryResult): string 
   return lines.join("\n");
 }
 
-function renderSupportsReverseMarkdown(res: SupportsReverseQueryResult): string {
+export function renderSupportsReverseMarkdown(
+  res: SupportsReverseQueryResult,
+  options: { readonly full?: boolean | undefined } = {},
+): string {
+  const full = options.full === true;
   const supLabel = formatDualName(res.support.name, res.support.localizedName, res.support.zhCn);
   const badge = formatTierBadge(res.support.tier, res.support.isLineage);
   const fam = res.support.gemFamily !== undefined ? ` · family=${res.support.gemFamily}` : "";
@@ -155,12 +181,26 @@ function renderSupportsReverseMarkdown(res: SupportsReverseQueryResult): string 
     if (res.items.length === 0) {
       lines.push("- (no supported active skills)");
     }
+    let renderedChars = lines.reduce((sum, ln) => sum + ln.length + 1, 0);
+    let renderedItems = 0;
     for (const item of res.items) {
       const label = formatDualName(item.name, item.localizedName, item.zhCn);
       const cov = item.supportsAllParts
         ? `ALL (${item.totalParts}/${item.totalParts})`
         : `#${item.supportedPartIndices.join(",")} (${item.supportedPartIndices.length}/${item.totalParts})`;
-      lines.push(`- **${label}** — ${cov}: ${item.supportedPartNames.join(", ")}`);
+      const line = `- **${label}** — ${cov}: ${item.supportedPartNames.join(", ")}`;
+      if (!full && renderedItems > 0 && renderedChars + line.length + 1 > MAX_SUPPORTS_MD_CHARS) {
+        break;
+      }
+      lines.push(line);
+      renderedChars += line.length + 1;
+      renderedItems += 1;
+    }
+    const omittedCount = Math.max(0, res.totalCount - renderedItems);
+    if (!full && omittedCount > 0) {
+      lines.push(
+        `- ... omitted ${omittedCount} additional skill(s) (showing ${renderedItems} of ${res.totalCount}; pass \`--full\` or \`--limit <N>\` to see all).`,
+      );
     }
   }
 
@@ -204,6 +244,8 @@ function executeSupportsReverseMode(
     readonly includeUnobtainable: boolean;
     readonly realm: ReturnType<typeof parseTrade2RealmFlag>;
     readonly limit: number;
+    readonly full: boolean;
+    readonly explicitLimit: number | undefined;
   },
 ): number {
   if (options.byRaw.trim().length === 0) {
@@ -240,7 +282,15 @@ function executeSupportsReverseMode(
     realm: options.realm,
     limit: options.limit,
   });
-  return emitCommandOutput(ctx, { ...res }, renderSupportsReverseMarkdown(res));
+  const payload = slimSupportsReversePayload(res, {
+    full: options.full,
+    explicitLimit: options.explicitLimit,
+  });
+  return emitCommandOutput(
+    ctx,
+    payload,
+    renderSupportsReverseMarkdown(res, { full: options.full }),
+  );
 }
 
 export async function handleDataSupports(ctx: CliCommandContext): Promise<number> {
@@ -304,7 +354,7 @@ export async function handleDataSupports(ctx: CliCommandContext): Promise<number
     min: 1,
     max: 500,
   });
-  const limit = explicitLimit ?? 50;
+  const limit = resolveSupportsSingleQueryLimit({ full, explicitLimit });
   const engineDirRaw = parsed.strings.get("--engine-dir");
   const engineDir =
     engineDirRaw !== undefined
@@ -388,6 +438,8 @@ export async function handleDataSupports(ctx: CliCommandContext): Promise<number
       includeUnobtainable,
       realm,
       limit,
+      full,
+      explicitLimit,
     });
   }
 
@@ -427,5 +479,6 @@ export async function handleDataSupports(ctx: CliCommandContext): Promise<number
     realm,
     limit,
   });
-  return emitCommandOutput(ctx, { ...res }, renderSupportsForwardMarkdown(res));
+  const payload = slimSupportsForwardPayload(res, { full, explicitLimit });
+  return emitCommandOutput(ctx, payload, renderSupportsForwardMarkdown(res, { full }));
 }

@@ -199,7 +199,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
     name: "audit",
     summary:
       "Run PoE2 deep audit (4-dim dehydration, red-text/unsimulated triage, QuestRewards, Lineage conflicts, OOM curve, Vaal limbs).",
-    usage: "[--target main|compare] [--overcap 15] [--chaos-floor 0] [--all-red]",
+    usage: "[--target main|compare] [--overcap 15] [--chaos-floor 0] [--all-red] [--full]",
   },
   {
     group: "inspect",
@@ -216,7 +216,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "supports",
         usage:
-          "[--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--include-rage] [--replace <gemIdx>] [--config key=val]... [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]",
+          "[--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--include-rage] [--replace <gemIdx>] [--config key=val]... [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--full] [--target main|compare]",
         summary:
           "Zero-residue CoW batch ranking of compatible support gems for a build skill group.",
       },
@@ -262,19 +262,20 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "plan",
         usage:
-          "[--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8] [--max-cluster 14] [--protect <ids>] [--viz]",
+          "[--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8] [--max-cluster 14] [--protect <ids>] [--full] [--viz]",
         summary:
           "One-stop PoE2 tree planner: safe prune, distance-tiered global notables, wheel ROI & proxy jewel socket traffic light.",
       },
       {
         name: "rank-wheels",
-        usage: "[--target main] [--metric CombinedDPS] [--max-points 12] [--graph-file <json>]",
+        usage:
+          "[--target main] [--metric CombinedDPS] [--max-points 12] [--full] [--graph-file <json>]",
         summary: "Rank reachable unallocated passive wheels by gain-per-point (#29).",
       },
       {
         name: "prune",
         usage:
-          "[--target main] [--metric CombinedDPS] [--max-cluster 14] [--protect <ids>] [--include-unsafe] [--viz]",
+          "[--target main] [--metric CombinedDPS] [--max-cluster 14] [--protect <ids>] [--include-unsafe] [--full] [--viz]",
         summary:
           "Identify safe multi-dim prunable passive branches (empty sockets, dead twigs, low-ROI detours) with PoE2 guardrails.",
       },
@@ -302,7 +303,7 @@ export const CORE_AND_BUILD_COMMAND_SPECS: readonly LazyCommandSpec[] = [
       {
         name: "jewel-radar",
         usage:
-          "[--target main] [--families <csv>] [--radius large] [--include-timeless] [--trade [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency exalted|chaos|divine]] [--viz]",
+          "[--target main] [--families <csv>] [--radius large] [--include-timeless] [--full] [--trade [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency exalted|chaos|divine]] [--viz]",
         summary:
           "Dynamic anti-1.0 Special Jewel Radar across runtime jewel sockets (#14) with optional --trade securable search (#21).",
       },

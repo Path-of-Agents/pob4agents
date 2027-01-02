@@ -394,7 +394,7 @@ export type SlimmedDiagnoseAudit = Omit<
   readonly conversion?: DeepAuditResult["conversion"] | undefined;
 };
 
-function hasActiveEnemyEleResists(enemyRes: DeepAuditResult["enemyEleResists"]): boolean {
+export function hasActiveEnemyEleResists(enemyRes: DeepAuditResult["enemyEleResists"]): boolean {
   if (enemyRes === undefined) return false;
   return (
     enemyRes.hasInversion ||
@@ -407,7 +407,7 @@ function hasActiveEnemyEleResists(enemyRes: DeepAuditResult["enemyEleResists"]):
   );
 }
 
-function slimWeaponSetSwapAuditRecord(
+export function slimWeaponSetSwapAuditRecord(
   raw: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   const ws2Empty = raw.ws2Empty === true && raw.ws3Populated !== true;
@@ -456,7 +456,7 @@ export function slimDiagnoseSummary(summary: BuildSummaryResult, full = false): 
   };
 }
 
-function slimEsChaosCiRecord(
+export function slimEsChaosCiRecord(
   raw: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   if (raw.isCI === true || raw.chaosImmune === true) {
@@ -472,7 +472,7 @@ function slimEsChaosCiRecord(
   return out;
 }
 
-function slimDehydrationRecord(
+export function slimDehydrationRecord(
   raw: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   const out: Record<string, unknown> = {};

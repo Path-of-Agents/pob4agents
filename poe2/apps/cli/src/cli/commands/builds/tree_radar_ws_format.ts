@@ -98,7 +98,9 @@ function formatJewelRadarCandidateRow(
 export function formatTreeJewelRadarMarkdown(
   res: Readonly<Record<string, unknown>>,
   lang = "en",
+  options: { readonly full?: boolean | undefined } = {},
 ): string[] {
+  const full = options.full === true;
   const cands = isUnknownArray(res.candidates)
     ? res.candidates.filter((c): c is Record<string, unknown> => isRecord(c))
     : [];
@@ -130,7 +132,7 @@ export function formatTreeJewelRadarMarkdown(
   if (cands.length === 0) {
     lines.push("- (no matching special jewel candidates discovered)");
   } else {
-    const shown = cands.slice(0, MAX_JEWEL_RADAR_MD_ROWS);
+    const shown = full ? cands : cands.slice(0, MAX_JEWEL_RADAR_MD_ROWS);
     lines.push(
       "",
       "| # | Family | Socket / Anchor | Status / Pts | Radius Hits (Notables) | DPS / EHP / Score |",
@@ -144,7 +146,7 @@ export function formatTreeJewelRadarMarkdown(
     }
     if (cands.length > shown.length) {
       lines.push(
-        `- ... and ${cands.length - shown.length} more candidate(s) (showing Top ${shown.length} of ${cands.length}; use \`--json\` or \`--fields\` for full list).`,
+        `- ... and ${cands.length - shown.length} more candidate(s) (showing Top ${shown.length} of ${cands.length}; use \`--full\`, \`--json\`, or \`--fields\` for full list).`,
       );
     }
   }

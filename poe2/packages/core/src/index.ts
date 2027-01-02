@@ -65,6 +65,7 @@ export {
   readOptionalString,
   readStringArray,
   readStringOr,
+  setOwnProperty,
 } from "./guards.js";
 export {
   foldHan,

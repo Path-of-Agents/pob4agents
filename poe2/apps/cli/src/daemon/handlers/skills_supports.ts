@@ -6,6 +6,7 @@ import {
 } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, nonBlankString } from "@pob4agents/core";
 import type { AblateGatedRunner, AblateHandlerHost } from "./ablate.js";
+import { slimSkillsSupportsRpcPayload } from "./audit_skills_slim.js";
 
 function trimmedOptional(val: string | null | undefined): string | undefined {
   if (typeof val !== "string") {
@@ -60,8 +61,9 @@ export function registerSkillsSupportsHandler(
     const target = nonBlankString(params.target);
     const includeUnobtainable = params.include_unobtainable === true;
     const includeRage = params.include_rage === true;
+    const full = params.full === true;
 
-    return runGated(target, { ack, autonomous }, async (worker) =>
+    const rawRes = await runGated(target, { ack, autonomous }, async (worker) =>
       Object.fromEntries(
         Object.entries(
           await rankBuildSupports(worker, {
@@ -91,5 +93,6 @@ export function registerSkillsSupportsHandler(
         ),
       ),
     );
+    return slimSkillsSupportsRpcPayload(rawRes, { full });
   });
 }

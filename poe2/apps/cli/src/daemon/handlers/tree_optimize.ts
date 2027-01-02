@@ -39,6 +39,7 @@ import {
 import { buildTreeGraph, rankWheels, steinerShortestPath } from "@pob4agents/solvers";
 import { loadRuneInstillCatalog } from "../../assets/data_loader.js";
 import type { DaemonRpcHost } from "../types.js";
+import { slimTreePlanPayload, slimTreeRankWheelsPayload } from "./tree_display_slim.js";
 import { handleLivePruneMode, readRecordList } from "./tree_prune_live.js";
 import { handleTreeWeaponSetClearRpc } from "./tree_weapon_set_clear.js";
 import { handleLiveWeaponSetMode } from "./tree_weapon_set_live.js";
@@ -248,7 +249,12 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
       allocatedCount: ctx.allocatedIds.length,
       wheels,
     };
-    return ctx.gateDecision !== undefined ? stampRedTextGateDecision(out, ctx.gateDecision) : out;
+    const stamped =
+      ctx.gateDecision !== undefined ? stampRedTextGateDecision(out, ctx.gateDecision) : out;
+    return slimTreeRankWheelsPayload(stamped, {
+      full: ctx.params.full === true,
+      hasExplicitLimit: ctx.params.limit !== undefined && ctx.params.limit !== null,
+    });
   }
 
   if (ctx.mode === "prune") {
@@ -441,9 +447,14 @@ export async function handleTreeOptimizeRpc(
         buildInfoOverride: info,
         itemsOverride: itemsRes,
       });
-      return gateDecision !== undefined
-        ? stampRedTextGateDecision({ ...plan }, gateDecision)
-        : { ...plan };
+      const stampedPlan =
+        gateDecision !== undefined
+          ? stampRedTextGateDecision({ ...plan }, gateDecision)
+          : { ...plan };
+      return slimTreePlanPayload(stampedPlan, {
+        full: params.full === true,
+        hasExplicitLimit: params.limit !== undefined && params.limit !== null,
+      });
     }
 
     if (mode === "rank-wheels" && worker.getCaps().evalNodePaths === true) {
@@ -457,9 +468,14 @@ export async function handleTreeOptimizeRpc(
         graphOverride: baseGraph,
         treeStateOverride: treeState,
       });
-      return gateDecision !== undefined
-        ? stampRedTextGateDecision({ ...ranked }, gateDecision)
-        : { ...ranked };
+      const stampedWheels =
+        gateDecision !== undefined
+          ? stampRedTextGateDecision({ ...ranked }, gateDecision)
+          : { ...ranked };
+      return slimTreeRankWheelsPayload(stampedWheels, {
+        full: params.full === true,
+        hasExplicitLimit: params.limit !== undefined && params.limit !== null,
+      });
     }
 
     return dispatchSecondaryTreeOptimizeMode({

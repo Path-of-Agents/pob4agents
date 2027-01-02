@@ -17,7 +17,7 @@ import {
   getGameDataStore,
   groundBatchQuery,
   groundQuery,
-  queryGameData,
+  queryGameDataWithTotal,
   verifyGroundFactCards,
 } from "@pob4agents/game-store";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
@@ -25,9 +25,14 @@ import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import { callDaemon, isPidAlive, readDaemonState } from "../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../args.js";
 import { emitCommandOutput } from "../output.js";
-import { parsePositiveIntCsv, parseTrade2RealmFlag } from "../realm_flag.js";
+import { parseTrade2RealmFlag } from "../realm_flag.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 import { registerCommandFromSpec } from "./command_specs.js";
+import {
+  resolveDataSingleQueryFetchLimit,
+  slimDataSingleQueryPayload,
+  validateTreeDataQueryFlags,
+} from "./data_display_slim.js";
 import { renderSingleDataMarkdown } from "./data_format.js";
 import { handleDataTranslate } from "./data_translate_cmd.js";
 import {
@@ -463,94 +468,34 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
   }
   const rawIdArgs = parsed.multiples.get("--id") ?? [];
   const includeNeighbors = parsed.booleans.get("--neighbors") === true;
-  if ((rawIdArgs.length > 0 || includeNeighbors) && rawKind !== "tree") {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "Options '--id' and '--neighbors' are only valid for 'pob2 data tree'.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
   const rawClass = parsed.strings.get("--class");
-  if (rawClass !== undefined && rawKind !== "tree") {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "Option '--class' is only valid for 'pob2 data tree'.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  const treeNodeIds: number[] = [];
-  const seenTreeIds = new Set<number>();
-  for (const rawIdChunk of rawIdArgs) {
-    for (const nid of parsePositiveIntCsv(rawIdChunk, "--id")) {
-      if (!seenTreeIds.has(nid)) {
-        seenTreeIds.add(nid);
-        treeNodeIds.push(nid);
-      }
-    }
-  }
   const query = parsed.positionals.join(" ").trim();
-  if (hasBatchQueries && (query.length > 0 || treeNodeIds.length > 0)) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Cannot mix positional query arguments or '--id' with '-q'/'--query' on 'data ${rawKind}'.`,
-      {
-        exitCode: EXIT_CODES.INVALID_ARGS,
-        hint: `Use either positional \`pob2 data ${rawKind} "<term>"\` or repeatable \`pob2 data ${rawKind} -q "<t1>" -q "<t2>"\`.`,
-      },
-    );
-  }
-  const positionalTreeIdStr = query.startsWith("#") ? query.slice(1).trim() : query;
-  const hasPositionalNumericTreeId =
-    rawKind === "tree" &&
-    treeNodeIds.length === 0 &&
-    /^\d+$/.test(positionalTreeIdStr) &&
-    Number.parseInt(positionalTreeIdStr, 10) > 0;
-  if (
-    includeNeighbors &&
-    !hasBatchQueries &&
-    treeNodeIds.length === 0 &&
-    !hasPositionalNumericTreeId
-  ) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "Option '--neighbors' requires '--id <id1,id2,...>' or a numeric node ID query.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  if (includeNeighbors && hasBatchQueries) {
-    const nonNumeric = batchQueries.find((raw) => {
-      const trimmed = raw.trim();
-      const digits = trimmed.startsWith("#") ? trimmed.slice(1).trim() : trimmed;
-      if (!/^\d+$/.test(digits)) {
-        return true;
-      }
-      const n = Number.parseInt(digits, 10);
-      return !Number.isSafeInteger(n) || n <= 0;
-    });
-    if (nonNumeric !== undefined) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Option '--neighbors' with 'data tree -q' requires every '-q' term to be a positive numeric node ID (got '${echoArg(nonNumeric)}').`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-  }
+  const { treeNodeIds, hasPositionalNumericTreeId } = validateTreeDataQueryFlags({
+    rawKind,
+    rawIdArgs,
+    includeNeighbors,
+    rawClass,
+    batchQueries,
+    query,
+  });
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const effectiveAssetsDir = resolveEffectiveAssetsDir({
     assetsDir: ctx.options.assetsDir,
     cwd: ctx.cwd,
     env: ctx.env,
   });
+  const maxLimit = resolveDataQueryMaxLimit(rawKind, ctx, effectiveAssetsDir);
   const explicitLimit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
     min: 1,
-    max: resolveDataQueryMaxLimit(rawKind, ctx, effectiveAssetsDir),
+    max: maxLimit,
   });
-  const limit = explicitLimit ?? 20;
+  const hasExplicitId = treeNodeIds.length > 0 || hasPositionalNumericTreeId;
+  const limit = resolveDataSingleQueryFetchLimit(rawKind, {
+    full,
+    explicitLimit,
+    hasExplicitId,
+    maxLimit,
+  });
   const maxSpirit = parseIntFlag(parsed.strings.get("--max-spirit"), "--max-spirit", {
     min: 0,
     max: 1000,
@@ -582,7 +527,7 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
     });
   }
 
-  const res = queryGameData(rawKind, query, {
+  const { result: res, realTotalMatched } = queryGameDataWithTotal(rawKind, query, {
     assetsDir: effectiveAssetsDir,
     engineDir,
     runtimeDir: ctx.runtimeDir,
@@ -608,7 +553,13 @@ async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
         : {}),
   });
 
-  return emitCommandOutput(ctx, { ...res }, renderSingleDataMarkdown(res));
+  const payload = slimDataSingleQueryPayload(res, {
+    full,
+    explicitLimit,
+    hasExplicitId,
+    realTotalMatched,
+  });
+  return emitCommandOutput(ctx, payload, renderSingleDataMarkdown(res, { full, payload }));
 }
 
 export function registerGroundAndDataCommands(registry: CliCommandRegistry): void {

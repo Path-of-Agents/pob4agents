@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
+    },
+    "./slim": {
+      "types": "./dist/src/slim.d.ts",
+      "default": "./dist/src/slim.js"
     }
   },
   "scripts": {

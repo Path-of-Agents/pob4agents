@@ -91,6 +91,7 @@ export interface QueryGemsOptions {
 
 export interface QueryGemsResult {
   readonly items: Record<string, unknown>[];
+  readonly totalMatched: number;
   readonly warnings: string[];
   readonly filteredUnobtainableCount: number;
   readonly filteredUnobtainable: FilteredUnobtainableGemSummary[];
@@ -518,5 +519,11 @@ export function queryGemsData(
       `Filtered ${filteredUnobtainableCount} ${UNOBTAINABLE_1_0_LABEL} gem(s) (pass --include-unobtainable to include removed/legacy entries).`,
     );
   }
-  return { items: out, warnings, filteredUnobtainableCount, filteredUnobtainable };
+  return {
+    items: out,
+    totalMatched: candidates.length,
+    warnings,
+    filteredUnobtainableCount,
+    filteredUnobtainable,
+  };
 }
