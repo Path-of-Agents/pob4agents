@@ -1,5 +1,44 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.3.3
+<!-- announce -->
+
+### 中文
+
+- **零模型双首屏验牌短卡与默认输出瘦身边界统一**：
+  - **零模型双首屏验牌短卡（`--card vet|self-fix`）**：新增 `VetFacts` 四态 Zod 契约、两级消融（`<=3` 探针）、`<=3072B` 完整卡 / `<=1800B` QQ 精简投影（零 URL 脱敏）、`pob2 load/diagnose --card [vet|self-fix] --card-format md|qq|json`、MCP 精简 `vetCard` 与 `CE01..CE08` 黄金夹具；`output_slim.ts` 透传二段 `SameEnemySustained` / `conditionDependency` / `scenarioDelta`，同步 `CONTRACT.md` 并在 `@pob4agents/core` 统一 `isChaosInoculationFromStats`（#525）。
+  - **国服通货解析、短卡入口与 `intake` 闸门脱敏**：`poecurrency_cn.ts` 支持国服 `poecurrency.top` JSON 数组根与 `currency_unit=c`（混沌石）锚点解析；在 `SKILL.md` 第 3 节顶部突出 `pob2 load <src> --card vet|self-fix [--card-format md|qq]` 并同步 `guide_tool.ts`；在默认及 `--section`/`--fields` 的 `load --intake` Markdown 中隐藏原始 `gateKey` 与 `--red-text-ack` / `red_text_ack`，同时保留 `--json` 的 `redTextGate.gateKey`（#526）。
+  - **全命令默认输出瘦身边界统一**：通过 `@pob4agents/analyzer/slim` 统一 `audit` / `diagnose`、重型 `data` 查询、`data supports` / `skills supports`、`tree`、`skills` 与 `config` 的默认输出瘦身边界（体积下降 25%–81%）；严守不裁剪 `redTextGate`、告警、侍从提醒与异常引擎诊断，精确报告 `truncatedCount` 并提供 `--full` 恢复全量输出（#523）。
+- **交易链路、三段脱水、国服底材与架构维护**：
+  - **交易求解、三段脱水与数据缺口加固**：加固 `relax_link` 硬性 `and` 下限（抗性/属性/精魂永不放宽，解码校验回滚），将残余抗性补齐上限收紧至 45%，强制单次 Search POST 上限配严格短链回退并标记未实算 `recommend` 命中；新增二段 `SameEnemySustained` 脱水，以中性措辞解耦条件依赖（`conditionDependency`）与场景差值（`scenarioDelta`）；在 `shopping` 补充 `isLineage` / 高 Roll 暗金 / 国服消耗品物价提醒；为 `build_planner_tree` 增加多武器组过渡防编造护栏、为 `compare_prereqs` 增加拓扑穿戴顺序校验，并修复异灵之体展示与判定（`Chaos 100% (CI)` / `chaosImmune: true, chaosTarget: 0`）（#524）。
+  - **国服 1.0 缺失底材官译补齐（Fixes #515）**：为 `Primed Quiver`（「精工箭袋」）及同批仅台服记录的 1.0 底材补充经验证的国服底材映射（`VERIFIED_CN_TW_BASE_OVERRIDES` 接入 `data-pipeline` / `check_drift`）（#519）。
+  - **Daemon RPC 单源与运行时维护**：统一 Daemon RPC schema SSOT、强类型分发、Bridge 超时与 MCP 缓存 schema（#518）；精简 `#32905` Lua 护盾并守卫 `<0.28.0` 引擎；清理零消费者 re-export 并刷新 `mechanics_facts.json` 过期行。
+- **社区贡献**：
+  - 感谢 @crazydb911 新增可选多语言离线 Ground 参考包（#500）。
+  - 感谢 @MYTH-D817 新增实验性裂地猛击（Earthshatter）期望 DPS 估算（#501）。
+  - 感谢 @lifan-builds 为多权重游客 Trade2 查询增加逐组 min/max 边界校验（#507）。
+  - 感谢 @liuzhanhao-923 支持对比辅助与武器端元素解放命中，并解析每次冰冻触发的元素解放与双触发 DPS 估算（#513 / #521）。
+  - 感谢 @L61 修复在联系 Daemon 前即拒绝不支持的 `spirit --apply`（#514）。
+- 发布日期：`2027-01-02`；引擎、汉化包与 13 项发版资产布局不变：`PoB2 v0.28.1`（`60e8e7c4`，branch `master`），`PobTools-zh v1.8.17` / `data-30`。
+
+### English
+
+- **Zero-Model Dual-First-Screen Vet Short Card & Unified Default Output Slimming**:
+  - **Zero-model dual-first-screen vet short card MVP (`--card vet|self-fix`)**: added the four-state `VetFacts` Zod contract, two-level ablation (`<=3` probes), `<=3072B` full card / `<=1800B` QQ compact projection with zero-URL sanitization, `pob2 load/diagnose --card [vet|self-fix] --card-format md|qq|json`, MCP compact `vetCard`, and `CE01..CE08` golden fixtures; passed through Stage 2 `SameEnemySustained` / `conditionDependency` / `scenarioDelta` in `output_slim.ts`, synced `CONTRACT.md`, and unified `isChaosInoculationFromStats` in `@pob4agents/core` (#525).
+  - **CN pricing array-root parsing, `--card` guidance & intake gate sanitization**: updated `poecurrency_cn.ts` to parse CN `poecurrency.top` JSON array-root payloads and `currency_unit=c` (Chaos Orb) anchors; highlighted `pob2 load <src> --card vet|self-fix [--card-format md|qq]` at the top of `SKILL.md` section 3 and synced `guide_tool.ts`; hid raw `gateKey` and `--red-text-ack` / `red_text_ack` in default and `--section`/`--fields` `load --intake` Markdown while preserving `--json` `redTextGate.gateKey` (#526).
+  - **Unified default output slimming boundary**: unified default output slimming across `audit`/`diagnose`, heavy `data` queries, `data supports`/`skills supports`, `tree`, `skills`, and `config` via `@pob4agents/analyzer/slim` (25%–81% size reduction); never trims `redTextGate`, warnings, Squire alerts, or abnormal engine diagnostics, reports exact `truncatedCount`, and restores full output via `--full` (#523).
+- **Trade Hardening, Stage 2 Dehydration, CN Base Mappings & Maintenance**:
+  - **Trade solver, Stage 2 dehydration & data-gap guards**: hardened `relax_link` hard `and` floors (res/attr/spirit are never relaxed, with decode-verify rollback), capped residual resistance fill at 45%, enforced a 1 Search POST cap with strict short-link fallback while marking un-simulated `recommend` hits; added Stage 2 `SameEnemySustained` dehydration decoupling condition dependency vs. scenario delta with neutral wording; enriched `shopping` with `isLineage` / high-roll unique / CN consumable pricing warnings; guarded `build_planner_tree` against multi-Set transition fabrication, added topological `compare_prereqs` equip-order checks, and fixed Chaos Inoculation handling (`Chaos 100% (CI)` / `chaosImmune: true, chaosTarget: 0`) (#524).
+  - **Verified CN 1.0 base mappings (Fixes #515)**: added verified CN base mappings for Primed Quiver (`精工箭袋`) and sibling TW-only 1.0 bases, wiring `VERIFIED_CN_TW_BASE_OVERRIDES` into `data-pipeline` and `check_drift` (#519).
+  - **Daemon RPC SSOT & runtime maintenance**: unified daemon RPC schema SSOT, typed dispatch, bridge timeouts, and MCP cache schema (#518); slimmed the `#32905` Lua shield and guarded `<0.28.0` engines; removed zero-consumer re-exports and refreshed stale lines in `mechanics_facts.json`.
+- **Community Contributions**:
+  - Thanks to @crazydb911 for adding the optional multilingual offline Ground reference pack (#500).
+  - Thanks to @MYTH-D817 for adding the experimental Earthshatter expected-DPS estimate (#501).
+  - Thanks to @lifan-builds for validating per-group min/max bounds on multi-weight guest Trade2 queries (#507).
+  - Thanks to @liuzhanhao-923 for comparing support and weapon Elemental Discharge hits, resolving Discharge per Freeze use, and estimating dual-trigger DPS (#513 / #521).
+  - Thanks to @L61 for rejecting unsupported `spirit --apply` before contacting the daemon (#514).
+- Release date: `2027-01-02`; engine, Chinese pack, and 13-asset release layout are unchanged: `PoB2 v0.28.1` (`60e8e7c4`, branch `master`) and `PobTools-zh v1.8.17` / `data-30`.
+
 ## v0.3.2
 <!-- announce -->
 
