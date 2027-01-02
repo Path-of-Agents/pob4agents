@@ -100,8 +100,8 @@ describe("MCP poe2_import_build and poe2_diagnose_build vetCard integration", ()
         `import vetCard missed redTextGate: ${importCard}`,
       );
       assert.equal(importCard.includes(realGateKey), false, "import vetCard leaked raw gateKey");
-      assert.equal(/https?:\/\//i.test(importCard), false);
-      assert.equal(importCard.includes("example.org"), false);
+      assert.doesNotMatch(importCard, /https?:\/\//i);
+      assert.doesNotMatch(importCard, /\b[a-z0-9-]+\.(?:org|com|cn|tw|in|ninja)\b/i);
       assert.equal(importCard.includes("--red-text-ack"), false);
       assert.equal(/gateKey/i.test(importCard), false);
       assert.ok(Buffer.byteLength(importCard, "utf8") <= 900);
@@ -121,7 +121,8 @@ describe("MCP poe2_import_build and poe2_diagnose_build vetCard integration", ()
           diagCard.includes("未定价清单"),
         `diagnose vetCard lacked full-XML barriers/unpriced items: ${diagCard}`,
       );
-      assert.equal(/https?:\/\//i.test(diagCard), false);
+      assert.doesNotMatch(diagCard, /https?:\/\//i);
+      assert.doesNotMatch(diagCard, /\b[a-z0-9-]+\.(?:org|com|cn|tw|in|ninja)\b/i);
       assert.equal(diagCard.includes("--red-text-ack"), false);
       assert.equal(/gateKey/i.test(diagCard), false);
       assert.ok(Buffer.byteLength(diagCard, "utf8") <= 900);

@@ -39,12 +39,17 @@ export function isPlayerBodyFragileWithSquire(
   );
 }
 
+function isUnknownOrMissingField(field: { readonly state: string }): boolean {
+  return field.state === "unknown" || field.state === "missing_slot";
+}
+
 export function isPanelBaselineUnknown(panel: VetPanel): boolean {
   return (
-    panel.life.state === "unknown" ||
-    panel.life.state === "missing_slot" ||
-    panel.resists.fire.final.state === "unknown" ||
-    panel.resists.fire.final.state === "missing_slot"
+    isUnknownOrMissingField(panel.life) ||
+    isUnknownOrMissingField(panel.resists.fire.final) ||
+    isUnknownOrMissingField(panel.resists.cold.final) ||
+    isUnknownOrMissingField(panel.resists.lightning.final) ||
+    isUnknownOrMissingField(panel.spiritUnreserved)
   );
 }
 

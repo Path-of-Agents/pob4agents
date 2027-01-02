@@ -100,11 +100,11 @@ function buildVerifyInVideoAndMissing(params: {
       noteZh: `全盘共 ${snapshot.skillGroups.length} 个技能组（启用 ${snapshot.enabledSkillGroupCount} 组），首屏仅摘要主技能，未展开组不凭空臆测`,
     });
   }
-  if (panel.resists.fire.final.state === "unknown") {
+  if (isPanelBaselineUnknown(panel)) {
     missingEvidence.push({
-      field: "panel.resists",
+      field: "panel.baseline",
       state: "unknown",
-      noteZh: "离线未跑 PoB2 引擎，实时抗性与 DPS 需启动引擎复核",
+      noteZh: "离线或局部面板缺失核心生命/三抗/精魂基线，需启动 PoB2 引擎完整复核",
     });
   }
 

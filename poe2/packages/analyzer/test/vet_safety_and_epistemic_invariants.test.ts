@@ -3,11 +3,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type VetFacts, VetFactsSchema } from "@pob4agents/schema";
 import { extractVetFacts, renderVetShortCard } from "../src/vet/index.js";
-import {
-  sanitizeVetCardText,
-  VET_MD_CARD_MAX_BYTES,
-  VET_QQ_CARD_MAX_BYTES,
-} from "../src/vet/render.js";
+import { VET_MD_CARD_MAX_BYTES, VET_QQ_CARD_MAX_BYTES } from "../src/vet/render.js";
+import { sanitizeVetCardText } from "../src/vet/sanitize.js";
 
 function assertZeroDanglingEvidence(facts: VetFacts): void {
   const known = new Set(facts.evidence.map((e) => e.id));
@@ -48,32 +45,38 @@ Implicits: 0
 </PathOfBuilding2>`;
 
 describe("Vet short card safety, epistemic four-state, URL scrubbing, and ordering invariants", () => {
-  it("scrubs wegame.com.cn, www.*, https://, and arbitrary bare domains in QQ mode while keeping versions and decimals intact", () => {
+  it("scrubs prefixed http(s)://, www.foo/bar, poe.ninja, wegame.com.cn, and custom.tld/path in QQ mode while keeping versions and decimals intact", () => {
     const dirty = [
-      "PoE2 1.0 (v0.3.2) 条件依赖 1.25x，参考链接：",
+      "PoE2 1.0 (v0.3.2) 条件依赖 1.25x，75%，对比 A/B，参考链接：",
       "https://www.wegame.com.cn/helper/poe2/#/share/abc123",
       "wegame.com.cn/helper/poe2/#/share/xyz999",
       "www.example.com/x?a=1",
       "example.org/foo",
       "poe2db.tw/cn/Item",
       "pobb.in/xyz123",
+      "链接:https://poe.ninja/a",
+      "url=https://wegame.com.cn/a",
+      "“https://pobb.in/x”",
+      "—https://poe2db.tw/x",
+      "…https://example.org/x",
+      "看poe.ninja/poe2/builds/abc",
+      "直接查 poe.ninja 榜",
+      "www.foo/bar",
+      "custom.tld/path",
     ].join("\n");
 
     const cleaned = sanitizeVetCardText(dirty, { stripUrls: true });
     assert.ok(cleaned.includes("PoE2 1.0"), "1.0 version must stay intact");
     assert.ok(cleaned.includes("v0.3.2"), "v0.3.2 version must stay intact");
     assert.ok(cleaned.includes("1.25x"), "1.25x ratio must stay intact");
-    for (const leaked of [
-      "http://",
-      "https://",
-      "wegame.com.cn",
-      "www.example.com",
-      "example.org",
-      "poe2db.tw",
-      "pobb.in",
-    ]) {
-      assert.equal(cleaned.includes(leaked), false, `QQ scrubber leaked '${leaked}'`);
-    }
+    assert.ok(cleaned.includes("75%"), "75% must stay intact");
+    assert.ok(cleaned.includes("A/B"), "A/B must stay intact");
+    assert.doesNotMatch(cleaned, /https?:\/\//i, `QQ scrubber leaked scheme: ${cleaned}`);
+    assert.doesNotMatch(
+      cleaned,
+      /\b(?:wegame\.com\.cn|example\.com|example\.org|poe2db\.tw|pobb\.in|poe\.ninja|www\.foo|custom\.tld)\b/i,
+      `QQ scrubber leaked external host: ${cleaned}`,
+    );
   });
 
   it("preserves red-text gate and critical safety lines under extreme headline length within strict md/qq byte budgets", async () => {
@@ -275,5 +278,119 @@ describe("Vet short card safety, epistemic four-state, URL scrubbing, and orderi
     assert.ok(facts.stepDecision.doNow.includes("先做免费排查"));
     assert.ok(facts.stepDecision.doNow.includes("火抗 60%/75%"));
     assert.deepEqual(facts.stepDecision.evidenceIds, ["FREE-SPIRIT", "RES-GAP"]);
+  });
+
+  it("blocks SAFE_NEXT and safe_gear_swap on partial panels missing cold/lightning resist or spiritUnreserved", async () => {
+    const partialMissingCold = await extractVetFacts({
+      mode: "self_fix",
+      sourceKind: "xml",
+      sourceLabel: "partial_missing_cold.xml",
+      rawXml: MINIMAL_XML,
+      diagnoseRecord: {
+        summary: {
+          build: { level: 92, className: "Witch", ascendClassName: "Infernalist" },
+          primaryDps: 120_000,
+          totalEhp: 30_000,
+          life: 2400,
+          spirit: 100,
+          defence: { EnergyShield: 500, Mana: 600 },
+        },
+        spirit: { unreserved: 20, duplicateFreeCount: 0 },
+        audit: {
+          resistances: {
+            elements: {
+              Fire: { final: 75, cap: 75, overcapBuffer: 10 },
+              // Cold intentionally omitted -> unknown
+              Lightning: { final: 75, cap: 75, overcapBuffer: 10 },
+              Chaos: { final: 0, cap: 75, overcapBuffer: 0 },
+            },
+          },
+          unsupportedMods: { coreSuspects: [], impactful: [] },
+        },
+      },
+    });
+    VetFactsSchema.parse(partialMissingCold);
+    assertZeroDanglingEvidence(partialMissingCold);
+    assert.ok(partialMissingCold.stepDecision !== undefined);
+    assert.ok(partialMissingCold.stepDecision.evidenceIds.includes("VERIFY-BASE"));
+    assert.equal(partialMissingCold.policy.allowedActions.includes("safe_gear_swap"), false);
+
+    const partialMissingSpirit = await extractVetFacts({
+      mode: "self_fix",
+      sourceKind: "xml",
+      sourceLabel: "partial_missing_spirit.xml",
+      rawXml: MINIMAL_XML,
+      diagnoseRecord: {
+        summary: {
+          build: { level: 92, className: "Witch", ascendClassName: "Infernalist" },
+          primaryDps: 120_000,
+          totalEhp: 30_000,
+          life: 2400,
+          spirit: 100,
+          defence: { EnergyShield: 500, Mana: 600 },
+        },
+        // spirit.unreserved intentionally omitted -> unknown
+        audit: {
+          resistances: {
+            elements: {
+              Fire: { final: 75, cap: 75, overcapBuffer: 10 },
+              Cold: { final: 75, cap: 75, overcapBuffer: 10 },
+              Lightning: { final: 75, cap: 75, overcapBuffer: 10 },
+              Chaos: { final: 0, cap: 75, overcapBuffer: 0 },
+            },
+          },
+          unsupportedMods: { coreSuspects: [], impactful: [] },
+        },
+      },
+    });
+    VetFactsSchema.parse(partialMissingSpirit);
+    assertZeroDanglingEvidence(partialMissingSpirit);
+    assert.ok(partialMissingSpirit.stepDecision !== undefined);
+    assert.ok(partialMissingSpirit.stepDecision.evidenceIds.includes("VERIFY-BASE"));
+    assert.equal(partialMissingSpirit.policy.allowedActions.includes("safe_gear_swap"), false);
+  });
+
+  it("keeps trailing priority-1 safety blocks intact under tight custom maxBytes <= 400", async () => {
+    const facts = await extractVetFacts({
+      mode: "vet",
+      sourceKind: "xml",
+      sourceLabel: "tight_budget.xml",
+      rawXml: MINIMAL_XML,
+      tradeContext: { targetSlot: "Ring 2", budgetDivine: 1 },
+      diagnoseRecord: {
+        redTextGate: { required: true, coreCount: 2, gateKey: "abcdef123456" },
+        summary: {
+          build: { level: 92, className: "Witch", ascendClassName: "Infernalist" },
+          primaryDps: 200_000,
+          totalEhp: 40_000,
+          life: 2200,
+          spirit: 100,
+          defence: { EnergyShield: 500, Mana: 600 },
+        },
+        spirit: { unreserved: 20, duplicateFreeCount: 0 },
+        audit: {
+          resistances: {
+            elements: {
+              Fire: { final: 75, cap: 75, overcapBuffer: 0 },
+              Cold: { final: 75, cap: 75, overcapBuffer: 0 },
+              Lightning: { final: 75, cap: 75, overcapBuffer: 0 },
+              Chaos: { final: 0, cap: 75, overcapBuffer: 0 },
+            },
+          },
+          unsupportedMods: {
+            coreSuspects: [
+              { sourceNameZh: "核心红字A", line: "Custom unsimulated trigger loop" },
+              { sourceNameZh: "核心红字B", line: "Custom unsimulated guard gain" },
+            ],
+            impactful: [],
+          },
+        },
+      },
+    });
+    const tight = renderVetShortCard(facts, { projection: "qq", maxBytes: 340 });
+    assert.ok(tight.utf8Bytes <= 340, `expected <= 340B, got ${tight.utf8Bytes}`);
+    assert.ok(tight.text.includes("红字停闸"), `lost red-text block: ${tight.text}`);
+    assert.ok(tight.text.includes("承重拦截"), `lost trailing load-bearing block: ${tight.text}`);
+    assert.equal(tight.text.includes("abcdef123456"), false);
   });
 });

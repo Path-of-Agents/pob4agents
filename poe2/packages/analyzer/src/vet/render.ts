@@ -1,201 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { translatePoe2ClassOrAscendancy } from "@pob4agents/game-data";
 import type { FourStateNumber, VetFacts } from "@pob4agents/schema";
+import { sanitizeVetCardText, truncateUtf8Codepoints, utf8Bytes } from "./sanitize.js";
 import type { VetCardProjection, VetRenderedCard, VetRenderOptions } from "./types.js";
 
 export const VET_MD_CARD_MAX_BYTES = 3_072;
 export const VET_QQ_CARD_MAX_BYTES = 1_800;
-
-const FORBIDDEN_INTERNAL_FLAG_RE =
-  /(?:--(?:red-text-ack|autonomous|custom-mods)(?:[=\s]+\S+)?|\bgateKey\s*[:=]\s*[`'"A-Za-z0-9_-]+)/gi;
-const JUDGMENTAL_WORDING_RE = /(?:造假率|水分率)/g;
-
-const COMMON_BARE_TLDS: ReadonlySet<string> = new Set([
-  "com",
-  "cn",
-  "net",
-  "org",
-  "io",
-  "gg",
-  "tv",
-  "tw",
-  "jp",
-  "kr",
-  "uk",
-  "de",
-  "fr",
-  "me",
-  "in",
-  "cc",
-  "co",
-  "win",
-  "app",
-  "dev",
-  "xyz",
-  "top",
-  "site",
-  "live",
-  "info",
-  "biz",
-  "edu",
-  "gov",
-  "codes",
-  "ai",
-  "pro",
-  "vip",
-  "club",
-  "shop",
-  "online",
-  "link",
-  "page",
-  "moe",
-  "fun",
-  "icu",
-  "tech",
-]);
-
-const ASCII_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const ALPHA_TLD_RE = /^[a-z]{2,24}$/;
-const PORT_DIGITS_RE = /^\d{1,5}$/;
-
-function isTokenBoundaryChar(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  if (code <= 32) return true;
-  // CJK punctuation & common Chinese/brackets delimiters so adjacent Chinese prose stays intact.
-  return (
-    code >= 0x3000 ||
-    ch === "(" ||
-    ch === ")" ||
-    ch === "[" ||
-    ch === "]" ||
-    ch === "<" ||
-    ch === ">" ||
-    ch === '"' ||
-    ch === "'" ||
-    ch === "`" ||
-    ch === "," ||
-    ch === ";" ||
-    ch === "|"
-  );
-}
-
-function isBareDomainLikeToken(core: string): boolean {
-  const lower = core.toLowerCase();
-  if (lower.startsWith("www.")) {
-    return lower.indexOf(".", 4) > 4;
-  }
-  const slashIdx = lower.indexOf("/");
-  const hashIdx = lower.indexOf("#");
-  const queryIdx = lower.indexOf("?");
-  let hostEnd = lower.length;
-  for (const idx of [slashIdx, hashIdx, queryIdx]) {
-    if (idx >= 0 && idx < hostEnd) hostEnd = idx;
-  }
-  const hasPath = hostEnd < lower.length;
-  let host = lower.slice(0, hostEnd);
-  const colonIdx = host.lastIndexOf(":");
-  if (colonIdx > 0) {
-    const port = host.slice(colonIdx + 1);
-    if (!PORT_DIGITS_RE.test(port)) return false;
-    host = host.slice(0, colonIdx);
-  }
-  const labels = host.split(".");
-  if (labels.length < 2) return false;
-  for (const label of labels) {
-    if (!ASCII_LABEL_RE.test(label)) return false;
-  }
-  const tld = labels[labels.length - 1] ?? "";
-  if (!ALPHA_TLD_RE.test(tld)) return false;
-  if (hasPath) return true;
-  // Multi-label country-code domains (e.g. wegame.com.cn, poe.game.qq.com) or known TLDs.
-  return COMMON_BARE_TLDS.has(tld) || labels.length >= 3;
-}
-
-/**
- * Linear O(n), non-backtracking (CodeQL ReDoS-safe) URL & bare-domain scrubber for QQ 40054010.
- * Preserves numeric versions/decimals (`1.0`, `v0.3.2`, `1.25x`) and Chinese punctuation.
- */
-function scrubUrlsLinear(input: string): string {
-  const out: string[] = [];
-  let i = 0;
-  const n = input.length;
-  while (i < n) {
-    const ch = input[i] ?? "";
-    if (isTokenBoundaryChar(ch)) {
-      out.push(ch);
-      i += 1;
-      continue;
-    }
-    let j = i;
-    while (j < n && !isTokenBoundaryChar(input[j] ?? "")) {
-      j += 1;
-    }
-    const rawToken = input.slice(i, j);
-    let end = rawToken.length;
-    while (end > 0 && ".!?:".includes(rawToken[end - 1] ?? "")) {
-      end -= 1;
-    }
-    const core = rawToken.slice(0, end);
-    const trailing = rawToken.slice(end);
-    const coreLower = core.toLowerCase();
-
-    if (coreLower.startsWith("http://") || coreLower.startsWith("https://")) {
-      out.push("[链接已省略]", trailing);
-    } else if (isBareDomainLikeToken(core)) {
-      out.push("[外部站点]", trailing);
-    } else {
-      out.push(rawToken);
-    }
-    i = j;
-  }
-  return out.join("");
-}
-
-function utf8Bytes(text: string): number {
-  return Buffer.byteLength(text, "utf8");
-}
-
-function truncateUtf8Codepoints(text: string, maxBytes: number): string {
-  if (utf8Bytes(text) <= maxBytes) return text;
-  const suffix = "…";
-  const budget = Math.max(0, maxBytes - utf8Bytes(suffix));
-  let used = 0;
-  let cut = 0;
-  for (const ch of text) {
-    const cb = utf8Bytes(ch);
-    if (used + cb > budget) break;
-    used += cb;
-    cut += ch.length;
-  }
-  return `${text.slice(0, cut)}${suffix}`;
-}
-
-/**
- * Hard user-facing sanitizer:
- * - Always strips internal `gateKey` and `--red-text-ack` / `--autonomous` / `--custom-mods`
- * - Always strips judgmental "造假率/水分率" wording
- * - In QQ projection, scrubs every `http(s)://`, `www.*`, and bare domain linearly (QQ 40054010)
- */
-export function sanitizeVetCardText(
-  raw: string,
-  options: { readonly stripUrls: boolean; readonly internalGateKey?: string | undefined },
-): string {
-  let out = raw
-    .replace(FORBIDDEN_INTERNAL_FLAG_RE, "")
-    .replace(JUDGMENTAL_WORDING_RE, "条件/场景差");
-  if (options.internalGateKey !== undefined && options.internalGateKey.length >= 6) {
-    out = out.replaceAll(options.internalGateKey, "");
-  }
-  if (options.stripUrls) {
-    out = scrubUrlsLinear(out);
-  }
-  return out
-    .split("\n")
-    .map((ln) => ln.replace(/[ \t]{2,}/g, " ").trimEnd())
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
 
 function fmtNum(v: FourStateNumber, unit = ""): string {
   if (v.state === "known") return `${Math.round(v.value).toLocaleString("en-US")}${unit}`;
@@ -529,10 +339,19 @@ function fitBlocksToByteBudget(
   // Even if priority 0..1 alone exceed maxBytes, keep headline capped tightly and allocate
   // balanced UTF-8 budgets across every priority-1 safety block so none gets sliced away.
   const sepBytes = Math.max(0, active.length - 1) * 2;
-  const usable = Math.max(120, maxBytes - sepBytes);
-  const headlineCap = Math.min(180, Math.floor(usable * 0.16));
+  const usable = Math.max(64, maxBytes - sepBytes);
+  const hasHeadline = active.some((b) => b.priority === 0);
   const safetyCount = Math.max(1, active.filter((b) => b.priority > 0).length);
-  const perSafetyCap = Math.max(80, Math.floor((usable - headlineCap) / safetyCount));
+  let headlineCap = hasHeadline ? Math.min(180, Math.floor(usable * 0.16)) : 0;
+  let perSafetyCap = Math.max(24, Math.floor((usable - headlineCap) / safetyCount));
+  if (headlineCap + safetyCount * perSafetyCap > usable) {
+    if (hasHeadline) {
+      headlineCap = Math.max(16, usable - safetyCount * perSafetyCap);
+    }
+    if (headlineCap + safetyCount * perSafetyCap > usable) {
+      perSafetyCap = Math.max(16, Math.floor((usable - headlineCap) / safetyCount));
+    }
+  }
 
   const trimmed = joinBlocks(
     active.map((b) => ({
