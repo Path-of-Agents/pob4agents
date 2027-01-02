@@ -49,7 +49,7 @@ import {
   enforceCliIntakeByteBudget,
   truncateWarningChars,
 } from "./intake_budget.js";
-import { formatLoadIntakeMarkdown } from "./intake_format.js";
+import { formatLoadIntakeMarkdown, sanitizeIntakeProjectedPayload } from "./intake_format.js";
 import {
   emitVetShortCardOutput,
   isPlainNoLinkGuideText,
@@ -394,6 +394,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     ctx,
     res,
     intake ? formatLoadIntakeMarkdown(res, target, lang) : formatLoadMarkdown(res, target, lang),
+    intake ? { sanitizeProjectedMarkdownPayload: sanitizeIntakeProjectedPayload } : undefined,
   );
 }
 

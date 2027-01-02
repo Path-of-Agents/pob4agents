@@ -122,8 +122,301 @@ function makeSamplePoeCurrencyPayload(): Record<string, unknown> {
   };
 }
 
+function makeArrayRootPoeCurrencyPayload(): readonly unknown[] {
+  return [
+    {
+      category_label: "通货仓库",
+      items: [
+        {
+          item_name: "神圣石",
+          engname: "Divine Orb",
+          latest_buy1: 1000,
+          latest_sell1: 950,
+          buy_avg_12h: 1040,
+          sell_avg_12h: 930,
+          buy_avg_24h: 991.625,
+          sell_avg_24h: 925.08375,
+          error: false,
+          error_info: "",
+          currency_unit: "e",
+          latest_datetime: "2027-01-02 11:00:00",
+        },
+        {
+          item_name: "混沌石",
+          engname: "Chaos Orb",
+          latest_buy1: 87,
+          latest_sell1: 82,
+          buy_avg_12h: 88,
+          sell_avg_12h: 83.5,
+          buy_avg_24h: 82.5,
+          sell_avg_24h: 79.625,
+          error: false,
+          error_info: "",
+          currency_unit: "e",
+          latest_datetime: "2027-01-02 11:00:00",
+        },
+        {
+          item_name: "剥离石",
+          engname: "Orb of Annulment",
+          latest_buy1: 0.8,
+          latest_sell1: 0.76,
+          buy_avg_12h: 0.81,
+          sell_avg_12h: 0.79,
+          buy_avg_24h: 0.83,
+          sell_avg_24h: 0.81,
+          error: false,
+          error_info: "",
+          currency_unit: "d",
+          latest_datetime: "2027-01-02 12:00:00",
+        },
+        {
+          // All-zero prices must be dropped cleanly
+          item_name: "无报价测试项",
+          engname: "Dead Zero Entry",
+          latest_buy1: 0,
+          latest_sell1: 0,
+          buy_avg_12h: 0,
+          sell_avg_12h: 0,
+          buy_avg_24h: 0,
+          sell_avg_24h: 0,
+          error: false,
+          error_info: "",
+          currency_unit: "e",
+          latest_datetime: "2027-01-02 12:00:00",
+        },
+        {
+          // Unknown currency_unit must be skipped rather than silently treated as exalted
+          item_name: "未知单位项",
+          engname: "Unknown Unit Entry",
+          latest_buy1: 50,
+          latest_sell1: 50,
+          buy_avg_12h: 50,
+          sell_avg_12h: 50,
+          buy_avg_24h: 50,
+          sell_avg_24h: 50,
+          error: false,
+          error_info: "",
+          currency_unit: "mirror",
+          latest_datetime: "2027-01-02 12:00:00",
+        },
+      ],
+    },
+    {
+      category_label: "征服者通货",
+      items: [
+        {
+          item_name: "纯黄之金",
+          engname: "Auric Gold",
+          latest_buy1: 26,
+          latest_sell1: 24,
+          buy_avg_12h: 25,
+          sell_avg_12h: 23.5,
+          buy_avg_24h: 24,
+          sell_avg_24h: 22,
+          error: false,
+          error_info: "",
+          currency_unit: "c",
+          latest_datetime: "2027-01-02 11:00:00",
+        },
+      ],
+    },
+    {
+      category_label: "地图碎片",
+      items: [
+        {
+          // Single-side 0 -> 12h fallback + [国服OCR低置信]
+          item_name: "裂隙石",
+          engname: "Breachstone",
+          latest_buy1: 300,
+          latest_sell1: 0,
+          buy_avg_12h: 350,
+          sell_avg_12h: 330,
+          buy_avg_24h: 340,
+          sell_avg_24h: 320,
+          error: false,
+          error_info: "",
+          currency_unit: "e",
+          latest_datetime: "2027-01-02 11:00:00",
+        },
+      ],
+    },
+    {
+      category_label: "精华",
+      items: [
+        {
+          // error=true -> 24h fallback when 12h is missing + [国服OCR低置信]
+          item_name: "裂隙精华",
+          engname: "Essence of the Breach",
+          latest_buy1: 999,
+          latest_sell1: 1,
+          buy_avg_12h: 0,
+          sell_avg_12h: 0,
+          buy_avg_24h: 64,
+          sell_avg_24h: 60,
+          error: true,
+          error_info: "OCR spike",
+          currency_unit: "e",
+          latest_datetime: "2027-01-02 11:00:00",
+        },
+      ],
+    },
+    // Malformed category entries must be ignored without throwing
+    null,
+    { category_label: "空分类", items: "not-an-array" },
+  ];
+}
+
 describe("@pob4agents/atlas poecurrency.top OCR cleaning, caching, and realm isolation", () => {
   const store = loadAtlasStore();
+
+  it("parses real upstream JSON array-root payloads across categories, units (e/d/c), OCR guardrails, and malformed-entry hygiene", async () => {
+    const parsed = parsePoeCurrencySummary(makeArrayRootPoeCurrencyPayload(), store);
+    // Divine mid(1000, 950) = 975 E; Chaos mid(87, 82) = 84.5 E
+    assert.equal(parsed.divineRateEx, 975);
+    assert.equal(parsed.chaosRateEx, 84.5);
+
+    // Annulment in 'd': mid(0.80, 0.76) = 0.78 D * 975 E = 760.5 E
+    const annul = parsed.quotesByKey.get("orb_of_annulment");
+    assert.equal(annul?.exalted, 760.5);
+    assert.equal(annul?.lowConfidence, false);
+
+    // Auric Gold in 'c': mid(26, 24) = 25 C * 84.5 E = 2112.5 E
+    const auric = parsed.quotesByKey.get("auric_gold");
+    assert.equal(auric?.exalted, 2112.5);
+    assert.equal(auric?.lowConfidence, false);
+
+    // Breachstone (single-side 0 -> 12h mid 340 E + [国服OCR低置信])
+    const breachstone = parsed.quotesByKey.get("breachstone");
+    assert.equal(breachstone?.exalted, 340);
+    assert.equal(breachstone?.lowConfidence, true);
+    assert.equal(breachstone?.lowConfidenceTag, CN_OCR_LOW_CONFIDENCE_TAG);
+
+    // Essence of the Breach (error=true, 12h missing -> 24h mid 62 E + [国服OCR低置信])
+    const essence = parsed.quotesByKey.get("essence_of_the_breach");
+    assert.equal(essence?.exalted, 62);
+    assert.equal(essence?.lowConfidence, true);
+    assert.ok(essence?.warning?.includes("24h"));
+
+    // Invalid/zero/unknown-unit rows are excluded
+    assert.equal(parsed.quotesByKey.has("dead_zero_entry"), false);
+    assert.equal(parsed.quotesByKey.has("unknown_unit_entry"), false);
+
+    // Missing Chaos anchor skips 'c'-denominated entries with explicit warning
+    const noChaos = parsePoeCurrencySummary(
+      [
+        {
+          category_label: "征服者通货",
+          items: [
+            {
+              item_name: "纯黄之金",
+              engname: "Auric Gold",
+              latest_buy1: 26,
+              latest_sell1: 24,
+              buy_avg_12h: 25,
+              sell_avg_12h: 24,
+              buy_avg_24h: 25,
+              sell_avg_24h: 24,
+              error: false,
+              error_info: "",
+              currency_unit: "c",
+            },
+          ],
+        },
+      ],
+      store,
+    );
+    assert.equal(noChaos.quotesByKey.has("auric_gold"), false);
+    assert.ok(noChaos.warnings.some((w) => w.includes("混沌石(c)")));
+
+    // Uppercase/whitespace currency_unit (" C " / " D ") and chaos_orb quoted in "d"
+    const chaosInDivine = parsePoeCurrencySummary(
+      [
+        {
+          category_label: "通货仓库",
+          items: [
+            {
+              item_name: "神圣石",
+              engname: "Divine Orb",
+              latest_buy1: 1020,
+              latest_sell1: 980,
+              buy_avg_12h: 1000,
+              sell_avg_12h: 1000,
+              buy_avg_24h: 1000,
+              sell_avg_24h: 1000,
+              error: false,
+              error_info: "",
+              currency_unit: " E ",
+            },
+            {
+              item_name: "混沌石",
+              engname: "Chaos Orb",
+              latest_buy1: 0.11,
+              latest_sell1: 0.09,
+              buy_avg_12h: 0.1,
+              sell_avg_12h: 0.1,
+              buy_avg_24h: 0.1,
+              sell_avg_24h: 0.1,
+              error: false,
+              error_info: "",
+              currency_unit: " D ",
+            },
+          ],
+        },
+        {
+          category_label: "征服者通货",
+          items: [
+            {
+              item_name: "纯黄之金",
+              engname: "Auric Gold",
+              latest_buy1: 26,
+              latest_sell1: 24,
+              buy_avg_12h: 25,
+              sell_avg_12h: 25,
+              buy_avg_24h: 25,
+              sell_avg_24h: 25,
+              error: false,
+              error_info: "",
+              currency_unit: " C ",
+            },
+          ],
+        },
+      ],
+      store,
+    );
+    assert.equal(chaosInDivine.divineRateEx, 1000);
+    assert.equal(chaosInDivine.chaosRateEx, 100);
+    const auricFromDChaos = chaosInDivine.quotesByKey.get("auric_gold");
+    assert.equal(auricFromDChaos?.exalted, 2500);
+    assert.equal(auricFromDChaos?.divine, 2.5);
+    assert.equal(Number.isFinite(auricFromDChaos?.exalted), true);
+
+    // Array-root payload caches and replays cleanly via fetchCnPoeCurrencyBook
+    await withTempDir(async (cacheDir) => {
+      let hits = 0;
+      const body = Buffer.from(JSON.stringify(makeArrayRootPoeCurrencyPayload()), "utf8");
+      const mockClient = createNetHttpClient({
+        cacheDir,
+        transport: async (): Promise<HttpResponsePayload> => {
+          hits += 1;
+          return { status: 200, headers: {}, body };
+        },
+      });
+      const ts = Date.UTC(2027, 0, 2, 11, 5, 0);
+      const live = await fetchCnPoeCurrencyBook({ store, client: mockClient, cacheDir, nowMs: ts });
+      assert.equal(live.cacheHit, false);
+      assert.equal(live.divineRateEx, 975);
+      assert.equal(live.quotesByKey.get("auric_gold")?.exalted, 2112.5);
+      const cached = await fetchCnPoeCurrencyBook({
+        store,
+        client: mockClient,
+        cacheDir,
+        nowMs: ts + 60_000,
+      });
+      assert.equal(cached.cacheHit, true);
+      assert.equal(hits, 1);
+      assert.equal(cached.divineRateEx, 975);
+    });
+  });
 
   it("cleans healthy mid(b1,s1) and triggers 12h fallback + [国服OCR低置信] on error/single-side-0/wide-spread", () => {
     // Healthy book

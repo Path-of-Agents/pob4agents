@@ -18,6 +18,7 @@ import {
   BridgeClient,
   type BridgeClientFactory,
 } from "@pob4agents/lua-bridge";
+import { formatLoadIntakeMarkdown } from "../src/cli/commands/builds/intake_format.js";
 import { startDaemonServer } from "../src/daemon/server.js";
 import { captureCli } from "./support/cli.js";
 
@@ -518,13 +519,27 @@ describe("load --intake and diagnose --include composite triage", () => {
       assert.equal(blockedCheck.code, 2);
       assert.equal(parseJsonObj(blockedCheck.stdout).code, "RED_TEXT_GATE_REQUIRED");
 
-      // 2. Markdown mode for `load --intake` (with --red-text-ack)
+      // 2a. Default unacked Markdown mode for `load --intake`: preserves blocking warning,
+      //     hides raw gateKey hash and any --red-text-ack copy-paste snippet.
+      const intakeUnackedMd = await captureCli(["load", xmlFile, "--intake"], cliOpts);
+      assert.equal(intakeUnackedMd.code, 0, intakeUnackedMd.stderr);
+      assert.ok(intakeUnackedMd.stdout.includes("**[RED-TEXT-GATE]**"));
+      assert.ok(intakeUnackedMd.stdout.includes("核心红字/未模拟机制"));
+      assert.ok(intakeUnackedMd.stdout.includes("严禁推进下游优化"));
+      assert.equal(intakeUnackedMd.stdout.includes(gateKey), false);
+      assert.equal(intakeUnackedMd.stdout.includes("gateKey"), false);
+      assert.equal(intakeUnackedMd.stdout.includes("--red-text-ack"), false);
+
+      // 2b. Markdown mode for `load --intake` (with --red-text-ack): still hides raw gateKey
       const intakeMd = await captureCli(
         ["--red-text-ack", gateKey, "load", xmlFile, "--intake"],
         cliOpts,
       );
       assert.equal(intakeMd.code, 0, intakeMd.stderr);
       assert.ok(intakeMd.stdout.includes("[RED-TEXT-GATE: ACKNOWLEDGED]"));
+      assert.equal(intakeMd.stdout.includes(gateKey), false);
+      assert.equal(intakeMd.stdout.includes("gateKey"), false);
+      assert.equal(intakeMd.stdout.includes("--red-text-ack"), false);
       assert.ok(intakeMd.stdout.includes("Pinnacle **120000**"));
       assert.ok(intakeMd.stdout.includes("Attr Deficits: Str 80/112 (-32)"));
       assert.ok(intakeMd.stdout.includes("苍白王谕"));
@@ -556,6 +571,175 @@ describe("load --intake and diagnose --include composite triage", () => {
       assert.ok(diagSkillsMd.stdout.includes("#### Skills (main=#1, total=2)"));
       assert.equal(diagSkillsMd.stdout.includes("#### Core Gear"), false);
       assert.equal(diagSkillsMd.stdout.includes("#### Spirit ("), false);
+    } finally {
+      await server.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("redacts raw gateKey and --red-text-ack / red_text_ack across degraded, folded, finding, and projected intake Markdown paths", () => {
+    const degradedUnfoldedMd = formatLoadIntakeMarkdown(
+      {
+        ok: true,
+        game: "poe2",
+        intakeDegraded: true,
+        sourceKind: "xml",
+        rev: 2,
+        buildInfo: { className: "Witch", ascendClassName: "Stormweaver", level: 94 },
+        redTextGate: {
+          required: true,
+          coreCount: 1,
+          gateKey: "abcdef123456",
+          state: "BLOCKED",
+        },
+        warnings: [
+          "[RED-TEXT-GATE] 1 core red-text lines unconfirmed (gateKey=abcdef123456; see pob2 audit; pass --red_text_ack <gateKey> or red_text_ack abcdef123456 ONLY after explicit user reply)",
+        ],
+      },
+      "main",
+    );
+    assert.ok(degradedUnfoldedMd.includes("**[RED-TEXT-GATE]**"));
+    assert.equal(degradedUnfoldedMd.includes("下方红字清单"), false);
+    assert.ok(degradedUnfoldedMd.includes("pob2 diagnose"));
+    assert.ok(degradedUnfoldedMd.includes("see pob2 audit"));
+    assert.equal(degradedUnfoldedMd.includes("abcdef123456"), false);
+    assert.equal(degradedUnfoldedMd.includes("gateKey"), false);
+    assert.equal(degradedUnfoldedMd.includes("--red-text-ack"), false);
+    assert.equal(degradedUnfoldedMd.includes("red_text_ack"), false);
+
+    const degradedFoldedMd = formatLoadIntakeMarkdown(
+      {
+        ok: true,
+        game: "poe2",
+        intakeDegraded: true,
+        sourceKind: "xml",
+        rev: 2,
+        buildInfo: { className: "Witch", ascendClassName: "Stormweaver", level: 94 },
+        redTextGate: {
+          required: true,
+          coreCount: 1,
+          gateKey: "abcdef123456",
+          bannerFolded: true,
+        },
+        warnings: [
+          "[RED-TEXT-GATE] 1 core red-text lines unconfirmed (gateKey=abcdef123456; see pob2 audit; pass --red-text-ack <gateKey> ONLY after explicit user reply, never self-fill)",
+        ],
+      },
+      "main",
+    );
+    assert.ok(degradedFoldedMd.includes("**[RED-TEXT-GATE]**"));
+    assert.ok(degradedFoldedMd.includes("1 条核心红字未确认"));
+    assert.equal(degradedFoldedMd.includes("abcdef123456"), false);
+    assert.equal(degradedFoldedMd.includes("gateKey"), false);
+    assert.equal(degradedFoldedMd.includes("--red-text-ack"), false);
+
+    const findingMd = formatLoadIntakeMarkdown(
+      {
+        ok: true,
+        game: "poe2",
+        sourceKind: "xml",
+        build: { className: "Witch", ascendClassName: "Stormweaver", level: 94 },
+        panel: { dpsKey: "CombinedDPS", dps: 100000, totalEhp: 30000, life: 2000 },
+        redTextGate: {
+          required: true,
+          coreCount: 1,
+          gateKey: "fedcba654321",
+          state: "BLOCKED",
+        },
+        findings: [
+          {
+            severity: "warning",
+            category: "red_text_summary",
+            message:
+              "Detected 1 core suspect and 0 impactful PoB2 red-text / unsimulated modifier(s) (0 low-relevance, gateKey=fedcba654321); inspect audit.unsupportedMods before optimizing.",
+          },
+        ],
+      },
+      "main",
+    );
+    assert.ok(findingMd.includes("**[RED-TEXT-GATE]**"));
+    assert.ok(findingMd.includes("(0 low-relevance)"));
+    assert.equal(findingMd.includes("下方红字清单"), false);
+    assert.equal(findingMd.includes("fedcba654321"), false);
+    assert.equal(findingMd.includes("gateKey"), false);
+    assert.equal(findingMd.includes("--red-text-ack"), false);
+  });
+
+  it("hides raw gateKey and --red-text-ack in non-JSON load --intake --section/--fields while keeping --json intact", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-intake-proj-"));
+    const counts = new Map<string, number>();
+    const spawner = createIntakeMockSpawner(counts);
+    const factory: BridgeClientFactory = (slotName) =>
+      new BridgeClient({
+        slotName,
+        engineDir: tmpDir,
+        runtimeDir: tmpDir,
+        spawnChild: spawner,
+        launchSpecOverride: {
+          exe: "mock",
+          args: [],
+          cwd: tmpDir,
+          env: {},
+          gameDir: tmpDir,
+          dataRoot: tmpDir,
+          bridgeLua: path.join(tmpDir, "bridge.lua"),
+          runnerLua: path.join(tmpDir, "runner.lua"),
+          backend: "custom-cmd",
+        },
+        skipVersionProbe: true,
+      });
+    const server = await startDaemonServer({
+      runtimeDir: tmpDir,
+      engineDir: tmpDir,
+      bridgeClientFactory: factory,
+      disableGlobalIdle: true,
+      offline: true,
+      announceStderr: () => {},
+    });
+    try {
+      const cliOpts = {
+        runtimeDir: tmpDir,
+        cwd: tmpDir,
+        env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      };
+      const xmlFile = path.join(tmpDir, "intake_proj.xml");
+      fs.writeFileSync(xmlFile, INTAKE_TEST_XML, "utf8");
+
+      const projJson = await captureCli(
+        ["load", xmlFile, "--intake", "--fields", "panel.dps", "--json"],
+        cliOpts,
+      );
+      assert.equal(projJson.code, 0, projJson.stdout + projJson.stderr);
+      const projObj = parseJsonObj(projJson.stdout);
+      assert.ok(isRecord(projObj.redTextGate));
+      const gateKey = String(projObj.redTextGate.gateKey ?? "");
+      assert.equal(gateKey.length, 12);
+
+      for (const extraArgs of [
+        ["--section", "panel"],
+        ["--section", "findings,warnings"],
+        ["--fields", "panel.dps,findings.message"],
+      ] as const) {
+        const projMd = await captureCli(["load", xmlFile, "--intake", ...extraArgs], cliOpts);
+        assert.equal(projMd.code, 0, projMd.stdout + projMd.stderr);
+        assert.ok(projMd.stdout.includes("### Projected View"));
+        assert.equal(projMd.stdout.includes(gateKey), false, `leaked gateKey for ${extraArgs}`);
+        assert.equal(
+          projMd.stdout.includes("gateKey"),
+          false,
+          `leaked gateKey label for ${extraArgs}`,
+        );
+        assert.equal(
+          projMd.stdout.includes("--red-text-ack"),
+          false,
+          `leaked --red-text-ack for ${extraArgs}`,
+        );
+        assert.equal(
+          projMd.stdout.includes("red_text_ack"),
+          false,
+          `leaked red_text_ack for ${extraArgs}`,
+        );
+      }
     } finally {
       await server.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });

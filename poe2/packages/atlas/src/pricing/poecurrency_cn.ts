@@ -15,6 +15,7 @@ import zlib from "node:zlib";
 import {
   isRecord,
   isUnknownArray,
+  ownValue,
   POB2_ENV_KEYS,
   readOptionalBoolean,
   readOptionalNumber,
@@ -55,13 +56,13 @@ export interface RawPoeCurrencyItem {
   readonly sellAvg24h: number;
   readonly error: boolean;
   readonly errorInfo: string;
-  readonly currencyUnit: "e" | "d";
+  readonly currencyUnit: "e" | "d" | "c";
   readonly latestDatetime: string;
 }
 
 export interface CleanedPoeCurrencyValue {
   readonly valueInUnit: number;
-  readonly currencyUnit: "e" | "d";
+  readonly currencyUnit: "e" | "d" | "c";
   readonly lowConfidence: boolean;
   readonly reason?: string | undefined;
 }
@@ -221,21 +222,39 @@ export function cleanPoeCurrencyRow(row: RawPoeCurrencyItem): CleanedPoeCurrency
 }
 
 function extractRawItems(payload: unknown): RawPoeCurrencyItem[] {
-  if (!isRecord(payload)) {
+  let categoryGroups: readonly unknown[];
+  if (isUnknownArray(payload)) {
+    categoryGroups = payload;
+  } else if (isRecord(payload)) {
+    categoryGroups = Object.values(payload);
+  } else {
     return [];
   }
   const out: RawPoeCurrencyItem[] = [];
-  for (const catVal of Object.values(payload)) {
-    if (!isRecord(catVal) || !isUnknownArray(catVal.items)) {
+  for (const catVal of categoryGroups) {
+    if (!isRecord(catVal)) {
       continue;
     }
-    for (const row of catVal.items) {
+    const rawItems = ownValue(catVal, "items");
+    if (!isUnknownArray(rawItems)) {
+      continue;
+    }
+    for (const row of rawItems) {
       if (!isRecord(row)) continue;
       const itemName = (readOptionalString(row, "item_name") ?? "").trim();
       const engName = (readOptionalString(row, "engname") ?? "").trim();
       if (itemName.length === 0 && engName.length === 0) continue;
       const rawUnit = (readOptionalString(row, "currency_unit") ?? "e").trim().toLowerCase();
-      const currencyUnit: "e" | "d" = rawUnit === "d" ? "d" : "e";
+      let currencyUnit: "e" | "d" | "c";
+      if (rawUnit === "" || rawUnit === "e") {
+        currencyUnit = "e";
+      } else if (rawUnit === "d") {
+        currencyUnit = "d";
+      } else if (rawUnit === "c") {
+        currencyUnit = "c";
+      } else {
+        continue;
+      }
       out.push({
         itemName,
         engName,
@@ -292,6 +311,20 @@ export function parsePoeCurrencySummary(
     }
   }
 
+  let chaosAnchorEx: number | null = null;
+  for (const entry of cleanedEntries) {
+    if (entry.key === "chaos_orb") {
+      if (entry.cleaned.currencyUnit === "e") {
+        chaosAnchorEx = roundDecimals(entry.cleaned.valueInUnit, 4);
+        break;
+      }
+      if (entry.cleaned.currencyUnit === "d" && divineRateEx !== null && divineRateEx > 0) {
+        chaosAnchorEx = roundDecimals(entry.cleaned.valueInUnit * divineRateEx, 4);
+        break;
+      }
+    }
+  }
+
   const quotesByKey = new Map<string, AtlasPriceQuote>();
   quotesByKey.set("exalted_orb", {
     key: "exalted_orb",
@@ -306,6 +339,7 @@ export function parsePoeCurrencySummary(
 
   let lowConfCount = 0;
   let skippedDivUnitWithoutRate = 0;
+  let skippedChaosUnitWithoutRate = 0;
 
   for (const entry of cleanedEntries) {
     if (entry.key === "exalted_orb") continue;
@@ -316,6 +350,12 @@ export function parsePoeCurrencySummary(
         continue;
       }
       exalted = entry.cleaned.valueInUnit * divineRateEx;
+    } else if (entry.cleaned.currencyUnit === "c") {
+      if (chaosAnchorEx === null || chaosAnchorEx <= 0) {
+        skippedChaosUnitWithoutRate += 1;
+        continue;
+      }
+      exalted = entry.cleaned.valueInUnit * chaosAnchorEx;
     } else {
       exalted = entry.cleaned.valueInUnit;
     }
@@ -348,6 +388,11 @@ export function parsePoeCurrencySummary(
   if (skippedDivUnitWithoutRate > 0) {
     warnings.push(
       `跳过 ${skippedDivUnitWithoutRate} 项以神圣石(d)计价的国服通货：缺少有效的神圣石/崇高石锚点汇率。`,
+    );
+  }
+  if (skippedChaosUnitWithoutRate > 0) {
+    warnings.push(
+      `跳过 ${skippedChaosUnitWithoutRate} 项以混沌石(c)计价的国服通货：缺少有效的混沌石/崇高石锚点汇率。`,
     );
   }
 

@@ -484,6 +484,7 @@ describe("#TG-TS5 pob2 setup offline skill deployment", () => {
         "Cookbook 投稿触发",
         "references/knowledge-and-verify.md",
         "pob2 cookbook draft",
+        "pob2 load <src> --card vet|self-fix [--card-format md|qq]",
       ]) {
         assert.ok(skillText.includes(token), `SKILL.md missing guardrail token: ${token}`);
       }
