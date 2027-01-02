@@ -151,6 +151,24 @@ export function formatIncludedSectionsMarkdown(
   return blocks.join("\n\n");
 }
 
+function sanitizeIntakeMarkdownGateText(text: string, rawGateKey: string): string {
+  let out = text
+    .replace(/,\s*gateKey\s*=\s*`?[A-Za-z0-9_-]+`?/gi, "")
+    .replace(/\(\s*gateKey\s*=\s*`?[A-Za-z0-9_-]+`?\s*\)/gi, "")
+    .replace(/\bgateKey\s*=\s*`?[A-Za-z0-9_-]+`?\s*;\s*/gi, "")
+    .replace(/\bgateKey\s*=\s*`?[A-Za-z0-9_-]+`?/gi, "")
+    .replace(/;\s*pass\s+--red-text-ack[^)]*/gi, "")
+    .replace(/--red-text-ack(?:\s+(?:<gateKey>|[A-Za-z0-9_-]+))?/gi, "")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([;,.])/g, "$1")
+    .trim();
+  if (rawGateKey.length > 0 && out.includes(rawGateKey)) {
+    out = out.replaceAll(rawGateKey, "[redacted]");
+  }
+  return out;
+}
+
 export function formatLoadIntakeMarkdown(
   res: Readonly<Record<string, unknown>>,
   target: string,
@@ -161,9 +179,10 @@ export function formatLoadIntakeMarkdown(
   const asc = pickLocalizedClassField(build, "ascendClassNameZh", "ascendClassName", lang, "None");
   const lvl = typeof build.level === "number" ? String(build.level) : "?";
   const srcKind = readStringOr(res, "sourceKind", "build");
+  const rawGateKey = isRecord(res.redTextGate) ? readStringOr(res.redTextGate, "gateKey", "") : "";
   const blocks: string[] = [];
 
-  const banner = formatRedTextBanner(res.redTextGate);
+  const banner = formatRedTextBanner(res.redTextGate, { redactGateKey: true });
   if (banner !== null) blocks.push(banner);
 
   if (res.intakeDegraded === true) {
@@ -176,7 +195,10 @@ export function formatLoadIntakeMarkdown(
       ? res.warnings.filter((w): w is string => typeof w === "string" && w.trim().length > 0)
       : [];
     for (const w of warns) {
-      lines.push(`- ${w}`);
+      const cleaned = sanitizeIntakeMarkdownGateText(w, rawGateKey);
+      if (cleaned.length > 0) {
+        lines.push(`- ${cleaned}`);
+      }
     }
     blocks.push(lines.join("\n"));
     return appendReviewBoundaryLine(blocks.join("\n\n"), res);
@@ -271,8 +293,9 @@ export function formatLoadIntakeMarkdown(
   if (findings.length > 0) {
     const fLines = [`#### Top Findings (${findings.length})`];
     for (const f of findings) {
+      const cleanedMsg = sanitizeIntakeMarkdownGateText(readStringOr(f, "message"), rawGateKey);
       fLines.push(
-        `- [${readStringOr(f, "severity", "info").toUpperCase()} ${readStringOr(f, "category", "audit")}] ${readStringOr(f, "message")}`,
+        `- [${readStringOr(f, "severity", "info").toUpperCase()} ${readStringOr(f, "category", "audit")}] ${cleanedMsg}`,
       );
     }
     blocks.push(fLines.join("\n"));
