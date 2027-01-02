@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   clearSlotRedTextGate,
+  clearTreeVizBaseMapCache,
   enforceSlotRedTextGate,
   ensureSlotRedTextGate,
   evaluateRedTextGate,
@@ -12,6 +13,7 @@ import { AppError, EXIT_CODES, GAME_ID, ownValue, POB2_ENV_KEYS } from "@pob4age
 import { clearGameDataStoreCache } from "@pob4agents/game-store";
 import {
   type BridgePool,
+  clearTreeGraphMemoryCache,
   isElasticBatchMethod,
   normalizeSlotName,
   validateRpcMethod,
@@ -83,6 +85,12 @@ function isReadOnlyBridgeRpcMethod(method: string): boolean {
   return BRIDGE_RPC_READ_ONLY_METHODS.has(method) || method.startsWith("inspect_");
 }
 
+function clearEngineDataCaches(): void {
+  clearGameDataStoreCache();
+  clearTreeGraphMemoryCache();
+  clearTreeVizBaseMapCache();
+}
+
 /**
  * Run `fn` with every engine stopped and every slot held, so nothing spawns
  * an engine on half-swapped files or reads stale game data. Each engine
@@ -96,8 +104,8 @@ function withEnginesStopped<T>(pool: BridgePool, fn: () => Promise<T>): Promise<
     try {
       return await fn();
     } finally {
-      // Parsed engine data (gems, skills, quest rewards) may have changed on disk.
-      clearGameDataStoreCache();
+      // Parsed engine & passive tree data may have changed on disk.
+      clearEngineDataCaches();
     }
   });
 }
@@ -131,7 +139,7 @@ async function handleUpdate(
   }
   const snap =
     pool === null
-      ? await run().finally(clearGameDataStoreCache)
+      ? await run().finally(clearEngineDataCaches)
       : await withEnginesStopped(pool, run);
   return { ...snap, ok: true, game: GAME_ID };
 }

@@ -70,6 +70,11 @@ interface CachedTreeGraphEntry {
 
 const treeGraphCache = new Map<string, CachedTreeGraphEntry>();
 
+/** Clear the in-process parsed `tree.lua` graph cache (called on engine updates and tests). */
+export function clearTreeGraphCache(): void {
+  treeGraphCache.clear();
+}
+
 function addAdjacencyEdge(adj: Map<number, Set<number>>, a: number, b: number): void {
   if (a === b) {
     return;

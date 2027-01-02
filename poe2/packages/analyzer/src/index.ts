@@ -321,6 +321,7 @@ export {
   buildTreeScene,
   type ControlledMetamorphosisOverlay,
   type ControlledMetamorphosisOverlayInput,
+  clearTreeVizBaseMapCache,
   type DecodedPoe2DbTreeUrl,
   decodePoe2DbTreeUrl,
   describeNodeAnchor,

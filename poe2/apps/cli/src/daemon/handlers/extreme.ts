@@ -93,6 +93,9 @@ export function registerExtremeRpcHandler(host: DaemonRpcHost): void {
     const userOverrides = params.user_overrides ?? undefined;
 
     try {
+      if (useEphemeralSlot) {
+        host.getSlotRecord(target).ephemeral = true;
+      }
       if (directSource !== undefined) {
         await host.loadIntoSlot({
           target,

@@ -155,6 +155,12 @@ export interface HiddenSpawnOptions {
   readonly env?: NodeJS.ProcessEnv | undefined;
 }
 
+/**
+ * Spawn a hidden background Windows process via `CreateProcessW` with
+ * `CREATE_NO_WINDOW | SW_HIDE` and `bInheritHandles = 0` (`hStdOutput/Error = null`)
+ * so no console window flashes and no parent handles leak. Background `_daemon`
+ * processes redirect their own logs directly to `daemon_poe2.log` at startup.
+ */
 export function spawnHiddenWinProcess(
   exePath: string,
   args: readonly string[],

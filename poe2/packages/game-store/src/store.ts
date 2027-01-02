@@ -52,6 +52,7 @@ import {
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
 import type { CookbookRuntimeBundle, Trade2Realm } from "@pob4agents/schema";
+import { clearByIdRegionsCache } from "./data_query_tree_by_id_scan.js";
 import {
   loadEngineBloodmarkedMods,
   loadEngineCharmEmpowerments,
@@ -639,6 +640,7 @@ export function getGameDataStore(options: GameDataStoreOptions = {}): GameDataSt
 
 export function clearGameDataStoreCache(): void {
   STORE_CACHE.clear();
+  clearByIdRegionsCache();
   clearGzJsonCache();
   clearRuntimeZhTwCache();
 }

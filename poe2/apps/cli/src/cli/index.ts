@@ -283,6 +283,21 @@ async function runStartupReadinessNotices(params: {
   }
 }
 
+function extractArgFlagValue(argv: readonly string[], flag: string): string | undefined {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === flag) {
+      const next = argv[i + 1];
+      return next !== undefined && next.trim().length > 0 ? next.trim() : undefined;
+    }
+    if (arg?.startsWith(`${flag}=`)) {
+      const val = arg.slice(flag.length + 1).trim();
+      return val.length > 0 ? val : undefined;
+    }
+  }
+  return undefined;
+}
+
 export async function runCli(
   argv: readonly string[],
   io: CliIo = DEFAULT_IO,
@@ -295,6 +310,50 @@ export async function runCli(
     return runLuaHostCli(argv.slice(1));
   }
 
+  let earlyDaemonLog: {
+    recordFatal(
+      reason: unknown,
+      source: "uncaughtException" | "unhandledRejection" | "startup",
+    ): void;
+    cleanup(): void;
+  } | null = null;
+  if (first === "_daemon" && !argv.includes("--foreground")) {
+    const env = options.env ?? process.env;
+    const cwd = path.resolve(options.cwd ?? process.cwd());
+    const platform = options.platform ?? process.platform;
+    const rtFlag = extractArgFlagValue(argv.slice(1), "--runtime-dir");
+    const earlyRt = resolveRuntimeDirLight(
+      rtFlag !== undefined ? path.resolve(cwd, rtFlag) : options.runtimeDir,
+      env,
+      platform,
+      options.homeDir,
+    );
+    const { installDaemonProcessLogging } = await import("../daemon/process_logging.js");
+    earlyDaemonLog = installDaemonProcessLogging(earlyRt, {
+      platform,
+      exitOnFatal: isDirectCliExecution(),
+    });
+  }
+
+  try {
+    return await runCliInner(argv, io, options, registry, earlyDaemonLog);
+  } finally {
+    earlyDaemonLog?.cleanup();
+  }
+}
+
+async function runCliInner(
+  argv: readonly string[],
+  io: CliIo,
+  options: CliRunOptions,
+  registry: CliCommandRegistry | undefined,
+  earlyDaemonLog: {
+    recordFatal(
+      reason: unknown,
+      source: "uncaughtException" | "unhandledRejection" | "startup",
+    ): void;
+  } | null,
+): Promise<number> {
   const nodeErr = checkSupportedNodeVersion();
   if (nodeErr !== null) {
     const wantsJson = argv.includes("--json");
@@ -321,6 +380,9 @@ export async function runCli(
   try {
     parsed = parseGlobalArgs(argv);
   } catch (err) {
+    if (earlyDaemonLog !== null) {
+      earlyDaemonLog.recordFatal(err, "startup");
+    }
     const wantsJson = argv.includes("--json");
     const compact = argv.includes("--compact");
     return emitErrorLazy(err, {
@@ -423,6 +485,9 @@ export async function runCli(
     }
     exitCode = await def.handler(ctx);
   } catch (err) {
+    if (earlyDaemonLog !== null) {
+      earlyDaemonLog.recordFatal(err, "startup");
+    }
     exitCode = await emitErrorLazy(err, ctx);
   }
 

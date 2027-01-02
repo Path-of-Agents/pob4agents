@@ -414,6 +414,11 @@ export interface LoadTreeVizBaseMapOptions
 const BASE_MAP_CACHE = new Map<string, TreeVizBaseMap>();
 const MAX_BASE_MAP_CACHE = 6;
 
+/** Clear the in-process renderable passive-tree base map cache (e.g. after engine updates). */
+export function clearTreeVizBaseMapCache(): void {
+  BASE_MAP_CACHE.clear();
+}
+
 /**
  * Load and cache the PoE2 1.0 renderable passive-tree base map directly from bundled
  * `assets/data/tree_1_0.lua.gz` (or local engine `tree.lua`), specialized for `className`/`ascendClassName`.

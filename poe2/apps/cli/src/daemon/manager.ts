@@ -42,7 +42,7 @@ import {
   buildSlotStatusSnapshot,
   persistSlotsToRecoveryFile,
   rehydrateSlotClientIfNeeded,
-  removeSlotRecoveryFile,
+  removeSlotRecoveryFileIfOwned,
   restoreSlotsFromRecoveryFile,
 } from "./slot_recovery.js";
 import type {
@@ -126,6 +126,7 @@ export class DaemonManager implements DaemonRpcHost {
   private readonly warmMainWorker: boolean;
   private lastActiveMs: number;
   private stopping = false;
+  private shutdownPromise: Promise<void> | null = null;
   private onShutdownCallback: (() => Promise<void> | void) | null = null;
 
   constructor(options: DaemonManagerOptions) {
@@ -160,7 +161,10 @@ export class DaemonManager implements DaemonRpcHost {
 
     this.ensureSlotRecord("main");
     this.ensureSlotRecord("compare");
-    restoreSlotsFromRecoveryFile(this.runtimeDir, this.slots);
+    const restoredSlots = restoreSlotsFromRecoveryFile(this.runtimeDir, this.slots);
+    if (restoredSlots > 0) {
+      this.persistSlotsRecovery();
+    }
 
     const engineReady =
       options.bridgeClientFactory !== undefined ||
@@ -252,7 +256,10 @@ export class DaemonManager implements DaemonRpcHost {
     await rehydrateSlotClientIfNeeded(this.slots.get(normalizeSlotName(rawSlot)), client);
   }
   persistSlotsRecovery(): void {
-    persistSlotsToRecoveryFile(this.runtimeDir, this.slots);
+    persistSlotsToRecoveryFile(this.runtimeDir, this.slots, {
+      pid: process.pid,
+      token: this.token,
+    });
   }
 
   async dropSlot(rawSlot: string): Promise<void> {
@@ -260,11 +267,14 @@ export class DaemonManager implements DaemonRpcHost {
     if (slotName === "main" || slotName === "compare") {
       return;
     }
+    const rec = this.slots.get(slotName);
     if (this.bridgePool !== null) {
       await this.bridgePool.closeSlot(slotName);
     }
     this.slots.delete(slotName);
-    this.persistSlotsRecovery();
+    if (rec?.ephemeral !== true) {
+      this.persistSlotsRecovery();
+    }
   }
 
   hasLoadedSlot(rawSlot?: string | null): boolean {
@@ -366,6 +376,7 @@ export class DaemonManager implements DaemonRpcHost {
     const slotName = normalizeSlotName(rawSlot);
     let rec = this.slots.get(slotName);
     if (rec === undefined) {
+      const isEphemeral = slotName.startsWith("extreme-tmp-");
       rec = {
         slotName,
         committedCode: null,
@@ -374,6 +385,7 @@ export class DaemonManager implements DaemonRpcHost {
         rev: 0,
         undoStack: [],
         redoStack: [],
+        ...(isEphemeral ? { ephemeral: true } : {}),
       };
       this.slots.set(slotName, rec);
     }
@@ -491,22 +503,34 @@ export class DaemonManager implements DaemonRpcHost {
     }
   }
 
-  async shutdownAll(): Promise<void> {
-    if (this.stopping) {
-      return;
+  shutdownAll(options?: { readonly preserveSlotRecovery?: boolean | undefined }): Promise<void> {
+    if (this.shutdownPromise !== null) {
+      return this.shutdownPromise;
     }
     this.stopping = true;
-    removeSlotRecoveryFile(this.runtimeDir);
-    removeDaemonStateIfOwned(this.runtimeDir, process.pid);
-    if (this.bridgePool !== null) {
-      await this.bridgePool.closeAll();
-    }
-    if (this.prewarmTasks.size > 0) {
-      await Promise.allSettled([...this.prewarmTasks.values()]);
-    }
-    if (this.onShutdownCallback !== null) {
-      await this.onShutdownCallback();
-    }
+    const preserveSlotRecovery = options?.preserveSlotRecovery === true;
+    this.shutdownPromise = (async () => {
+      try {
+        if (this.onShutdownCallback !== null) {
+          await this.onShutdownCallback();
+        }
+        if (this.bridgePool !== null) {
+          await this.bridgePool.closeAll();
+        }
+        if (this.prewarmTasks.size > 0) {
+          await Promise.allSettled([...this.prewarmTasks.values()]);
+        }
+      } finally {
+        if (!preserveSlotRecovery) {
+          removeSlotRecoveryFileIfOwned(this.runtimeDir, {
+            pid: process.pid,
+            token: this.token,
+          });
+        }
+        removeDaemonStateIfOwned(this.runtimeDir, process.pid, this.token);
+      }
+    })();
+    return this.shutdownPromise;
   }
 }
 

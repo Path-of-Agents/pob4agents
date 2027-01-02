@@ -71,6 +71,8 @@ export interface DaemonSlotRecord {
   lastSoftBannerKey?: string | undefined;
   /** In-memory only (never persisted to slots_recovery.json): snapshot of the last live load for idempotent fast-path. */
   lastLoadSnapshot?: SlotLoadSnapshot | undefined;
+  /** In-memory only (never persisted to slots_recovery.json): marks short-lived scratch slots (e.g. extreme-tmp-*). */
+  ephemeral?: boolean | undefined;
 }
 
 export interface DaemonManagerOptions {
@@ -114,6 +116,9 @@ export interface DaemonServerOptions {
   readonly maxIdleWorkerRssBytes?: number | undefined;
   readonly readWorkerRssBytes?: WorkerRssReader | undefined;
   readonly announceStderr?: ((text: string) => void) | undefined;
+  readonly headersTimeoutMs?: number | undefined;
+  readonly bodyReadTimeoutMs?: number | undefined;
+  readonly maxRpcBodyBytes?: number | undefined;
 }
 
 export type DaemonRpcHandler<A extends DaemonRpcAction = DaemonRpcAction> = (

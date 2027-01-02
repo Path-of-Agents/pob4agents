@@ -6,14 +6,13 @@ import { fileURLToPath } from "node:url";
 import {
   AppError,
   CrossGameError,
-  DAEMON_BOOT_ERROR_FILENAME,
   DAEMON_LOCK_FILENAME,
-  DAEMON_LOG_FILENAME,
   DAEMON_STATE_FILENAME,
   DEFAULT_DAEMON_HOST,
   DEFAULT_DAEMON_IDLE_SEC,
   EXIT_CODES,
   GAME_ID,
+  isRecord,
 } from "@pob4agents/core";
 import {
   isRunningAsSea,
@@ -31,6 +30,13 @@ import {
 } from "@pob4agents/platform";
 import { type DaemonStateFile, DaemonStateFileSchema } from "@pob4agents/schema";
 import { resolvePackagedSsotRoot } from "../assets/ssot_assets.js";
+import {
+  resolveDaemonBootErrorPath,
+  resolveDaemonLogPath,
+  writeDaemonBootError,
+} from "./process_logging.js";
+
+export { resolveDaemonBootErrorPath, resolveDaemonLogPath, writeDaemonBootError };
 
 export function resolveDaemonStatePath(runtimeDir: string): string {
   return path.join(path.resolve(runtimeDir), DAEMON_STATE_FILENAME);
@@ -38,14 +44,6 @@ export function resolveDaemonStatePath(runtimeDir: string): string {
 
 export function resolveDaemonLockPath(runtimeDir: string): string {
   return path.join(path.resolve(runtimeDir), DAEMON_LOCK_FILENAME);
-}
-
-export function resolveDaemonLogPath(runtimeDir: string): string {
-  return path.join(path.resolve(runtimeDir), DAEMON_LOG_FILENAME);
-}
-
-export function resolveDaemonBootErrorPath(runtimeDir: string): string {
-  return path.join(path.resolve(runtimeDir), DAEMON_BOOT_ERROR_FILENAME);
 }
 
 export function resolveDaemonHost(
@@ -135,19 +133,87 @@ export function writeDaemonState(runtimeDir: string, state: DaemonStateFile): st
   return stateFile;
 }
 
-export function removeDaemonStateIfOwned(runtimeDir: string, ownerPid?: number): void {
+export function removeDaemonStateIfOwned(
+  runtimeDir: string,
+  ownerPid?: number,
+  ownerToken?: string,
+): void {
   const stateFile = resolveDaemonStatePath(runtimeDir);
   if (!fs.existsSync(stateFile)) {
     return;
   }
   try {
-    if (ownerPid !== undefined) {
+    if (ownerPid !== undefined || ownerToken !== undefined) {
       const current = readJsonRecord(stateFile);
-      if (current !== null && current.pid !== ownerPid) {
+      if (current === null) {
+        return;
+      }
+      if (ownerPid !== undefined && current.pid !== ownerPid) {
+        return;
+      }
+      if (ownerToken !== undefined && current.token !== ownerToken) {
         return;
       }
     }
     fs.unlinkSync(stateFile);
+  } catch {
+    // Ignore cleanup race when already removed.
+  }
+}
+
+const DAEMON_BOOT_CLAIM_FILENAME = "daemon_boot_claim.json" as const;
+export const DAEMON_BOOT_CLAIM_MAX_AGE_MS = 70_000;
+
+export interface DaemonBootClaim {
+  readonly pid: number;
+  readonly ts: number;
+}
+
+export function resolveDaemonBootClaimPath(runtimeDir: string): string {
+  return path.join(path.resolve(runtimeDir), DAEMON_BOOT_CLAIM_FILENAME);
+}
+
+export function readDaemonBootClaim(runtimeDir: string): DaemonBootClaim | null {
+  const raw = readJsonRecord(resolveDaemonBootClaimPath(runtimeDir));
+  if (raw === null) {
+    return null;
+  }
+  const pid = raw.pid;
+  const ts = raw.ts;
+  if (
+    typeof pid !== "number" ||
+    !Number.isInteger(pid) ||
+    pid <= 0 ||
+    typeof ts !== "number" ||
+    !Number.isFinite(ts)
+  ) {
+    return null;
+  }
+  return { pid, ts };
+}
+
+export function writeDaemonBootClaim(runtimeDir: string, claim: DaemonBootClaim): void {
+  try {
+    const rtDir = ensureWritableDir(runtimeDir, { checkWrite: false });
+    atomicWriteJson(resolveDaemonBootClaimPath(rtDir), claim, { mode: 0o600 });
+  } catch {
+    // Best-effort boot claim; start lock still serializes concurrent callers.
+  }
+}
+
+export function clearDaemonBootClaim(runtimeDir: string, expectedPid?: number): void {
+  const claimPath = resolveDaemonBootClaimPath(runtimeDir);
+  if (!fs.existsSync(claimPath)) {
+    return;
+  }
+  try {
+    if (expectedPid !== undefined) {
+      const current = readDaemonBootClaim(runtimeDir);
+      if (current !== null && current.pid !== expectedPid) {
+        return;
+      }
+    }
+    fs.unlinkSync(claimPath);
   } catch {
     // Ignore cleanup race when already removed.
   }
@@ -180,18 +246,6 @@ export function readDaemonBootErrorSnapshot(runtimeDir: string): DaemonBootError
   return { data, ts, mtimeMs };
 }
 
-export function writeDaemonBootError(
-  runtimeDir: string,
-  payload: Readonly<Record<string, unknown>>,
-): void {
-  try {
-    const rtDir = ensureWritableDir(runtimeDir, { checkWrite: false });
-    atomicWriteJson(resolveDaemonBootErrorPath(rtDir), payload, { mode: 0o600 });
-  } catch {
-    // Best-effort boot diagnostics.
-  }
-}
-
 export function clearDaemonBootError(runtimeDir: string): void {
   const p = resolveDaemonBootErrorPath(runtimeDir);
   try {
@@ -205,13 +259,28 @@ export function clearDaemonBootError(runtimeDir: string): void {
 
 const DAEMON_START_LOCK_STALE_SEC = 70;
 
-/** The start lock's release token, or `null` while another CLI is starting the daemon. */
-export function acquireDaemonStartLock(runtimeDir: string): string | null {
+export interface AcquireDaemonStartLockOptions {
+  readonly tryAcquire?: ((lockPath: string, staleSec: number) => string | null) | undefined;
+}
+
+/**
+ * The start lock's release token, or `null` while another CLI holds the lock (`EEXIST`).
+ * Real filesystem errors (`EACCES`, `EROFS`, `ENOSPC`, etc.) propagate instead of being
+ * misreported as lock contention.
+ */
+export function acquireDaemonStartLock(
+  runtimeDir: string,
+  options: AcquireDaemonStartLockOptions = {},
+): string | null {
   const rtDir = ensureWritableDir(runtimeDir, { checkWrite: true });
+  const acquireFn = options.tryAcquire ?? tryAcquireFileLock;
   try {
-    return tryAcquireFileLock(resolveDaemonLockPath(rtDir), DAEMON_START_LOCK_STALE_SEC);
-  } catch {
-    return null;
+    return acquireFn(resolveDaemonLockPath(rtDir), DAEMON_START_LOCK_STALE_SEC);
+  } catch (err) {
+    if (isRecord(err) && err.code === "EEXIST") {
+      return null;
+    }
+    throw err;
   }
 }
 

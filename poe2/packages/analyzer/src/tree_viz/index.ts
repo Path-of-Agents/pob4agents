@@ -5,7 +5,11 @@ export {
   type TreeVizCnDictionary,
   type TreeVizCnL10nOptions,
 } from "./cn_l10n.js";
-export { type LoadTreeVizBaseMapOptions, loadTreeVizBaseMap } from "./geometry.js";
+export {
+  clearTreeVizBaseMapCache,
+  type LoadTreeVizBaseMapOptions,
+  loadTreeVizBaseMap,
+} from "./geometry.js";
 export { renderTreeSceneHtml } from "./html_renderer.js";
 export { decodePoe2DbTreeUrl, encodePoe2DbTreeUrl } from "./poe2db_tree_url.js";
 export { buildTreeScene } from "./scene_builder.js";
