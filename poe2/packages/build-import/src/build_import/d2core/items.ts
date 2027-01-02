@@ -15,7 +15,15 @@ import {
   extractMetadataTail,
   normalizeGemMetadataKey,
 } from "./engine_tables.js";
-import { describeD2CoreStats } from "./stat_describer.js";
+import {
+  applyModTag,
+  detectJewelRadius,
+  extractSourceImportSkillLevels,
+  lookupSkillLevelFromMaps,
+  parseItemMods,
+  renderSingleD2CoreMod,
+  resolveItemGemMeta,
+} from "./item_mods.js";
 
 export const D2CORE_SLOT_MAP: Readonly<Record<string, string>> = {
   Helm: "Helmet",
@@ -38,6 +46,9 @@ export const D2CORE_SLOT_MAP: Readonly<Record<string, string>> = {
   Charm1: "Charm 1",
   Charm2: "Charm 2",
   Charm3: "Charm 3",
+  Charm4: "Charm 4",
+  Charm5: "Charm 5",
+  Charm6: "Charm 6",
 };
 
 const CATALYST_QUALITY_TYPE_MAP: Readonly<Record<string, string>> = {
@@ -55,17 +66,6 @@ const CATALYST_QUALITY_TYPE_MAP: Readonly<Record<string, string>> = {
   jewelleryqualityspeed: "Skittering",
   jewelleryqualityattribute: "Adaptive",
   jewelleryqualityminion: "Necrotic",
-};
-
-const CONTROLLED_METAMORPHOSIS_RINGS: Readonly<Record<number, string>> = {
-  1: "Very Small Ring",
-  2: "Small Ring",
-  3: "Medium-Small Ring",
-  4: "Medium Ring",
-  5: "Medium-Large Ring",
-  6: "Large Ring",
-  7: "Very Large Ring",
-  8: "Massive Ring",
 };
 
 const SPECIAL_UNIQUE_FALLBACK_NAMES: Readonly<Record<string, string>> = {
@@ -103,47 +103,6 @@ export interface RenderedD2CoreItem {
   readonly text: string;
   readonly displayName: string;
   readonly grantedSkill?: Omit<D2CoreItemGrantedSkill, "itemId" | "slotName"> | undefined;
-}
-
-interface ParsedRawMod {
-  readonly id: string;
-  readonly group: string;
-  readonly values: Map<string, number>;
-}
-
-function parseItemMods(rawItem: Readonly<Record<string, unknown>>): ParsedRawMod[] {
-  if (!isUnknownArray(rawItem.mods)) return [];
-  const out: ParsedRawMod[] = [];
-  for (const entry of rawItem.mods) {
-    if (!isRecord(entry)) continue;
-    const id = (readOptionalString(entry, "id") ?? "").trim();
-    const group = (readOptionalString(entry, "group") ?? "explicit").trim().toLowerCase();
-    const values = new Map<string, number>();
-    if (isRecord(entry.values)) {
-      for (const [statId, v] of Object.entries(entry.values)) {
-        if (typeof v === "number" && Number.isFinite(v)) {
-          values.set(statId, v);
-        }
-      }
-    }
-    if (id.length > 0 || values.size > 0) {
-      out.push({ id, group, values });
-    }
-  }
-  return out;
-}
-
-function resolveGemMeta(rawKey: string, tables: D2CoreEngineTables): D2CoreGemMeta | null {
-  const norm = normalizeGemMetadataKey(rawKey);
-  const direct = tables.gemByGameId.get(norm);
-  if (direct !== undefined) return direct;
-  const tail = extractMetadataTail(rawKey);
-  return (
-    tables.gemByTailLower.get(tail) ??
-    tables.gemByVariantLower.get(tail) ??
-    tables.gemByNameLower.get(rawKey.trim().toLowerCase()) ??
-    null
-  );
 }
 
 function resolveUniqueName(
@@ -191,166 +150,6 @@ function resolveBaseName(
   return tail || rawBase;
 }
 
-function substituteModRanges(template: string, values: ReadonlyMap<string, number>): string {
-  const nums = [...values.values()];
-  if (nums.length === 0) return template;
-  let idx = 0;
-  return template.replace(/\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/g, (full) => {
-    const val = nums[idx];
-    idx += 1;
-    return val !== undefined ? String(val) : full;
-  });
-}
-
-function renderSpecialJewelMod(
-  mod: ParsedRawMod,
-  tables: D2CoreEngineTables,
-): { readonly lines: readonly string[]; readonly isEnchant?: boolean } | null {
-  // Prism of Belief: +{level} to Level of all {Skill} Skills
-  const prismSkillId = mod.values.get("unique_jewel_specific_skill_level_+_skill");
-  const prismLevel = mod.values.get("unique_jewel_specific_skill_level_+_level");
-  if (prismSkillId !== undefined && prismLevel !== undefined) {
-    const skillName = tables.specificSkillById.get(Math.trunc(prismSkillId));
-    if (skillName !== undefined) {
-      const sign = prismLevel >= 0 ? "+" : "";
-      return { lines: [`${sign}${prismLevel} to Level of all ${skillName} Skills`] };
-    }
-  }
-
-  // Megalomaniac: Allocates {Notable} (collect all 1..3 notable hashes bound to the same mod)
-  const megaLines: string[] = [];
-  for (const key of [
-    "unique_jewel_grants_notable_hash_1",
-    "unique_jewel_grants_notable_hash_2",
-    "unique_jewel_grants_notable_hash_3",
-  ]) {
-    const hash = mod.values.get(key);
-    if (hash !== undefined) {
-      const notable = tables.nodeNameByHash.get(Math.trunc(hash));
-      if (notable !== undefined) {
-        megaLines.push(`Allocates ${notable}`);
-      }
-    }
-  }
-  if (megaLines.length > 0) {
-    return { lines: megaLines, isEnchant: true };
-  }
-
-  // From Nothing: single-line PoB2 syntax (avoids multi-line split mismatch)
-  const keystoneHash = mod.values.get(
-    "local_unique_jewel_disconnected_passives_can_be_allocated_around_keystone_hash",
-  );
-  if (keystoneHash !== undefined) {
-    const keystone = tables.nodeNameByHash.get(Math.trunc(keystoneHash));
-    if (keystone !== undefined) {
-      return {
-        lines: [
-          `Passives in Radius of ${keystone} can be Allocated without being connected to your tree`,
-        ],
-      };
-    }
-  }
-
-  // Controlled Metamorphosis: ring radius label
-  const ringVal = mod.values.get("local_jewel_variable_ring_radius_value");
-  if (ringVal !== undefined) {
-    const ringLabel = ownValue(CONTROLLED_METAMORPHOSIS_RINGS, String(Math.trunc(ringVal)));
-    if (ringLabel !== undefined) {
-      return { lines: [`Only affects Passives in ${ringLabel}`] };
-    }
-  }
-
-  return null;
-}
-
-function renderSingleMod(
-  mod: ParsedRawMod,
-  tables: D2CoreEngineTables,
-  warnings: Set<string>,
-): {
-  readonly lines: readonly string[];
-  readonly forceImplicit?: boolean;
-  readonly forceEnchant?: boolean;
-} {
-  const special = renderSpecialJewelMod(mod, tables);
-  if (special !== null) {
-    return {
-      lines: special.lines,
-      ...(special.isEnchant ? { forceImplicit: true, forceEnchant: true } : {}),
-    };
-  }
-
-  const fromStatDesc = describeD2CoreStats(mod.values, tables.statDescIndex, {
-    nodeNameByHash: tables.nodeNameByHash,
-    specificSkillById: tables.specificSkillById,
-  });
-  if (fromStatDesc.length > 0) {
-    return { lines: fromStatDesc };
-  }
-
-  const fromModTable = tables.modTextById.get(mod.id);
-  if (fromModTable !== undefined && fromModTable.length > 0) {
-    return {
-      lines: fromModTable.map((t) =>
-        stripRichLinks(substituteModRanges(t, mod.values), { strictPipe: true }),
-      ),
-    };
-  }
-
-  // Hidden base-weapon/item stats (e.g. local_weapon_implicit_hidden_added_* on Cultist Bow)
-  // are already baked into PoB2 Data/Bases/*.lua and have no display line.
-  if (mod.values.size > 0 && [...mod.values.keys()].every((k) => k.includes("_hidden_"))) {
-    return { lines: [] };
-  }
-
-  if (mod.id.length > 0) {
-    warnings.add(`Unresolved d2core mod skipped: ${mod.id}`);
-  }
-  return { lines: [] };
-}
-
-function applyModTag(line: string, group: string, forceEnchant: boolean): string {
-  if (line.startsWith("{")) return line;
-  if (forceEnchant || group === "enchant") return `{enchant}${line}`;
-  if (group === "crafted") return `{crafted}${line}`;
-  if (group === "fractured") return `{fractured}${line}`;
-  if (group === "desecrated" || group === "veiled") return `{desecrated}${line}`;
-  return line;
-}
-
-function detectJewelRadius(
-  uniqueName: string,
-  baseName: string,
-  mods: readonly ParsedRawMod[],
-): { readonly radius?: string; readonly isHistoric?: boolean } {
-  const normUnique = uniqueName.trim().toLowerCase();
-  const hasFromNothingStat = mods.some((m) =>
-    m.values.has("local_unique_jewel_disconnected_passives_can_be_allocated_around_keystone_hash"),
-  );
-  if (normUnique === "from nothing" || hasFromNothingStat) {
-    return { radius: "Small" };
-  }
-  const hasRingStat = mods.some((m) => m.values.has("local_jewel_variable_ring_radius_value"));
-  if (normUnique === "controlled metamorphosis" || hasRingStat) {
-    return { radius: "Variable" };
-  }
-  const hasTimelessStat = mods.some((m) =>
-    m.values.has("local_unique_jewel_alternate_tree_version"),
-  );
-  if (
-    baseName === "Timeless Jewel" ||
-    normUnique === "heroic tragedy" ||
-    normUnique === "undying hate" ||
-    hasTimelessStat
-  ) {
-    return { radius: "Very Large", isHistoric: true };
-  }
-  if (normUnique === "against the darkness") {
-    return { radius: "Small" };
-  }
-  return {};
-}
-
 function resolveItemRarity(rawItem: Readonly<Record<string, unknown>>, uniqueId: string): string {
   if (uniqueId.length > 0) return "UNIQUE";
   const rawVal = rawItem.rarity;
@@ -368,6 +167,7 @@ function resolveGrantedSkillLevel(
   rawGranted: string,
   gemMeta: D2CoreGemMeta,
   grantName: string,
+  sourceImportSkillLevels: ReadonlyMap<string, number>,
   fromItemSkillLevels?: ReadonlyMap<string, number>,
 ): number | null {
   const directCandidates: Array<number | undefined> = [
@@ -385,23 +185,16 @@ function resolveGrantedSkillLevel(
       return Math.trunc(cand);
     }
   }
-  if (fromItemSkillLevels !== undefined && fromItemSkillLevels.size > 0) {
-    const keys = [
-      normalizeGemMetadataKey(rawGranted),
-      normalizeGemMetadataKey(gemMeta.gemId),
-      gemMeta.skillId.trim().toLowerCase(),
-      gemMeta.name.trim().toLowerCase(),
-      grantName.trim().toLowerCase(),
-    ];
-    for (const k of keys) {
-      if (k.length === 0) continue;
-      const lvl = fromItemSkillLevels.get(k);
-      if (lvl !== undefined && Number.isFinite(lvl) && Math.trunc(lvl) >= 1) {
-        return Math.trunc(lvl);
-      }
-    }
-  }
-  return null;
+  const keys = [
+    normalizeGemMetadataKey(rawGranted),
+    extractMetadataTail(rawGranted),
+    normalizeGemMetadataKey(gemMeta.gemId),
+    extractMetadataTail(gemMeta.gemId),
+    gemMeta.skillId.trim().toLowerCase(),
+    gemMeta.name.trim().toLowerCase(),
+    grantName.trim().toLowerCase(),
+  ];
+  return lookupSkillLevelFromMaps(keys, sourceImportSkillLevels, fromItemSkillLevels);
 }
 
 /**
@@ -491,10 +284,12 @@ export function renderD2CoreItem(
 
   // Item-granted skill (e.g. Sceptre Skeletal Warrior, Wand skills).
   const displayName = title.length > 0 ? `${title}, ${baseName}` : baseName;
+  const sourceImportSkillLevels = extractSourceImportSkillLevels(rawItem);
+  const emittedGrantedSkills = new Set<string>();
   let grantedSkill: Omit<D2CoreItemGrantedSkill, "itemId" | "slotName"> | undefined;
   const rawGranted = (readOptionalString(rawItem, "grantedSkill") ?? "").trim();
   if (rawGranted.length > 0) {
-    const gemMeta = resolveGemMeta(rawGranted, tables);
+    const gemMeta = resolveItemGemMeta(rawGranted, tables);
     if (gemMeta !== null) {
       const grantName = gemMeta.baseTypeName?.trim() || gemMeta.name;
       const level = resolveGrantedSkillLevel(
@@ -502,11 +297,14 @@ export function renderD2CoreItem(
         rawGranted,
         gemMeta,
         grantName,
+        sourceImportSkillLevels,
         fromItemSkillLevels,
       );
       implicitLines.push(
         level !== null ? `Grants Skill: Level ${level} ${grantName}` : `Grants Skill: ${grantName}`,
       );
+      emittedGrantedSkills.add(grantName.toLowerCase());
+      emittedGrantedSkills.add(gemMeta.name.toLowerCase());
       grantedSkill = {
         itemName: displayName,
         gemId: gemMeta.gemId,
@@ -521,7 +319,14 @@ export function renderD2CoreItem(
   }
 
   for (const mod of mods) {
-    const rendered = renderSingleMod(mod, tables, warnings);
+    const rendered = renderSingleD2CoreMod(
+      mod,
+      tables,
+      warnings,
+      sourceImportSkillLevels,
+      fromItemSkillLevels,
+      emittedGrantedSkills,
+    );
     for (const rawLine of rendered.lines) {
       const tagged = applyModTag(rawLine, mod.group, rendered.forceEnchant === true);
       if (rendered.forceImplicit || mod.group === "implicit" || mod.group === "enchant") {

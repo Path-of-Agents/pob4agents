@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  echoArg,
   isRecord,
   isUnknownArray,
   ownValue,
@@ -31,6 +32,7 @@ export interface ParsedD2CorePassives {
   };
   readonly variantOverrides: readonly D2CoreVariantOverride[];
   readonly jewels: ReadonlyMap<number, Readonly<Record<string, unknown>>>;
+  readonly warnings: readonly string[];
   readonly treeVersionHint?: string | undefined;
 }
 
@@ -252,6 +254,7 @@ export function parseD2CorePassives(
     attrNodes: { str: [], dex: [], int: [] },
     variantOverrides: [],
     jewels: new Map(),
+    warnings: [],
   };
   if (!isRecord(parsed)) {
     return empty;
@@ -315,11 +318,62 @@ export function parseD2CorePassives(
     .sort((a, b) => a[0] - b[0])
     .map(([nodeId, effectId]) => ({ nodeId, effectId }));
 
+  const itemsPool = isRecord(parsed.items) ? parsed.items : isRecord(pt.items) ? pt.items : null;
   const jewels = new Map<number, Readonly<Record<string, unknown>>>();
+  const warnings: string[] = [];
   if (isRecord(activeRaw.jewels)) {
     for (const [rawNodeId, rawJewel] of Object.entries(activeRaw.jewels)) {
-      if (!/^\d+$/.test(rawNodeId) || !isRecord(rawJewel)) continue;
-      jewels.set(Number.parseInt(rawNodeId, 10), rawJewel);
+      if (!/^[1-9]\d*$/.test(rawNodeId)) {
+        warnings.push(`Invalid d2core passive jewel nodeId skipped: ${echoArg(rawNodeId)}`);
+        continue;
+      }
+      const nodeId = Number.parseInt(rawNodeId, 10);
+      if (!Number.isSafeInteger(nodeId)) {
+        warnings.push(`Invalid d2core passive jewel nodeId skipped: ${echoArg(rawNodeId)}`);
+        continue;
+      }
+      if (isRecord(rawJewel)) {
+        jewels.set(nodeId, rawJewel);
+        if (allocated.size > 0 && !allocated.has(nodeId)) {
+          warnings.push(
+            `d2core passive jewel at nodeId ${nodeId} is not in allocated passive history; imported anyway (may be a cluster/Sinister socket).`,
+          );
+        }
+        continue;
+      }
+      let itemIdKey: string | null = null;
+      if (typeof rawJewel === "number") {
+        if (!Number.isFinite(rawJewel) || !Number.isSafeInteger(rawJewel) || rawJewel < 0) {
+          warnings.push(
+            `Invalid d2core passive jewel itemId at node ${nodeId} skipped: ${String(rawJewel)}`,
+          );
+          continue;
+        }
+        itemIdKey = String(rawJewel);
+      } else if (typeof rawJewel === "string") {
+        const trimmed = rawJewel.trim();
+        if (!/^(?:0|[1-9]\d*)$/.test(trimmed) || !Number.isSafeInteger(Number(trimmed))) {
+          warnings.push(
+            `Invalid d2core passive jewel itemId at node ${nodeId} skipped: ${echoArg(rawJewel)}`,
+          );
+          continue;
+        }
+        itemIdKey = trimmed;
+      } else {
+        warnings.push(`Invalid d2core passive jewel reference at node ${nodeId} skipped.`);
+        continue;
+      }
+      const resolved = itemsPool !== null ? ownValue(itemsPool, itemIdKey) : undefined;
+      if (!isRecord(resolved)) {
+        warnings.push(`Missing d2core passive jewel itemId '${itemIdKey}' at node ${nodeId}.`);
+        continue;
+      }
+      jewels.set(nodeId, resolved);
+      if (allocated.size > 0 && !allocated.has(nodeId)) {
+        warnings.push(
+          `d2core passive jewel at nodeId ${nodeId} is not in allocated passive history; imported anyway (may be a cluster/Sinister socket).`,
+        );
+      }
     }
   }
 
@@ -332,6 +386,7 @@ export function parseD2CorePassives(
     attrNodes: { str: strNodes, dex: dexNodes, int: intNodes },
     variantOverrides,
     jewels,
+    warnings,
     ...(treeVersionHint !== undefined ? { treeVersionHint } : {}),
   };
 }
