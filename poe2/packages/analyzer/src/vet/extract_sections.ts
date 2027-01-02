@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, isUnknownArray, readBooleanOr, readStringOr } from "@pob4agents/core";
+import {
+  isChaosInoculationFromStats,
+  isRecord,
+  isUnknownArray,
+  readBooleanOr,
+  readStringOr,
+} from "@pob4agents/core";
 import type {
   FourStateBoolean,
   FourStateNumber,
@@ -78,42 +84,57 @@ export function readDiagnoseSourceRecord(
   return rec;
 }
 
+function buildOfflineUnknownPanel(snapshot: VetXmlSnapshot): {
+  readonly panel: VetPanel;
+  readonly isCi: boolean | null;
+} {
+  const absent = snapshot.sourceKind === "no_link_guide" ? "missing_slot" : "unknown";
+  const reason =
+    snapshot.sourceKind === "no_link_guide"
+      ? "无构筑原盘/分享链接"
+      : "离线静态解析，未启动 PoB2 引擎计算";
+  const isOfflineCi = snapshot.hasChaosInoculationKeystone === true;
+  const unknownRes = (cap: number) => ({
+    final: numState(undefined, { absentState: absent, reason }),
+    cap,
+    overcap: numState(undefined, { absentState: absent, reason }),
+    isChaosImmune: false,
+  });
+  return {
+    panel: {
+      life: numState(undefined, { absentState: absent, reason }),
+      energyShield: numState(undefined, { absentState: absent, reason }),
+      mana: numState(undefined, { absentState: absent, reason }),
+      spiritTotal: numState(undefined, { absentState: absent, reason }),
+      spiritUnreserved: numState(undefined, { absentState: absent, reason }),
+      resists: {
+        fire: unknownRes(75),
+        cold: unknownRes(75),
+        lightning: unknownRes(75),
+        chaos: isOfflineCi
+          ? {
+              final: numState(100),
+              cap: 100,
+              overcap: numState(0),
+              isChaosImmune: true,
+            }
+          : unknownRes(75),
+      },
+      attrDeficits: [],
+      missingCampaignSpirit: numState(undefined, { absentState: absent, reason }),
+      duplicateFreeSpiritGroups: 0,
+    },
+    isCi: isOfflineCi ? true : null,
+  };
+}
+
 export function buildPanelFromDiagnoseRecord(
   snapshot: VetXmlSnapshot,
   src?: Readonly<Record<string, unknown>>,
   rawStats?: Readonly<Record<string, unknown>>,
 ): { readonly panel: VetPanel; readonly isCi: boolean | null } {
   if (snapshot.sourceKind === "no_link_guide" || src === undefined) {
-    const absent = snapshot.sourceKind === "no_link_guide" ? "missing_slot" : "unknown";
-    const reason =
-      snapshot.sourceKind === "no_link_guide"
-        ? "无构筑原盘/分享链接"
-        : "离线静态解析，未启动 PoB2 引擎计算";
-    const unknownRes = (cap: number) => ({
-      final: numState(undefined, { absentState: absent, reason }),
-      cap,
-      overcap: numState(undefined, { absentState: absent, reason }),
-      isChaosImmune: false,
-    });
-    return {
-      panel: {
-        life: numState(undefined, { absentState: absent, reason }),
-        energyShield: numState(undefined, { absentState: absent, reason }),
-        mana: numState(undefined, { absentState: absent, reason }),
-        spiritTotal: numState(undefined, { absentState: absent, reason }),
-        spiritUnreserved: numState(undefined, { absentState: absent, reason }),
-        resists: {
-          fire: unknownRes(75),
-          cold: unknownRes(75),
-          lightning: unknownRes(75),
-          chaos: unknownRes(75),
-        },
-        attrDeficits: [],
-        missingCampaignSpirit: numState(undefined, { absentState: absent, reason }),
-        duplicateFreeSpiritGroups: 0,
-      },
-      isCi: snapshot.hasChaosInoculationKeystone ? true : null,
-    };
+    return buildOfflineUnknownPanel(snapshot);
   }
 
   const summary = readRecord(src, "summary");
@@ -127,7 +148,7 @@ export function buildPanelFromDiagnoseRecord(
     return {
       final: readFiniteNumber(el, "final", Number.NaN),
       cap: readFiniteNumber(el, "cap", 75),
-      overcapBuffer: readFiniteNumber(el, "overcapBuffer", 0),
+      overcapBuffer: readFiniteNumber(el, "overcapBuffer", Number.NaN),
     };
   };
   const fireEl = readResElem("Fire");
@@ -137,24 +158,42 @@ export function buildPanelFromDiagnoseRecord(
 
   const lifeVal = readFiniteNumber(summary, "life", Number.NaN);
   const spiritVal = readFiniteNumber(summary, "spirit", Number.NaN);
-  const es = readFiniteNumber(def, "EnergyShield", 0);
+  const esVal = readFiniteNumber(def, "EnergyShield", Number.NaN);
   const esChaosCi = readRecord(audit, "esChaosCi");
-  // Strict CI check: life > 0 && life <= 1 (never matches life === 0 or NaN!)
-  const isCi =
+  const explicitCiTrue =
     readBooleanOr(def, "chaosImmune", false) ||
     readBooleanOr(esChaosCi, "chaosImmune", false) ||
     readBooleanOr(esChaosCi, "isCI", false) ||
-    (Number.isFinite(lifeVal) && lifeVal > 0 && lifeVal <= 1 && (es > 0 || chaosEl.final === 100));
+    snapshot.hasChaosInoculationKeystone === true;
+  const rawChaosMaxHit =
+    typeof def.ChaosMaximumHitTaken === "string" || typeof def.ChaosMaximumHitTaken === "number"
+      ? def.ChaosMaximumHitTaken
+      : undefined;
+  const detectedCi = isChaosInoculationFromStats({
+    life: Number.isFinite(lifeVal) ? lifeVal : undefined,
+    energyShield: Number.isFinite(esVal) ? esVal : undefined,
+    chaosResist: Number.isFinite(chaosEl.final) ? chaosEl.final : undefined,
+    rawChaosMaxHit,
+    explicitFlag: explicitCiTrue,
+  });
+  const explicitCiFalse =
+    esChaosCi.isCI === false ||
+    esChaosCi.chaosImmune === false ||
+    (Number.isFinite(lifeVal) && lifeVal > 1);
+  // P1-4: keep absent/missing CI state as `null` (-> `unknown`), never collapse to `confirmed_zero`.
+  const isCi: boolean | null = detectedCi ? true : explicitCiFalse ? false : null;
 
   const coreMana = readFiniteNumber(coreStats, "Mana", Number.NaN);
   const defMana = readFiniteNumber(def, "Mana", Number.NaN);
+  const rawMana =
+    rawStats !== undefined ? readFiniteNumber(rawStats, "Mana", Number.NaN) : Number.NaN;
   const manaVal = Number.isFinite(coreMana)
     ? Math.round(coreMana)
     : Number.isFinite(defMana)
       ? Math.round(defMana)
-      : rawStats !== undefined
-        ? Math.round(readFiniteNumber(rawStats, "Mana", 0))
-        : 0;
+      : Number.isFinite(rawMana)
+        ? Math.round(rawMana)
+        : undefined;
 
   const spiritSection = readOptionalRecord(src, "spirit");
   const spiritAudit = readRecord(audit, "spirit");
@@ -166,15 +205,14 @@ export function buildPanelFromDiagnoseRecord(
     rawStats !== undefined
       ? readFiniteNumber(rawStats, "SpiritUnreserved", Number.NaN)
       : Number.NaN;
+  const auditSpUnres = readFiniteNumber(spiritAudit, "unreserved", Number.NaN);
   const resolvedSpiritUnreserved = Number.isFinite(rawSpUnres)
     ? rawSpUnres
     : Number.isFinite(fallbackSpUnres)
       ? fallbackSpUnres
-      : readFiniteNumber(
-          spiritAudit,
-          "unreserved",
-          Number.isFinite(spiritVal) ? spiritVal : Number.NaN,
-        );
+      : Number.isFinite(auditSpUnres)
+        ? auditSpUnres
+        : Number.NaN;
 
   const rawDeficitsRec = readOptionalRecord(src, "attrDeficits");
   const extractedDeficits = extractAttrDeficits(
@@ -207,15 +245,18 @@ export function buildPanelFromDiagnoseRecord(
     }
   }
 
-  const questRewards = readRecord(audit, "questRewards");
-  const missingQuestSpirit = readFiniteNumber(questRewards, "missingSpiritTotal", 0);
+  const questRewards = readOptionalRecord(audit, "questRewards");
+  const missingQuestSpirit =
+    questRewards !== undefined
+      ? readFiniteNumber(questRewards, "missingSpiritTotal", Number.NaN)
+      : Number.NaN;
   const dupFree =
     spiritSection !== undefined ? readFiniteNumber(spiritSection, "duplicateFreeCount", 0) : 0;
 
   return {
     panel: {
       life: numState(Number.isFinite(lifeVal) ? Math.round(lifeVal) : undefined),
-      energyShield: numState(Math.round(es)),
+      energyShield: numState(Number.isFinite(esVal) ? Math.round(esVal) : undefined),
       mana: numState(manaVal),
       spiritTotal: numState(Number.isFinite(spiritVal) ? Math.round(spiritVal) : undefined),
       spiritUnreserved: numState(
@@ -227,32 +268,48 @@ export function buildPanelFromDiagnoseRecord(
         fire: {
           final: numState(Number.isFinite(fireEl.final) ? Math.round(fireEl.final) : undefined),
           cap: Math.round(fireEl.cap),
-          overcap: numState(Math.round(fireEl.overcapBuffer)),
+          overcap: numState(
+            Number.isFinite(fireEl.overcapBuffer) ? Math.round(fireEl.overcapBuffer) : undefined,
+          ),
           isChaosImmune: false,
         },
         cold: {
           final: numState(Number.isFinite(coldEl.final) ? Math.round(coldEl.final) : undefined),
           cap: Math.round(coldEl.cap),
-          overcap: numState(Math.round(coldEl.overcapBuffer)),
+          overcap: numState(
+            Number.isFinite(coldEl.overcapBuffer) ? Math.round(coldEl.overcapBuffer) : undefined,
+          ),
           isChaosImmune: false,
         },
         lightning: {
           final: numState(Number.isFinite(lightEl.final) ? Math.round(lightEl.final) : undefined),
           cap: Math.round(lightEl.cap),
-          overcap: numState(Math.round(lightEl.overcapBuffer)),
+          overcap: numState(
+            Number.isFinite(lightEl.overcapBuffer) ? Math.round(lightEl.overcapBuffer) : undefined,
+          ),
           isChaosImmune: false,
         },
         chaos: {
-          final: isCi
-            ? numState(100)
-            : numState(Number.isFinite(chaosEl.final) ? Math.round(chaosEl.final) : undefined),
-          cap: isCi ? 100 : Math.round(chaosEl.cap),
-          overcap: isCi ? numState(0) : numState(Math.round(chaosEl.overcapBuffer)),
-          isChaosImmune: isCi,
+          final:
+            isCi === true
+              ? numState(100)
+              : numState(Number.isFinite(chaosEl.final) ? Math.round(chaosEl.final) : undefined),
+          cap: isCi === true ? 100 : Math.round(chaosEl.cap),
+          overcap:
+            isCi === true
+              ? numState(0)
+              : numState(
+                  Number.isFinite(chaosEl.overcapBuffer)
+                    ? Math.round(chaosEl.overcapBuffer)
+                    : undefined,
+                ),
+          isChaosImmune: isCi === true,
         },
       },
       attrDeficits,
-      missingCampaignSpirit: numState(Math.round(missingQuestSpirit)),
+      missingCampaignSpirit: numState(
+        Number.isFinite(missingQuestSpirit) ? Math.round(missingQuestSpirit) : undefined,
+      ),
       duplicateFreeSpiritGroups: Math.max(0, Math.trunc(dupFree)),
     },
     isCi,

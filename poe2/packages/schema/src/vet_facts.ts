@@ -439,6 +439,25 @@ export const VetMissingEvidenceItemSchema = z
 
 export type VetMissingEvidenceItem = z.infer<typeof VetMissingEvidenceItemSchema>;
 
+export const VetEvidenceEntrySchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.enum([
+      "panel",
+      "ablation",
+      "barrier",
+      "red_text",
+      "pricing",
+      "trade",
+      "video",
+      "policy",
+    ]),
+    labelZh: z.string().min(1),
+  })
+  .strict();
+
+export type VetEvidenceEntry = z.infer<typeof VetEvidenceEntrySchema>;
+
 export const VetStepDecisionSchema = z
   .object({
     doNow: z.string().min(1),
@@ -448,6 +467,7 @@ export const VetStepDecisionSchema = z
     rollbackStep: z.string().min(1),
     transferableRule: z.string().min(1),
     evidenceLine: z.string().min(1),
+    evidenceIds: z.array(z.string().min(1)).min(1).readonly(),
   })
   .strict();
 
@@ -465,6 +485,7 @@ export const VetFactsSchema = z
     pricing: VetPricingSchema,
     redTextGate: VetRedTextGateSchema,
     policy: VetPolicySchema,
+    evidence: z.array(VetEvidenceEntrySchema).readonly(),
     verifyInVideo: z.array(VetVerifyInVideoItemSchema).readonly(),
     missingEvidence: z.array(VetMissingEvidenceItemSchema).readonly(),
     stepDecision: VetStepDecisionSchema.exactOptional(),

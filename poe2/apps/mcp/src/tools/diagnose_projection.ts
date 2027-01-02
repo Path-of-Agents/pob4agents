@@ -19,6 +19,7 @@ export interface ProjectDiagnoseOptions {
   readonly buildId: string;
   readonly maxResponseBytes: number;
   readonly warnings?: readonly string[] | undefined;
+  readonly rawXml?: string | undefined;
 }
 
 function compactSummary(
@@ -430,6 +431,7 @@ export function projectDiagnoseForMcp(
       mode: "vet",
       sourceKind: "xml",
       sourceLabel: options.buildId,
+      ...(options.rawXml !== undefined ? { rawXml: options.rawXml } : {}),
       diagnoseResult: diag,
     }),
     { projection: "qq", maxBytes: 900 },

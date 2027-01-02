@@ -13,6 +13,10 @@ export {
   parseSemverTuple,
   RELEASES_URL,
 } from "./changelog.js";
+export {
+  type ChaosInoculationCheckInput,
+  isChaosInoculationFromStats,
+} from "./chaos_inoculation.js";
 export { parseCookbookMarkdown } from "./cookbook_frontmatter.js";
 export {
   AppError,

@@ -4,13 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { VetFactsSchema } from "@pob4agents/schema";
-import {
-  extractVetFacts,
-  renderVetShortCard,
-  VET_MD_CARD_MAX_BYTES,
-  VET_QQ_CARD_MAX_BYTES,
-} from "../src/vet/index.js";
+import { type VetFacts, VetFactsSchema } from "@pob4agents/schema";
+import { extractVetFacts, renderVetShortCard } from "../src/vet/index.js";
+import { VET_MD_CARD_MAX_BYTES, VET_QQ_CARD_MAX_BYTES } from "../src/vet/render.js";
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.resolve(TEST_DIR, "..", "..", "test", "fixtures", "vet_counterexamples");
@@ -19,12 +15,28 @@ function loadFixture(name: string): string {
   return fs.readFileSync(path.join(FIXTURES_DIR, name), "utf8");
 }
 
+function assertNoDanglingEvidenceIds(label: string, facts: VetFacts): void {
+  const knownIds = new Set(facts.evidence.map((e) => e.id));
+  const check = (context: string, ids: readonly string[]): void => {
+    for (const id of ids) {
+      assert.ok(knownIds.has(id), `[${label}] dangling evidenceId '${id}' in ${context}`);
+    }
+  };
+  for (const b of facts.policy.blockedReasons) check(`blockedReasons.${b.code}`, b.evidenceIds);
+  for (const a of facts.policy.nextActions) check(`nextActions.${a.actionId}`, a.evidenceIds);
+  for (const v of facts.verifyInVideo) check("verifyInVideo", [v.evidenceId]);
+  for (const p of facts.ablationProbes) check("ablationProbes", [p.evidenceId]);
+  if (facts.stepDecision !== undefined) check("stepDecision", facts.stepDecision.evidenceIds);
+}
+
 function assertUniversalCardInvariants(
   label: string,
+  facts: VetFacts,
   mdText: string,
   qqText: string,
   forbiddenGateKeys: readonly string[] = [],
 ): void {
+  assertNoDanglingEvidenceIds(label, facts);
   const mdBytes = Buffer.byteLength(mdText, "utf8");
   const qqBytes = Buffer.byteLength(qqText, "utf8");
   assert.ok(
@@ -215,7 +227,7 @@ describe("Zero-model vet short card frozen CE01..CE08 counterexample golden suit
 
     const md = renderVetShortCard(facts, { projection: "md" });
     const qq = renderVetShortCard(facts, { projection: "qq" });
-    assertUniversalCardInvariants("CE01", md.text, qq.text);
+    assertUniversalCardInvariants("CE01", facts, md.text, qq.text);
     assert.ok(md.text.includes("缺原盘"));
     assert.ok(md.text.includes("DPS=未知"));
     assert.ok(md.text.includes("造价=未知"));
@@ -280,12 +292,25 @@ describe("Zero-model vet short card frozen CE01..CE08 counterexample golden suit
 
     const md = renderVetShortCard(facts, { projection: "md" });
     const qq = renderVetShortCard(facts, { projection: "qq" });
-    assertUniversalCardInvariants("CE02", md.text, qq.text, [gateKey]);
+    assertUniversalCardInvariants("CE02", facts, md.text, qq.text, [gateKey]);
     assert.ok(md.text.includes("混 100%(CI)"));
     assert.equal(md.text.includes("混 4/75"), false);
     assert.ok(md.text.includes("红字停闸"));
     assert.ok(md.text.includes("条件依赖"));
     assert.ok(md.text.includes("场景差"));
+
+    // P3-3: Offline XML extraction alone detects Chaos Inoculation keystone (node #56349) on CE02.
+    const offlineFacts = await extractVetFacts({
+      mode: "vet",
+      sourceKind: "xml",
+      sourceLabel: "ce02_offline.xml",
+      rawXml: xml,
+    });
+    assert.deepEqual(offlineFacts.buildIdentity.isChaosInoculation, {
+      state: "known",
+      value: true,
+    });
+    assert.equal(offlineFacts.panel.resists.chaos.isChaosImmune, true);
   });
 
   it("CE03: identifies parallel Mapping vs Bossing sets without level hints and never fabricates Level 51 transition", async () => {
@@ -326,7 +351,7 @@ describe("Zero-model vet short card frozen CE01..CE08 counterexample golden suit
 
     const md = renderVetShortCard(facts, { projection: "md" });
     const qq = renderVetShortCard(facts, { projection: "qq" });
-    assertUniversalCardInvariants("CE03", md.text, qq.text);
+    assertUniversalCardInvariants("CE03", facts, md.text, qq.text);
     assert.ok(md.text.includes("Mapping / 速刷清图"));
     assert.ok(md.text.includes("Pinnacle Boss / 攻坚打王"));
     assert.equal(md.text.includes("51"), false, "CE03 must not fabricate a Level 51 transition");
@@ -375,7 +400,7 @@ describe("Zero-model vet short card frozen CE01..CE08 counterexample golden suit
 
     const md = renderVetShortCard(facts, { projection: "md" });
     const qq = renderVetShortCard(facts, { projection: "qq" });
-    assertUniversalCardInvariants("CE04", md.text, qq.text);
+    assertUniversalCardInvariants("CE04", facts, md.text, qq.text);
     assert.ok(md.text.includes("火抗 73%→34%"));
     assert.ok(md.text.includes("先看摘下旧件后缺多少抗性"));
   });
@@ -421,7 +446,7 @@ describe("Zero-model vet short card frozen CE01..CE08 counterexample golden suit
 
     const md = renderVetShortCard(facts, { projection: "md" });
     const qq = renderVetShortCard(facts, { projection: "qq" });
-    assertUniversalCardInvariants("CE05", md.text, qq.text);
+    assertUniversalCardInvariants("CE05", facts, md.text, qq.text);
     assert.ok(md.text.includes("保留当前装备"));
     assert.ok(md.text.includes("游客模式"));
   });
@@ -476,7 +501,7 @@ describe("Zero-model vet short card frozen CE01..CE08 counterexample golden suit
 
     const md = renderVetShortCard(facts, { projection: "md" });
     const qq = renderVetShortCard(facts, { projection: "qq" });
-    assertUniversalCardInvariants("CE06", md.text, qq.text, [gateKey]);
+    assertUniversalCardInvariants("CE06", facts, md.text, qq.text, [gateKey]);
     assert.ok(md.text.includes("Temporalis"));
     assert.ok(md.text.includes("暗金底价≠整套下界"));
     assert.ok(md.text.includes("未定价清单"));
@@ -541,7 +566,7 @@ describe("Zero-model vet short card frozen CE01..CE08 counterexample golden suit
 
     const md = renderVetShortCard(facts, { projection: "md" });
     const qq = renderVetShortCard(facts, { projection: "qq" });
-    assertUniversalCardInvariants("CE07", md.text, qq.text, [gateKey]);
+    assertUniversalCardInvariants("CE07", facts, md.text, qq.text, [gateKey]);
     assert.ok(md.text.includes("Undying Hate"));
     assert.ok(md.text.includes("切勿随便买最便宜同名款"));
     assert.ok(md.text.includes("全构筑限 1"));
@@ -587,7 +612,7 @@ describe("Zero-model vet short card frozen CE01..CE08 counterexample golden suit
 
     const md = renderVetShortCard(facts, { projection: "md" });
     const qq = renderVetShortCard(facts, { projection: "qq" });
-    assertUniversalCardInvariants("CE08", md.text, qq.text);
+    assertUniversalCardInvariants("CE08", facts, md.text, qq.text);
     assert.ok(md.text.includes("侍从分离"));
     assert.ok(md.text.includes("不给玩家加血抗"));
     assert.ok(md.text.includes("优先补齐玩家本体元素抗性"));

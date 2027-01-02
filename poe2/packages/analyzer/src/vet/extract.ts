@@ -142,7 +142,7 @@ function finalizeVetFacts(params: {
     });
   }
 
-  const { policy, verifyInVideo, missingEvidence, stepDecision } = deriveVetPolicy({
+  const { policy, evidence, verifyInVideo, missingEvidence, stepDecision } = deriveVetPolicy({
     mode: input.mode,
     snapshot,
     identity,
@@ -165,6 +165,7 @@ function finalizeVetFacts(params: {
     pricing,
     redTextGate,
     policy,
+    evidence,
     verifyInVideo,
     missingEvidence,
     ...(stepDecision !== undefined ? { stepDecision } : {}),

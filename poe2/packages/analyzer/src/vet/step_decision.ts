@@ -7,22 +7,14 @@ import type {
   VetRedTextGate,
   VetStepDecision,
 } from "@pob4agents/schema";
+import { readKnownFourStateNumber } from "./ablation.js";
 import type { VetTradeContext } from "./types.js";
-
-export function readKnownPanelNum(v: {
-  readonly state: string;
-  readonly value?: number;
-}): number | null {
-  if (v.state === "known" && typeof v.value === "number") return v.value;
-  if (v.state === "confirmed_zero") return 0;
-  return null;
-}
 
 export function findUncappedPlayerResists(panel: VetPanel): string[] {
   const gaps: string[] = [];
   const check = (label: string, entry: VetPanel["resists"]["fire"], isChaos = false): void => {
     if (isChaos && entry.isChaosImmune) return;
-    const val = readKnownPanelNum(entry.final);
+    const val = readKnownFourStateNumber(entry.final);
     if (val === null) return;
     if (!isChaos && val < entry.cap) {
       gaps.push(`${label} ${val}%/${entry.cap}%（缺 ${entry.cap - val}%）`);
@@ -47,11 +39,23 @@ export function isPlayerBodyFragileWithSquire(
   );
 }
 
+export function isPanelBaselineUnknown(panel: VetPanel): boolean {
+  return (
+    panel.life.state === "unknown" ||
+    panel.life.state === "missing_slot" ||
+    panel.resists.fire.final.state === "unknown" ||
+    panel.resists.fire.final.state === "missing_slot"
+  );
+}
+
 /**
  * Constraint-first single reversible step decision for `self_fix` mode:
- * (1) red-text / missing-link / parallel-set gates -> (2) load-bearing resist/guest-degrade blocks
- * -> (3) player body resists (respecting Squire separation & strict CI)
- * -> (4) free spirit/quest fixes -> (5) attribute deficits -> (6) safe single-slot swap.
+ * (0) hard gates (missing link / red-text / parallel sets / guest degrade / load-bearing swap)
+ * (1) FREE fixes first (unclaimed campaign Spirit/quest rewards, Spirit overload / duplicate groups)
+ *     while surfacing any player-body resist gap warning alongside
+ * (2) hard load-bearing gaps (player body resists respecting strict CI & Squire separation, attributes)
+ * (3) unknown/offline panel guard (`VERIFY_BASELINE_FIRST` — NEVER `SAFE_NEXT`!)
+ * (4) safe single-slot trial swap.
  */
 export function buildSelfFixStepDecision(params: {
   readonly identity: VetBuildIdentity;
@@ -71,7 +75,8 @@ export function buildSelfFixStepDecision(params: {
       checkMetricAfter: "成功导入后先看首屏三段面板、红字闸门与缺口清单",
       rollbackStep: "未产生任何游戏内改动，无需回退",
       transferableRule: "没看到真实原盘和装备槽位前，先核链接再掏钱。",
-      evidenceLine: "证据: [MISSING_BUILD_LINK] 无原盘/缺槽",
+      evidenceLine: "证据: [VID-1] 无原盘/缺槽",
+      evidenceIds: ["VID-1"],
     };
   }
 
@@ -83,7 +88,8 @@ export function buildSelfFixStepDecision(params: {
       checkMetricAfter: "确认完受保护的核心件后，再看单步改动前后的面板与抗性余量",
       rollbackStep: "未改动任何装备或天赋；若已试穿，直接换回原槽位装备即可",
       transferableRule: "凡是有未模拟红字的核心件，先锁保护范围再动其他槽位。",
-      evidenceLine: `证据: [RED_TEXT_GATE] core=${redTextGate.coreCount}, impactful=${redTextGate.impactfulCount}`,
+      evidenceLine: `证据: [VID-RT] core=${redTextGate.coreCount}, impactful=${redTextGate.impactfulCount}`,
+      evidenceIds: ["VID-RT"],
     };
   }
 
@@ -96,7 +102,8 @@ export function buildSelfFixStepDecision(params: {
       checkMetricAfter: "选定目标 Set 后复核对应场景下的抗性、精魂与主技能面板",
       rollbackStep: "切错方案时直接在 PoB2 切回原 Set 即可零损耗恢复",
       transferableRule: "多套配置先分清是「分等级过渡」还是「分场景平行」，选定一套再配装。",
-      evidenceLine: `证据: [PARALLEL_SET] variants=${identity.parallelSets.variants.length}`,
+      evidenceLine: `证据: [BAR-SET] variants=${identity.parallelSets.variants.length}`,
+      evidenceIds: ["BAR-SET"],
     };
   }
 
@@ -109,11 +116,18 @@ export function buildSelfFixStepDecision(params: {
       checkMetricAfter: "保留旧装时确认当前三抗与属性维持达标；新搜候选必看实算后三抗",
       rollbackStep: "未购买新件，保留原装备即零损失",
       transferableRule: "搜不到合格件宁可保留旧装，绝不拿放松掉硬底线的未实算链接凑合买。",
-      evidenceLine: "证据: [UNSIMULATED_GUEST_DEGRADE] 游客放宽丢硬下限",
+      evidenceLine: "证据: [TRD-GUEST] 游客放宽丢硬下限",
+      evidenceIds: ["TRD-GUEST"],
     };
   }
 
-  const breakingProbe = probes.find((p) => p.breaksHardConstraint);
+  const requestedSlot = tradeContext?.targetSlot?.trim().toLowerCase();
+  const breakingProbe =
+    requestedSlot !== undefined && requestedSlot.length > 0
+      ? probes.find(
+          (p) => p.breaksHardConstraint && p.targetName.toLowerCase().includes(requestedSlot),
+        )
+      : undefined;
   if (breakingProbe !== undefined) {
     const brokenDesc = breakingProbe.brokenConstraints.join("、");
     return {
@@ -124,17 +138,53 @@ export function buildSelfFixStepDecision(params: {
       rollbackStep: "若抗性掉到 75% 以下，立刻换回原装备，先补足抗性再换槽",
       transferableRule: "换任何防具/首饰前，先看摘下旧件后缺多少抗性，再把缺口写进新件硬底线。",
       evidenceLine: `证据: [${breakingProbe.evidenceId}] ${breakingProbe.evidenceTier === "verified_replay" ? "实证回放" : "模拟假设"}`,
+      evidenceIds: [breakingProbe.evidenceId],
     };
   }
 
   const uncappedRes = findUncappedPlayerResists(panel);
   const playerFragile = isPlayerBodyFragileWithSquire(identity, panel);
+  const spiritUnreserved = readKnownFourStateNumber(panel.spiritUnreserved);
+  const missingQuestSpirit = readKnownFourStateNumber(panel.missingCampaignSpirit);
+  const hasFreeSpiritFix =
+    (spiritUnreserved !== null && spiritUnreserved < 0) ||
+    (missingQuestSpirit !== null && missingQuestSpirit > 0) ||
+    panel.duplicateFreeSpiritGroups > 0;
+
+  // Constraint-first ordering (P2-3): free Spirit/quest/support fixes FIRST (unless Squire player
+  // body is critically naked/negative resist with no free fix). Always surface resist warnings!
+  if (hasFreeSpiritFix && !playerFragile) {
+    const resistNotice =
+      uncappedRes.length > 0 ? `（完成后下一步立即补齐抗性缺口：${uncappedRes.join("、")}）` : "";
+    const doNow =
+      missingQuestSpirit !== null && missingQuestSpirit > 0
+        ? `先做免费排查：核对未领主线精魂（+${missingQuestSpirit}）及重复精魂技能组，再调光环开关${resistNotice}`
+        : `先做免费调整：关掉非核心保留或排查重复精魂技能组，把未保留精魂（当前 ${spiritUnreserved ?? "超支"}）拉回 >= 0${resistNotice}`;
+    return {
+      doNow,
+      whyNow: "零成本解决精魂超支或未领主线奖励，比先花钱买装回报更高且零风险",
+      doNotDo:
+        uncappedRes.length > 0
+          ? "免费精魂与抗性硬缺口未处理前，先别花钱买进攻装或高价精魂底材"
+          : "精魂未理顺前先别花钱硬买高价精魂底材",
+      checkMetricAfter:
+        uncappedRes.length > 0
+          ? "确认未保留精魂 >= 0 且核心光环全亮后，紧接着核对火/冰/电三抗是否满 75%"
+          : "游戏内技能面板确认未保留精魂 >= 0 且核心光环全部亮起",
+      rollbackStep: "重新勾回原光环技能即可秒退",
+      transferableRule: "任何改车先走免费步（主线奖励/精魂开关/辅助宝石），再补抗性属性硬缺口。",
+      evidenceLine: `证据: [FREE-SPIRIT] unreserved=${spiritUnreserved ?? "unknown"}, missingQuest=${missingQuestSpirit ?? "unknown"}`,
+      evidenceIds: uncappedRes.length > 0 ? ["FREE-SPIRIT", "RES-GAP"] : ["FREE-SPIRIT"],
+    };
+  }
+
   if (playerFragile || uncappedRes.length > 0) {
     const squirePrefix = playerFragile ? "侍从 6 件神装不给玩家本体加抗性，必须先修玩家本体：" : "";
     const targetDesc =
       uncappedRes.length > 0
         ? `${squirePrefix}优先补齐玩家本体元素抗性（${uncappedRes.join("、")}）`
         : `${squirePrefix}先补齐玩家本体缺失的核心防具与抗性槽位`;
+    const evId = playerFragile ? "VID-SQ" : "RES-GAP";
     return {
       doNow: targetDesc,
       whyNow: "元素抗性未满是最致命的硬生存缺口（护甲先于抗性，缺抗直接放大吃伤）",
@@ -145,27 +195,8 @@ export function buildSelfFixStepDecision(params: {
       rollbackStep: "新补抗件若导致属性不足，拆回旧件或先用免费天赋/符文过渡",
       transferableRule:
         "配装按「免费调整 → 玩家本体满抗/属性/精魂 → 再换输出」排序，侍从装永远单独算。",
-      evidenceLine: `证据: [${playerFragile ? "PLAYER_BODY_FRAGILE" : "RESIST_GAP"}] 玩家已穿=${identity.companionSeparation.playerEquippedCount}`,
-    };
-  }
-
-  const spiritUnreserved = readKnownPanelNum(panel.spiritUnreserved);
-  const missingQuestSpirit = readKnownPanelNum(panel.missingCampaignSpirit);
-  if (
-    (spiritUnreserved !== null && spiritUnreserved < 0) ||
-    (missingQuestSpirit !== null && missingQuestSpirit > 0)
-  ) {
-    return {
-      doNow:
-        missingQuestSpirit !== null && missingQuestSpirit > 0
-          ? `先做免费排查：核对未领主线精魂（+${missingQuestSpirit}）及重复精魂技能组，再调光环开关`
-          : `先做免费调整：关掉非核心保留或排查重复精魂技能组，把未保留精魂（当前 ${spiritUnreserved}）拉回 >= 0`,
-      whyNow: "零成本解决精魂超支或未领主线奖励，比直接花钱买装回报更高且零风险",
-      doNotDo: "精魂未理顺前先别花钱硬买高价精魂底材",
-      checkMetricAfter: "游戏内技能面板确认未保留精魂 >= 0 且核心光环全部亮起",
-      rollbackStep: "重新勾回原光环技能即可秒退",
-      transferableRule: "任何改车先走免费步（主线奖励/精魂开关/辅助宝石），再花钱补硬缺口。",
-      evidenceLine: `证据: [FREE_SPIRIT_FIX] unreserved=${spiritUnreserved ?? "unknown"}`,
+      evidenceLine: `证据: [${evId}] 玩家已穿=${identity.companionSeparation.playerEquippedCount}`,
+      evidenceIds: [evId],
     };
   }
 
@@ -178,7 +209,22 @@ export function buildSelfFixStepDecision(params: {
       checkMetricAfter: "游戏内人物面板确认力/敏/智全部满足当前装备与宝石需求",
       rollbackStep: "改回原天赋属性节点即可低成本回退",
       transferableRule: "先保抗性、精魂、属性三条硬底线，再看伤害提升。",
-      evidenceLine: `证据: [ATTR_DEFICIT] ${defText}`,
+      evidenceLine: `证据: [ATTR-GAP] ${defText}`,
+      evidenceIds: ["ATTR-GAP"],
+    };
+  }
+
+  // P1-3: NEVER emit SAFE_NEXT when panel survivability/resists are unknown (offline XML)!
+  if (isPanelBaselineUnknown(panel)) {
+    return {
+      doNow: "先用本地 PoB2 引擎实算或在游戏内打开人物面板核对当前抗性、精魂与血盾基线",
+      whyNow: "当前为离线静态解析，真实抗性/精魂/DPS 均处于未知状态，无法确认换装是否会破底线",
+      doNotDo: "在核实基线面板前，先别直接按攻略买装或替换防具/首饰",
+      checkMetricAfter: "启动引擎实算或游戏内确认火/冰/电三抗、精魂余量与属性后再进入单步换装",
+      rollbackStep: "未执行任何购买或装备变更，无需回退",
+      transferableRule: "未知面板不等于安全，动手买装前必须先拿到真实抗性与精魂基线。",
+      evidenceLine: "证据: [VERIFY-BASE] 离线/未知面板，禁止跳过基线核验",
+      evidenceIds: ["VERIFY-BASE"],
     };
   }
 
@@ -190,6 +236,7 @@ export function buildSelfFixStepDecision(params: {
     checkMetricAfter: "单槽替换后同时核对有效 DPS 与三抗/精魂余量",
     rollbackStep: "保留原槽位旧装，对比不达预期直接换回",
     transferableRule: "一次只动一个槽位，每次动完先验硬底线再看伤害。",
-    evidenceLine: `证据: [SAFE_NEXT] blocks=${blockCodes}`,
+    evidenceLine: `证据: [PNL-1] blocks=${blockCodes}`,
+    evidenceIds: ["PNL-1"],
   };
 }

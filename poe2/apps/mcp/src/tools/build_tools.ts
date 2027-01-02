@@ -176,11 +176,25 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
           missingWarnings,
         );
 
+        const gateRecord = cached.redTextState.redTextGate;
+        const importDiagnoseRecord: Record<string, unknown> | undefined =
+          gateRecord !== undefined
+            ? {
+                redTextGate: gateRecord.summary,
+                audit: {
+                  unsupportedMods: {
+                    coreSuspects: gateRecord.coreSuspects ?? [],
+                    impactful: [],
+                  },
+                },
+              }
+            : undefined;
         const vetFacts = extractVetFactsSync({
           mode: "vet",
           sourceKind: resolved.sourceKind === "pob2_xml" ? "xml" : "share_link",
           sourceLabel: resolved.sourceLabel,
           rawXml: resolved.xml,
+          ...(importDiagnoseRecord !== undefined ? { diagnoseRecord: importDiagnoseRecord } : {}),
         });
         const vetCardText = renderVetShortCard(vetFacts, {
           projection: "qq",
@@ -318,6 +332,7 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
                   buildId: cached.buildId,
                   maxResponseBytes: singleBudget,
                   warnings: effectiveWarnings,
+                  rawXml: cached.xml,
                 });
               });
             }),

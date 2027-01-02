@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isRecord } from "@pob4agents/core";
+import { isChaosInoculationFromStats, isRecord } from "@pob4agents/core";
 import { alignChaosInoculationMaxHit } from "../src/inspect_slim.js";
 import { slimDehydrationRecord } from "../src/output_slim.js";
 
@@ -66,14 +66,29 @@ describe("Slim dehydration 3-stage passthrough and strict Chaos Inoculation boun
     assert.equal(ciDef.ChaosMaximumHitTaken, null);
     assert.equal(ciCore.ChaosMaximumHitTaken, null);
 
-    // Non-CI build with +Infinity rawChaosMaxHit also aligns to null, whereas NaN does NOT.
-    const nanDef: Record<string, number | null> = {
-      EnergyShield: 0,
-      ChaosResist: 0,
-      ChaosMaximumHitTaken: 1200,
-    };
-    const nanCore: Record<string, number | string | null> = { ChaosMaximumHitTaken: 1200 };
-    alignChaosInoculationMaxHit(2500, nanDef, nanCore, { ChaosMaximumHitTaken: Number.NaN });
-    assert.equal(nanDef.ChaosMaximumHitTaken, 1200);
+    // Non-CI build with NaN, -Infinity, or "-inf" does NOT trigger CI; +Infinity / "inf" DOES.
+    for (const nonCiRaw of [Number.NaN, Number.NEGATIVE_INFINITY, "-inf", "-Infinity"] as const) {
+      assert.equal(
+        isChaosInoculationFromStats({ life: 2500, energyShield: 0, rawChaosMaxHit: nonCiRaw }),
+        false,
+        `rawChaosMaxHit=${String(nonCiRaw)} must not trigger CI`,
+      );
+      const testDef: Record<string, number | null> = {
+        EnergyShield: 0,
+        ChaosResist: 0,
+        ChaosMaximumHitTaken: 1200,
+      };
+      const testCore: Record<string, number | string | null> = { ChaosMaximumHitTaken: 1200 };
+      alignChaosInoculationMaxHit(2500, testDef, testCore, { ChaosMaximumHitTaken: nonCiRaw });
+      assert.equal(testDef.ChaosMaximumHitTaken, 1200);
+    }
+
+    for (const posInfRaw of [Number.POSITIVE_INFINITY, "inf", "+Infinity"] as const) {
+      assert.equal(
+        isChaosInoculationFromStats({ life: 2500, energyShield: 0, rawChaosMaxHit: posInfRaw }),
+        true,
+        `rawChaosMaxHit=${String(posInfRaw)} should trigger CI`,
+      );
+    }
   });
 });

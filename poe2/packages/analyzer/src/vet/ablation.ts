@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { VetAblationProbe, VetPanel, VetStartupBarrier } from "@pob4agents/schema";
+import type {
+  FourStateNumber,
+  VetAblationProbe,
+  VetPanel,
+  VetStartupBarrier,
+} from "@pob4agents/schema";
 import type {
   VetAblationProbeTarget,
   VetExtractedItem,
@@ -10,16 +15,15 @@ import type {
 
 const MAX_ABLATION_PROBES = 3;
 
-function readKnownResist(entry: VetPanel["resists"]["fire"]): number | null {
-  return entry.final.state === "known"
-    ? entry.final.value
-    : entry.final.state === "confirmed_zero"
-      ? 0
-      : null;
+export function readKnownFourStateNumber(v: FourStateNumber): number | null {
+  if (v.state === "known") return v.value;
+  if (v.state === "confirmed_zero") return 0;
+  return null;
 }
 
 function readKnownOvercap(entry: VetPanel["resists"]["fire"]): number {
-  return entry.overcap.state === "known" && entry.overcap.value > 0 ? entry.overcap.value : 0;
+  const val = readKnownFourStateNumber(entry.overcap);
+  return val !== null && val > 0 ? val : 0;
 }
 
 function evaluateOfflineSlotRemoval(
@@ -28,9 +32,9 @@ function evaluateOfflineSlotRemoval(
   evidenceId: string,
 ): VetAblationProbe {
   const broken: string[] = [];
-  const fireNow = readKnownResist(panel.resists.fire);
-  const coldNow = readKnownResist(panel.resists.cold);
-  const lightNow = readKnownResist(panel.resists.lightning);
+  const fireNow = readKnownFourStateNumber(panel.resists.fire.final);
+  const coldNow = readKnownFourStateNumber(panel.resists.cold.final);
+  const lightNow = readKnownFourStateNumber(panel.resists.lightning.final);
 
   if (item.resists.fire > 0 && fireNow !== null) {
     const after = fireNow + readKnownOvercap(panel.resists.fire) - item.resists.fire;

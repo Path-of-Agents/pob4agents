@@ -98,7 +98,10 @@ function hasTitleLevelHint(title: string): boolean {
   return false;
 }
 
-function parseNodeCountFromSpec(header: string, inner: string): number {
+/** PoE2 passive tree node ID for Chaos Inoculation keystone (`TreeData/0_5` & `TreeData/1_0`). */
+const CHAOS_INOCULATION_NODE_ID = "56349";
+
+function collectSpecNodeIdSet(header: string, inner: string): Set<string> {
   const seen = new Set<string>();
   const addCsv = (raw: string | undefined): void => {
     if (raw === undefined) return;
@@ -113,7 +116,7 @@ function parseNodeCountFromSpec(header: string, inner: string): number {
       addCsv(readAttr(tag.header, "nodes"));
     }
   }
-  return seen.size;
+  return seen;
 }
 
 function parseItemResists(rawText: string): VetItemResistContribution {
@@ -417,10 +420,11 @@ function parseParallelSetsFromXml(xml: string): {
   const parsedActive = /^\d+$/.test(activeRaw) ? Number.parseInt(activeRaw, 10) : 1;
   const activeIndex = parsedActive >= 1 && parsedActive <= specs.length ? parsedActive : 1;
 
+  const specNodeSets = specs.map((sp) => collectSpecNodeIdSet(sp.header, sp.inner));
   const variants: VetParallelSetVariant[] = specs.map((sp, i) => ({
     index: i + 1,
     title: (readAttr(sp.header, "title") ?? "").trim() || `Set ${i + 1}`,
-    passiveCount: parseNodeCountFromSpec(sp.header, sp.inner),
+    passiveCount: specNodeSets[i]?.size ?? 0,
     isActive: i + 1 === activeIndex,
   }));
 
@@ -437,7 +441,10 @@ function parseParallelSetsFromXml(xml: string): {
     detected = !allHaveLevelHints && !strictlyIncreasing;
   }
 
-  return { detected, activeIndex, variants, hasCiKeystone: false };
+  const activeNodeSet = specNodeSets[activeIndex - 1] ?? specNodeSets[0];
+  const hasCiKeystone = activeNodeSet?.has(CHAOS_INOCULATION_NODE_ID) ?? false;
+
+  return { detected, activeIndex, variants, hasCiKeystone };
 }
 
 /**
@@ -475,6 +482,10 @@ export function extractVetSnapshotFromXml(
   );
   const squirePresent = items.squirePresentInItems || skills.hasSquireSkill;
 
+  const hasCiFromItem = items.playerItems.some((it) =>
+    /Allocates\s+Chaos\s+Inoculation/i.test(it.rawText),
+  );
+
   return {
     sourceKind,
     sourceLabel,
@@ -497,7 +508,7 @@ export function extractVetSnapshotFromXml(
     parallelSetsDetected: parallel.detected,
     parallelSetActiveIndex: parallel.activeIndex,
     parallelSetVariants: parallel.variants,
-    hasChaosInoculationKeystone: parallel.hasCiKeystone,
+    hasChaosInoculationKeystone: parallel.hasCiKeystone || hasCiFromItem,
     claimedUnverifiedLines: [],
   };
 }

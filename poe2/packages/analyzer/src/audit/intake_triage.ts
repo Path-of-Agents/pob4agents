@@ -2,6 +2,7 @@
 
 import {
   GAME_ID,
+  isChaosInoculationFromStats,
   isRecord,
   isUnknownArray,
   ownValue,
@@ -67,11 +68,15 @@ function buildIntakePanel(
   const resistsRaw = diagnoseResult.audit.resistances.elements;
   const energyShield = readFiniteNumber(def, "EnergyShield", 0);
   const esChaosCi = diagnoseResult.audit.esChaosCi;
-  const isCI =
-    readBooleanOr(def, "chaosImmune", false) ||
-    readBooleanOr(esChaosCi, "chaosImmune", false) ||
-    readBooleanOr(esChaosCi, "isCI", false) ||
-    (summary.life > 0 && summary.life <= 1 && (energyShield > 0 || resistsRaw.Chaos.final === 100));
+  const isCI = isChaosInoculationFromStats({
+    life: summary.life,
+    energyShield,
+    chaosResist: resistsRaw.Chaos.final,
+    explicitFlag:
+      readBooleanOr(def, "chaosImmune", false) ||
+      readBooleanOr(esChaosCi, "chaosImmune", false) ||
+      readBooleanOr(esChaosCi, "isCI", false),
+  });
   const rawChaosMaxHit = readFiniteNumber(def, "ChaosMaximumHitTaken", 0);
   const chaosImmune =
     readBooleanOr(def, "chaosImmune", false) ||

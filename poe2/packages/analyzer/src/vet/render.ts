@@ -6,12 +6,150 @@ import type { VetCardProjection, VetRenderedCard, VetRenderOptions } from "./typ
 export const VET_MD_CARD_MAX_BYTES = 3_072;
 export const VET_QQ_CARD_MAX_BYTES = 1_800;
 
-const URL_SCHEME_RE = /https?:\/\/[^\s)）\]】>]+/gi;
-const BARE_DOMAIN_RE =
-  /\b(?:www\.)?(?:pobb\.in|poe2db\.tw|d2core\.com|poe\.ninja|pathofexile\.com|pathofexile\.tw|poe\.game\.qq\.com|pob\.codes|solvedexile\.com|bilibili\.com|b23\.tv)(?:\/[^\s)）\]】>]*)?/gi;
 const FORBIDDEN_INTERNAL_FLAG_RE =
   /(?:--(?:red-text-ack|autonomous|custom-mods)(?:[=\s]+\S+)?|\bgateKey\s*[:=]\s*[`'"A-Za-z0-9_-]+)/gi;
 const JUDGMENTAL_WORDING_RE = /(?:造假率|水分率)/g;
+
+const COMMON_BARE_TLDS: ReadonlySet<string> = new Set([
+  "com",
+  "cn",
+  "net",
+  "org",
+  "io",
+  "gg",
+  "tv",
+  "tw",
+  "jp",
+  "kr",
+  "uk",
+  "de",
+  "fr",
+  "me",
+  "in",
+  "cc",
+  "co",
+  "win",
+  "app",
+  "dev",
+  "xyz",
+  "top",
+  "site",
+  "live",
+  "info",
+  "biz",
+  "edu",
+  "gov",
+  "codes",
+  "ai",
+  "pro",
+  "vip",
+  "club",
+  "shop",
+  "online",
+  "link",
+  "page",
+  "moe",
+  "fun",
+  "icu",
+  "tech",
+]);
+
+const ASCII_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const ALPHA_TLD_RE = /^[a-z]{2,24}$/;
+const PORT_DIGITS_RE = /^\d{1,5}$/;
+
+function isTokenBoundaryChar(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  if (code <= 32) return true;
+  // CJK punctuation & common Chinese/brackets delimiters so adjacent Chinese prose stays intact.
+  return (
+    code >= 0x3000 ||
+    ch === "(" ||
+    ch === ")" ||
+    ch === "[" ||
+    ch === "]" ||
+    ch === "<" ||
+    ch === ">" ||
+    ch === '"' ||
+    ch === "'" ||
+    ch === "`" ||
+    ch === "," ||
+    ch === ";" ||
+    ch === "|"
+  );
+}
+
+function isBareDomainLikeToken(core: string): boolean {
+  const lower = core.toLowerCase();
+  if (lower.startsWith("www.")) {
+    return lower.indexOf(".", 4) > 4;
+  }
+  const slashIdx = lower.indexOf("/");
+  const hashIdx = lower.indexOf("#");
+  const queryIdx = lower.indexOf("?");
+  let hostEnd = lower.length;
+  for (const idx of [slashIdx, hashIdx, queryIdx]) {
+    if (idx >= 0 && idx < hostEnd) hostEnd = idx;
+  }
+  const hasPath = hostEnd < lower.length;
+  let host = lower.slice(0, hostEnd);
+  const colonIdx = host.lastIndexOf(":");
+  if (colonIdx > 0) {
+    const port = host.slice(colonIdx + 1);
+    if (!PORT_DIGITS_RE.test(port)) return false;
+    host = host.slice(0, colonIdx);
+  }
+  const labels = host.split(".");
+  if (labels.length < 2) return false;
+  for (const label of labels) {
+    if (!ASCII_LABEL_RE.test(label)) return false;
+  }
+  const tld = labels[labels.length - 1] ?? "";
+  if (!ALPHA_TLD_RE.test(tld)) return false;
+  if (hasPath) return true;
+  // Multi-label country-code domains (e.g. wegame.com.cn, poe.game.qq.com) or known TLDs.
+  return COMMON_BARE_TLDS.has(tld) || labels.length >= 3;
+}
+
+/**
+ * Linear O(n), non-backtracking (CodeQL ReDoS-safe) URL & bare-domain scrubber for QQ 40054010.
+ * Preserves numeric versions/decimals (`1.0`, `v0.3.2`, `1.25x`) and Chinese punctuation.
+ */
+function scrubUrlsLinear(input: string): string {
+  const out: string[] = [];
+  let i = 0;
+  const n = input.length;
+  while (i < n) {
+    const ch = input[i] ?? "";
+    if (isTokenBoundaryChar(ch)) {
+      out.push(ch);
+      i += 1;
+      continue;
+    }
+    let j = i;
+    while (j < n && !isTokenBoundaryChar(input[j] ?? "")) {
+      j += 1;
+    }
+    const rawToken = input.slice(i, j);
+    let end = rawToken.length;
+    while (end > 0 && ".!?:".includes(rawToken[end - 1] ?? "")) {
+      end -= 1;
+    }
+    const core = rawToken.slice(0, end);
+    const trailing = rawToken.slice(end);
+    const coreLower = core.toLowerCase();
+
+    if (coreLower.startsWith("http://") || coreLower.startsWith("https://")) {
+      out.push("[链接已省略]", trailing);
+    } else if (isBareDomainLikeToken(core)) {
+      out.push("[外部站点]", trailing);
+    } else {
+      out.push(rawToken);
+    }
+    i = j;
+  }
+  return out.join("");
+}
 
 function utf8Bytes(text: string): number {
   return Buffer.byteLength(text, "utf8");
@@ -36,7 +174,7 @@ function truncateUtf8Codepoints(text: string, maxBytes: number): string {
  * Hard user-facing sanitizer:
  * - Always strips internal `gateKey` and `--red-text-ack` / `--autonomous` / `--custom-mods`
  * - Always strips judgmental "造假率/水分率" wording
- * - In QQ projection, strips every `http(s)://` URL and bare external domain (QQ 40054010 guard)
+ * - In QQ projection, scrubs every `http(s)://`, `www.*`, and bare domain linearly (QQ 40054010)
  */
 export function sanitizeVetCardText(
   raw: string,
@@ -49,7 +187,7 @@ export function sanitizeVetCardText(
     out = out.replaceAll(options.internalGateKey, "");
   }
   if (options.stripUrls) {
-    out = out.replace(URL_SCHEME_RE, "[链接已省略]").replace(BARE_DOMAIN_RE, "[外部站点]");
+    out = scrubUrlsLinear(out);
   }
   return out
     .split("\n")
@@ -93,7 +231,7 @@ function fmtResist(
   return `${label} 未知`;
 }
 
-function formatHeadline(facts: VetFacts): string {
+function formatHeadline(facts: VetFacts, maxHeadlineBytes: number): string {
   const id = facts.buildIdentity;
   const cls =
     id.className.state === "known"
@@ -109,23 +247,38 @@ function formatHeadline(facts: VetFacts): string {
   const skill = id.mainSkill.state === "known" ? id.mainSkill.value : "主技能未知";
   const roleLabel = asc.length > 0 ? `${cls}/${asc}` : cls;
   const tag = facts.mode === "vet" ? "验车首屏" : "单步决策首屏";
-  return `【PoE2 ${tag}】${roleLabel} ${lv}｜主技能: ${skill}`;
+  return truncateUtf8Codepoints(
+    `【PoE2 ${tag}】${roleLabel} ${lv}｜主技能: ${skill}`,
+    maxHeadlineBytes,
+  );
 }
 
 interface CardBlock {
+  /**
+   * 0 = capped headline
+   * 1 = CRITICAL SAFETY (red-text gate, load-bearing/guest-degrade, Squire, parallel sets,
+   *     unpriced floor notice, primary nextAction) — NEVER dropped before body/copy-prompt!
+   * 2 = core panel / step-decision body
+   * 3 = startup barriers / skill scope
+   * 4 = video checklist / ablation details
+   * 5 = copy-paste follow-up prompt
+   */
   readonly priority: number;
   readonly text: string;
 }
 
-function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
+function buildVetModeBlocks(
+  facts: VetFacts,
+  compact: boolean,
+  maxHeadlineBytes: number,
+): CardBlock[] {
   const blocks: CardBlock[] = [];
   const d = facts.dehydration;
   const p = facts.panel;
   const id = facts.buildIdentity;
 
-  blocks.push({ priority: 0, text: formatHeadline(facts) });
+  blocks.push({ priority: 0, text: formatHeadline(facts, maxHeadlineBytes) });
 
-  // Panel & 3-stage dehydration (ZERO 造假率/水分率)
   if (id.sourceKind === "no_link_guide") {
     blocks.push({
       priority: 1,
@@ -140,10 +293,9 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
     ].join(" / ");
     const dehydLine = `三段切片: 原盘 DPS ${fmtNum(d.asLoadedDps)} -> 同敌持续 ${fmtNum(d.sameEnemySustainedDps)}（条件依赖 ${fmtRatio(d.conditionDependencyDpsRatio)}）-> 巅峰持续 ${fmtNum(d.pinnacleSustainedDps)}（场景差 ${fmtRatio(d.scenarioDeltaDpsRatio)}）`;
     const poolLine = `生存: EHP ${fmtNum(d.asLoadedEhp)}（巅峰 ${fmtNum(d.pinnacleSustainedEhp)}）｜血 ${fmtNum(p.life)} / 盾 ${fmtNum(p.energyShield)}｜精魂余量 ${fmtNum(p.spiritUnreserved)}/${fmtNum(p.spiritTotal)}｜抗性: ${resLine}`;
-    blocks.push({ priority: 1, text: `${dehydLine}\n${poolLine}` });
+    blocks.push({ priority: 2, text: `${dehydLine}\n${poolLine}` });
   }
 
-  // Companion / Squire strict separation
   if (id.companionSeparation.hasSquire) {
     const sq = id.companionSeparation;
     blocks.push({
@@ -152,7 +304,6 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
     });
   }
 
-  // Parallel sets warning
   if (id.parallelSets.requiresUserChoice) {
     const names = id.parallelSets.variants
       .map((v) => `${v.title}(${v.passiveCount}点)`)
@@ -163,7 +314,6 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
     });
   }
 
-  // Red-text gate (ZERO raw gateKey or CLI flags)
   if (facts.redTextGate.active) {
     const items = facts.redTextGate.coreSummariesZh
       .slice(0, compact ? 2 : 3)
@@ -175,8 +325,17 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
     });
   }
 
-  // Startup barriers & ablation (mechanical vs numeric, assumption vs replay)
-  const importantBarriers = facts.startupBarriers.filter((b) => b.kind !== "red_text_mechanic");
+  const loadBearingBarriers = facts.startupBarriers.filter((b) => b.kind === "load_bearing_slot");
+  if (loadBearingBarriers.length > 0) {
+    blocks.push({
+      priority: 1,
+      text: `承重拦截: ${loadBearingBarriers.map((b) => b.summaryZh).join("；")}`,
+    });
+  }
+
+  const importantBarriers = facts.startupBarriers.filter(
+    (b) => b.kind !== "red_text_mechanic" && b.kind !== "load_bearing_slot",
+  );
   if (importantBarriers.length > 0) {
     const cap = compact ? 3 : 5;
     const lines = importantBarriers.slice(0, cap).map((b) => {
@@ -189,7 +348,7 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
       const tier = b.evidenceTier === "verified_replay" ? "实证回放" : "模拟替代(假设)";
       return `- [${dep}/${tier}] ${b.summaryZh}`;
     });
-    blocks.push({ priority: 2, text: `启动门槛与关键依赖:\n${lines.join("\n")}` });
+    blocks.push({ priority: 3, text: `启动门槛与关键依赖:\n${lines.join("\n")}` });
   }
 
   if (facts.ablationProbes.length > 0 && !compact) {
@@ -200,7 +359,7 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
     blocks.push({ priority: 4, text: `定向消融(最多3项):\n${lines.join("\n")}` });
   }
 
-  // Pricing boundary (priced range + unpriced checklist, NEVER fake low total)
+  // Pricing safety boundary kept at priority 1 when unpriced items or tight budget exist.
   const pr = facts.pricing;
   const unpricedCount = pr.unpricedItems.length;
   const unpricedPreview = pr.unpricedItems
@@ -211,9 +370,11 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
     unpricedCount > 0
       ? `造价边界: ${pr.pricedRange.noteZh}｜未定价清单(${unpricedCount}件): ${unpricedPreview}${unpricedCount > (compact ? 2 : 4) ? " 等" : ""}`
       : `造价边界: ${pr.pricedRange.noteZh}`;
-  blocks.push({ priority: 2, text: pricingLine });
+  blocks.push({
+    priority: unpricedCount > 0 || pr.budgetTooLowForTarget ? 1 : 3,
+    text: pricingLine,
+  });
 
-  // Skill truncation honesty
   if (id.skillTruncationDetected) {
     blocks.push({
       priority: 3,
@@ -221,14 +382,12 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
     });
   }
 
-  // Video / in-game verification checklist
   if (facts.verifyInVideo.length > 0) {
     const cap = compact ? 2 : 3;
     const lines = facts.verifyInVideo.slice(0, cap).map((v) => `- [${v.evidenceId}] ${v.itemZh}`);
-    blocks.push({ priority: 3, text: `需看录像/进游戏核验:\n${lines.join("\n")}` });
+    blocks.push({ priority: 4, text: `需看录像/进游戏核验:\n${lines.join("\n")}` });
   }
 
-  // Policy nextAction (primary + optional fallback)
   const primary = facts.policy.nextActions[0];
   const fallback = facts.policy.nextActions[1];
   if (primary !== undefined) {
@@ -239,10 +398,9 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
     blocks.push({ priority: 1, text: nextText });
   }
 
-  // Copy-paste follow-up prompt (md only) / QQ local-CLI hint (qq only)
   if (compact) {
     blocks.push({
-      priority: 2,
+      priority: 3,
       text: "提示: 群内不发外链；如需市集直购链接或深入试算，请用本地 pob2 CLI。",
     });
   } else {
@@ -255,24 +413,23 @@ function buildVetModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
   return blocks;
 }
 
-function buildSelfFixModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] {
+function buildSelfFixModeBlocks(
+  facts: VetFacts,
+  compact: boolean,
+  maxHeadlineBytes: number,
+): CardBlock[] {
   const blocks: CardBlock[] = [];
   const p = facts.panel;
   const id = facts.buildIdentity;
   const step = facts.stepDecision;
 
-  blocks.push({ priority: 0, text: formatHeadline(facts) });
+  blocks.push({ priority: 0, text: formatHeadline(facts, maxHeadlineBytes) });
 
-  if (id.sourceKind !== "no_link_guide") {
-    const resLine = [
-      fmtResist("火", p.resists.fire),
-      fmtResist("冰", p.resists.cold),
-      fmtResist("电", p.resists.lightning),
-      fmtResist("混", p.resists.chaos, true),
-    ].join(" / ");
+  if (facts.redTextGate.active) {
+    const core = facts.redTextGate.coreSummariesZh.slice(0, compact ? 1 : 2).join("；");
     blocks.push({
       priority: 1,
-      text: `当前硬约束: ${resLine}｜精魂余量 ${fmtNum(p.spiritUnreserved)}/${fmtNum(p.spiritTotal)}｜血 ${fmtNum(p.life)} / 盾 ${fmtNum(p.energyShield)}`,
+      text: `红字停闸(${facts.redTextGate.coreCount}条核心未模拟，先确认保护范围再改): ${core}`,
     });
   }
 
@@ -292,6 +449,19 @@ function buildSelfFixModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] 
     });
   }
 
+  if (id.sourceKind !== "no_link_guide") {
+    const resLine = [
+      fmtResist("火", p.resists.fire),
+      fmtResist("冰", p.resists.cold),
+      fmtResist("电", p.resists.lightning),
+      fmtResist("混", p.resists.chaos, true),
+    ].join(" / ");
+    blocks.push({
+      priority: 2,
+      text: `当前硬约束: ${resLine}｜精魂余量 ${fmtNum(p.spiritUnreserved)}/${fmtNum(p.spiritTotal)}｜血 ${fmtNum(p.life)} / 盾 ${fmtNum(p.energyShield)}`,
+    });
+  }
+
   if (step !== undefined) {
     blocks.push({
       priority: 1,
@@ -304,18 +474,9 @@ function buildSelfFixModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] 
         `- 一句话算法: ${step.transferableRule}`,
       ].join("\n"),
     });
-    blocks.push({ priority: 2, text: step.evidenceLine });
+    blocks.push({ priority: 3, text: step.evidenceLine });
   }
 
-  if (facts.redTextGate.active) {
-    const core = facts.redTextGate.coreSummariesZh.slice(0, compact ? 1 : 2).join("；");
-    blocks.push({
-      priority: 1,
-      text: `红字停闸(${facts.redTextGate.coreCount}条核心未模拟，先确认保护范围再改): ${core}`,
-    });
-  }
-
-  // Important startup barriers (Timeless / Lineage / Chase uniques)
   const specialBarriers = facts.startupBarriers.filter(
     (b) =>
       b.kind === "timeless_jewel" || b.kind === "lineage_support" || b.kind === "expensive_unique",
@@ -327,7 +488,7 @@ function buildSelfFixModeBlocks(facts: VetFacts, compact: boolean): CardBlock[] 
 
   if (compact) {
     blocks.push({
-      priority: 2,
+      priority: 3,
       text: "提示: 群内不发外链；需市集直购链接请用本地 pob2 CLI。",
     });
   }
@@ -340,16 +501,14 @@ function fitBlocksToByteBudget(
   maxBytes: number,
   sanitizeOpts: { readonly stripUrls: boolean; readonly internalGateKey?: string | undefined },
 ): string {
-  const sanitized = blocks.map((b) => ({
-    priority: b.priority,
-    text: sanitizeVetCardText(b.text, sanitizeOpts),
-  }));
+  const sanitized = blocks
+    .map((b) => ({
+      priority: b.priority,
+      text: sanitizeVetCardText(b.text, sanitizeOpts),
+    }))
+    .filter((b) => b.text.length > 0);
 
-  const joinBlocks = (items: readonly CardBlock[]): string =>
-    items
-      .map((i) => i.text)
-      .filter((t) => t.length > 0)
-      .join("\n\n");
+  const joinBlocks = (items: readonly CardBlock[]): string => items.map((i) => i.text).join("\n\n");
 
   let active = [...sanitized];
   let rendered = joinBlocks(active);
@@ -357,7 +516,8 @@ function fitBlocksToByteBudget(
     return rendered;
   }
 
-  // Drop lowest-priority blocks (highest priority number) first while keeping priority 0..1 intact.
+  // Drop lower-priority blocks (5 -> 4 -> 3 -> 2) first so priority 0 (capped headline) and
+  // priority 1 (red-text gate + critical safety blocks) ALWAYS survive!
   for (let dropPrio = 5; dropPrio >= 2; dropPrio -= 1) {
     active = active.filter((b) => b.priority < dropPrio);
     rendered = joinBlocks(active);
@@ -366,13 +526,18 @@ function fitBlocksToByteBudget(
     }
   }
 
-  // If still over budget (extreme long item/red-text names), cap each remaining block proportionally
-  // and guarantee final hard UTF-8 byte cap.
-  const perBlockCap = Math.max(120, Math.floor(maxBytes / Math.max(1, active.length)) - 4);
+  // Even if priority 0..1 alone exceed maxBytes, keep headline capped tightly and allocate
+  // balanced UTF-8 budgets across every priority-1 safety block so none gets sliced away.
+  const sepBytes = Math.max(0, active.length - 1) * 2;
+  const usable = Math.max(120, maxBytes - sepBytes);
+  const headlineCap = Math.min(180, Math.floor(usable * 0.16));
+  const safetyCount = Math.max(1, active.filter((b) => b.priority > 0).length);
+  const perSafetyCap = Math.max(80, Math.floor((usable - headlineCap) / safetyCount));
+
   const trimmed = joinBlocks(
-    active.map((b, idx) => ({
+    active.map((b) => ({
       priority: b.priority,
-      text: idx === 0 ? b.text : truncateUtf8Codepoints(b.text, perBlockCap),
+      text: truncateUtf8Codepoints(b.text, b.priority === 0 ? headlineCap : perSafetyCap),
     })),
   );
   return utf8Bytes(trimmed) <= maxBytes ? trimmed : truncateUtf8Codepoints(trimmed, maxBytes);
@@ -394,11 +559,12 @@ export function renderVetShortCard(
       ? Math.min(defaultLimit, Math.max(256, Math.trunc(options.maxBytes)))
       : defaultLimit;
   const compact = projection === "qq";
+  const maxHeadlineBytes = Math.min(220, Math.floor(maxBytes * 0.14));
 
   const blocks =
     facts.mode === "self_fix"
-      ? buildSelfFixModeBlocks(facts, compact)
-      : buildVetModeBlocks(facts, compact);
+      ? buildSelfFixModeBlocks(facts, compact, maxHeadlineBytes)
+      : buildVetModeBlocks(facts, compact, maxHeadlineBytes);
 
   const text = fitBlocksToByteBudget(blocks, maxBytes, {
     stripUrls: projection === "qq",

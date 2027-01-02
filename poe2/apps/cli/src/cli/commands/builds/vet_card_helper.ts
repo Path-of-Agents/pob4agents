@@ -17,18 +17,27 @@ export interface ParsedCardFlags {
   readonly format: "md" | "qq" | "json";
 }
 
+const RECOGNIZED_CARD_MODES: ReadonlySet<string> = new Set(["vet", "self-fix", "self_fix"]);
+
 /**
- * Expand bare `--card` (when followed by nothing or another `-flag`) into `["--card", "vet"]`
- * so `pob2 load <src> --card` works alongside `--card vet` and `--card self-fix`.
+ * Expand bare `--card` into `["--card", "vet"]` UNLESS the next token is an explicitly recognized
+ * card mode (`vet` | `self-fix` | `self_fix`), so `pob2 load --card build.xml` or
+ * `pob2 load --card https://...` never swallows a positional build path/URL as the card mode.
+ * Explicit invalid values (`--card=bogus` or trailing extra arg `load guide.txt --card bogus`)
+ * still fail cleanly with `POE2-INVALID-ARGS`.
  */
 export function normalizeOptionalCardFlagArgs(subArgs: readonly string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < subArgs.length; i += 1) {
     const token = subArgs[i];
     if (token === undefined) continue;
+    if (token === "--") {
+      out.push(...subArgs.slice(i));
+      break;
+    }
     if (token === "--card") {
       const next = subArgs[i + 1];
-      if (next === undefined || next.startsWith("-")) {
+      if (next === undefined || !RECOGNIZED_CARD_MODES.has(next.trim().toLowerCase())) {
         out.push("--card", "vet");
         continue;
       }
@@ -133,6 +142,13 @@ export async function emitVetShortCardOutput(params: {
   });
   const projection: VetCardProjection = cardFlags.format === "qq" ? "qq" : "md";
   const rendered = renderVetShortCard(facts, { projection });
+  // P3-4: Strip private `internalGateKey` from user-facing CLI JSON card output.
+  const { internalGateKey: _omitInternalGateKey, ...publicRedTextGate } =
+    rendered.facts.redTextGate;
+  const publicFacts = {
+    ...rendered.facts,
+    redTextGate: publicRedTextGate,
+  };
   const payload: Record<string, unknown> = {
     ok: true,
     game: GAME_ID,
@@ -142,7 +158,7 @@ export async function emitVetShortCardOutput(params: {
     utf8Bytes: rendered.utf8Bytes,
     maxBytes: rendered.maxBytes,
     card: rendered.text,
-    facts: rendered.facts,
+    facts: publicFacts,
   };
 
   if (cardFlags.format === "json" && !ctx.flags.json) {

@@ -5,6 +5,7 @@ import type {
   VetBlockedReason,
   VetBuildIdentity,
   VetCardMode,
+  VetEvidenceEntry,
   VetMissingEvidenceItem,
   VetNextAction,
   VetPanel,
@@ -15,7 +16,12 @@ import type {
   VetStepDecision,
   VetVerifyInVideoItem,
 } from "@pob4agents/schema";
-import { buildSelfFixStepDecision, isPlayerBodyFragileWithSquire } from "./step_decision.js";
+import {
+  buildSelfFixStepDecision,
+  findUncappedPlayerResists,
+  isPanelBaselineUnknown,
+  isPlayerBodyFragileWithSquire,
+} from "./step_decision.js";
 import type { VetTradeContext, VetXmlSnapshot } from "./types.js";
 
 function buildVerifyInVideoAndMissing(params: {
@@ -281,6 +287,27 @@ function selectPolicyActionsForBuild(params: {
       ],
     };
   }
+  if (isPanelBaselineUnknown(panel)) {
+    return {
+      allowedActions: ["verify_in_game", "ask_followup_ai"],
+      nextActions: [
+        {
+          role: "primary",
+          actionId: "verify_in_game",
+          titleZh: "先核实实算面板基线",
+          instructionZh: "当前离线面板未知，先启动本地 PoB2 引擎或进游戏核对三抗与精魂余量再动装备",
+          evidenceIds: ["VERIFY-BASE"],
+        },
+        {
+          role: "fallback",
+          actionId: "ask_followup_ai",
+          titleZh: "复制本短卡核对机制边界",
+          instructionZh: "可先复制短卡问机制与门槛，勿在无基线数据前盲目买装",
+          evidenceIds: ["VERIFY-BASE"],
+        },
+      ],
+    };
+  }
   return {
     allowedActions: [
       "free_spirit_or_quest_fix",
@@ -311,10 +338,62 @@ function selectPolicyActionsForBuild(params: {
   };
 }
 
+function buildEvidenceLedger(params: {
+  readonly identity: VetBuildIdentity;
+  readonly panel: VetPanel;
+  readonly pricing: VetPricing;
+  readonly redTextGate: VetRedTextGate;
+  readonly probes: readonly VetAblationProbe[];
+  readonly barriers: readonly VetStartupBarrier[];
+  readonly verifyInVideo: readonly VetVerifyInVideoItem[];
+  readonly tradeContext?: VetTradeContext | undefined;
+}): readonly VetEvidenceEntry[] {
+  const { identity, panel, pricing, redTextGate, probes, barriers, verifyInVideo, tradeContext } =
+    params;
+  const entries = new Map<string, VetEvidenceEntry>();
+  const add = (id: string, kind: VetEvidenceEntry["kind"], labelZh: string): void => {
+    if (!entries.has(id)) {
+      entries.set(id, { id, kind, labelZh });
+    }
+  };
+
+  add("PNL-1", "panel", "角色面板与三段切片快照");
+  if (isPanelBaselineUnknown(panel)) {
+    add("VERIFY-BASE", "panel", "离线/未知面板基线（未启动 PoB2 引擎计算）");
+  }
+  if (findUncappedPlayerResists(panel).length > 0) {
+    add("RES-GAP", "panel", "玩家本体元素抗性缺口");
+  }
+  if (panel.attrDeficits.length > 0) {
+    add("ATTR-GAP", "panel", "角色力/敏/智属性需求缺口");
+  }
+  add("FREE-SPIRIT", "panel", "免费主线精魂奖励或精魂超支/重复保留组检查");
+  if (identity.parallelSets.requiresUserChoice) {
+    add("BAR-SET", "barrier", "多套无等级提示平行配置方案检测");
+  }
+  if (tradeContext?.guestModeDegraded === true) {
+    add("TRD-GUEST", "trade", "游客模式市集搜索放宽条件丢失硬下限");
+  }
+  add("PRC-1", "pricing", pricing.pricedRange.noteZh);
+  if (redTextGate.active) {
+    add("VID-RT", "red_text", `红字停闸（${redTextGate.coreCount} 条核心未模拟机制）`);
+  }
+  for (const v of verifyInVideo) {
+    add(v.evidenceId, "video", v.itemZh);
+  }
+  for (const p of probes) {
+    add(p.evidenceId, "ablation", `${p.targetName}: ${p.noteZh}`);
+  }
+  for (const b of barriers) {
+    add(b.id, "barrier", b.summaryZh);
+  }
+  return [...entries.values()];
+}
+
 /**
  * Policy-layer convergence: deterministically compute allowed actions, hard blockers,
- * and strictly bounded nextActions (1 primary + at most 1 fallback), NEVER emitting
- * raw `gateKey` or `--red-text-ack` / `--autonomous` / `--custom-mods` flags.
+ * and strictly bounded nextActions (1 primary + at most 1 fallback), with a complete
+ * `evidence` ledger so zero `evidenceIds` ever dangle.
  */
 export function deriveVetPolicy(params: {
   readonly mode: VetCardMode;
@@ -328,11 +407,13 @@ export function deriveVetPolicy(params: {
   readonly tradeContext?: VetTradeContext | undefined;
 }): {
   readonly policy: VetPolicy;
+  readonly evidence: readonly VetEvidenceEntry[];
   readonly verifyInVideo: readonly VetVerifyInVideoItem[];
   readonly missingEvidence: readonly VetMissingEvidenceItem[];
   readonly stepDecision?: VetStepDecision | undefined;
 } {
-  const { mode, snapshot, identity, panel, pricing, redTextGate, probes, tradeContext } = params;
+  const { mode, snapshot, identity, panel, pricing, redTextGate, probes, barriers, tradeContext } =
+    params;
   let blockedReasons: VetBlockedReason[];
   let allowedActions: readonly VetAllowedAction[];
   let nextActions: readonly VetNextAction[];
@@ -363,7 +444,13 @@ export function deriveVetPolicy(params: {
       },
     ];
   } else {
-    const breakingProbe = probes.find((p) => p.breaksHardConstraint);
+    const requestedSlot = tradeContext?.targetSlot?.trim().toLowerCase();
+    const breakingProbe =
+      requestedSlot !== undefined && requestedSlot.length > 0
+        ? probes.find(
+            (p) => p.breaksHardConstraint && p.targetName.toLowerCase().includes(requestedSlot),
+          )
+        : undefined;
     blockedReasons = collectBlockedReasonsForBuild({
       identity,
       panel,
@@ -404,12 +491,24 @@ export function deriveVetPolicy(params: {
         })
       : undefined;
 
+  const evidence = buildEvidenceLedger({
+    identity,
+    panel,
+    pricing,
+    redTextGate,
+    probes,
+    barriers,
+    verifyInVideo,
+    tradeContext,
+  });
+
   return {
     policy: {
       allowedActions,
       blockedReasons,
       nextActions: nextActions.slice(0, 2),
     },
+    evidence,
     verifyInVideo,
     missingEvidence,
     ...(stepDecision !== undefined ? { stepDecision } : {}),
